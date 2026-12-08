@@ -22,6 +22,7 @@ type Progress = {
     whatsappConnected: boolean;
     aiEnabled: boolean;
     firstConversation: boolean;
+    trial?: { exempt?: boolean };
   };
   billingEnabled: boolean;
   missingAssistantQuestions?: string[];
@@ -223,7 +224,11 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
               A IA começa a responder seus clientes no WhatsApp. Você pode desligar quando quiser.
             </p>
             {!progress.billingEnabled ? (
-              <p>Ao ligar a IA, começa seu teste grátis de 7 dias.</p>
+              <p>
+                {progress.facts.trial?.exempt
+                  ? 'Teste grátis sem prazo'
+                  : 'Ao ligar a IA, começa seu teste grátis de 7 dias.'}
+              </p>
             ) : null}
             <div className="ai-step-actions">
               <Button variant="primary" onClick={() => setConfirming(true)}>

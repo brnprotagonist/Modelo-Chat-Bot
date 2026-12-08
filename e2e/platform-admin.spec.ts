@@ -250,6 +250,53 @@ test('support entry is exclusive while tenant validation is pending', async ({ p
     .not.toBeNull();
 });
 
+test('platform admin grants and removes an unlimited free trial for a company', async ({
+  page,
+}) => {
+  await signInPlatform(page);
+
+  await page
+    .getByRole('button', {
+      name: 'Isentar de cobrança empresa Robinson & Robinson Tapeçaria',
+    })
+    .click();
+  const enableDialog = page.getByRole('dialog', { name: 'Isentar de cobrança?' });
+  await expect(enableDialog).toBeVisible();
+  await enableDialog.getByRole('button', { name: 'Isentar de cobrança', exact: true }).click();
+  await expect(
+    page.getByText('Robinson & Robinson Tapeçaria está isenta de cobrança.'),
+  ).toBeVisible();
+  await expect(page.getByText('Isenção de cobrança', { exact: true })).toBeVisible();
+
+  await page.context().clearCookies();
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.locator('.app-header')).toBeVisible();
+  await page.goto('/#perfil/assinatura');
+  const panel = page.getByRole('region', { name: 'Assinatura' });
+  await expect(panel.getByTestId('trial-status')).toContainText('Teste grátis sem prazo');
+  await expect(panel.getByTestId('trial-status')).not.toContainText('Teste grátis até');
+  await expect(panel.getByTestId('trial-status')).not.toContainText('Seu teste grátis acabou');
+  await expect(panel.getByRole('button', { name: 'Assinar' })).toHaveCount(0);
+
+  await page.context().clearCookies();
+  await signInPlatform(page);
+  await page
+    .getByRole('button', {
+      name: 'Remover isenção empresa Robinson & Robinson Tapeçaria',
+    })
+    .click();
+  const removeDialog = page.getByRole('dialog', { name: 'Remover a isenção?' });
+  await expect(removeDialog).toBeVisible();
+  await removeDialog.getByRole('button', { name: 'Remover isenção', exact: true }).click();
+  await expect(
+    page.getByText('Robinson & Robinson Tapeçaria não está mais isenta de cobrança.'),
+  ).toBeVisible();
+  await expect(page.getByText('Isenção de cobrança', { exact: true })).toHaveCount(0);
+});
+
 test('expired platform session cannot be restored by delayed support validation', async ({
   page,
 }) => {

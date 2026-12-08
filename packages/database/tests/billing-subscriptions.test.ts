@@ -84,7 +84,8 @@ describeWithDatabase('billing subscriptions', () => {
       tenantC,
     ]);
     await admin.query(
-      `UPDATE tenants SET trial_started_at = NULL, ai_enabled = false, ai_enabled_at = NULL
+      `UPDATE tenants SET trial_started_at = NULL, ai_enabled = false, ai_enabled_at = NULL,
+         billing_exempt = false
        WHERE id = $1`,
       [tenantC],
     );
@@ -415,6 +416,38 @@ describeWithDatabase('billing subscriptions', () => {
       [tenantC, `provider-trial-${tenantC}`, new Date(day8.getTime() + 20 * 24 * 60 * 60 * 1000)],
     );
     await expect(store.subscriptionAllowsAi(tenantC, day8)).resolves.toBe(true);
+  });
+
+  it('keeps the AI answering for a billing-exempt company after the trial and without a subscription', async () => {
+    const day0 = new Date('2026-11-16T12:00:00.000Z');
+    const day8 = new Date(day0.getTime() + 8 * 24 * 60 * 60 * 1000);
+    await admin.query(`UPDATE tenants SET trial_started_at = $2 WHERE id = $1`, [tenantC, day0]);
+    await expect(store.subscriptionAllowsAi(tenantC, day8)).resolves.toBe(false);
+
+    await admin.query(`UPDATE tenants SET billing_exempt = true WHERE id = $1`, [tenantC]);
+    await expect(store.subscriptionAllowsAi(tenantC, day8)).resolves.toBe(true);
+    const exempt = await store.getBillingAccess(ownerC, tenantC, 'TENANT', day8);
+    expect(exempt).toMatchObject({
+      status: 'ok',
+      allowsAi: true,
+      trial: { exempt: true, active: true, expired: false, endsAt: null },
+    });
+
+    // A isenção não reescreve o início do teste; removê-la devolve o portão.
+    const stored = await admin.query<{ trial_started_at: Date; billing_exempt: boolean }>(
+      `SELECT trial_started_at, billing_exempt FROM tenants WHERE id = $1`,
+      [tenantC],
+    );
+    expect(stored.rows[0]?.trial_started_at.toISOString()).toBe(day0.toISOString());
+    expect(stored.rows[0]?.billing_exempt).toBe(true);
+
+    await admin.query(`UPDATE tenants SET billing_exempt = false WHERE id = $1`, [tenantC]);
+    await expect(store.subscriptionAllowsAi(tenantC, day8)).resolves.toBe(false);
+    await expect(store.getBillingAccess(ownerC, tenantC, 'TENANT', day8)).resolves.toMatchObject({
+      status: 'ok',
+      allowsAi: false,
+      trial: { exempt: false, expired: true },
+    });
   });
 
   it('records the trial only on the first AI activation and never restarts it', async () => {

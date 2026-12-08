@@ -8,6 +8,9 @@ export type PlatformTenantSummary = {
   slug: string;
   name: string;
   operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  /** Isenção de cobrança: teste grátis sem prazo. */
+  billingExempt: boolean;
+  billingExemptChangedAt: Date | null;
   whatsappConnected: boolean;
   owner: { email: string; displayName: string | null } | null;
   pendingOwnerInvite: {
@@ -25,6 +28,8 @@ type PlatformTenantRow = {
   slug: string;
   name: string;
   operational_status: 'ACTIVE' | 'SUSPENDED';
+  billing_exempt: boolean;
+  billing_exempt_changed_at: Date | null;
   whatsapp_connected: boolean;
   owner_email: string | null;
   owner_display_name: string | null;
@@ -53,6 +58,8 @@ function mapTenant(row: PlatformTenantRow): PlatformTenantSummary {
     slug: row.slug,
     name: row.name,
     operationalStatus: row.operational_status,
+    billingExempt: row.billing_exempt,
+    billingExemptChangedAt: row.billing_exempt_changed_at,
     whatsappConnected: row.whatsapp_connected,
     owner: row.owner_email ? { email: row.owner_email, displayName: row.owner_display_name } : null,
     pendingOwnerInvite:
@@ -74,6 +81,8 @@ const platformTenantProjection = `
   tenants.slug,
   tenants.name,
   tenants.operational_status,
+  tenants.billing_exempt,
+  tenants.billing_exempt_changed_at,
   EXISTS (
     SELECT 1 FROM whatsapp_integrations
     WHERE whatsapp_integrations.tenant_id = tenants.id
@@ -256,6 +265,43 @@ export function createPlatformStore(pool: Pool) {
             tenantId,
             authSubject,
             status === 'SUSPENDED' ? 'TENANT_SUSPENDED' : 'TENANT_REACTIVATED',
+          ],
+        );
+        return true;
+      });
+    },
+
+    /**
+     * Liga ou desliga o teste grátis sem prazo da empresa. Repetir o valor
+     * atual responde sucesso sem gravar segunda linha de auditoria.
+     */
+    async setTenantBillingExemption(
+      authSubject: string,
+      tenantId: string,
+      exempt: boolean,
+    ): Promise<boolean> {
+      return transactions.asPulsoOperator(authSubject, async (client) => {
+        const updated = await client.query<{ billing_exempt: boolean }>(
+          `UPDATE tenants
+           SET billing_exempt = $2,
+               billing_exempt_changed_at = now(),
+               billing_exempt_changed_by = $3
+           WHERE id = $1 AND billing_exempt IS DISTINCT FROM $2
+           RETURNING billing_exempt`,
+          [tenantId, exempt, authSubject],
+        );
+        if (updated.rowCount === 0) {
+          const existing = await client.query(`SELECT 1 FROM tenants WHERE id = $1`, [tenantId]);
+          return existing.rowCount === 1;
+        }
+        await client.query(
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id
+           ) VALUES ($1, $2, $3, 'TENANT', $1)`,
+          [
+            tenantId,
+            authSubject,
+            exempt ? 'tenant.billing_exemption.enabled' : 'tenant.billing_exemption.disabled',
           ],
         );
         return true;
