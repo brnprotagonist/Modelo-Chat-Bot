@@ -134,10 +134,13 @@ describe('Eve sales decider', () => {
   });
 
   it('sends Eve the relaxed decision schema and keeps the closed action, stage and handoff reason enums', async () => {
-    const create = vi.fn(async () => ({
-      session: { reset: async () => undefined },
-      response: { result: async () => ({ status: 'waiting' as const, data: decision }) },
-    }));
+    const create = vi.fn(async (input: unknown) => {
+      void input;
+      return {
+        session: { reset: async () => undefined },
+        response: { result: async () => ({ status: 'waiting' as const, data: decision }) },
+      };
+    });
     const decide = createEveSalesDecider({
       host: 'http://127.0.0.1:3002',
       username: 'pulso-api',
