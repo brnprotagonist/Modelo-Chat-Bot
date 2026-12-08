@@ -251,9 +251,9 @@ withDatabase('assistant isolated simulation API', () => {
     ]);
     expect(reply.statusCode).toBe(200);
     expect(captured?.approved_catalog).toEqual([item]);
-    expect(captured?.playbook.runtime_content).toContain('depilação a laser');
-    expect(captured?.playbook.runtime_content).toContain('150,00');
-    expect(captured?.playbook.runtime_content).toContain('base de cobrança não informada');
+    // O catálogo tem uma representação só: approved_catalog (#478).
+    expect(captured?.playbook.runtime_content).not.toContain('depilação a laser');
+    expect(captured?.playbook.runtime_content).not.toContain('150,00');
   });
 
   it('allows only one in-flight attempt and releases a failed-provider lease', async () => {

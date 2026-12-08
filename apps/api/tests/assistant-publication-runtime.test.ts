@@ -232,8 +232,9 @@ withDatabase('assistant publication reaches the live WhatsApp sales round', () =
     expect(context.approved_catalog).toEqual([
       expect.objectContaining({ name: expected.service, priceCents: expected.priceCents }),
     ]);
+    // O catálogo não se repete como texto no Playbook do turno (#478).
     const runtimeContent = context.playbook.runtime_content.replace(/\u00a0/g, ' ');
-    expect(runtimeContent).toContain(priceLabel(expected.priceCents));
+    expect(runtimeContent).not.toContain(priceLabel(expected.priceCents));
   }
 
   beforeAll(async () => {

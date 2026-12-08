@@ -15,6 +15,7 @@ function robinsonContext(
     playbookMarkdown,
     approvedSources: sourceRefs,
     opportunitySummary: null,
+    contactMemory: [{ key: 'relacao', value: 'cliente antigo' }],
     recentMessages: [
       {
         direction: 'INBOUND',
