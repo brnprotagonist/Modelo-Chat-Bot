@@ -353,7 +353,9 @@ describe('sales decision guardrails', () => {
         return {
           ...validDecision,
           knowledge_sources_used: ['playbook:1.0'],
-          handoff_reason: 'campo extra não permitido',
+          // Chave extra é descartada na normalização; o enum fechado de ação
+          // continua recusando a decisão.
+          proposed_action: 'COMPRAR' as never,
         };
       }, guardrailContext),
     ).rejects.toThrow(/schema validation/i);

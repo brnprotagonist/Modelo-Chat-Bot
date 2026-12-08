@@ -9,7 +9,7 @@ import {
   type AiProviderFailureKind,
 } from './ai-provider-error.js';
 import { RejectedDecisionError } from './decision.js';
-import { salesDecisionSchemaForContext } from './openai.js';
+import { salesDecisionOutputSchemaForEve } from './openai.js';
 
 /**
  * Turno encerrado pelo teto de saída ou de custo de
@@ -139,7 +139,10 @@ export function createEveSalesDecider(input: {
       const created = await client.sessions.create({
         message: currentCustomerMessage(context),
         clientContext: context,
-        outputSchema: salesDecisionSchemaForContext(context),
+        // Schema relaxado: a Eve descarta em silêncio um `final_output` que
+        // viola o schema e a sessão não tem segunda chamada. O backend valida
+        // a decisão com o schema estrito depois de normalizar.
+        outputSchema: salesDecisionOutputSchemaForEve(context),
         signal: controller.signal,
       });
       session = created.session;

@@ -1,8 +1,50 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { AI_CONTACT_STAGES, HANDOFF_REASON_CODES } from '../src/sales/contracts.js';
 import { createEveSalesDecider, SalesTurnCapReachedError } from '../src/sales/eve.js';
 import { RejectedDecisionError } from '../src/sales/decision.js';
 import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
+import { salesDecisionOutputSchemaForEve } from '../src/sales/openai.js';
+
+/** Valor do JSON Schema no caminho pedido. */
+function schemaValue(value: unknown, ...path: Array<string | number>): unknown {
+  let node = value;
+  for (const key of path) {
+    if (node === null || typeof node !== 'object') {
+      throw new Error(`missing schema path ${path.join('.')}`);
+    }
+    node = (node as Record<PropertyKey, unknown>)[key];
+  }
+  return node;
+}
+
+function schemaObject(value: unknown, ...path: Array<string | number>): Record<string, unknown> {
+  const node = schemaValue(value, ...path);
+  if (node === null || typeof node !== 'object' || Array.isArray(node)) {
+    throw new Error(`schema path ${path.join('.')} is not an object`);
+  }
+  return node as Record<string, unknown>;
+}
+
+/** Todas as chaves usadas em qualquer nível do JSON Schema. */
+function collectSchemaKeys(value: unknown, keys: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectSchemaKeys(item, keys);
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  for (const [key, child] of Object.entries(value)) {
+    keys.add(key);
+    collectSchemaKeys(child, keys);
+  }
+}
+
+function closesObject(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(closesObject);
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return record.additionalProperties === false || Object.values(record).some(closesObject);
+}
 
 const context: ContextPack = {
   assistant_profile: {
@@ -89,6 +131,72 @@ describe('Eve sales decider', () => {
     expect(input.outputSchema).toBeDefined();
     expect(input.message).toBe('Tenho interesse em reformar um sofá velho');
     expect(reset).toHaveBeenCalledWith({ reason: 'Pulso turn completed' });
+  });
+
+  it('sends Eve the relaxed decision schema and keeps the closed action, stage and handoff reason enums', async () => {
+    const create = vi.fn(async (input: unknown) => {
+      void input;
+      return {
+        session: { reset: async () => undefined },
+        response: { result: async () => ({ status: 'waiting' as const, data: decision }) },
+      };
+    });
+    const decide = createEveSalesDecider({
+      host: 'http://127.0.0.1:3002',
+      username: 'pulso-api',
+      password: 'secret',
+      client: { sessions: { create } },
+    });
+
+    await decide(context);
+    const input = create.mock.calls[0]?.[0] as Record<string, unknown>;
+    const schema = schemaObject(input, 'outputSchema');
+    // A Eve descarta em silêncio o `final_output` que viola o schema; o turno
+    // não tem segunda chamada, então o formato enviado não repete os limites.
+    const keys = new Set<string>();
+    collectSchemaKeys(schema, keys);
+    expect(keys.has('maxLength')).toBe(false);
+    expect(keys.has('maxItems')).toBe(false);
+    expect(closesObject(schema)).toBe(false);
+    expect(input.outputSchema).toEqual(salesDecisionOutputSchemaForEve(context));
+
+    // Enums fechados continuam no formato: o backend depende deles.
+    expect(schemaValue(schema, 'properties', 'proposed_action', 'enum')).toEqual([
+      'REPLY_ONLY',
+      'REQUEST_QUOTE',
+      'HANDOFF',
+      'NONE',
+    ]);
+    expect(schemaValue(schema, 'properties', 'contact_stage', 'enum')).toEqual([
+      ...AI_CONTACT_STAGES,
+    ]);
+    expect(
+      schemaValue(schema, 'properties', 'handoff', 'properties', 'reason_code', 'anyOf'),
+    ).toEqual(expect.arrayContaining([{ type: 'string', enum: [...HANDOFF_REASON_CODES] }]));
+    // O enum de fontes é o único aberto: a lista muda por turno e o backend
+    // confere cada fonte contra o Context Pack.
+    expect(schemaValue(schema, 'properties', 'knowledge_sources_used', 'items')).toEqual({
+      type: 'string',
+    });
+    expect(
+      JSON.stringify(schemaValue(schema, 'properties', 'knowledge_sources_used')),
+    ).not.toContain('"enum"');
+
+    // Campos obrigatórios e descrições sobrevivem ao relaxamento.
+    expect(schemaValue(schema, 'required')).toEqual(
+      expect.arrayContaining([
+        'reply_parts',
+        'intent',
+        'contact_stage',
+        'owner_summary',
+        'proposed_action',
+        'handoff',
+      ]),
+    );
+    expect(schemaValue(schema, 'properties', 'intent', 'description')).toBe('Até 120 caracteres.');
+    expect(schemaValue(schema, 'properties', 'owner_summary', 'description')).toBe(
+      'Até 280 caracteres.',
+    );
   });
 
   it('fails closed when Eve finishes without a structured decision', async () => {
