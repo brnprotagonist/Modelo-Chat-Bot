@@ -1,5 +1,6 @@
 import { backupHealth } from './ops/backup-health.js';
 import { registerAiUsageRoutes } from './ai-usage-routes.js';
+import { buildAiBudgetSummary } from './ai-budget.js';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -161,6 +162,8 @@ export type BuildAppOptions = {
   supportWhatsAppUrl?: string | null;
   billingConfig?: BillingConfig;
   billingEnabled?: boolean;
+  /** Orçamento mensal de IA em dólares; `null`/ausente desliga o alerta. */
+  aiMonthlyBudgetUsd?: number | null;
   amploPayClient?: AmploPayClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
   releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
@@ -1012,6 +1015,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const user = await requirePlatformAdmin(request, reply);
     if (!user) return;
     return database.listPlatformTenants(user.id);
+  });
+
+  app.get('/api/platform/ai-budget', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const spentMicroUsd = await database.getPlatformAiMonthlySpendMicroUsd(user.id);
+    if (spentMicroUsd === null) {
+      return reply.code(403).send({ error: 'platform_admin_required' });
+    }
+    return buildAiBudgetSummary({
+      budgetUsd: options.aiMonthlyBudgetUsd ?? null,
+      spentMicroUsd,
+    });
   });
 
   async function setPlatformTenantStatus(

@@ -297,6 +297,27 @@ test('platform admin grants and removes an unlimited free trial for a company', 
   await expect(page.getByText('Isenção de cobrança', { exact: true })).toHaveCount(0);
 });
 
+test('platform admin sees the monthly AI budget warning on the home screen', async ({ page }) => {
+  await signInPlatform(page);
+  await expect(page.locator('.platform-ai-budget')).toContainText(
+    'Orçamento de IA não configurado',
+  );
+
+  await page.route('**/api/platform/ai-budget', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ budgetUsd: 10, spentUsd: 8.2, percent: 82, level: 'warn80' }),
+    }),
+  );
+  await page.reload();
+
+  await expect(page.locator('.platform-ai-budget')).toContainText(
+    'Gasto de IA passou de 80% do orçamento do mês (US$ 8,20 de US$ 10,00)',
+  );
+  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+});
+
 test('expired platform session cannot be restored by delayed support validation', async ({
   page,
 }) => {

@@ -1299,6 +1299,29 @@ select {
   font-size: 0.8rem;
 }
 
+/* Orçamento mensal de IA no topo da administração da plataforma. */
+.platform-ai-budget {
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  color: var(--muted-strong);
+  font-weight: 700;
+}
+
+.platform-ai-budget.attention {
+  border-color: color-mix(in srgb, var(--yellow) 38%, var(--border));
+  background: var(--yellow-soft);
+  color: var(--yellow);
+}
+
+.platform-ai-budget.danger {
+  border-color: color-mix(in srgb, var(--red) 38%, var(--border));
+  background: var(--red-soft);
+  color: var(--red);
+}
+
 .platform-title-row {
   display: flex;
   align-items: flex-end;

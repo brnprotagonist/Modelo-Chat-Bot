@@ -252,6 +252,9 @@ const app = await buildApp({
   ...(googleCalendar ? { googleCalendar } : {}),
   ...(billingConfig && amploPayClient ? { billingConfig, amploPayClient, billingAlertEmail } : {}),
   billingEnabled: env.BILLING_ENABLED,
+  ...(env.AI_MONTHLY_BUDGET_USD !== undefined
+    ? { aiMonthlyBudgetUsd: env.AI_MONTHLY_BUDGET_USD }
+    : {}),
   operationalAlerts,
 });
 

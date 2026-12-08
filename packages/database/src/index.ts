@@ -18,6 +18,7 @@ export type { CrmConfiguration, CrmValue, CrmAutomationPlan } from './crm-policy
 import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
+import { createAiBudgetStore } from './ai-budget.js';
 import type { ActorScope } from './principal.js';
 export type { ActorScope } from './principal.js';
 import { createTenantTransaction, hasPermission } from './tenant-transaction.js';
@@ -414,6 +415,7 @@ export function createDatabase(
   const invitations = createInvitationStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
+  const aiBudget = createAiBudgetStore(pool);
   const metrics = createMetricsStore(tenantTransaction);
   const today = createTodayStore(tenantTransaction);
   const tour = createTourStore(tenantTransaction);
@@ -2448,6 +2450,7 @@ export function createDatabase(
       });
     },
     ...platform,
+    ...aiBudget,
     ...invitations,
     ...sales,
     ...notifications,
