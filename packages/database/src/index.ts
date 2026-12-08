@@ -2146,6 +2146,16 @@ export function createDatabase(
             reasonCodes: [...RETURN_TO_AI_REASON_CODES],
             startHumanWindow: false,
           });
+          // Devolver é explícito: a pausa de 15 minutos de uma resposta
+          // recente pelo app não pode descartar o turno que a IA vai
+          // responder agora — a mesma regra do caminho HUMANO. A pausa cai
+          // mesmo sem turno enfileirado: fora da janela de 24 horas o cliente
+          // que escrever de novo precisa ser atendido na hora (AGENTS.md).
+          await client.query(
+            `UPDATE conversations SET last_app_echo_at = NULL
+             WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, conversationId],
+          );
           let replyQueued = false;
           // Nada a responder quando a última mensagem é da própria IA ou quando
           // o cliente não escreve há mais de 24 horas: fora da janela a Meta só
@@ -2158,14 +2168,6 @@ export function createDatabase(
             row.phone_number_id &&
             row.latest_message_external_id
           ) {
-            // Devolver é explícito: a pausa de 15 minutos de uma resposta
-            // recente pelo app não pode descartar o turno que a IA vai
-            // responder agora — a mesma regra do caminho HUMANO.
-            await client.query(
-              `UPDATE conversations SET last_app_echo_at = NULL
-               WHERE tenant_id = $1 AND id = $2`,
-              [tenantId, conversationId],
-            );
             await enqueueConversationJob(client, {
               tenantId,
               conversationId,
@@ -2226,6 +2228,16 @@ export function createDatabase(
           startHumanWindow: false,
         });
         await markConversationAiActive(client, { tenantId, conversationId });
+        // Devolver é explícito: a pausa de 15 minutos de uma resposta recente
+        // pelo app cai na devolução, com ou sem turno enfileirado. Fora da
+        // janela de 24 horas a IA não responde agora, mas o cliente que
+        // escrever de novo dentro da pausa precisa ser atendido na hora
+        // (AGENTS.md: nenhuma Etapa cala a IA).
+        await client.query(
+          `UPDATE conversations SET last_app_echo_at = NULL
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, conversationId],
+        );
         let replyQueued = false;
         // Só um inbound recente tem o que responder: fora da janela de 24
         // horas a Meta recusa mensagem livre (código 131047) e reativação
@@ -2236,14 +2248,6 @@ export function createDatabase(
           row.phone_number_id &&
           row.latest_external_message_id
         ) {
-          // Devolver é explícito: a pausa de 15 minutos de uma resposta
-          // recente pelo app não pode descartar o job que a IA vai responder
-          // agora.
-          await client.query(
-            `UPDATE conversations SET last_app_echo_at = NULL
-             WHERE tenant_id = $1 AND id = $2`,
-            [tenantId, conversationId],
-          );
           await enqueueConversationJob(client, {
             tenantId,
             conversationId,

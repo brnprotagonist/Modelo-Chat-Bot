@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { configureWhatsAppIntegration, createDatabase, migrate } from '@pulso/database';
+import {
+  configureWhatsAppIntegration,
+  createDatabase,
+  migrate,
+  publishPlaybookVersion,
+} from '@pulso/database';
 
 /**
  * Achado #16 da jornada real de 01/12/2026: "Devolver para a IA" deixou a
@@ -25,7 +30,9 @@ import { configureWhatsAppIntegration, createDatabase, migrate } from '@pulso/da
  * do cliente tinha mais de 24 horas pagava uma inferência que a Meta recusava
  * em 422 (131047, "re-engagement message") e abria um novo bloqueio. Fora da
  * janela de atendimento a devolução encerra os bloqueios e não enfileira o
- * turno: `replyQueued` volta `false` e o painel explica a espera.
+ * turno: `replyQueued` volta `false` e o painel explica a espera. A pausa de 15
+ * minutos da resposta do dono pelo app cai na devolução mesmo sem turno: o
+ * cliente que escrever de novo precisa ser atendido na hora.
  */
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -62,6 +69,15 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
       [tenantId, owner],
     );
     await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
+    // A ingestão só cria job com o assistente ou playbook publicado
+    // (`salesReady`); o cenário da pausa do app passa pelo webhook.
+    await publishPlaybookVersion(databaseUrl, {
+      tenantId,
+      version: '0.4',
+      contentMarkdown: '# Playbook\n\nAtenda com clareza e sem inventar condições comerciais.',
+      sourceRefs: [],
+      publishedBy: 'test-operator',
+    });
   });
 
   afterAll(async () => {
@@ -124,6 +140,44 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
       [tenantId, conversationId],
     );
     return result.rows[0] ?? null;
+  }
+
+  async function appReplyPause(conversationId: string) {
+    const result = await pool.query<{ last_app_echo_at: Date | null }>(
+      `SELECT last_app_echo_at FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    return result.rows[0]?.last_app_echo_at ?? null;
+  }
+
+  async function whatsappUserIdFor(conversationId: string) {
+    const result = await pool.query<{ whatsapp_user_id: string }>(
+      `SELECT contacts.whatsapp_user_id
+       FROM conversations
+       JOIN contacts
+         ON contacts.tenant_id = conversations.tenant_id
+        AND contacts.id = conversations.contact_id
+       WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+      [tenantId, conversationId],
+    );
+    return result.rows[0]!.whatsapp_user_id;
+  }
+
+  /** O caminho do webhook: a mensagem nova do cliente. */
+  async function ingestInbound(whatsappUserId: string, externalMessageId: string) {
+    const ingested = await database.ingestWhatsAppMessages(phoneNumberId, [
+      {
+        externalMessageId,
+        from: whatsappUserId,
+        contactName: 'Cliente Devolver',
+        messageType: 'text',
+        textBody: 'Oi, voltei',
+        interaction: null,
+        media: null,
+        sentAt: new Date(),
+      },
+    ]);
+    expect(ingested).toBe(true);
   }
 
   async function openPendency(
@@ -456,6 +510,81 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
       processed_generation: '0',
       latest_external_message_id: 'wamid.w2b.janela.23h',
     });
+  });
+
+  it('fora da janela, devolver limpa a pausa do app e o cliente que volta recebe um turno', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE', { phoneNumberId });
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    // O dono assumiu depois da mensagem do cliente e respondeu pelo app do
+    // WhatsApp: a pausa de 15 minutos da IA está ativa.
+    await pool.query(
+      `UPDATE conversations
+       SET control_updated_at = now() - interval '2 days',
+           last_app_echo_at = now() - interval '5 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    const twentyFiveHoursAgo = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    await addMessage(
+      conversationId,
+      'INBOUND',
+      'wamid.w2b.pausa.25h',
+      twentyFiveHoursAgo,
+      twentyFiveHoursAgo,
+    );
+    const whatsappUserId = await whatsappUserIdFor(conversationId);
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    // Fora da janela a devolução não enfileira nada e a pausa do app cai na
+    // mesma hora: o cliente que escrever de novo dentro dos 15 minutos não
+    // pode ficar sem resposta (AGENTS.md: nenhuma Etapa cala a IA).
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE', replyQueued: false });
+    expect(await jobFor(conversationId)).toBeNull();
+
+    await ingestInbound(whatsappUserId, 'wamid.w2b.pausa.volta');
+
+    expect(await jobFor(conversationId)).toEqual({
+      generation: '1',
+      processed_generation: '0',
+      latest_external_message_id: 'wamid.w2b.pausa.volta',
+    });
+    expect(await appReplyPause(conversationId)).toBeNull();
+  });
+
+  it('na conversa já ativa na IA, devolver fora da janela também limpa a pausa do app', async () => {
+    const conversationId = await openConversation('AI_ACTIVE', { phoneNumberId });
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_RETRY_BLOCKED');
+    await pool.query(
+      `UPDATE conversations
+       SET control_updated_at = now() - interval '2 days',
+           last_app_echo_at = now() - interval '5 minutes'
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    const twentyFiveHoursAgo = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    await addMessage(
+      conversationId,
+      'INBOUND',
+      'wamid.w2b.pausa.ai.25h',
+      twentyFiveHoursAgo,
+      twentyFiveHoursAgo,
+    );
+    const whatsappUserId = await whatsappUserIdFor(conversationId);
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE', replyQueued: false });
+    expect(await jobFor(conversationId)).toBeNull();
+
+    await ingestInbound(whatsappUserId, 'wamid.w2b.pausa.ai.volta');
+
+    expect(await jobFor(conversationId)).toEqual({
+      generation: '1',
+      processed_generation: '0',
+      latest_external_message_id: 'wamid.w2b.pausa.ai.volta',
+    });
+    expect(await appReplyPause(conversationId)).toBeNull();
   });
 
   it('devolver de novo na conversa já ativa na IA não fecha nem enfileira nada novo', async () => {
