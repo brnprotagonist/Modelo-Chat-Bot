@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { stepsFromProgress } from '../src/first-steps';
-import { aiGateHint, aiGateText, readAiGate, trialCtaCopy } from '../src/subscription-panel';
+import {
+  aiGateHint,
+  aiGateText,
+  readAiGate,
+  trialCtaCopy,
+  trialMessage,
+} from '../src/subscription-panel';
 
 /** Progresso do assistente com o teste grátis vencido e nenhuma assinatura. */
 function expiredTrialFacts(overrides: Record<string, unknown> = {}) {
@@ -94,6 +100,41 @@ describe('assinatura com a cobrança desligada', () => {
       label: 'Assinar',
       hint: 'Pagamento em breve · cobrança indisponível.',
     });
+  });
+});
+
+describe('teste grátis sem prazo', () => {
+  const exemptTrial = {
+    startedAt: '2026-11-01T12:00:00.000Z',
+    endsAt: null,
+    active: true,
+    expired: false,
+    exempt: true,
+  };
+
+  it('usa exatamente o texto da isenção, sem contagem e sem aviso de teste acabado', () => {
+    expect(trialMessage(exemptTrial, null)).toEqual({
+      text: 'Teste grátis sem prazo',
+      ended: false,
+    });
+  });
+
+  it('mantém a contagem normal quando a empresa não é isenta', () => {
+    expect(
+      trialMessage({ ...exemptTrial, exempt: false, endsAt: '2026-11-08T12:00:00.000Z' }, null),
+    ).toMatchObject({ ended: false });
+    expect(
+      trialMessage(
+        {
+          startedAt: '2026-11-01T12:00:00.000Z',
+          endsAt: null,
+          active: false,
+          expired: true,
+          exempt: false,
+        },
+        null,
+      ),
+    ).toEqual({ text: 'Seu teste grátis acabou. A IA está pausada.', ended: true });
   });
 });
 

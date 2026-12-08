@@ -1,5 +1,6 @@
 import { backupHealth } from './ops/backup-health.js';
 import { registerAiUsageRoutes } from './ai-usage-routes.js';
+import { buildAiBudgetSummary } from './ai-budget.js';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -161,6 +162,8 @@ export type BuildAppOptions = {
   supportWhatsAppUrl?: string | null;
   billingConfig?: BillingConfig;
   billingEnabled?: boolean;
+  /** Orçamento mensal de IA em dólares; `null`/ausente desliga o alerta. */
+  aiMonthlyBudgetUsd?: number | null;
   amploPayClient?: AmploPayClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
   releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
@@ -1014,6 +1017,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listPlatformTenants(user.id);
   });
 
+  app.get('/api/platform/ai-budget', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const spentMicroUsd = await database.getPlatformAiMonthlySpendMicroUsd(user.id);
+    if (spentMicroUsd === null) {
+      return reply.code(403).send({ error: 'platform_admin_required' });
+    }
+    return buildAiBudgetSummary({
+      budgetUsd: options.aiMonthlyBudgetUsd ?? null,
+      spentMicroUsd,
+    });
+  });
+
   async function setPlatformTenantStatus(
     request: FastifyRequest,
     reply: FastifyReply,
@@ -1037,6 +1053,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.post('/api/platform/tenants/:tenantId/reactivate', async (request, reply) =>
     setPlatformTenantStatus(request, reply, 'ACTIVE'),
   );
+
+  const platformBillingExemptionSchema = z.object({ exempt: z.boolean() }).strict();
+
+  app.post('/api/platform/tenants/:tenantId/billing-exemption', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformBillingExemptionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_billing_exemption' });
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    if (!(await database.setTenantBillingExemption(user.id, tenantId, parsed.data.exempt))) {
+      return reply.code(404).send({ error: 'tenant_not_found' });
+    }
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    return tenant;
+  });
 
   async function platformInvitationManager(authSubject: string, invitationId: string) {
     const tenants = await database.listPlatformTenants(authSubject);

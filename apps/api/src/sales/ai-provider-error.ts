@@ -1,9 +1,11 @@
 /**
  * Falha de crédito ou de limite do provedor de IA.
  *
- * `BUDGET` é bloqueio imediato no worker: sem retry, sem mensagem ao cliente e
- * com uma Pendência própria para o dono. `RATE_LIMIT` segue o retry normal do
- * turno. Todo o resto continua sendo a falha genérica do Sales Brain.
+ * Nenhuma das duas paga outra inferência no turno. `BUDGET` é bloqueio
+ * imediato no worker: sem retry, sem mensagem ao cliente e com uma Pendência
+ * própria para o dono. `RATE_LIMIT` segue o fallback determinístico do turno,
+ * também sem segunda chamada. Todo o resto continua sendo a falha genérica do
+ * Sales Brain.
  */
 export type AiProviderFailureKind = 'BUDGET' | 'RATE_LIMIT';
 

@@ -43,11 +43,11 @@ const base: SalesTurnDecision = {
 };
 describe('Motor protege valores do catálogo do proprietário', () => {
   it('inclui o valor aprovado no Context Pack apenas quando publicado', () => {
-    expect(context(true).playbook.runtime_content).toContain('R$ 150,00');
-    expect(context(false).playbook.runtime_content).not.toContain('150,00');
-    expect(context(true).playbook.runtime_content).toContain(
-      'unidade/base de cobrança não informada',
-    );
+    expect(context(true).approved_catalog).toEqual([item]);
+    expect(context(false).approved_catalog).toEqual([]);
+    // O catálogo não se repete como texto no Playbook do turno (#478).
+    expect(context(true).playbook.runtime_content).not.toContain('150,00');
+    expect(context(true).motor_rules.join(' ')).toContain('Pedido de preço de item com valor');
   });
   it('aceita somente o valor correto e o nome do serviço na resposta', () => {
     expect(

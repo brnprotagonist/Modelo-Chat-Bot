@@ -18,6 +18,7 @@ export type { CrmConfiguration, CrmValue, CrmAutomationPlan } from './crm-policy
 import { createInvitationStore } from './invitations.js';
 import { createPrivacyStore } from './privacy.js';
 import { createPlatformStore } from './platform.js';
+import { createAiBudgetStore } from './ai-budget.js';
 import type { ActorScope } from './principal.js';
 export type { ActorScope } from './principal.js';
 import { createTenantTransaction, hasPermission } from './tenant-transaction.js';
@@ -414,6 +415,7 @@ export function createDatabase(
   const invitations = createInvitationStore(pool);
   const privacy = createPrivacyStore(pool);
   const platform = createPlatformStore(pool);
+  const aiBudget = createAiBudgetStore(pool);
   const metrics = createMetricsStore(tenantTransaction);
   const today = createTodayStore(tenantTransaction);
   const tour = createTourStore(tenantTransaction);
@@ -2012,6 +2014,10 @@ export function createDatabase(
      * e a IA volta na hora, respondendo a última mensagem do cliente que ficou
      * sem resposta.
      *
+     * Numa conversa já `AI_ACTIVE`, a devolução não muda o controle: encerra os
+     * mesmos bloqueios da própria IA e, se o cliente falou por último, enfileira
+     * o turno para responder agora. Sem bloqueio aberto, continua um no-op.
+     *
      * Orçamento, pagamento e condição fora da política abertos continuam com as
      * próprias ações e permanecem abertos; eles não impedem a volta da IA
      * (achado G da jornada real de 02/12/2026). Só o envio incerto de um
@@ -2033,9 +2039,13 @@ export function createDatabase(
           control_state: ConversationControlState;
           phone_number_id: string | null;
           latest_external_message_id: string | null;
+          latest_message_direction: 'INBOUND' | 'OUTBOUND' | null;
+          latest_message_external_id: string | null;
         }>(
           `SELECT conversations.control_state, conversations.phone_number_id,
-                  latest_inbound.external_message_id AS latest_external_message_id
+                  latest_inbound.external_message_id AS latest_external_message_id,
+                  latest_message.direction AS latest_message_direction,
+                  latest_message.external_message_id AS latest_message_external_id
            FROM conversations
            LEFT JOIN LATERAL (
              SELECT messages.external_message_id
@@ -2047,15 +2057,22 @@ export function createDatabase(
              ORDER BY messages.received_at DESC
              LIMIT 1
            ) AS latest_inbound ON true
+           -- A última mensagem da conversa decide se "Devolver para a IA" tem
+           -- algo para responder: só um INBOUND sem OUTBOUND depois.
+           LEFT JOIN LATERAL (
+             SELECT messages.direction, messages.external_message_id
+             FROM messages
+             WHERE messages.tenant_id = conversations.tenant_id
+               AND messages.conversation_id = conversations.id
+             ORDER BY messages.sent_at DESC, messages.received_at DESC, messages.id DESC
+             LIMIT 1
+           ) AS latest_message ON true
            WHERE conversations.tenant_id = $1 AND conversations.id = $2
            FOR UPDATE OF conversations`,
           [tenantId, conversationId],
         );
         const row = conversation.rows[0];
         if (!row) return { status: 'not_found' as const };
-        if (row.control_state === 'AI_ACTIVE') {
-          return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
-        }
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         // Só o envio incerto de um orçamento bloqueia a devolução: a versão fica
@@ -2087,6 +2104,62 @@ export function createDatabase(
           [tenantId, conversationId],
         );
         if (sending.rowCount) return { status: 'conflict' as const };
+
+        // Conversa já ativa na IA: não há controle a devolver, mas um bloqueio
+        // aberto da própria IA (retry bloqueado, decisão rejeitada, provedor sem
+        // crédito) ainda espera uma resposta que a IA não vai dar sozinha
+        // enquanto o cliente não escrever. O painel usa esta mesma rota: ela
+        // encerra o bloqueio e pede o turno para a última mensagem do cliente.
+        if (row.control_state === 'AI_ACTIVE') {
+          await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+          const openAiBlocks = await client.query(
+            `SELECT 1 FROM actionable_pendencies
+             WHERE tenant_id = $1 AND conversation_id = $2
+               AND status = 'OPEN' AND kind = 'CRITICAL_BLOCK'
+               AND reason_code = ANY($3::text[])
+             LIMIT 1`,
+            [tenantId, conversationId, [...RETURN_TO_AI_REASON_CODES]],
+          );
+          if (!openAiBlocks.rowCount) {
+            return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
+          }
+          await closeActionablePendencies(client, {
+            tenantId,
+            status: 'RESOLVED',
+            kind: 'CRITICAL_BLOCK',
+            conversationId,
+            reasonCodes: [...RETURN_TO_AI_REASON_CODES],
+            startHumanWindow: false,
+          });
+          // Nada a responder quando a última mensagem é da própria IA.
+          if (
+            row.latest_message_direction === 'INBOUND' &&
+            row.phone_number_id &&
+            row.latest_message_external_id
+          ) {
+            // Devolver é explícito: a pausa de 15 minutos de uma resposta
+            // recente pelo app não pode descartar o turno que a IA vai
+            // responder agora — a mesma regra do caminho HUMANO.
+            await client.query(
+              `UPDATE conversations SET last_app_echo_at = NULL
+               WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, conversationId],
+            );
+            await enqueueConversationJob(client, {
+              tenantId,
+              conversationId,
+              phoneNumberId: row.phone_number_id,
+              latestExternalMessageId: row.latest_message_external_id,
+            });
+          }
+          await client.query(
+            `INSERT INTO audit_events (
+               tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+             ) VALUES ($1, $2, 'CONVERSATION_RETURNED_TO_AI', 'CONVERSATION', $3, $4)`,
+            [tenantId, authSubject, conversationId, correlationId],
+          );
+          return { status: 'ok' as const, controlState: 'AI_ACTIVE' as const };
+        }
 
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         // Devolver para a IA é explícito (#16): fecha o pedido de humano e os
@@ -2377,6 +2450,7 @@ export function createDatabase(
       });
     },
     ...platform,
+    ...aiBudget,
     ...invitations,
     ...sales,
     ...notifications,

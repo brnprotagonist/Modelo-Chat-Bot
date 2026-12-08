@@ -21,6 +21,7 @@ export type BillingTrialView = {
   endsAt: string | null;
   active: boolean;
   expired: boolean;
+  exempt: boolean;
 };
 
 export function billingTrialView(trial: BillingTrial): BillingTrialView {
@@ -29,6 +30,7 @@ export function billingTrialView(trial: BillingTrial): BillingTrialView {
     endsAt: trial.endsAt?.toISOString() ?? null,
     active: trial.active,
     expired: trial.expired,
+    exempt: trial.exempt,
   };
 }
 

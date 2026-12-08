@@ -404,4 +404,148 @@ describeWithDatabase('platform admin support', () => {
       },
     ]);
   });
+
+  it('lets only the platform admin toggle an exemption and audits each real change', async () => {
+    const ownerCookie = fakeNeonSessionCookie('auth-platform-owner-a');
+    const before = await pool.query(
+      `DELETE FROM audit_events
+       WHERE tenant_id = $1 AND action LIKE 'tenant.billing_exemption.%'`,
+      [tenantA],
+    );
+    expect(before.rowCount).toBe(0);
+
+    const ownerAttempt = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+      payload: { exempt: true },
+    });
+    expect(ownerAttempt.statusCode).toBe(403);
+    expect(ownerAttempt.json()).toEqual({ error: 'platform_admin_required' });
+
+    const anonymous = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+      headers: { 'content-type': 'application/json' },
+      payload: { exempt: true },
+    });
+    expect(anonymous.statusCode).toBe(401);
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: { exempt: 'sim' },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toEqual({ error: 'invalid_billing_exemption' });
+
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/api/platform/tenants/c9000000-0000-4000-8000-000000000009/billing-exemption',
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: { exempt: true },
+    });
+    expect(missing.statusCode).toBe(404);
+
+    const enabled = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: { exempt: true },
+    });
+    expect(enabled.statusCode).toBe(200);
+    expect(enabled.json()).toMatchObject({ id: tenantA, billingExempt: true });
+
+    // O painel da empresa recebe o fato que sustenta "Teste grátis sem prazo".
+    const progress = await app.inject({
+      url: '/api/setup-assistant',
+      headers: { cookie: ownerCookie },
+    });
+    expect(progress.statusCode).toBe(200);
+    expect(progress.json()).toMatchObject({
+      facts: {
+        subscriptionAllowsAi: true,
+        trial: { exempt: true, active: true, expired: false },
+      },
+    });
+
+    const repeated = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: { exempt: true },
+    });
+    expect(repeated.statusCode).toBe(200);
+    expect(repeated.json()).toMatchObject({ billingExempt: true });
+
+    const audit = await pool.query<{ action: string; actor_auth_subject: string }>(
+      `SELECT action, actor_auth_subject FROM audit_events
+       WHERE tenant_id = $1 AND action LIKE 'tenant.billing_exemption.%'`,
+      [tenantA],
+    );
+    expect(audit.rows).toEqual([
+      { action: 'tenant.billing_exemption.enabled', actor_auth_subject: 'auth-platform-admin' },
+    ]);
+
+    const disabled = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: { exempt: false },
+    });
+    expect(disabled.statusCode).toBe(200);
+    expect(disabled.json()).toMatchObject({ id: tenantA, billingExempt: false });
+
+    const afterDisable = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_events
+       WHERE tenant_id = $1 AND action LIKE 'tenant.billing_exemption.%'
+       ORDER BY created_at`,
+      [tenantA],
+    );
+    expect(afterDisable.rows.map((row) => row.action)).toEqual([
+      'tenant.billing_exemption.enabled',
+      'tenant.billing_exemption.disabled',
+    ]);
+  });
+
+  it('keeps an exempt company blocked while it is suspended', async () => {
+    const ownerCookie = fakeNeonSessionCookie('auth-platform-owner-a');
+    const enabled = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: { exempt: true },
+    });
+    expect(enabled.statusCode).toBe(200);
+
+    const suspend = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/suspend`,
+      headers: { cookie: supportCookie },
+    });
+    expect(suspend.statusCode).toBe(200);
+
+    const blocked = await app.inject({
+      url: '/api/setup-assistant',
+      headers: { cookie: ownerCookie },
+    });
+    expect(blocked.statusCode).toBe(423);
+    expect(blocked.json()).toEqual({ error: 'tenant_suspended' });
+
+    const reactivate = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/reactivate`,
+      headers: { cookie: supportCookie },
+    });
+    expect(reactivate.statusCode).toBe(200);
+
+    const removed = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+      headers: { cookie: supportCookie, 'content-type': 'application/json' },
+      payload: { exempt: false },
+    });
+    expect(removed.statusCode).toBe(200);
+  });
 });

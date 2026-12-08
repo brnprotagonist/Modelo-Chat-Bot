@@ -49,10 +49,32 @@ export const sessionReentryDecisionSchema = z
   })
   .strict();
 
+/**
+ * Limites dos textos livres da decisão do turno. O schema avisa o modelo
+ * (structured output) e o parser corta o excesso sem recusar o turno, porque
+ * nem todo provedor aplica `maxLength`.
+ */
+export const DECISION_TEXT_LIMIT = {
+  /** Rótulo, motivo, Etapa, ação ou identificador: uma linha curta. */
+  LABEL: 120,
+  /** Observação ou nota que o dono lê dentro do turno. */
+  NOTE: 300,
+  /** Resumo do dono: limite já decidido em 280 (#430). */
+  OWNER_SUMMARY: 280,
+} as const;
+
+/** Texto livre com o limite de tamanho visível para o modelo. */
+function limitedText(limit: number, options: { trim?: boolean; min?: number } = {}) {
+  const base = options.trim ? z.string().trim() : z.string();
+  return (options.min ? base.min(options.min) : base)
+    .max(limit)
+    .describe(`Até ${limit} caracteres.`);
+}
+
 const keyValueSchema = z
   .object({
-    key: z.string().min(1).max(120),
-    value: z.string().max(1_000),
+    key: limitedText(DECISION_TEXT_LIMIT.LABEL, { min: 1 }),
+    value: limitedText(DECISION_TEXT_LIMIT.NOTE),
   })
   .strict();
 
@@ -99,13 +121,16 @@ export type HandoffReasonCode = (typeof HANDOFF_REASON_CODES)[number];
  * por turno e repete o que o cliente já respondeu; o backend monta o resumo do
  * orçamento só a partir daqui, sem inferir nada (#461).
  */
+/** Dado curto do orçamento (quantidade, medida, data): um valor, não uma frase. */
+export const QUOTE_REQUEST_TEXT_LIMIT = 80;
+
 export const quoteRequestSchema = z
   .object({
-    item: z.string().trim().min(1).max(160),
-    quantity: z.string().trim().min(1).max(80).nullable(),
-    measurements: z.string().trim().min(1).max(80).nullable(),
+    item: limitedText(DECISION_TEXT_LIMIT.LABEL, { trim: true, min: 1 }),
+    quantity: limitedText(QUOTE_REQUEST_TEXT_LIMIT, { trim: true, min: 1 }).nullable(),
+    measurements: limitedText(QUOTE_REQUEST_TEXT_LIMIT, { trim: true, min: 1 }).nullable(),
     photo_received: z.boolean(),
-    desired_date: z.string().trim().min(1).max(80).nullable(),
+    desired_date: limitedText(QUOTE_REQUEST_TEXT_LIMIT, { trim: true, min: 1 }).nullable(),
   })
   .strict();
 
@@ -114,25 +139,26 @@ export type QuoteRequestDetails = z.infer<typeof quoteRequestSchema>;
 export const salesTurnDecisionSchema = z
   .object({
     reply_parts: z.array(z.string().trim().min(1).max(600)).min(1).max(3),
-    intent: z.string().min(1).max(120),
-    commercial_stage: z.string().min(1).max(120),
+    intent: limitedText(DECISION_TEXT_LIMIT.LABEL, { min: 1 }),
+    commercial_stage: limitedText(DECISION_TEXT_LIMIT.LABEL, { min: 1 }),
     contact_stage: z.enum(AI_CONTACT_STAGES).optional(),
     temperature: z.enum(['FRIO', 'MORNO', 'QUENTE']),
-    signals: z.array(z.string().max(300)).max(12),
-    classification_reason: z.string().min(1).max(1_000),
+    signals: z.array(limitedText(DECISION_TEXT_LIMIT.LABEL)).max(12),
+    classification_reason: limitedText(DECISION_TEXT_LIMIT.LABEL, { min: 1 }),
     /**
      * Resumo curto para o dono. O guard em `validateSalesDecision` remove o
      * valor maior que 280 caracteres ou com termo interno sem rejeitar a
-     * decisão; por isso o schema base não limita o tamanho.
+     * decisão; por isso o schema base não limita o tamanho. O schema do
+     * modelo (`salesDecisionSchemaForContext`) exige até 280.
      */
     owner_summary: z.string().trim().optional(),
-    objection: z.string().max(1_000).nullable(),
+    objection: limitedText(DECISION_TEXT_LIMIT.LABEL).nullable(),
     facts_learned: z.array(keyValueSchema).max(20),
-    media_observations: z.array(z.string().max(500)).max(20),
-    knowledge_sources_used: z.array(z.string().max(300)).max(20),
+    media_observations: z.array(limitedText(DECISION_TEXT_LIMIT.NOTE)).max(20),
+    knowledge_sources_used: z.array(limitedText(DECISION_TEXT_LIMIT.NOTE)).max(20),
     knowledge_status: z.enum(['SUFFICIENT', 'GAP', 'CONFLICT']),
-    missing_required_fields: z.array(z.string().max(160)).max(20),
-    next_best_action: z.string().min(1).max(1_000),
+    missing_required_fields: z.array(limitedText(DECISION_TEXT_LIMIT.LABEL)).max(20),
+    next_best_action: limitedText(DECISION_TEXT_LIMIT.LABEL, { min: 1 }),
     proposed_action: z.enum(['REPLY_ONLY', 'REQUEST_QUOTE', 'HANDOFF', 'NONE']),
     /**
      * O cliente está apenas cobrando o assunto em espera ("e aí?", "alguém
@@ -151,7 +177,7 @@ export const salesTurnDecisionSchema = z
       .object({
         requested: z.boolean(),
         /** Motivo legível para o dono; nunca é enviado ao cliente. */
-        reason: z.string().max(1_000).nullable(),
+        reason: limitedText(DECISION_TEXT_LIMIT.LABEL).nullable(),
         /**
          * Motivo fechado deste Handoff. Ausente em decisões antigas e quando o
          * modelo propõe um motivo fora da lista: o backend troca a resposta por

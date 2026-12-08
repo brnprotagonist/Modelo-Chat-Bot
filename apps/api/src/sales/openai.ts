@@ -5,6 +5,7 @@ import type { ContextPack, SalesDecisionTelemetry } from './contracts.js';
 import { AiProviderUnavailableError, aiProviderFailureFromError } from './ai-provider-error.js';
 import {
   AI_CONTACT_STAGES,
+  DECISION_TEXT_LIMIT,
   HANDOFF_REASON_CODES,
   quoteRequestSchema,
   salesTurnDecisionSchema,
@@ -62,7 +63,12 @@ export function salesDecisionSchemaForContext(
     // O structured output da OpenAI exige todo campo como obrigatório; a
     // decisão persistida continua aceitando o campo ausente por compatibilidade.
     contact_stage: z.enum(AI_CONTACT_STAGES),
-    owner_summary: z.string().trim().min(1).max(280),
+    owner_summary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(DECISION_TEXT_LIMIT.OWNER_SUMMARY)
+      .describe(`Até ${DECISION_TEXT_LIMIT.OWNER_SUMMARY} caracteres.`),
     chasing_pending_subject: z.boolean(),
     quote_request: quoteRequestSchema.nullish(),
     knowledge_sources_used: z.array(z.enum(allowedSources)).max(20),
@@ -70,7 +76,8 @@ export function salesDecisionSchemaForContext(
     handoff: z
       .object({
         requested: z.boolean(),
-        reason: z.string().max(1_000).nullable(),
+        // Reaproveita o limite e a descrição do texto do motivo.
+        reason: salesTurnDecisionSchema.shape.handoff.shape.reason,
         reason_code: z.enum(HANDOFF_REASON_CODES).nullable(),
       })
       .strict(),

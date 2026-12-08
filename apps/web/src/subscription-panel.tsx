@@ -61,6 +61,8 @@ export type TrialSummary = {
   endsAt: string | null;
   active: boolean;
   expired: boolean;
+  /** Isenção de cobrança da plataforma: teste grátis sem prazo. */
+  exempt: boolean;
 };
 
 /**
@@ -200,7 +202,13 @@ export function useAiGate(): AiGate | null {
   return gate;
 }
 
-const emptyTrial: TrialSummary = { startedAt: null, endsAt: null, active: false, expired: false };
+const emptyTrial: TrialSummary = {
+  startedAt: null,
+  endsAt: null,
+  active: false,
+  expired: false,
+  exempt: false,
+};
 
 type SubscriptionSnapshot = {
   subscription: SubscriptionSummary | null;
@@ -245,6 +253,7 @@ async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnap
       endsAt: body.trial?.endsAt ?? null,
       active: body.trial?.active === true,
       expired: body.trial?.expired === true,
+      exempt: body.trial?.exempt === true,
     },
   };
 }
@@ -270,7 +279,9 @@ export function loadBillingCapability(): Promise<boolean | null> {
   return value;
 }
 
-function trialMessage(trial: TrialSummary, subscription: SubscriptionSummary | null) {
+/** Texto do teste grátis na aba Assinatura; a isenção nunca mostra contagem. */
+export function trialMessage(trial: TrialSummary, subscription: SubscriptionSummary | null) {
+  if (trial.exempt) return { text: 'Teste grátis sem prazo', ended: false };
   const paid = subscription?.status === 'active' || subscription?.status === 'pending';
   if (paid) return null;
   if (trial.active) {
@@ -353,7 +364,9 @@ export function SubscriptionPanel(props: {
         const setup = progress as SetupTrial | null;
         setSubscription(value?.subscription ?? null);
         setCardCheckoutAvailable(value?.cardCheckoutAvailable ?? false);
-        setTrialInfo(value?.trial.startedAt ? value.trial : (setup?.facts.trial ?? emptyTrial));
+        const trial = value?.trial;
+        if (trial && (trial.startedAt || trial.exempt)) setTrialInfo(trial);
+        else setTrialInfo(setup?.facts.trial ?? emptyTrial);
         // Só a empresa do cadastro público tem teste grátis.
         setSelfService(setup?.selfService === true);
         setLoadFailed(!billingEnabled && !setup);
@@ -494,11 +507,15 @@ export function SubscriptionPanel(props: {
   const pixSource = subscription?.pix ? pixImageSource(subscription.pix.image) : null;
   const canSubmit = busy === null;
   // Sem cobrança ligada, o cadastro público vê o teste grátis no lugar do pagamento.
-  const trialMode = !billingEnabled && selfService;
+  // A empresa isenta vê o teste sem prazo em qualquer ambiente e nunca o checkout.
+  const trialMode = trialInfo.exempt || (!billingEnabled && selfService);
   const trialNotice = trialMode ? trialMessage(trialInfo, subscription) : null;
   const trialCta = trialCtaCopy(billingEnabled);
   const showCheckout =
-    billingEnabled && !trialMode && (!subscription || subscription.status === 'canceled');
+    !trialInfo.exempt &&
+    billingEnabled &&
+    !trialMode &&
+    (!subscription || subscription.status === 'canceled');
   const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
 
   return (

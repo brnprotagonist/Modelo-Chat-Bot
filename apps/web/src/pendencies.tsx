@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { apiFetch } from './api.js';
+import { notifyConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
 import { pendencyDetail, pendencyTitle } from './pendency-labels.js';
 import { useNow } from './relative-time.js';
@@ -73,6 +75,24 @@ function humanDetail(item: HumanItem): string {
   return pendencyDetail(item.reasonCode, item.kind);
 }
 
+/**
+ * Bloqueios da própria IA que "Devolver para a IA" encerra, espelhando
+ * `RETURN_TO_AI_REASON_CODES` do backend. São alertas de um turno que a IA não
+ * concluiu: devolver resolve o alerta e pede a resposta da última mensagem do
+ * cliente. Os demais bloqueios continuam com a própria ação.
+ */
+const RETURN_TO_AI_REASONS = new Set([
+  'SALES_RETRY_BLOCKED',
+  'SALES_DECISION_REJECTED',
+  'AI_PROVIDER_BUDGET',
+]);
+
+function isAiSideBlock(item: HumanItem): boolean {
+  return item.kind === 'CRITICAL_BLOCK' && item.reasonCode !== null
+    ? RETURN_TO_AI_REASONS.has(item.reasonCode)
+    : false;
+}
+
 type QueueItem = {
   key: string;
   kind: 'quote' | 'payment' | 'human';
@@ -83,6 +103,8 @@ type QueueItem = {
   age: string;
   action: string;
   conversationId: string;
+  /** `return` chama a rota de devolver para a IA sem sair da lista. */
+  actionKind: 'open' | 'return';
 };
 
 function buildQueue(
@@ -104,6 +126,7 @@ function buildQueue(
       age: formatAge(quote.createdAt, now),
       action: 'Definir valor',
       conversationId: quote.conversationId,
+      actionKind: 'open' as const,
     })),
     ...actionCenter.paymentsAwaitingVerification.items.map((payment) => ({
       key: `payment:${payment.id}`,
@@ -117,6 +140,7 @@ function buildQueue(
       age: formatAge(payment.receiptReceivedAt, now),
       action: 'Confirmar pagamento',
       conversationId: payment.conversationId,
+      actionKind: 'open' as const,
     })),
     ...actionCenter.humanAttention.items
       .filter((item): item is HumanItem & { conversationId: string } =>
@@ -131,8 +155,9 @@ function buildQueue(
         // Código interno (KNOWLEDGE_GAP) vira rótulo; motivo já escrito para o dono fica como está.
         detail: humanDetail(item),
         age: formatAge(item.openedAt, now),
-        action: 'Responder pelo WhatsApp',
+        action: isAiSideBlock(item) ? 'Devolver para a IA' : 'Responder pelo WhatsApp',
         conversationId: item.conversationId,
+        actionKind: isAiSideBlock(item) ? ('return' as const) : ('open' as const),
       })),
   ];
 }
@@ -150,8 +175,44 @@ export function pendencyMeta(count: number): string | undefined {
   return count ? `${count} ${count === 1 ? 'pendência' : 'pendências'}` : undefined;
 }
 
-function QueueRow({ item, onOpen }: { item: QueueItem; onOpen: (id: string) => void }) {
+function QueueRow({
+  item,
+  onOpen,
+  onRetry,
+}: {
+  item: QueueItem;
+  onOpen: (id: string) => void;
+  onRetry: () => void;
+}) {
+  const [returning, setReturning] = useState(false);
+  const [returnError, setReturnError] = useState('');
   const symbol = item.kind === 'quote' ? 'OR' : item.kind === 'payment' ? 'PG' : '!';
+
+  /** Devolve a conversa para a IA sem sair da lista: a pendência some ao recarregar. */
+  async function returnToAi() {
+    if (returning) return;
+    setReturning(true);
+    setReturnError('');
+    try {
+      const response = await apiFetch(`/api/conversations/${item.conversationId}/return-to-ai`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        setReturnError(
+          body?.message ?? 'Não foi possível devolver a conversa para a IA. Tente de novo.',
+        );
+        return;
+      }
+      notifyConversationChanged(item.conversationId);
+      onRetry();
+    } catch {
+      setReturnError('Não foi possível devolver a conversa para a IA. Tente de novo.');
+    } finally {
+      setReturning(false);
+    }
+  }
+
   return (
     <li className="today-queue-row" data-testid="today-queue-item" data-kind={item.kind}>
       <span className={`today-queue-icon today-queue-${item.kind}`} aria-hidden="true">
@@ -170,15 +231,23 @@ function QueueRow({ item, onOpen }: { item: QueueItem; onOpen: (id: string) => v
           <strong>{item.contact}</strong>
           {item.detail ? <span> · {item.detail}</span> : null}
         </p>
+        {returnError ? (
+          <p className="today-queue-error" role="alert">
+            {returnError}
+          </p>
+        ) : null}
       </div>
       <span className="today-queue-time">{item.age}</span>
       <Button
         className="today-queue-action"
         variant={item.kind === 'payment' ? 'primary' : 'soft'}
         aria-label={`${item.action} · ${item.contact}`}
-        onClick={() => onOpen(item.conversationId)}
+        disabled={returning}
+        onClick={() =>
+          item.actionKind === 'return' ? void returnToAi() : onOpen(item.conversationId)
+        }
       >
-        {item.action}
+        {returning ? 'Devolvendo…' : item.action}
       </Button>
     </li>
   );
@@ -242,7 +311,7 @@ export function PendencyList({
       ) : queue.length ? (
         <ul className="today-queue" aria-label="Pendências abertas" data-tour="today-queue">
           {queue.map((item) => (
-            <QueueRow key={item.key} item={item} onOpen={onOpenConversation} />
+            <QueueRow key={item.key} item={item} onOpen={onOpenConversation} onRetry={onRetry} />
           ))}
         </ul>
       ) : actionCenter ? (

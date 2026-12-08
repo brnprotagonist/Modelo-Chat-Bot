@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createDatabase, migrate } from '@pulso/database';
+import { configureWhatsAppIntegration, createDatabase, migrate } from '@pulso/database';
 
 /**
  * Achado #16 da jornada real de 01/12/2026: "Devolver para a IA" deixou a
  * conversa `AI_ACTIVE` com uma `SALES_RETRY_BLOCKED` aberta. Devolver é
  * explícito: fecha o pedido de humano que a devolução já responde e os
  * bloqueios da própria IA da conversa na mesma transação.
+ *
+ * Achado de produção de 08/12/2026: quando a conversa já está `AI_ACTIVE`, os
+ * bloqueios da própria IA (`SALES_RETRY_BLOCKED`, `SALES_DECISION_REJECTED`,
+ * `AI_PROVIDER_BUDGET`) ficavam abertos para sempre e o botão do painel não
+ * fazia nada. Devolver agora encerra esses bloqueios e, se o cliente falou por
+ * último, a IA responde a mensagem que ficou sem resposta.
  *
  * Achado G da jornada real de 02/12/2026: orçamento, pagamento e condição fora
  * da política abertos não bloqueiam a devolução nem são resolvidos por ela. O
@@ -20,6 +26,7 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantId = 'b2b00000-0000-4000-8000-000000000016';
 const owner = 'auth-w2b-return-owner';
+const phoneNumberId = 'phone-w2b-devolver';
 
 describeWithDatabase('devolver para a IA encerra as pendências humanas', () => {
   let pool: Pool;
@@ -48,6 +55,7 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
        ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
       [tenantId, owner],
     );
+    await configureWhatsAppIntegration(databaseUrl, { tenantId, phoneNumberId });
   });
 
   afterAll(async () => {
@@ -58,10 +66,15 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
 
   beforeEach(async () => {
     if (!databaseUrl) return;
+    await pool.query(`DELETE FROM conversation_jobs WHERE tenant_id = $1`, [tenantId]);
     await pool.query(`DELETE FROM actionable_pendencies WHERE tenant_id = $1`, [tenantId]);
+    await pool.query(`DELETE FROM messages WHERE tenant_id = $1`, [tenantId]);
   });
 
-  async function openConversation(controlState: 'HUMAN_ACTIVE' | 'AI_ACTIVE') {
+  async function openConversation(
+    controlState: 'HUMAN_ACTIVE' | 'AI_ACTIVE',
+    options: { phoneNumberId?: string | null } = {},
+  ) {
     const contactId = randomUUID();
     const conversationId = randomUUID();
     await pool.query(
@@ -70,11 +83,40 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
       [contactId, tenantId, `5511${conversationId.slice(0, 8).replaceAll('-', '')}`],
     );
     await pool.query(
-      `INSERT INTO conversations (id, tenant_id, contact_id, control_state)
-       VALUES ($1, $2, $3, $4)`,
-      [conversationId, tenantId, contactId, controlState],
+      `INSERT INTO conversations (id, tenant_id, contact_id, control_state, phone_number_id)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [conversationId, tenantId, contactId, controlState, options.phoneNumberId ?? null],
     );
     return conversationId;
+  }
+
+  async function addMessage(
+    conversationId: string,
+    direction: 'INBOUND' | 'OUTBOUND',
+    externalMessageId: string,
+    sentAt: string,
+  ) {
+    await pool.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, message_type,
+         text_body, direction, sent_at
+       ) VALUES ($1, $2, $3, 'text', 'mensagem do teste', $4, $5)`,
+      [tenantId, conversationId, externalMessageId, direction, sentAt],
+    );
+  }
+
+  async function jobFor(conversationId: string) {
+    const result = await pool.query<{
+      generation: string;
+      processed_generation: string;
+      latest_external_message_id: string;
+    }>(
+      `SELECT generation, processed_generation, latest_external_message_id
+       FROM conversation_jobs
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, conversationId],
+    );
+    return result.rows[0] ?? null;
   }
 
   async function openPendency(
@@ -307,5 +349,109 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
       { kind: 'CRITICAL_BLOCK', reason_code: 'WHATSAPP_WINDOW_CLOSED', status: 'OPEN' },
       { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'RESOLVED' },
     ]);
+  });
+
+  it('na conversa já ativa na IA, fecha o retry bloqueado e responde a última mensagem do cliente', async () => {
+    const conversationId = await openConversation('AI_ACTIVE', { phoneNumberId });
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_RETRY_BLOCKED');
+    await addMessage(conversationId, 'OUTBOUND', 'wamid.w2b.ai.1', '2026-12-08T12:00:00.000Z');
+    await addMessage(conversationId, 'INBOUND', 'wamid.w2b.cliente.1', '2026-12-08T12:01:00.000Z');
+    // Uma resposta recente do dono pelo app não pode descartar o turno pedido.
+    await pool.query(
+      `UPDATE conversations SET last_app_echo_at = now() WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_RETRY_BLOCKED', status: 'RESOLVED' },
+    ]);
+    // Um único turno enfileirado, apontando para a mensagem que ficou sem resposta.
+    expect(await jobFor(conversationId)).toEqual({
+      generation: '1',
+      processed_generation: '0',
+      latest_external_message_id: 'wamid.w2b.cliente.1',
+    });
+    const pause = await pool.query<{ last_app_echo_at: Date | null }>(
+      `SELECT last_app_echo_at FROM conversations WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, conversationId],
+    );
+    expect(pause.rows[0]?.last_app_echo_at).toBeNull();
+    const audit = await pool.query(
+      `SELECT 1 FROM audit_events
+       WHERE tenant_id = $1 AND target_id = $2 AND action = 'CONVERSATION_RETURNED_TO_AI'`,
+      [tenantId, conversationId],
+    );
+    expect(audit.rowCount).toBe(1);
+  });
+
+  it('devolver de novo na conversa já ativa na IA não fecha nem enfileira nada novo', async () => {
+    const conversationId = await openConversation('AI_ACTIVE', { phoneNumberId });
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_DECISION_REJECTED');
+    await addMessage(conversationId, 'INBOUND', 'wamid.w2b.cliente.2', '2026-12-08T12:01:00.000Z');
+
+    await database.returnConversationToAi(owner, tenantId, conversationId);
+    const firstJob = await jobFor(conversationId);
+    const second = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(second).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_DECISION_REJECTED', status: 'RESOLVED' },
+    ]);
+    expect(await jobFor(conversationId)).toEqual(firstJob);
+  });
+
+  it('na conversa já ativa na IA, fecha o bloqueio e não enfileira quando a última mensagem é da IA', async () => {
+    const conversationId = await openConversation('AI_ACTIVE', { phoneNumberId });
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_RETRY_BLOCKED');
+    await addMessage(conversationId, 'INBOUND', 'wamid.w2b.cliente.3', '2026-12-08T12:01:00.000Z');
+    await addMessage(conversationId, 'OUTBOUND', 'wamid.w2b.ai.3', '2026-12-08T12:02:00.000Z');
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_RETRY_BLOCKED', status: 'RESOLVED' },
+    ]);
+    expect(await jobFor(conversationId)).toBeNull();
+  });
+
+  it('na conversa já ativa na IA sem bloqueio da própria IA, devolver não faz nada', async () => {
+    const conversationId = await openConversation('AI_ACTIVE', { phoneNumberId });
+    await openPendency(conversationId, 'QUOTE_REQUEST', null);
+    await addMessage(conversationId, 'INBOUND', 'wamid.w2b.cliente.4', '2026-12-08T12:01:00.000Z');
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE' });
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'QUOTE_REQUEST', reason_code: null, status: 'OPEN' },
+    ]);
+    expect(await jobFor(conversationId)).toBeNull();
+    const audit = await pool.query(
+      `SELECT 1 FROM audit_events
+       WHERE tenant_id = $1 AND target_id = $2 AND action = 'CONVERSATION_RETURNED_TO_AI'`,
+      [tenantId, conversationId],
+    );
+    expect(audit.rowCount).toBe(0);
+  });
+
+  it('recusa a devolução com o envio do orçamento incerto também na conversa já ativa na IA', async () => {
+    const conversationId = await openConversation('AI_ACTIVE', { phoneNumberId });
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'QUOTE_SEND_UNCERTAIN');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'SALES_RETRY_BLOCKED');
+    await addMessage(conversationId, 'INBOUND', 'wamid.w2b.cliente.5', '2026-12-08T12:01:00.000Z');
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'pending_action' });
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'QUOTE_SEND_UNCERTAIN', status: 'OPEN' },
+      { kind: 'CRITICAL_BLOCK', reason_code: 'SALES_RETRY_BLOCKED', status: 'OPEN' },
+    ]);
+    expect(await jobFor(conversationId)).toBeNull();
   });
 });

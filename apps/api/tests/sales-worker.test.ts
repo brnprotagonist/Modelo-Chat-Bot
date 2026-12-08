@@ -21,6 +21,7 @@ import {
 } from '../src/sales/decision.js';
 import type { ContextPack, QuoteContextState, SalesTurnDecision } from '../src/sales/contracts.js';
 import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
+import { SalesTurnCapReachedError } from '../src/sales/eve.js';
 import { rejectedDecisionFallback } from '../src/sales/worker.js';
 import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { createWaitFor, webhookHelpers } from './test-helpers.js';
@@ -121,7 +122,9 @@ describe('sales decision guardrails', () => {
 
     expect(decision.memory_updates).toHaveLength(12);
     expect(decision.memory_updates[0]?.key).toBe('preference_0');
-    expect(decision.memory_updates[0]?.value).toHaveLength(500);
+    // O texto livre é cortado no limite do schema, com "…" marcando o corte.
+    expect(decision.memory_updates[0]?.value.length).toBeLessThanOrEqual(300);
+    expect(decision.memory_updates[0]?.value.endsWith('…')).toBe(true);
   });
 
   it('accepts and trims an owner summary up to 280 characters', () => {
@@ -1925,6 +1928,89 @@ describeWithDatabase('sales worker tracer', () => {
         revision: policy!.revision,
       });
       await database.close();
+      await pool.end();
+    }
+  });
+
+  it('não repete a inferência de um turno encerrado no teto de saída ou de custo da Eve', async () => {
+    const sends: string[] = [];
+    let decideCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async () => {
+          decideCalls += 1;
+          throw new SalesTurnCapReachedError('Eve turn stopped by the session token or cost cap');
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.cap.reply.${sends.length}` };
+        },
+      },
+    });
+    const body = payload('5513991110097', [
+      { id: 'wamid.cap.output-limit', body: 'Quero reformar meu sofá' },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await expectSafeGuardrailHandoff(sends, 'wamid.cap.output-limit');
+    expect(decideCalls).toBe(1);
+    const pool = new Pool({ connectionString: databaseUrl! });
+    try {
+      const job = (
+        await pool.query<{ retry_count: number; processed: boolean }>(
+          `SELECT retry_count, processed_generation = generation AS processed
+           FROM conversation_jobs WHERE latest_external_message_id='wamid.cap.output-limit'`,
+        )
+      ).rows[0]!;
+      expect(job).toMatchObject({ retry_count: 0, processed: true });
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('não repete um 429 do provedor: responde pelo fallback determinístico com uma inferência', async () => {
+    const sends: string[] = [];
+    let decideCalls = 0;
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: 'http://127.0.0.1:1',
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        model: 'fake:provider-rate-limit',
+        decide: async () => {
+          decideCalls += 1;
+          throw new AiProviderUnavailableError('RATE_LIMIT');
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: `wamid.rate-limit.reply.${sends.length}` };
+        },
+      },
+    });
+    const body = payload('5513991110098', [
+      { id: 'wamid.rate-limit.sales', body: 'Quero reformar meu sofá' },
+    ]);
+    expect((await postWebhook(app, body)).statusCode).toBe(200);
+    await expectSafeGuardrailHandoff(sends, 'wamid.rate-limit.sales');
+    expect(decideCalls).toBe(1);
+    const pool = new Pool({ connectionString: databaseUrl! });
+    try {
+      const job = (
+        await pool.query<{ retry_count: number; processed: boolean }>(
+          `SELECT retry_count, processed_generation = generation AS processed
+           FROM conversation_jobs WHERE latest_external_message_id='wamid.rate-limit.sales'`,
+        )
+      ).rows[0]!;
+      expect(job).toMatchObject({ retry_count: 0, processed: true });
+    } finally {
       await pool.end();
     }
   });

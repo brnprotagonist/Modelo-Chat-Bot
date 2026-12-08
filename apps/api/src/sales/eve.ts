@@ -8,13 +8,76 @@ import {
   classifyAiProviderFailure,
   type AiProviderFailureKind,
 } from './ai-provider-error.js';
+import { RejectedDecisionError } from './decision.js';
 import { salesDecisionSchemaForContext } from './openai.js';
+
+/**
+ * Turno encerrado pelo teto de saída ou de custo de
+ * `apps/eve-agent/agent/agent.ts` (`maxOutputTokensPerSession` e
+ * `maxTokenCostUsdPerSession`), ou por uma resposta que o provedor truncou antes
+ * da decisão completa (`finishReason: 'length'`).
+ *
+ * Não é falha do provedor: repetir a mesma chamada pagaria outra inferência para
+ * bater no mesmo teto. O worker já trata `RejectedDecisionError` com o fallback
+ * determinístico, sem segunda inferência (PM-20261110-970251c2).
+ */
+export class SalesTurnCapReachedError extends RejectedDecisionError {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'SalesTurnCapReachedError';
+  }
+}
 
 type EveMessageResult = {
   status: 'waiting' | 'completed' | 'failed';
   data?: unknown;
   events?: readonly unknown[];
+  inputRequests?: readonly unknown[];
 };
+
+/** Códigos com que o runtime da Eve encerra a sessão no teto configurado. */
+const SESSION_CAP_CODES = new Set([
+  'SESSION_TOKEN_LIMIT_REACHED',
+  'SESSION_TOKEN_COST_LIMIT_REACHED',
+]);
+
+/**
+ * Motivo do teto econômico que encerrou o turno, ou `null` quando o turno
+ * terminou por outra causa.
+ *
+ * O runtime estaciona a sessão pedindo aprovação para gastar mais
+ * (`input.requested` com `kind: 'session-limit'`) e, quando não há como pedir
+ * aprovação, falha a chamada com os códigos de `SESSION_CAP_CODES`. Uma
+ * `finishReason: 'length'` é a resposta truncada que sobra do mesmo teto.
+ */
+function eveSessionCapReason(result: EveMessageResult): string | null {
+  const parked = (result.inputRequests ?? []).some(
+    (request) => record(request)?.kind === 'session-limit',
+  );
+  if (parked) return 'Eve turn parked on the session token or cost cap';
+  let truncated: string | null = null;
+  for (const raw of result.events ?? []) {
+    const event = record(raw);
+    if (!event) continue;
+    const type = String(event.type);
+    const data = record(event.data);
+    if (type === 'input.requested') {
+      const requests = Array.isArray(data?.requests) ? data.requests : [];
+      if (requests.some((request) => record(request)?.kind === 'session-limit')) {
+        return 'Eve turn parked on the session token or cost cap';
+      }
+    }
+    if (type === 'step.failed' || type === 'turn.failed' || type === 'session.failed') {
+      if (data && SESSION_CAP_CODES.has(String(data.code))) {
+        return 'Eve turn stopped by the session token or cost cap';
+      }
+    }
+    if (type === 'step.completed' && data?.finishReason === 'length') {
+      truncated = 'Eve output was truncated before a complete decision';
+    }
+  }
+  return truncated;
+}
 
 type EveClientLike = {
   sessions: {
@@ -82,6 +145,10 @@ export function createEveSalesDecider(input: {
       session = created.session;
       const result = await created.response.result();
       telemetry?.onUsage(eveReportedUsage(result.events));
+      // Uma decisão entregue encerra o turno normalmente: o teto só vira falha
+      // quando foi ele que impediu a decisão de existir.
+      const capReason = result.data === undefined ? eveSessionCapReason(result) : null;
+      if (capReason) throw new SalesTurnCapReachedError(capReason);
       if (result.status === 'failed' || result.data === undefined) {
         const kind = eveFailureKind(result.events);
         if (kind) throw new AiProviderUnavailableError(kind);
@@ -90,6 +157,7 @@ export function createEveSalesDecider(input: {
       return result.data;
     } catch (error) {
       if (error instanceof AiProviderUnavailableError) throw error;
+      if (error instanceof RejectedDecisionError) throw error;
       const kind = aiProviderFailureFromError(error);
       if (kind) throw new AiProviderUnavailableError(kind);
       throw error;
@@ -145,10 +213,7 @@ function eveFailureKind(events: readonly unknown[] | undefined): AiProviderFailu
 }
 
 function eveReportedUsage(events: readonly unknown[] | undefined): AiUsageMeasurement {
-  const steps = new Map<
-    string,
-    { started: boolean; failed: boolean; usage: Record<string, unknown> | null }
-  >();
+  const steps = new Map<string, Record<string, unknown> | null>();
   for (const raw of events ?? []) {
     const event = record(raw);
     if (!event || !['step.started', 'step.completed', 'step.failed'].includes(String(event.type)))
@@ -170,19 +235,21 @@ function eveReportedUsage(events: readonly unknown[] | undefined): AiUsageMeasur
     )
       continue;
     const key = data.turnId + ':' + data.stepIndex;
-    const step = steps.get(key) ?? { started: false, failed: false, usage: null };
-    if (event.type === 'step.started') step.started = true;
-    else if (event.type === 'step.failed') step.failed = true;
     // One completion per model step. Replayed events cannot add its cost twice.
-    else if (step.usage === null) step.usage = record(data.usage);
-    steps.set(key, step);
+    if (event.type === 'step.completed') {
+      if (!steps.get(key)) steps.set(key, record(data.usage));
+    } else if (!steps.has(key)) steps.set(key, null);
   }
   const values = [...steps.values()];
+  // Falha em um passo não apaga o que o provedor já mediu: a auditoria de custo
+  // soma todo passo com uso informado, inclusive num turno que terminou em falha.
+  // Só fica desconhecido o que nenhum passo informou.
+  const measured = values.filter((usage): usage is Record<string, unknown> => usage !== null);
   const sumTokens = (key: string) => {
-    if (!values.length) return null;
+    if (!measured.length) return null;
     let total = 0;
-    for (const step of values) {
-      const value = !step.failed ? tokenCount(step.usage?.[key]) : null;
+    for (const usage of measured) {
+      const value = tokenCount(usage[key]);
       if (value === null) return null;
       total += value;
       if (!Number.isSafeInteger(total)) return null;
@@ -190,11 +257,10 @@ function eveReportedUsage(events: readonly unknown[] | undefined): AiUsageMeasur
     return total;
   };
   let usd = 0;
-  let completeCost = values.length > 0;
-  for (const step of values) {
-    const cost = step.usage?.costUsd;
-    if (step.failed || typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0)
-      completeCost = false;
+  let completeCost = measured.length > 0;
+  for (const usage of measured) {
+    const cost = usage.costUsd;
+    if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0) completeCost = false;
     else usd += cost;
   }
   return {

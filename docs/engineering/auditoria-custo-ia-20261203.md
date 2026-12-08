@@ -60,18 +60,18 @@ A base é o modo econômico de 24/09 (`PM-20261110-a6063027`, `PM-20261110-3a90b
 
 ### Fase 1 — sem mudar o que a IA decide (fazer primeiro)
 
-1. **Desligar o raciocínio da Eve** (`reasoning: 'none'` ou o menor nível que o modelo aceitar) e limitar a saída por sessão (`maxOutputTokensPerSession`, perto de 1.200). Meta: saída média abaixo de 800 tokens. Efeito esperado: o turno cai para cerca de US$ 0,0015 e para menos de 15 s.
-2. **Teto de custo por turno na Eve** (`maxTokenCostUsdPerSession`, perto de US$ 0,01). Um turno anormal para sozinho.
-3. **Erro 402 e de cota não tem retry.** Hoje o worker tenta 3 vezes. Com 402, ele abre na hora uma pendência crítica própria ("IA sem crédito") e manda push ao dono e à plataforma. A IA não fica em silêncio sem ninguém saber.
-4. **Registrar o custo da configuradora e das falhas.** Hoje a configuradora grava tokens sem custo, e a falha grava uso desconhecido. Sem isso, a próxima auditoria repete este problema.
-5. **Alerta de orçamento.** Um aviso no painel da plataforma quando o gasto do mês passar de 50% e de 80% do orçamento da chave.
+1. **Desligar o raciocínio da Eve** (`reasoning: 'none'` ou o menor nível que o modelo aceitar) e limitar a saída por sessão (`maxOutputTokensPerSession`, perto de 1.200). Meta: saída média abaixo de 800 tokens. Efeito esperado: o turno cai para cerca de US$ 0,0015 e para menos de 15 s. (#471)
+2. **Teto de custo por turno na Eve** (`maxTokenCostUsdPerSession`, perto de US$ 0,01). Um turno anormal para sozinho. (#472)
+3. **Erro 402 e de cota não tem retry.** Hoje o worker tenta 3 vezes. Com 402, ele abre na hora uma pendência crítica própria ("IA sem crédito") e manda push ao dono e à plataforma. A IA não fica em silêncio sem ninguém saber. (#473)
+4. **Registrar o custo da configuradora e das falhas.** Hoje a configuradora grava tokens sem custo, e a falha grava uso desconhecido. Sem isso, a próxima auditoria repete este problema. (#474)
+5. **Alerta de orçamento.** Um aviso no painel da plataforma quando o gasto do mês passar de 50% e de 80% do orçamento da chave. (#475)
 
 ### Fase 2 — enxugar o prompt sem perder regra
 
-1. **Instrução estática em 8 a 10 mil caracteres.** As regras que o backend já garante de forma determinística (mensagens fixas de Handoff, trava de preço, trava de Pix, comprovante, motivos fechados) saem do texto do prompt. O backend continua com a autoridade, como já é hoje.
-2. **Parte fixa no início e igual em todo turno**, para o cache de prompt do provedor valer. Dados da conversa sempre no fim.
-3. **Context Pack menor:** últimas 8 mensagens em vez de 12, catálogo só com os itens citados quando houver mais de 10, política comercial em formato curto.
-4. **Decisão mais curta:** campos de texto livre da decisão (resumo do dono, estágio comercial) com limite de tamanho no schema.
+1. **Instrução estática em 8 a 10 mil caracteres.** As regras que o backend já garante de forma determinística (mensagens fixas de Handoff, trava de preço, trava de Pix, comprovante, motivos fechados) saem do texto do prompt. O backend continua com a autoridade, como já é hoje. (#476)
+2. **Parte fixa no início e igual em todo turno**, para o cache de prompt do provedor valer. Dados da conversa sempre no fim. (#477)
+3. **Context Pack menor:** últimas 8 mensagens em vez de 12, catálogo só com os itens citados quando houver mais de 10, política comercial em formato curto. (#478)
+4. **Decisão mais curta:** campos de texto livre da decisão (resumo do dono, estágio comercial) com limite de tamanho no schema. (#479)
 
 Meta da fase 2: entrada média abaixo de 6.000 tokens.
 
@@ -100,3 +100,4 @@ Os números das fases são estimativas, calculadas com o preço medido acima. A 
 1. Aumentar o orçamento da chave na Vercel. A conta tem US$ 4,26 de saldo, então subir o limite da chave já libera a IA sem crédito novo.
 2. Confirmar no painel da Vercel o período do orçamento da chave e o gasto por dia (conclusão 2).
 3. Aprovar as fases 1 e 2 do plano.
+4. Em 08/12/2026, o Brian aprovou as fases 1 e 2; milestone Economia de IA · fases 1 e 2 (#17).

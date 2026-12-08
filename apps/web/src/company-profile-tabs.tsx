@@ -277,10 +277,19 @@ const connectionErrors: Record<string, string> = {
 const trialEndedConnectionError =
   'Seu teste grátis acabou. A IA e a conexão ficam pausadas até a assinatura.';
 
-type SetupBilling = SetupProgress & { billingEnabled: boolean };
+type SetupBilling = SetupProgress & {
+  billingEnabled: boolean;
+  facts: SetupProgress['facts'] & { trial?: { exempt?: boolean } };
+};
 
 function connectionErrorMessage(code: string, setup: SetupBilling | null) {
-  if (code === 'subscription_required' && setup && !setup.billingEnabled && setup.selfService) {
+  if (
+    code === 'subscription_required' &&
+    setup &&
+    !setup.billingEnabled &&
+    setup.selfService &&
+    setup.facts.trial?.exempt !== true
+  ) {
     return trialEndedConnectionError;
   }
   return connectionErrors[code];

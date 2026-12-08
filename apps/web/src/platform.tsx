@@ -1,8 +1,10 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
+import { PlatformAiBudgetBanner, type AiBudgetSummary } from './platform-ai-budget.js';
 import { PlatformKapsoAccounts } from './platform-kapso-accounts.js';
 import { PlatformConnectionFailures } from './platform-connection-failures.js';
 import { ProfileMenu } from './profile-menu.js';
+import { useConfirm } from './ui/index.js';
 
 type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
 
@@ -11,6 +13,8 @@ type PlatformTenant = {
   slug: string;
   name: string;
   operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  billingExempt: boolean;
+  billingExemptChangedAt: string | null;
   whatsappConnected: boolean;
   owner: { email: string; displayName: string | null } | null;
   pendingOwnerInvite: {
@@ -22,6 +26,13 @@ type PlatformTenant = {
   activePlaybookVersion: string | null;
 };
 
+/** Rótulos da isenção de cobrança no cartão da empresa. */
+export function billingExemptionView(exempt: boolean) {
+  return exempt
+    ? { state: 'Teste grátis sem prazo', action: 'Remover isenção', nextExempt: false }
+    : { state: 'Cobrança normal', action: 'Isentar de cobrança', nextExempt: true };
+}
+
 export function PlatformPage({
   user,
   onEnterSupport,
@@ -32,15 +43,18 @@ export function PlatformPage({
   onSignOut: () => Promise<void>;
 }) {
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
+  const [aiBudget, setAiBudget] = useState<AiBudgetSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [statusBusyTenantId, setStatusBusyTenantId] = useState<string | null>(null);
+  const [exemptionBusyTenantId, setExemptionBusyTenantId] = useState<string | null>(null);
   const [supportBusyTenantId, setSupportBusyTenantId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [view, setView] = useState<'tenants' | 'kapso' | 'failures'>('tenants');
+  const confirm = useConfirm();
 
   async function refresh() {
     try {
@@ -55,8 +69,23 @@ export function PlatformPage({
     }
   }
 
+  /** Leitura separada: uma falha no orçamento não esconde as empresas. */
+  async function refreshAiBudget() {
+    try {
+      const response = await apiFetch('/api/platform/ai-budget');
+      if (!response.ok) {
+        setAiBudget(null);
+        return;
+      }
+      setAiBudget((await response.json()) as AiBudgetSummary);
+    } catch {
+      setAiBudget(null);
+    }
+  }
+
   useEffect(() => {
     void refresh();
+    void refreshAiBudget();
   }, []);
 
   async function createTenant(event: FormEvent<HTMLFormElement>) {
@@ -176,6 +205,52 @@ export function PlatformPage({
     }
   }
 
+  async function setBillingExemption(tenant: PlatformTenant) {
+    const view = billingExemptionView(tenant.billingExempt);
+    const confirmed = await confirm({
+      title: tenant.billingExempt ? 'Remover a isenção?' : 'Isentar de cobrança?',
+      text: tenant.billingExempt
+        ? `${tenant.name} volta a depender do teste grátis e da assinatura para a IA responder.`
+        : `${tenant.name} fica com teste grátis sem prazo: a IA continua respondendo mesmo sem assinatura.`,
+      confirmLabel: view.action,
+      ...(tenant.billingExempt ? { tone: 'danger' as const } : {}),
+    });
+    if (!confirmed) return;
+    setExemptionBusyTenantId(tenant.id);
+    setError('');
+    setNotice('');
+    setManualInviteUrl('');
+    try {
+      const response = await apiFetch(`/api/platform/tenants/${tenant.id}/billing-exemption`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ exempt: view.nextExempt }),
+      });
+      if (!response.ok) {
+        setError(
+          view.nextExempt
+            ? 'Não foi possível isentar a empresa de cobrança.'
+            : 'Não foi possível remover a isenção de cobrança.',
+        );
+        return;
+      }
+      setNotice(
+        view.nextExempt
+          ? `${tenant.name} está isenta de cobrança.`
+          : `${tenant.name} não está mais isenta de cobrança.`,
+      );
+      await refresh();
+    } catch {
+      setError(
+        view.nextExempt
+          ? 'Não foi possível isentar a empresa de cobrança. Verifique sua conexão.'
+          : 'Não foi possível remover a isenção de cobrança. Verifique sua conexão.',
+      );
+    } finally {
+      setExemptionBusyTenantId(null);
+    }
+  }
+
   async function enterSupport(tenantId: string) {
     if (supportBusyTenantId !== null) return;
     setSupportBusyTenantId(tenantId);
@@ -231,6 +306,7 @@ export function PlatformPage({
 
         {view === 'tenants' ? (
           <>
+            <PlatformAiBudgetBanner summary={aiBudget} />
             <div className="platform-title-row">
               <div>
                 <span className="eyebrow">Pulso</span>
@@ -304,6 +380,9 @@ export function PlatformPage({
                         >
                           {tenant.operationalStatus === 'ACTIVE' ? 'Ativa' : 'Suspensa'}
                         </span>
+                        {tenant.billingExempt ? (
+                          <span className="status-chip success">Isenção de cobrança</span>
+                        ) : null}
                       </div>
                       <dl className="platform-tenant-data">
                         <div>
@@ -327,6 +406,10 @@ export function PlatformPage({
                         <div>
                           <dt>Playbook</dt>
                           <dd>{tenant.activePlaybookVersion ?? 'Não publicado'}</dd>
+                        </div>
+                        <div>
+                          <dt>Cobrança</dt>
+                          <dd>{billingExemptionView(tenant.billingExempt).state}</dd>
                         </div>
                       </dl>
                     </div>
@@ -363,6 +446,17 @@ export function PlatformPage({
                           : tenant.operationalStatus === 'ACTIVE'
                             ? 'Suspender empresa'
                             : 'Reativar empresa'}
+                      </button>
+                      <button
+                        className="secondary"
+                        type="button"
+                        disabled={exemptionBusyTenantId === tenant.id}
+                        aria-label={`${billingExemptionView(tenant.billingExempt).action} empresa ${tenant.name}`}
+                        onClick={() => void setBillingExemption(tenant)}
+                      >
+                        {exemptionBusyTenantId === tenant.id
+                          ? 'Salvando…'
+                          : billingExemptionView(tenant.billingExempt).action}
                       </button>
                       <button
                         type="button"

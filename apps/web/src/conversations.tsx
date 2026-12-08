@@ -528,6 +528,7 @@ export function ConversationChat({
   state,
   view,
   gate,
+  hasOpenPendency = false,
   onBackToList,
   onShowContact,
   onCollapseDetails,
@@ -538,6 +539,8 @@ export function ConversationChat({
   state: ConversationStateView;
   view: 'list' | 'chat' | 'context';
   gate?: AiGate | null;
+  /** Há pendência aberta nesta conversa mesmo com a IA no controle. */
+  hasOpenPendency?: boolean;
   onBackToList: () => void;
   onShowContact: () => void;
   onCollapseDetails: () => void;
@@ -617,7 +620,7 @@ export function ConversationChat({
               </div>
             </div>
             <div className="conv-chat-tools">
-              {state.kind !== 'ia' ? (
+              {state.kind !== 'ia' || hasOpenPendency ? (
                 <Button
                   size="sm"
                   variant="soft"
@@ -1308,6 +1311,7 @@ export function ConversationsPage({
             state={selectedState}
             view={mobileView}
             gate={gate}
+            hasOpenPendency={selected ? pendingConversationIds.has(selected.id) : false}
             onBackToList={() => setMobileView('list')}
             onShowContact={openDetailsView}
             onCollapseDetails={closeDetails}

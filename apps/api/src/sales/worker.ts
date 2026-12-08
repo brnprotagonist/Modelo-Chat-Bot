@@ -554,9 +554,10 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         // Rejeição do guard e limite de uso têm o próprio caminho e não podem
         // ser mascarados. Uma falha do modelo num turno pós-venda, porém, não
         // pode terminar em silêncio: o cliente recebe o aviso de Handoff (#13).
-        // Do provedor, só o orçamento esgotado bloqueia o turno: ele vira
-        // `AI_PROVIDER_BUDGET` sem retry. Um 429 persistente é falha genérica e,
-        // no pós-venda, entrega o aviso de Handoff como qualquer falha do modelo.
+        // Do provedor, o orçamento esgotado bloqueia o turno na hora
+        // (`AI_PROVIDER_BUDGET`, sem retry). Um 429 também não ganha outra
+        // inferência paga: no pós-venda ele entrega o aviso de Handoff e nos
+        // demais turnos segue o fallback determinístico da decisão rejeitada.
         const providerBudget =
           error instanceof AiProviderUnavailableError && error.kind === 'BUDGET';
         const postSale =
@@ -790,7 +791,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     if (error instanceof AiProviderUnavailableError && error.kind === 'BUDGET') {
       // Sem retry: a chave do provedor é da plataforma e a recusa é a mesma em
       // todas as empresas. O turno termina sem mensagem ao cliente e o dono
-      // recebe a Pendência própria na hora. `RATE_LIMIT` segue o retry normal.
+      // recebe a Pendência própria na hora.
       logger?.warn(
         { event: 'sales_provider_budget_exhausted', ...salesLogBase(job) },
         'sales turn stopped because the AI provider budget is exhausted',
@@ -820,7 +821,13 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
           reason: fallbackError instanceof Error ? fallbackError.message : 'Agenda fallback failed',
         };
       }
-    } else if (error instanceof RejectedDecisionError) {
+    } else if (
+      error instanceof RejectedDecisionError ||
+      // Um 429/limite de taxa do provedor não paga outra inferência: a mesma
+      // chave atende todas as empresas e a recusa se repete. O turno segue o
+      // fallback determinístico da decisão rejeitada, sem segunda chamada.
+      (error instanceof AiProviderUnavailableError && error.kind === 'RATE_LIMIT')
+    ) {
       logger?.warn(
         { event: 'sales_decision_rejected', ...salesLogBase(job), reason: error.message },
         'sales decision rejected',
