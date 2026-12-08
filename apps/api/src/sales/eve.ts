@@ -145,10 +145,7 @@ function eveFailureKind(events: readonly unknown[] | undefined): AiProviderFailu
 }
 
 function eveReportedUsage(events: readonly unknown[] | undefined): AiUsageMeasurement {
-  const steps = new Map<
-    string,
-    { started: boolean; failed: boolean; usage: Record<string, unknown> | null }
-  >();
+  const steps = new Map<string, Record<string, unknown> | null>();
   for (const raw of events ?? []) {
     const event = record(raw);
     if (!event || !['step.started', 'step.completed', 'step.failed'].includes(String(event.type)))
@@ -170,19 +167,21 @@ function eveReportedUsage(events: readonly unknown[] | undefined): AiUsageMeasur
     )
       continue;
     const key = data.turnId + ':' + data.stepIndex;
-    const step = steps.get(key) ?? { started: false, failed: false, usage: null };
-    if (event.type === 'step.started') step.started = true;
-    else if (event.type === 'step.failed') step.failed = true;
     // One completion per model step. Replayed events cannot add its cost twice.
-    else if (step.usage === null) step.usage = record(data.usage);
-    steps.set(key, step);
+    if (event.type === 'step.completed') {
+      if (!steps.get(key)) steps.set(key, record(data.usage));
+    } else if (!steps.has(key)) steps.set(key, null);
   }
   const values = [...steps.values()];
+  // Falha em um passo não apaga o que o provedor já mediu: a auditoria de custo
+  // soma todo passo com uso informado, inclusive num turno que terminou em falha.
+  // Só fica desconhecido o que nenhum passo informou.
+  const measured = values.filter((usage): usage is Record<string, unknown> => usage !== null);
   const sumTokens = (key: string) => {
-    if (!values.length) return null;
+    if (!measured.length) return null;
     let total = 0;
-    for (const step of values) {
-      const value = !step.failed ? tokenCount(step.usage?.[key]) : null;
+    for (const usage of measured) {
+      const value = tokenCount(usage[key]);
       if (value === null) return null;
       total += value;
       if (!Number.isSafeInteger(total)) return null;
@@ -190,11 +189,10 @@ function eveReportedUsage(events: readonly unknown[] | undefined): AiUsageMeasur
     return total;
   };
   let usd = 0;
-  let completeCost = values.length > 0;
-  for (const step of values) {
-    const cost = step.usage?.costUsd;
-    if (step.failed || typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0)
-      completeCost = false;
+  let completeCost = measured.length > 0;
+  for (const usage of measured) {
+    const cost = usage.costUsd;
+    if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0) completeCost = false;
     else usd += cost;
   }
   return {

@@ -551,6 +551,33 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
     });
   });
 
+  it('records configurator tokens and the reported cost in the AI usage ledger', async () => {
+    await clearThrottle();
+    await pool.query(
+      'UPDATE assistant_configurator_sessions SET reserved_micro_usd=0,session_attempts=0,active_run=NULL,lease_until=NULL WHERE tenant_id=$1',
+      [tenant],
+    );
+    configure.mockImplementationOnce(async ({ state }) => ({
+      inputTokens: 1200,
+      outputTokens: 300,
+      actualCostUsd: 0.00018,
+      output: { configuration: state.configuration, reply: 'Anotei.', nextQuestion: null },
+    }));
+    const state = (await app.inject({ url: endpoint, headers: owner })).json();
+    expect((await post(state.revision)).statusCode).toBe(200);
+    const row = (
+      await pool.query(
+        `SELECT status,input_tokens,output_tokens,cost_micro_usd FROM ai_usage_calls
+        WHERE tenant_id=$1 AND source='CONFIGURATOR_TEXT' ORDER BY reserved_at DESC LIMIT 1`,
+        [tenant],
+      )
+    ).rows[0];
+    expect(row.status).toBe('SUCCEEDED');
+    expect(Number(row.input_tokens)).toBe(1200);
+    expect(Number(row.output_tokens)).toBe(300);
+    expect(Number(row.cost_micro_usd)).toBe(180);
+  });
+
   it('blocks configurator text at the monthly ceiling without calling its provider', async () => {
     await pool.query(
       'UPDATE assistant_configurator_sessions SET message_attempts=0,audio_attempts=0,session_attempts=0,reserved_micro_usd=0,last_attempt_at=NULL,active_run=NULL,lease_until=NULL WHERE tenant_id=$1',

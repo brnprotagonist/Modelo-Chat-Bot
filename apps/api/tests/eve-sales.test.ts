@@ -258,7 +258,7 @@ describe('Eve reported usage per consultation', () => {
     ).toEqual([{ inputTokens: 120, outputTokens: 25, costMicroUsd: 300, providerCalls: 2 }]);
   });
 
-  it('does not call incomplete or failed model usage fully measured', async () => {
+  it('keeps the usage a failed turn already produced instead of reporting it unknown', async () => {
     expect(
       await measured(
         [
@@ -278,7 +278,20 @@ describe('Eve reported usage per consultation', () => {
         ],
         'failed',
       ),
-    ).toEqual([{ inputTokens: null, outputTokens: null, costMicroUsd: null, providerCalls: 2 }]);
+    ).toEqual([{ inputTokens: 100, outputTokens: 20, costMicroUsd: 200, providerCalls: 2 }]);
+  });
+
+  it('reports tokens and cost of a turn that failed after the provider answered', async () => {
+    expect(
+      await measured(
+        [
+          started(0),
+          completed(0, { inputTokens: 800, outputTokens: 120, costUsd: 0.0003 }),
+          { type: 'turn.failed', data: { message: 'stream closed', turnId: 'turn-test' } },
+        ],
+        'failed',
+      ),
+    ).toEqual([{ inputTokens: 800, outputTokens: 120, costMicroUsd: 300, providerCalls: 1 }]);
   });
 
   it('preserves explicit zero but never turns missing or invalid cost into zero', async () => {

@@ -7,6 +7,7 @@ import {
   applyConfiguratorResult,
   companyBriefComplete,
   configuratorExample,
+  configuratorCostUsd,
   nextConfiguratorQuestion,
   requirementExamples,
   requirementKeys,
@@ -734,8 +735,113 @@ describe('configurator proposals are untrusted configuration', () => {
       actualCostUsd: null,
     });
   });
-  it('does not retry a provider failure', async () => {
+  it('records the gateway cost of a configurator call instead of reporting it unknown', async () => {
+    const state = initialConfiguratorState('Empresa A');
+    const output = {
+      configuration: state.configuration,
+      reply: 'Anotei.',
+      nextQuestion: 'O que sua empresa faz?',
+      nextRequirement: 'business',
+      updatedFields: [],
+    };
     const fetcher = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'resp_cost',
+          object: 'response',
+          status: 'completed',
+          output: [
+            {
+              id: 'msg_cost',
+              type: 'message',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: JSON.stringify(output), annotations: [] }],
+            },
+          ],
+          usage: { input_tokens: 1000, output_tokens: 500, total_tokens: 1500 },
+          provider_metadata: { gateway: { generationId: 'gen_test', cost: '0.000314' } },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const provider = createConfiguratorProvider({
+      apiKey: 'fixture',
+      baseURL: 'https://gateway.example.test/v1',
+      transcribe: async () => ({ text: 'texto' }),
+    });
+    const result = await provider.configure({
+      state,
+      message: 'Quero chamar de Lia',
+      signal: AbortSignal.timeout(5000),
+    });
+    expect(reportedUsage(result)).toEqual({
+      inputTokens: 1000,
+      outputTokens: 500,
+      costMicroUsd: 314,
+      providerCalls: 1,
+    });
+  });
+
+  it('estimates the configurator cost from the model price table when the gateway omits it', async () => {
+    const state = initialConfiguratorState('Empresa A');
+    const output = {
+      configuration: state.configuration,
+      reply: 'Anotei.',
+      nextQuestion: 'O que sua empresa faz?',
+      nextRequirement: 'business',
+      updatedFields: [],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            id: 'resp_no_cost',
+            object: 'response',
+            status: 'completed',
+            output: [
+              {
+                id: 'msg_no_cost',
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'output_text', text: JSON.stringify(output), annotations: [] }],
+              },
+            ],
+            usage: {
+              input_tokens: 1000,
+              output_tokens: 500,
+              input_tokens_details: { cached_tokens: 400 },
+              total_tokens: 1500,
+            },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+      ),
+    );
+    const provider = createConfiguratorProvider({
+      apiKey: 'fixture',
+      baseURL: 'https://gateway.example.test/v1',
+      transcribe: async () => ({ text: 'texto' }),
+    });
+    const result = await provider.configure({
+      state,
+      message: 'Quero chamar de Lia',
+      signal: AbortSignal.timeout(5000),
+    });
+    // 600 x 0,10 + 400 x 0,01 + 500 x 0,50 por milhão = US$ 0,000314.
+    expect(reportedUsage(result)).toEqual({
+      inputTokens: 1000,
+      outputTokens: 500,
+      costMicroUsd: 314,
+      providerCalls: 1,
+    });
+    expect(configuratorCostUsd({ usage: { input_tokens: 1, output_tokens: 1 } }, 'x/y')).toBeNull();
+  });
+
+  it('does not retry a provider failure', async () => {    const fetcher = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ error: { message: 'Unavailable' } }), {
         status: 503,
         headers: { 'content-type': 'application/json' },
