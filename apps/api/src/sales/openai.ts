@@ -92,10 +92,14 @@ export function salesDecisionSchemaForContext(context: DecisionSchemaContext) {
  * sessão termina sem decisão, porque a sessão efêmera aceita uma única chamada
  * ao modelo. Por isso o schema que o modelo vê não repete os limites que o
  * backend aplica: sem `maxLength`, sem `maxItems`/`max` e sem
- * `additionalProperties: false`. Nomes, tipos, campos obrigatórios, descrições
- * ("Até N caracteres.") e os enums fechados de ação, Etapa, temperatura, status
- * de conhecimento e motivo de Handoff continuam no schema. `validateSalesDecision`
- * normaliza e valida a decisão com o schema estrito depois.
+ * `additionalProperties: false`. Nomes, tipos, descrições ("Até N caracteres.")
+ * e os enums fechados de ação, Etapa, temperatura, status de conhecimento e
+ * motivo de Handoff continuam no schema. `reply_parts` e `objection` continuam
+ * no formato, mas deixam de ser obrigatórios: um Handoff fechado sem resposta
+ * recebe a mensagem fixa do backend (`normalizeDecisionForParse`) e qualquer
+ * outro turno sem resposta é recusado pelo schema estrito.
+ * `validateSalesDecision` normaliza e valida a decisão com o schema estrito
+ * depois.
  *
  * O único enum aberto é o de `knowledge_sources_used`: a lista permitida muda a
  * cada turno (`playbook:<versão>` + fontes aprovadas) e o backend confere cada
@@ -114,6 +118,15 @@ export function salesDecisionOutputSchemaForEve(
   const properties = relaxed.properties as Record<string, unknown> | undefined;
   const sources = properties?.knowledge_sources_used as Record<string, unknown> | undefined;
   if (sources) sources.items = { type: 'string' };
+  // `reply_parts` e `objection` continuam no formato (com a descrição e o
+  // `reply_parts` primeiro), mas sem obrigatoriedade. A Eve descarta em
+  // silêncio o `final_output` que viola o schema e a sessão não tem segunda
+  // chamada: um Handoff fechado sem texto recebe a mensagem fixa do backend
+  // (decision.ts, `normalizeDecisionForParse`). Qualquer outro turno sem
+  // resposta continua recusado pelo schema estrito.
+  relaxed.required = (Array.isArray(relaxed.required) ? relaxed.required : []).filter(
+    (key) => key !== 'reply_parts' && key !== 'objection',
+  );
   return relaxed;
 }
 

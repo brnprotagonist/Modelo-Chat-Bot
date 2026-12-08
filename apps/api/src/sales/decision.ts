@@ -667,6 +667,36 @@ function keepKnownKeys(value: unknown, keys: readonly string[]): unknown {
   return copy;
 }
 
+/**
+ * Texto fixo de um Handoff fechado quando o modelo não devolveu resposta. É a
+ * mesma mensagem que `repairStyleDeterministically` escolhe para o motivo: o
+ * backend nunca compõe texto novo, só repete a fala aprovada do motivo (ou a de
+ * pergunta sem resposta).
+ */
+function handoffFixedReply(reasonCode: unknown): string {
+  const closedMessage = typeof reasonCode === 'string' ? handoffCustomerMessage(reasonCode) : null;
+  return closedMessage ?? HANDOFF_CUSTOMER_MESSAGES.QUESTION;
+}
+
+/**
+ * `true` quando o turno é um Handoff fechado e o modelo não devolveu
+ * `reply_parts`. A Eve descarta em silêncio o `final_output` que viola o schema
+ * e a sessão aceita uma única chamada; sem esta reposição o turno terminaria
+ * sem decisão. Qualquer outra ação sem resposta continua sendo recusada pelo
+ * schema estrito.
+ */
+function needsFixedHandoffReply(decision: Record<string, unknown>): boolean {
+  if (decision.proposed_action !== 'HANDOFF') return false;
+  const handoff = decision.handoff;
+  if (!isDecisionRecord(handoff) || handoff.requested !== true) return false;
+  const replyParts = decision.reply_parts;
+  return (
+    replyParts === undefined ||
+    replyParts === null ||
+    (Array.isArray(replyParts) && replyParts.length === 0)
+  );
+}
+
 function replaceWithKnownKeys(
   record: Record<string, unknown>,
   key: string,
@@ -704,6 +734,24 @@ function normalizeDecisionForParse(input: unknown): unknown {
   const decision = keepKnownKeys(clamped, DECISION_KEYS) as Record<string, unknown>;
   replaceWithKnownKeys(decision, 'handoff', HANDOFF_KEYS);
   replaceWithKnownKeys(decision, 'quote_request', QUOTE_REQUEST_KEYS);
+  // `objection` ausente é ausência de objeção; o schema estrito exige o campo.
+  if (decision.objection === undefined) decision.objection = null;
+  // Handoff fechado sem `reply_parts`: o cliente recebe a mensagem fixa do
+  // motivo e o journal conta quantas vezes isso aconteceu. Só o motivo é
+  // logado, nunca o texto do cliente.
+  if (needsFixedHandoffReply(decision)) {
+    const reasonCode =
+      isDecisionRecord(decision.handoff) && typeof decision.handoff.reason_code === 'string'
+        ? decision.handoff.reason_code
+        : null;
+    decision.reply_parts = [handoffFixedReply(reasonCode)];
+    console.warn(
+      JSON.stringify({
+        event: 'sales_decision_handoff_reply_filled',
+        reason_code: reasonCode,
+      }),
+    );
+  }
   if (Object.hasOwn(decision, 'agendaAction')) {
     decision.agendaAction = normalizeAgendaAction(decision.agendaAction);
   }
