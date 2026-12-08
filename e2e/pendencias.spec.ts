@@ -184,6 +184,11 @@ test('vazio que ensina quando não há pendência aberta', async ({ page }) => {
 });
 
 test('IA sem crédito no provedor aparece com o motivo e a ação do dono', async ({ page }) => {
+  const returned: string[] = [];
+  await page.route('**/api/conversations/conversation-budget/return-to-ai', async (route) => {
+    returned.push(route.request().method());
+    await route.fulfill({ json: { controlState: 'AI_ACTIVE' } });
+  });
   await page.route('**/api/action-center', (route) =>
     route.fulfill({
       json: {
@@ -214,8 +219,14 @@ test('IA sem crédito no provedor aparece com o motivo e a ação do dono', asyn
   await expect(item).toBeVisible();
   await expect(item).toContainText('Responda os clientes pelo WhatsApp até o crédito voltar.');
   await expect(page.getByText('AI_PROVIDER_BUDGET')).toHaveCount(0);
+  // O bloqueio da própria IA não cala a conversa, mas o dono encerra o alerta
+  // e pede a resposta da IA pela própria linha, sem sair da lista.
+  await item.getByRole('button', { name: /Devolver para a IA/ }).click();
+  await expect.poll(() => returned).toEqual(['POST']);
+  await expect(page).toHaveURL(/#pendencias$/);
   await expectNoHorizontalOverflow(page);
   await page.unroute('**/api/action-center');
+  await page.unroute('**/api/conversations/conversation-budget/return-to-ai');
 });
 
 test('erro na lista mostra "Tentar de novo" e recupera no clique', async ({ page }) => {

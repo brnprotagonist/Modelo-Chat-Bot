@@ -13,3 +13,11 @@
   min-width: 0;
   max-width: 100%;
 }
+
+/* Erro ao devolver para a IA sem sair da lista: fica junto da pendência. */
+.today-queue-error {
+  margin: 2px 0 0;
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  color: var(--ui-danger-ink);
+}

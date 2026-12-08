@@ -11,7 +11,7 @@ const detail: ConversationDetail = {
   messages: [],
 };
 
-function render(detailValue: ConversationDetail) {
+function render(detailValue: ConversationDetail, hasOpenPendency = false) {
   return renderToStaticMarkup(
     createElement(ConversationChat, {
       detail: detailValue,
@@ -19,6 +19,7 @@ function render(detailValue: ConversationDetail) {
       error: '',
       state: { kind: 'ia' as const },
       view: 'chat' as const,
+      hasOpenPendency,
       onBackToList: () => undefined,
       onShowContact: () => undefined,
       onCollapseDetails: () => undefined,
@@ -36,5 +37,12 @@ describe('cabeçalho da conversa aberta', () => {
   it('usa o telefone como título quando o contato não tem nome', () => {
     const markup = render({ ...detail, contact: { name: null, whatsappUserId: '5511999990000' } });
     expect(markup).toMatch(/<strong role="heading" aria-level="2">\s*5511999990000\s*<\/strong>/);
+  });
+
+  it('oferece "Devolver para a IA" com a IA no controle quando há bloqueio aberto', () => {
+    // O bloqueio da própria IA não é Handoff e não aparece no banner de
+    // pendência, mas o dono precisa alcançar a devolução pelo painel.
+    expect(render(detail, true)).toContain('Devolver para a IA');
+    expect(render(detail, false)).not.toContain('Devolver para a IA');
   });
 });
