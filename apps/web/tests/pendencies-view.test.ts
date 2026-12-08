@@ -130,4 +130,52 @@ describe('PendenciesView', () => {
     expect(markup).toContain('Não foi possível carregar as pendências');
     expect(markup).toContain('Tentar de novo');
   });
+
+  it('oferece "Devolver para a IA" para o bloqueio da própria IA na conversa ativa', () => {
+    const markup = render({
+      actionCenter: {
+        quotesAwaitingValue: { count: 0, items: [] },
+        paymentsAwaitingVerification: { count: 0, items: [] },
+        humanAttention: {
+          count: 3,
+          items: [
+            {
+              id: 'block-retry',
+              kind: 'CRITICAL_BLOCK',
+              conversationId: 'conversation-4',
+              reasonCode: 'SALES_RETRY_BLOCKED',
+              openedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+            },
+            {
+              id: 'block-decision',
+              kind: 'CRITICAL_BLOCK',
+              conversationId: 'conversation-5',
+              reasonCode: 'SALES_DECISION_REJECTED',
+              openedAt: new Date(Date.now() - 6 * 60_000).toISOString(),
+            },
+            {
+              id: 'block-budget',
+              kind: 'CRITICAL_BLOCK',
+              conversationId: 'conversation-6',
+              reasonCode: 'AI_PROVIDER_BUDGET',
+              openedAt: new Date(Date.now() - 7 * 60_000).toISOString(),
+            },
+            {
+              id: 'block-knowledge',
+              kind: 'CRITICAL_BLOCK',
+              conversationId: 'conversation-7',
+              reasonCode: 'KNOWLEDGE_GAP',
+              openedAt: new Date(Date.now() - 8 * 60_000).toISOString(),
+            },
+          ],
+        },
+      },
+    });
+    // Os três bloqueios do turno da IA se resolvem pela devolução, que a lista
+    // dispara na própria linha. O conhecimento continua com a resposta humana.
+    expect(markup.match(/aria-label="Devolver para a IA/g)?.length).toBe(3);
+    expect(markup).toContain('Responder pelo WhatsApp');
+    expect(markup).not.toContain('SALES_RETRY_BLOCKED');
+    expect(markup).not.toContain('AI_PROVIDER_BUDGET');
+  });
 });
