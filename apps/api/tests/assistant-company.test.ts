@@ -99,7 +99,8 @@ describe('same company configuration in isolated test and published service', ()
     const published = buildContextPack({ ...base, companyConfiguration: company });
     expect(published.company_configuration?.source).toBe('OWNER_PUBLISHED');
     expect(published.approved_catalog).toEqual(company.catalogEntries);
-    expect(published.playbook.runtime_content).toContain('3 dias');
+    expect(published.approved_catalog?.[1]?.durationDays).toBe(3);
+    expect(published.playbook.runtime_content).not.toContain('3 dias');
     expect(validateSalesDecision(decision, published)).toBeTruthy();
   });
   it('keeps free-form service scope in structured data instead of executable playbook text', () => {

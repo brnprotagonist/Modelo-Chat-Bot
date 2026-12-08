@@ -162,7 +162,11 @@ describe('Rodada de vendas', () => {
     });
     expect(allowed.assistant_profile?.name).toBe('Lia');
     expect(allowed.company_configuration?.source).toBe('OWNER_PUBLISHED');
-    expect(allowed.playbook.runtime_content).toContain('Catálogo do proprietário');
+    // O catálogo tem uma representação só: approved_catalog, nunca repetido
+    // como texto dentro do Playbook do turno (#478).
+    expect(allowed.approved_catalog?.map((entry) => entry.name)).toEqual(['Treinamento NR-15']);
+    expect(allowed.playbook.runtime_content).not.toContain('Catálogo do proprietário');
+    expect(allowed.playbook.runtime_content).not.toContain('Treinamento NR-15');
 
     const otherTenant = await buildSalesRoundContext(source, {
       catalog: catalogScopeForTenantSlug('outra-empresa'),
@@ -256,7 +260,10 @@ describe('Rodada de vendas', () => {
     expect(context.simulation?.isolated).toBe(true);
     expect(context.approved_catalog).toEqual([]);
     expect(context.assistant_profile?.name).toBe('Lia');
-    expect(context.playbook.runtime_content).toContain('Catálogo do rascunho');
+    expect(context.simulation?.draft_catalog).toEqual([
+      expect.objectContaining({ name: 'Treinamento NR-15', priceCents: null }),
+    ]);
+    expect(context.playbook.runtime_content).not.toContain('Catálogo do rascunho');
     expect(context.motor_rules.at(-1)).toBe('Esta é uma simulação isolada.');
   });
 

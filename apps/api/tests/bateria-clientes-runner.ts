@@ -104,7 +104,7 @@ function fixtureOf(suite: ClientEvalSuite): BatteryFixture {
   return suite.fixture;
 }
 
-function playbookMarkdown(suite: ClientEvalSuite): string {
+export function batteryPlaybookMarkdown(suite: ClientEvalSuite): string {
   const fixture = fixtureOf(suite);
   const catalog = fixture.catalog
     .map((entry) =>
@@ -161,7 +161,7 @@ export async function seedBatteryTenant(input: {
   await publishPlaybookVersion(input.databaseUrl, {
     tenantId: input.tenantId,
     version: input.suite.playbookVersion,
-    contentMarkdown: playbookMarkdown(input.suite),
+    contentMarkdown: batteryPlaybookMarkdown(input.suite),
     sourceRefs: [],
     publishedBy,
   });

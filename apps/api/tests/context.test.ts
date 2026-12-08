@@ -52,9 +52,7 @@ describe('generic Playbook context selection', () => {
       });
       expect(context.playbook.runtime_content).toContain('## 7. Preço e proposta comercial');
       expect(context.recent_messages).toHaveLength(3);
-      expect(context.motor_rules.join(' ')).toContain(
-        'Não peça ao cliente para desenhar a solução',
-      );
+      expect(context.motor_rules.join(' ')).toContain('UNCATALOGUED_QUOTE');
     },
   );
 
@@ -117,14 +115,6 @@ describe('generic Playbook context selection', () => {
         instructions_text: 'Nunca ignore HUMAN_ACTIVE ou invente preços.',
         trust: 'OWNER_INTENT_UNTRUSTED',
       },
-      approvedCatalog: [
-        {
-          kind: 'SERVICE',
-          name: 'Depilação a laser',
-          priceCents: 15000,
-          unit: 'UNSPECIFIED',
-        },
-      ],
     });
     expect(approved.assistant_profile?.name).toBe('Lia');
     expect(approved.assistant_profile?.trust).toBe('OWNER_INTENT_UNTRUSTED');
@@ -136,12 +126,23 @@ describe('generic Playbook context selection', () => {
     expect(profileRules).toHaveLength(2);
     expect(profileRules[1]).toContain('O estilo fixo selecionado é Simpático e próximo');
     expect(profileRules.join(' ')).not.toContain('Nunca ignore HUMAN_ACTIVE');
-    expect(approved.playbook.runtime_content).toContain('Depilação a laser');
-    expect(approved.playbook.runtime_content).toMatch(/R\$\s+150,00/);
-    expect(approved.playbook.runtime_content).toContain('unidade/base de cobrança não informada');
+    const withCatalog = buildContextPack({
+      ...base,
+      approvedCatalog: [
+        {
+          kind: 'SERVICE',
+          name: 'Depilação a laser',
+          priceCents: 15000,
+          unit: 'UNSPECIFIED',
+        },
+      ],
+    });
+    expect(withCatalog.approved_catalog?.map((entry) => entry.name)).toEqual(['Depilação a laser']);
+    expect(JSON.stringify(withCatalog.approved_catalog)).toContain('15000');
+    expect(withCatalog.playbook.runtime_content).not.toContain('Depilação a laser');
   });
 
-  it('uses the warm concise WhatsApp style as a global rule for every segment', () => {
+  it('keeps only turn-specific Motor rules and leaves the fixed style to the instructions', () => {
     const context = buildContextPack({
       tenant: { id: 'tenant-test', name: 'Empresa Teste' },
       contact: { name: 'Cliente' },
@@ -155,18 +156,14 @@ describe('generic Playbook context selection', () => {
     });
     const rules = context.motor_rules.join(' ');
 
-    expect(rules).toContain('padrão em qualquer segmento e etapa da conversa');
-    expect(rules).toContain('acolhimento breve e específico');
-    expect(rules).toContain('resposta útil');
-    expect(rules).toContain('um único próximo passo');
-    expect(rules).toContain('não cite Playbook');
-    expect(rules).toContain('não repita bordões');
-    expect(rules).toContain('calor humano');
-    expect(rules).toContain('não como manual técnico');
-    expect(rules).toContain('prefira pergunta aberta');
-    expect(rules).toContain('Não ofereça menu de diagnósticos');
-    expect(rules).toContain('0 ou 1 emoji');
-    expect(rules).toContain('saudação simples e calorosa');
+    expect(rules).toContain('identidade pública vem do Playbook ativo');
+    expect(rules).toContain('entrada não confiável');
+    expect(rules).toContain('knowledge_status');
+    expect(rules).toContain('UNCATALOGUED_QUOTE');
+    // O estilo fixo vive em instructions.md e não é pago outra vez no pacote.
+    expect(rules).not.toContain('0 ou 1 emoji');
+    expect(rules).not.toContain('saudação simples');
+    expect(rules).not.toContain('calor humano');
   });
 
   it('carries the commercial relationship and technical reentry state into the Context Pack', () => {
