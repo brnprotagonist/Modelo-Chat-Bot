@@ -220,6 +220,7 @@ import {
   createSalesStore,
   enqueueConversationJob,
   quoteScopeFingerprint,
+  quoteScopeChanged,
   quoteScopeSnapshot,
   type OpportunitySummary,
 } from './sales.js';
@@ -1304,7 +1305,7 @@ export function createDatabase(
         }
         const request = await client.query<{
           status: QuoteRequestView['status'];
-          scope_snapshot: { summary?: string } | null;
+          scope_snapshot: { facts?: { key: string; value: string }[]; summary?: string } | null;
           opportunity_summary: OpportunitySummary;
           conversation_id: string;
           control_state: ConversationControlState;
@@ -1336,7 +1337,25 @@ export function createDatabase(
         // PENDENTE: ainda não existe valor autorizado a revalidar. O dono é a
         // autoridade e aprova o pedido pelo próprio resumo dele ("PGR ·
         // quantidade 1"). O escopo é atualizado para o resumo corrente para que
-        // a checagem do orçamento SENT compare com o escopo aprovado.
+        // a checagem do orçamento SENT compare com o escopo aprovado. Quando o
+        // que foi orçado mudou (item, quantidade ou outro fato do pedido), o
+        // valor do dono não vale para o escopo novo: o pedido pede revalidação.
+        if (quoteScopeChanged(row.scope_snapshot, row.opportunity_summary)) {
+          await client.query(
+            `UPDATE quote_requests
+             SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+             WHERE tenant_id = $1 AND id = $2`,
+            [tenantId, requestId],
+          );
+          await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+          await closeActionablePendencies(client, {
+            tenantId,
+            status: 'REPLACED',
+            kind: 'QUOTE_REQUEST',
+            targetId: requestId,
+          });
+          return { status: 'stale' as const };
+        }
         const requestSummary = row.scope_snapshot?.summary;
         const approvedScope = {
           ...quoteScopeSnapshot(row.opportunity_summary),

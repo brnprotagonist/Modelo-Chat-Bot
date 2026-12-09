@@ -801,8 +801,8 @@ export function mentionsUnavailableTime(text: string, context: ContextPack): boo
   return mentionedTimes(text).some((time) => !offered.has(time));
 }
 
-/** Texto do cliente depois da última resposta enviada (o pedido deste turno). */
-function currentCustomerText(context: ContextPack): string {
+/** Mensagens do cliente depois da última resposta enviada (o pedido deste turno). */
+function currentCustomerMessages(context: ContextPack): ContextPack['recent_messages'] {
   const messages = context.recent_messages;
   let start = 0;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -811,19 +811,157 @@ function currentCustomerText(context: ContextPack): string {
       break;
     }
   }
-  return messages
-    .slice(start)
-    .filter((message) => message.direction === 'INBOUND')
-    .flatMap((message) => [message.body ?? '', message.media?.transcript ?? ''])
-    .join('\n');
+  return messages.slice(start).filter((message) => message.direction === 'INBOUND');
 }
 
-/** Palavras com que o cliente aceita um horário ("pode ser", "quero reservar"). */
-const slotChoiceCuePattern =
-  /\b(?:pode ser|quero|queria|vou querer|fico com|prefiro|reserv\w*|marc\w*|agend\w*|garant\w*|fechad\w*|fecha|serve|combinado|bora|beleza|ok)\b/;
-const slotChoiceNegationPattern = /\b(?:nao|nem)\b/;
+function normalizeChoiceText(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/**
+ * Recusa, comparação, hesitação ou troca em qualquer parte da mensagem: o
+ * horário citado não é uma escolha ("fica difícil", "depois das 11:30").
+ */
+const slotChoiceRefusalPattern =
+  /\b(?:nao|nem|outr[oa]s?|depois|antes|apos|ate|ou|dificil|impossivel|ruim|complicado|reuniao|compromisso|ocupad[oa]s?|talvez|sera|acho|trocar|mudar|cancel\w*|desmarc\w*|nenhum\w*|mais tarde|mais cedo)\b/;
+/** Aceite logo antes do horário ("pode ser às 11:30", "fico com 11:30"). */
+const slotChoicePrefixCues = [
+  'pode ser',
+  'quero',
+  'queria',
+  'vou querer',
+  'fico com',
+  'ficamos com',
+  'reserv\\w*',
+  'marc\\w*',
+  'agend\\w*',
+  'garant\\w*',
+  'fecha',
+  'fechado',
+  'fechamos',
+  'bora',
+  'vamos de',
+  'sim',
+  'ok',
+  'beleza',
+  'combinado',
+  'perfeito',
+];
+/** Aceite logo depois do horário ("11:30 está ótimo"). */
+const slotChoiceSuffixCues = [
+  'esta otimo',
+  'ta otimo',
+  'otimo',
+  'esta bom',
+  'ta bom',
+  'fica bom',
+  'serve',
+  'me serve',
+  'perfeito',
+  'fechado',
+  'combinado',
+  'pode ser',
+  'beleza',
+  'ok',
+  'funciona',
+];
+/** Palavras entre o aceite e o horário que não mudam o sentido da escolha. */
+const slotChoiceFillerWords = [
+  'as',
+  'a',
+  'o',
+  'os',
+  'ao',
+  'das',
+  'da',
+  'de',
+  'do',
+  'dos',
+  'no',
+  'na',
+  'para',
+  'pra',
+  'pro',
+  'horario',
+  'vaga',
+  'esse',
+  'este',
+  'essa',
+  'esta',
+  'um',
+  'uma',
+  'mesmo',
+  'entao',
+  'eu',
+  'me',
+  'reservar',
+  'marcar',
+  'agendar',
+  'garantir',
+  'hoje',
+  'amanha',
+  'dia',
+  'feira',
+  'segunda',
+  'terca',
+  'quarta',
+  'quinta',
+  'sexta',
+  'sabado',
+  'domingo',
+  '\\d{1,2}',
+];
 /** O que sobra de uma resposta que é só o horário ("às 11:30", "11h"). */
 const bareTimeFillerPattern = /\b(?:as|a|o|h|de|hoje|entao|pode)\b/g;
+const weekdayPattern = /\b(segunda|terca|quarta|quinta|sexta|sabado|domingo)\b/g;
+const dayMonthPattern = /\b(\d{1,2})\/(\d{1,2})\b/g;
+/** Marca do horário citado dentro da cláusula, para ler o aceite em volta dele. */
+const timeMark = 'qqhoraqq';
+
+/** `true` quando o aceite rege o horário: só palavras neutras entre os dois. */
+function choiceGovernsTime(clause: string, serviceWords: readonly string[]): boolean {
+  const tokens = clause
+    .replace(timePattern, ` ${timeMark} `)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join(' ');
+  const filler = `(?: (?:${[...slotChoiceFillerWords, ...serviceWords].join('|')}))*`;
+  const prefix = new RegExp(
+    `(?:^| )(?:${slotChoicePrefixCues.join('|')})${filler} ${timeMark}(?: |$)`,
+  );
+  const suffix = new RegExp(
+    `(?:^| )${timeMark}${filler} (?:${slotChoiceSuffixCues.join('|')})(?: |$)`,
+  );
+  return prefix.test(tokens) || suffix.test(tokens);
+}
+
+/** Dia da semana e "dd/mm" no fuso da agenda. */
+function localDay(date: Date): { weekday: string; dayMonth: string } {
+  const [weekday = '', rest = ''] = normalizeChoiceText(agendaSlotLabel(date)).split(', ');
+  return { weekday, dayMonth: rest.slice(0, 5) };
+}
+
+/**
+ * `true` quando todo dia citado (semana, "dd/mm", "hoje", "amanhã") é o dia da
+ * vaga. "Hoje" e "amanhã" contam a partir da última mensagem do cliente.
+ */
+function slotDayMatches(text: string, slotStart: string, reference: Date | null): boolean {
+  const slot = localDay(new Date(slotStart));
+  for (const match of text.matchAll(weekdayPattern)) {
+    if (match[1] !== slot.weekday) return false;
+  }
+  for (const match of text.matchAll(dayMonthPattern)) {
+    const dayMonth = `${match[1]!.padStart(2, '0')}/${match[2]!.padStart(2, '0')}`;
+    if (dayMonth !== slot.dayMonth) return false;
+  }
+  const today = /\bhoje\b/.test(text);
+  const tomorrow = /\bamanha\b/.test(text);
+  if (!today && !tomorrow) return true;
+  if (!reference || Number.isNaN(reference.getTime())) return false;
+  if (today && localDay(reference).dayMonth !== slot.dayMonth) return false;
+  const nextDay = new Date(reference.getTime() + 24 * 60 * 60 * 1000);
+  return !tomorrow || localDay(nextDay).dayMonth === slot.dayMonth;
+}
 
 /**
  * Horário oferecido neste turno que o cliente escolheu pela própria mensagem
@@ -832,27 +970,49 @@ const bareTimeFillerPattern = /\b(?:as|a|o|h|de|hoje|entao|pode)\b/g;
  * segue o mesmo caminho da reserva (validação contra a oferta, idempotência por
  * turno, template com preço do catálogo e chave Pix).
  *
- * A escolha exige um único horário citado, que case com exatamente um horário
- * de `offeredSlots`, sem negação e com palavra de aceite (ou a mensagem ser só o
- * horário). Com reserva já aberta o turno não deduz nada: trocar ou pagar a
- * reserva é decisão do modelo ou do dono.
+ * A regra é conservadora, porque a escolha reserva a vaga e cobra o Pix: um
+ * único horário citado, numa única frase e sem pergunta nessa frase; nenhuma
+ * palavra de recusa, comparação ou hesitação na mensagem; o aceite rege o
+ * horário ("pode ser às 11:30", "11:30 está ótimo") ou a mensagem é só o
+ * horário; o dia citado, se houver, é o da vaga; e exatamente um horário de
+ * `offeredSlots` casa. Na dúvida, `null`: o turno volta a oferecer horários.
+ * Com reserva já aberta o turno não deduz nada: trocar ou pagar a reserva é
+ * decisão do modelo ou do dono.
  */
 export function customerSlotChoice(context: ContextPack): AgendaAction | null {
   const agenda = context.agenda;
   if (!agenda || agenda.openReservation) return null;
-  const text = currentCustomerText(context);
+  const messages = currentCustomerMessages(context);
+  const text = normalizeChoiceText(
+    messages.flatMap((message) => [message.body ?? '', message.media?.transcript ?? '']).join('\n'),
+  );
   const times = [...new Set(mentionedTimes(text))];
   if (times.length !== 1) return null;
-  const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  if (slotChoiceNegationPattern.test(normalized)) return null;
-  const bare = normalized
+  if (slotChoiceRefusalPattern.test(text)) return null;
+  const timeClauses = (text.match(/[^.!?;\n]+[.!?;\n]*/g) ?? []).filter(
+    (clause) => mentionedTimes(clause).length > 0,
+  );
+  const clause = timeClauses[0];
+  if (timeClauses.length !== 1 || !clause || clause.includes('?')) return null;
+  const bare = text
     .replace(timePattern, ' ')
     .replace(bareTimeFillerPattern, ' ')
     .replace(/[^\p{L}\p{N}]+/gu, '');
-  if (bare && !slotChoiceCuePattern.test(normalized)) return null;
+  const serviceWords = agenda.services.flatMap((service) =>
+    normalizeChoiceText(service.name)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length >= 3),
+  );
+  if (bare && !choiceGovernsTime(clause, serviceWords)) return null;
+  const sentAt = messages.at(-1)?.sent_at;
+  const reference = sentAt ? new Date(sentAt) : null;
   const matches = agenda.services.flatMap((service) =>
     service.offeredSlots
-      .filter((slot) => localTimeLabel(new Date(slot.start)) === times[0])
+      .filter(
+        (slot) =>
+          localTimeLabel(new Date(slot.start)) === times[0] &&
+          slotDayMatches(text, slot.start, reference),
+      )
       .map((slot) => ({ catalogItemId: service.catalogItemId, slotStart: slot.start })),
   );
   if (matches.length !== 1) return null;

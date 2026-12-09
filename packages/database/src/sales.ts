@@ -277,6 +277,45 @@ function quoteScopeItem(
   return item || null;
 }
 
+const quoteQuantityKeys = new Set(['quantidade', 'quantity', 'qtd']);
+
+/**
+ * `true` quando o resumo corrente muda o que o pedido orçou: um fato do
+ * snapshot com outro valor ou ausente, ou a quantidade do resumo do pedido
+ * ("PGR · quantidade 1") diferente da quantidade nos fatos correntes. Fato
+ * novo que o snapshot não tinha (um horário, a cidade) não muda o orçamento.
+ */
+export function quoteScopeChanged(
+  scope: { facts?: KeyValue[]; summary?: string } | null | undefined,
+  current: OpportunitySummary,
+): boolean {
+  const normalize = (value: string) => value.trim().toLowerCase();
+  const currentFacts = new Map(
+    current.facts.map((fact) => [normalize(fact.key), normalize(fact.value)]),
+  );
+  for (const fact of scope?.facts ?? []) {
+    if (currentFacts.get(normalize(fact.key)) !== normalize(fact.value)) return true;
+  }
+  // O item do resumo é texto livre do modelo ("Reforma de sofá 3 lugares"
+  // contra o fato `item: sofá`): só a quantidade do resumo é comparada, e só
+  // quando o snapshot não tinha o fato da quantidade (já conferido acima).
+  if ((scope?.facts ?? []).some((fact) => quoteQuantityKeys.has(normalize(fact.key)))) {
+    return false;
+  }
+  const summaryQuantity = (scope?.summary ?? '')
+    .split('·')
+    .map(normalize)
+    .find((part) => part.startsWith('quantidade '))
+    ?.slice('quantidade '.length)
+    .trim();
+  if (summaryQuantity) {
+    for (const [key, value] of currentFacts) {
+      if (quoteQuantityKeys.has(key) && value !== summaryQuantity) return true;
+    }
+  }
+  return false;
+}
+
 export async function enqueueConversationJob(
   client: PoolClient,
   input: {
@@ -1388,17 +1427,17 @@ export function createSalesStore(pool: Pool) {
         // Aprovar um pedido PENDENTE atualiza o fingerprint dele, então um
         // orçamento já autorizado segue o escopo aprovado. O que ainda não tem
         // valor também não é invalidado por fatos novos: o dono aprova pelo
-        // resumo do próprio pedido. Só o pedido PENDENTE do mesmo item é
-        // substituído pelo turno novo; outro item mantém a própria Pendência.
-        const currentItem = quoteScopeItem({
-          ...quoteScopeSnapshot(row.summary),
-          ...(summary ? { summary } : {}),
-        });
+        // resumo do próprio pedido. O pedido PENDENTE do mesmo item é
+        // substituído pelo turno novo; outro item conhecido mantém a própria
+        // Pendência. Sem item conhecido de um dos lados não há como separar os
+        // assuntos: o pedido é substituído, para nunca acumular duas Pendências
+        // do mesmo orçamento.
+        const currentItem = quoteScopeItem(scope);
         const staleIds = stale.rows
           .filter((request) => {
             if (request.status !== 'PENDING') return true;
             const requestItem = quoteScopeItem(request.scope_snapshot);
-            return requestItem !== null && currentItem !== null && requestItem === currentItem;
+            return requestItem === null || currentItem === null || requestItem === currentItem;
           })
           .map((request) => request.id);
         if (staleIds.length > 0) {
