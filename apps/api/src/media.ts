@@ -151,11 +151,14 @@ export async function processPendingMediaForSalesJob(
   database: Database,
   adapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
-): Promise<void> {
-  const pending = await database.listPendingMediaForSalesJob(job);
-  if (pending.length === 0) return;
+  /** Listagem já começada pelo worker, para não somar mais uma ida ao banco. */
+  listed?: ReturnType<Database['listPendingMediaForSalesJob']>,
+): Promise<number> {
+  const pending = await (listed ?? database.listPendingMediaForSalesJob(job));
+  if (pending.length === 0) return 0;
   if (!adapters) throw new Error('Media adapters are unavailable for an incoming media message');
   for (const media of pending) await processOneMedia(database, adapters, job, media);
+  return pending.length;
 }
 
 export function startMediaRetentionWorker(database: Database, adapters: MediaExternalAdapters) {

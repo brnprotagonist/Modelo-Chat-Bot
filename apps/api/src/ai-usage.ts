@@ -1,10 +1,19 @@
 import type { AiCallSource, AiUsageMeasurement, createDatabase } from '@pulso/database';
 
+type Database = ReturnType<typeof createDatabase>;
 type UsageDatabase = Pick<
-  ReturnType<typeof createDatabase>,
+  Database,
   'reserveAiCall' | 'startAiCall' | 'cancelAiCall' | 'finishAiCall'
 >;
+type CallInput = { tenantId: string; source: AiCallSource; model: string };
 export type AiUsageReporter = (usage: AiUsageMeasurement) => void;
+
+/** A consultation reserved and started before dispatch, in one transaction. */
+export type BegunAiCall = {
+  readonly begin: ReturnType<Database['beginAiCall']>;
+  /** Refunds the consultation. Only for one that never reached the provider. */
+  abandon(): Promise<void>;
+};
 
 export class AiUsageLimitError extends Error {
   readonly code = 'ai_usage_limit';
@@ -20,30 +29,100 @@ function safeCount(value: unknown, max = Number.MAX_SAFE_INTEGER): number | null
     : null;
 }
 
+/**
+ * Starts the consultation ahead of dispatch, so the metering runs while the
+ * caller prepares the request. A caller that does not dispatch calls `abandon`.
+ */
+export function beginMeteredAiCall(
+  database: Pick<Database, 'beginAiCall' | 'abandonAiCall'>,
+  input: CallInput,
+): BegunAiCall {
+  let begin: BegunAiCall['begin'];
+  try {
+    begin = database.beginAiCall(input);
+  } catch (error) {
+    begin = Promise.reject(error);
+  }
+  begin.catch(() => undefined);
+  return {
+    begin,
+    async abandon() {
+      const begun = await begin.catch(() => null);
+      if (begun?.status !== 'started') return;
+      await database.abandonAiCall(input.tenantId, begun.id).catch(() => false);
+    },
+  };
+}
+
+async function reserveAndStart(
+  database: UsageDatabase,
+  input: CallInput,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  const reservation = await database.reserveAiCall(input);
+  if (reservation.status === 'limit') throw new AiUsageLimitError();
+  if (reservation.status !== 'reserved') throw new Error('ai_usage_tenant_inactive');
+  try {
+    signal?.throwIfAborted();
+    if (!(await database.startAiCall(input.tenantId, reservation.id)))
+      throw new AiUsageLimitError();
+  } catch (cause) {
+    await database.cancelAiCall(input.tenantId, reservation.id);
+    throw cause;
+  }
+  return reservation.id;
+}
+
+async function begunCallId(begun: BegunAiCall): Promise<string> {
+  const result = await begun.begin;
+  if (result.status === 'limit') throw new AiUsageLimitError();
+  if (result.status !== 'started') throw new Error('ai_usage_tenant_inactive');
+  return result.id;
+}
+
+async function recordFinish(
+  database: UsageDatabase,
+  call: { tenantId: string; id: string },
+  outcome: 'SUCCEEDED' | 'FAILED',
+  measurement: AiUsageMeasurement | null,
+  attempts: number,
+): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    let recorded: boolean;
+    try {
+      recorded = await database.finishAiCall(call.tenantId, call.id, outcome, measurement);
+    } catch (error) {
+      if (attempt < attempts) continue;
+      throw error;
+    }
+    if (!recorded) throw new Error('ai_usage_recording_conflict');
+    return;
+  }
+}
+
 export async function runMeteredAiCall<T>(input: {
   database: UsageDatabase;
   tenantId: string;
   source: AiCallSource;
   model: string;
   signal?: AbortSignal;
+  /** Consultation already begun by `beginMeteredAiCall`. */
+  begun?: BegunAiCall;
+  /**
+   * Takes the completion record instead of waiting for it. The record retries a
+   * failed write; the receiver awaits it before its own work ends.
+   */
+  deferRecording?: (recording: Promise<void>) => void;
   run: (reportUsage: AiUsageReporter) => Promise<T>;
 }): Promise<T> {
   input.signal?.throwIfAborted();
-  const reservation = await input.database.reserveAiCall({
-    tenantId: input.tenantId,
-    source: input.source,
-    model: input.model,
-  });
-  if (reservation.status === 'limit') throw new AiUsageLimitError();
-  if (reservation.status !== 'reserved') throw new Error('ai_usage_tenant_inactive');
-  try {
-    input.signal?.throwIfAborted();
-    if (!(await input.database.startAiCall(input.tenantId, reservation.id)))
-      throw new AiUsageLimitError();
-  } catch (cause) {
-    await input.database.cancelAiCall(input.tenantId, reservation.id);
-    throw cause;
-  }
+  const id = input.begun
+    ? await begunCallId(input.begun)
+    : await reserveAndStart(
+        input.database,
+        { tenantId: input.tenantId, source: input.source, model: input.model },
+        input.signal,
+      );
 
   let measurement: AiUsageMeasurement | null = null;
   let acceptingReports = true;
@@ -69,13 +148,12 @@ export async function runMeteredAiCall<T>(input: {
     acceptingReports = false;
   }
   // A lost completion record leaves STARTED counted; never return capacity after dispatch.
-  const recorded = await input.database.finishAiCall(
-    input.tenantId,
-    reservation.id,
-    outcome,
-    measurement,
-  );
-  if (!recorded) throw new Error('ai_usage_recording_conflict');
+  const call = { tenantId: input.tenantId, id };
+  if (input.deferRecording) {
+    input.deferRecording(recordFinish(input.database, call, outcome, measurement, 3));
+  } else {
+    await recordFinish(input.database, call, outcome, measurement, 1);
+  }
   if (outcome === 'FAILED') throw failure;
   return result;
 }

@@ -22,6 +22,21 @@ describe('controlled environment release contract', () => {
     expect(env.HOST).toBe('0.0.0.0');
   });
 
+  it('keeps database connections warm between WhatsApp turns unless the operator tunes the pool', () => {
+    expect(parseEnv(inertEnvironment)).toMatchObject({
+      DATABASE_POOL_MAX: 20,
+      DATABASE_POOL_IDLE_TIMEOUT_MS: 240_000,
+    });
+    expect(
+      parseEnv({
+        ...inertEnvironment,
+        DATABASE_POOL_MAX: '8',
+        DATABASE_POOL_IDLE_TIMEOUT_MS: '60000',
+      }),
+    ).toMatchObject({ DATABASE_POOL_MAX: 8, DATABASE_POOL_IDLE_TIMEOUT_MS: 60_000 });
+    expect(() => parseEnv({ ...inertEnvironment, DATABASE_POOL_MAX: '0' })).toThrow();
+  });
+
   it('keeps liveness independent from providers and makes readiness database-aware with correlation', async () => {
     const app = await buildApp({
       databaseUrl: 'postgresql://invalid:invalid@127.0.0.1:1/unavailable',
