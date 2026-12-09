@@ -198,6 +198,10 @@ const operationalAlerts = {
 const app = await buildApp({
   crmEnabled: env.CRM_ENABLED,
   databaseUrl: env.DATABASE_URL,
+  databasePool: {
+    max: env.DATABASE_POOL_MAX,
+    idleTimeoutMillis: env.DATABASE_POOL_IDLE_TIMEOUT_MS,
+  },
   ...(env.BACKUP_STATUS_FILE ? { backupStatusFile: env.BACKUP_STATUS_FILE } : {}),
   requireRestrictedDatabaseRole: env.NODE_ENV === 'production',
   assistantCatalogEnabled: env.ASSISTANT_CATALOG_ENABLED,

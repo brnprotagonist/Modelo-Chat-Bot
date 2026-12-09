@@ -404,11 +404,18 @@ const RETURN_TO_AI_REASON_CODES = [
   'AI_PROVIDER_BUDGET',
 ];
 
+export type DatabasePoolOptions = { max: number; idleTimeoutMillis: number };
+
 export function createDatabase(
   connectionString: string,
-  options: { billingEnabled?: boolean } = {},
+  options: { billingEnabled?: boolean; pool?: DatabasePoolOptions } = {},
 ) {
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({ connectionString, keepAlive: true, ...options.pool });
+  // pg emits an idle connection dropped by the server on the pool; without a
+  // listener, Node turns it into an uncaught exception. The pool removes it.
+  pool.on('error', (error) => {
+    console.error('database pool: idle connection closed:', error.message);
+  });
   const tenantTransaction = createTenantTransaction(pool);
   const sales = createSalesStore(pool);
   const media = createMediaStore(pool);
