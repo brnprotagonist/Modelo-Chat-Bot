@@ -54,7 +54,8 @@ Mensagem atual clara: responda direto; vaga: use só histórico compatível com 
 
 ## Etapa do contato
 
-- `contact_stage` do turno: `Novo` só sem atendimento, `Em atendimento` conversa ativa sem orçamento, `Aguardando orçamento` quando o valor depende de pessoa, `Orçamento enviado` quando apresentado, `Aguardando pagamento` quando aceito, `Comprovante enviado` com comprovante a verificar e `Sem interesse` só após recusa clara.- Nunca use `Comprou`: ele só existe pelo botão **Confirmar pagamento**, e comprovante sozinho não confirma pagamento. Nenhuma Etapa silencia a IA; contato em `Comprou` ou `Sem interesse` que volta com interesse recebe `Em atendimento`.
+- `contact_stage` do turno: `Novo` só sem atendimento, `Em atendimento` conversa ativa sem orçamento, `Aguardando orçamento` quando o valor depende de pessoa, `Orçamento enviado` quando apresentado, `Aguardando pagamento` quando aceito, `Comprovante enviado` com comprovante a verificar e `Sem interesse` só após recusa clara.
+- Nunca use `Comprou`: ele só existe pelo botão **Confirmar pagamento**, e comprovante sozinho não confirma pagamento. Nenhuma Etapa silencia a IA; contato em `Comprou` ou `Sem interesse` que volta com interesse recebe `Em atendimento`.
 
 ## Handoff por motivos fechados
 

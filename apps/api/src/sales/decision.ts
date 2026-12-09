@@ -804,11 +804,22 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   // `objection` ausente é ausência de objeção; o schema estrito exige o campo.
   if (decision.objection === undefined) decision.objection = null;
   // Handoff fechado sem `reply_parts`: o cliente recebe a mensagem fixa do
-  // motivo e o journal conta quantas vezes isso aconteceu. Só o motivo é
-  // logado, nunca o texto do cliente.
+  // motivo e o dono, a Pendência. Só o motivo é logado, nunca o texto do
+  // cliente.
   if (needsFixedHandoffReply(decision)) {
     const reasonCode = closedHandoffReplyReason(decision);
     decision.reply_parts = [handoffFixedReply(reasonCode)];
+    // A fala fixa é um Handoff de verdade: sem `requested` e sem a ação, o
+    // cliente ouviria o aviso e o dono nunca saberia do assunto.
+    decision.handoff = {
+      ...(decision.handoff as Record<string, unknown>),
+      requested: true,
+    };
+    // O orçamento fora do catálogo continua `REQUEST_QUOTE`: o worker abre o
+    // pedido do dono por esse caminho, com a ação estruturada.
+    const keepsQuoteRequest =
+      decision.proposed_action === 'REQUEST_QUOTE' && reasonCode === 'UNCATALOGUED_QUOTE';
+    if (!keepsQuoteRequest) decision.proposed_action = 'HANDOFF';
     console.warn(
       JSON.stringify({
         event: 'sales_decision_handoff_reply_filled',
@@ -909,7 +920,14 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   }
   const handoffAction = decision.proposed_action === 'HANDOFF';
-  if (handoffAction !== decision.handoff.requested) {
+  // O orçamento fora do catálogo é a exceção: a ação continua `REQUEST_QUOTE`
+  // para o worker abrir o pedido do dono, e `handoff.requested` marca que a
+  // fala fixa do motivo é um Handoff de verdade.
+  const quoteRequestHandoff =
+    decision.proposed_action === 'REQUEST_QUOTE' &&
+    decision.handoff.reason_code === 'UNCATALOGUED_QUOTE' &&
+    decision.handoff.requested === true;
+  if (handoffAction !== decision.handoff.requested && !quoteRequestHandoff) {
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
   }
   // Handoff só por motivo fechado. Sem motivo conhecido, o backend troca por
