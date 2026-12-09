@@ -379,4 +379,151 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
       scope_fingerprint: quoteScopeFingerprint(currentSummary),
     });
   });
+
+  it('não aprova o pedido PENDENTE quando a quantidade mudou depois do pedido', async () => {
+    await seedOpportunity(pgrSummary);
+    const requestId = randomUUID();
+    await seedQuoteRequest({
+      id: requestId,
+      status: 'PENDING',
+      sourceExternalMessageId: 'wamid.quote-scope.qty1',
+      snapshot: scopeFor(pgrSummary, 'PGR · quantidade 1'),
+    });
+    await seedOpenPendency(requestId);
+
+    // Turno sem pedido de orçamento muda a quantidade no resumo da oportunidade.
+    const twoUnits: OpportunitySummary = {
+      facts: [
+        { key: 'item', value: 'PGR' },
+        { key: 'quantidade', value: '2' },
+      ],
+      updates: pgrSummary.updates,
+      objection: null,
+    };
+    await admin.query(
+      `UPDATE opportunities SET summary = $3::jsonb WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, opportunityId, JSON.stringify(twoUnits)],
+    );
+
+    // O valor de 1 unidade nunca é ligado ao escopo de 2 unidades.
+    const result = await database.prepareQuoteApproval(
+      owner,
+      tenantId,
+      requestId,
+      { valueType: 'FINAL', amountCents: 150_000, conditions: null },
+      null,
+    );
+    expect(result.status).toBe('stale');
+
+    const request = await admin.query<{ status: string; scope_fingerprint: string }>(
+      `SELECT status, scope_fingerprint FROM quote_requests WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, requestId],
+    );
+    expect(request.rows[0]?.status).toBe('REVALIDATION_REQUIRED');
+    expect(request.rows[0]?.scope_fingerprint).not.toBe(quoteScopeFingerprint(twoUnits));
+    const versions = await admin.query(
+      `SELECT 1 FROM quote_versions WHERE tenant_id = $1 AND quote_request_id = $2`,
+      [tenantId, requestId],
+    );
+    expect(versions.rowCount).toBe(0);
+    const pendency = await admin.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND kind = 'QUOTE_REQUEST' AND target_id = $2`,
+      [tenantId, requestId],
+    );
+    expect(pendency.rows[0]?.status).toBe('REPLACED');
+
+    // O turno de orçamento de 2 unidades abre um pedido novo para o dono.
+    await seedMessage('wamid.quote-scope.qty2');
+    const replacementId = await database.ensureQuoteRequest(
+      jobFor('wamid.quote-scope.qty2'),
+      opportunityId,
+      undefined,
+      'PGR · quantidade 2',
+    );
+    expect(replacementId).not.toBeNull();
+    expect(replacementId).not.toBe(requestId);
+  });
+
+  it('não aprova o pedido PENDENTE quando a quantidade do resumo mudou nos fatos', async () => {
+    // Pedido sem o fato `quantidade`: só o resumo do pedido diz "quantidade 1".
+    const withoutQuantity: OpportunitySummary = {
+      facts: [{ key: 'item', value: 'PGR' }],
+      updates: [],
+      objection: null,
+    };
+    await seedOpportunity(withoutQuantity);
+    const requestId = randomUUID();
+    await seedQuoteRequest({
+      id: requestId,
+      status: 'PENDING',
+      sourceExternalMessageId: 'wamid.quote-scope.summary-qty',
+      snapshot: scopeFor(withoutQuantity, 'PGR · quantidade 1'),
+    });
+    await admin.query(
+      `UPDATE opportunities SET summary = $3::jsonb WHERE tenant_id = $1 AND id = $2`,
+      [
+        tenantId,
+        opportunityId,
+        JSON.stringify({
+          ...withoutQuantity,
+          facts: [...withoutQuantity.facts, { key: 'quantidade', value: '2' }],
+        }),
+      ],
+    );
+
+    const result = await database.prepareQuoteApproval(
+      owner,
+      tenantId,
+      requestId,
+      { valueType: 'FINAL', amountCents: 150_000, conditions: null },
+      null,
+    );
+    expect(result.status).toBe('stale');
+  });
+
+  it('mantém um único pedido e uma única Pendência quando o item é desconhecido', async () => {
+    const laudo: OpportunitySummary = {
+      facts: [{ key: 'servico', value: 'laudo' }],
+      updates: [],
+      objection: null,
+    };
+    await seedOpportunity(laudo);
+    await seedMessage('wamid.quote-scope.unknown-1');
+    const first = await database.ensureQuoteRequest(
+      jobFor('wamid.quote-scope.unknown-1'),
+      opportunityId,
+      'UNCATALOGUED_QUOTE',
+    );
+    expect(first).not.toBeNull();
+
+    await admin.query(
+      `UPDATE opportunities SET summary = $3::jsonb WHERE tenant_id = $1 AND id = $2`,
+      [
+        tenantId,
+        opportunityId,
+        JSON.stringify({ ...laudo, facts: [...laudo.facts, { key: 'cidade', value: 'Santos' }] }),
+      ],
+    );
+    await seedMessage('wamid.quote-scope.unknown-2');
+    const second = await database.ensureQuoteRequest(
+      jobFor('wamid.quote-scope.unknown-2'),
+      opportunityId,
+      'UNCATALOGUED_QUOTE',
+    );
+    expect(second).not.toBeNull();
+
+    const pending = await admin.query<{ id: string }>(
+      `SELECT id FROM quote_requests
+       WHERE tenant_id = $1 AND opportunity_id = $2 AND status = 'PENDING'`,
+      [tenantId, opportunityId],
+    );
+    expect(pending.rows.map((row) => row.id)).toEqual([second]);
+    const open = await admin.query<{ target_id: string }>(
+      `SELECT target_id FROM actionable_pendencies
+       WHERE tenant_id = $1 AND kind = 'QUOTE_REQUEST' AND status = 'OPEN'`,
+      [tenantId],
+    );
+    expect(open.rows.map((row) => row.target_id)).toEqual([second]);
+  });
 });
