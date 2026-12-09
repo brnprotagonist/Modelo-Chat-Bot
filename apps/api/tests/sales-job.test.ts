@@ -257,10 +257,21 @@ describeWithDatabase('sales job interface', () => {
     const job = await claimNextJob();
 
     const database = createDatabase(databaseUrl!);
+    const calls: string[] = [];
+    const recordingDatabase = new Proxy(database, {
+      get(target, property, receiver) {
+        const value: unknown = Reflect.get(target, property, receiver);
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          calls.push(String(property));
+          return (value as (...values: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
     let decideCalls = 0;
     try {
       const outcome = await processSalesJob({
-        database,
+        database: recordingDatabase,
         job,
         adapters: {
           decide: async () => {
@@ -275,6 +286,10 @@ describeWithDatabase('sales job interface', () => {
       // termina sem bloqueio para o dono (achado de produção de 08/12/2026).
       expect(outcome).toEqual({ outcome: 'without_send', reason: WHATSAPP_WINDOW_CLOSED_REASON });
       expect(decideCalls).toBe(0);
+      // Nem o contexto da rodada nem a reserva da consulta começam fora da janela.
+      expect(calls).toContain('getConversationLastInbound');
+      expect(calls).not.toContain('openPendencies');
+      expect(calls).not.toContain('beginAiCall');
     } finally {
       await database.close();
     }

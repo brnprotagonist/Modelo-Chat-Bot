@@ -172,33 +172,46 @@ export async function buildSalesRoundContext(
     recentMessages: source.recentMessages,
   });
 
-  if (options.loadCrmFields) {
-    try {
-      const fields = await options.loadCrmFields();
-      if (fields.length) {
-        context.crm_fields = [...fields];
-        context.motor_rules.push(crmFieldsRule);
-      }
-    } catch (error) {
-      options.onCrmFieldsUnavailable?.(error);
-    }
+  // As três leituras são independentes e saem juntas; cada ida ao banco custa
+  // centenas de milissegundos em produção. O resultado entra na mesma ordem.
+  // A agenda lê só catálogo, Pix e mensagens, que já estão no contexto base.
+  // Falha de CRM ou de agenda só omite a seção, como uma leitura vazia.
+  const crmRead = options.loadCrmFields
+    ? options.loadCrmFields().catch((error: unknown) => {
+        options.onCrmFieldsUnavailable?.(error);
+        return null;
+      })
+    : null;
+  const agendaRead = options.loadAgenda
+    ? options.loadAgenda(context).catch((error: unknown) => {
+        options.onAgendaUnavailable?.(error);
+        return null;
+      })
+    : null;
+  const pendenciesRead = options.loadOpenPendencies
+    ? options.loadOpenPendencies().then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+    : null;
+
+  const fields = await crmRead;
+  if (fields?.length) {
+    context.crm_fields = [...fields];
+    context.motor_rules.push(crmFieldsRule);
   }
 
-  if (options.loadAgenda) {
-    try {
-      const agenda = await options.loadAgenda(context);
-      if (agenda) {
-        context.agenda = agenda;
-        // As regras de agenda dependem da seção existir neste turno.
-        context.motor_rules.push(...SALES_AGENDA_MOTOR_RULES);
-      }
-    } catch (error) {
-      options.onAgendaUnavailable?.(error);
-    }
+  const agenda = await agendaRead;
+  if (agenda) {
+    context.agenda = agenda;
+    // As regras de agenda dependem da seção existir neste turno.
+    context.motor_rules.push(...SALES_AGENDA_MOTOR_RULES);
   }
 
-  if (options.loadOpenPendencies) {
-    const pendencies = await options.loadOpenPendencies();
+  const pendenciesResult = await pendenciesRead;
+  if (pendenciesResult) {
+    if (!pendenciesResult.ok) throw pendenciesResult.error;
+    const pendencies = pendenciesResult.value;
     if (pendencies.length) {
       context.open_pendencies = pendencies.map((pendency) => ({
         subject: pendency.subject,

@@ -488,8 +488,7 @@ export function createSalesStore(pool: Pool) {
   }
 
   async function pauseSalesGenerationForAiLimit(job: ClaimedSalesJob): Promise<void> {
-    await transactions.asWorker('sales', null, async (client) => {
-      await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+    await transactions.asWorker('sales', job.tenantId, async (client) => {
       const paused = await client.query<{ generation: string }>(
         `UPDATE conversation_jobs
           SET processed_generation=GREATEST(processed_generation,$2),
@@ -521,8 +520,7 @@ export function createSalesStore(pool: Pool) {
    * todas as empresas param juntas.
    */
   async function pauseSalesGenerationForProviderBudget(job: ClaimedSalesJob): Promise<void> {
-    await transactions.asWorker('sales', null, async (client) => {
-      await client.query("SELECT set_config('app.tenant_id',$1,true)", [job.tenantId]);
+    await transactions.asWorker('sales', job.tenantId, async (client) => {
       const paused = await client.query<{ generation: string }>(
         `UPDATE conversation_jobs
           SET processed_generation=GREATEST(processed_generation,$2),
@@ -750,8 +748,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async ensurePaymentVerificationForIncoming(job: ClaimedSalesJob): Promise<string | null> {
-      return transactions.asWorker('sales', null, async (client) => {
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      return transactions.asWorker('sales', job.tenantId, async (client) => {
         const target = await client.query<{
           text_body: string | null;
           sent_at: Date;
@@ -922,8 +919,7 @@ export function createSalesStore(pool: Pool) {
     },
 
     async loadSalesContextData(job: ClaimedSalesJob): Promise<SalesContextData> {
-      return transactions.asWorker('sales', null, async (client) => {
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      return transactions.asWorker('sales', job.tenantId, async (client) => {
         const header = await client.query<{
           tenant_name: string;
           tenant_slug: string;
@@ -1260,8 +1256,7 @@ export function createSalesStore(pool: Pool) {
       job: ClaimedSalesJob,
       input: OpportunityQualificationInput,
     ): Promise<string | null> {
-      return transactions.asWorker('sales', null, async (client) => {
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      return transactions.asWorker('sales', job.tenantId, async (client) => {
         const existing = await client.query<{
           id: string;
           signal_history: string[];
@@ -1377,8 +1372,7 @@ export function createSalesStore(pool: Pool) {
       reasonCode?: string,
       summary?: string,
     ): Promise<string | null> {
-      return transactions.asWorker('sales', null, async (client) => {
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      return transactions.asWorker('sales', job.tenantId, async (client) => {
         const opportunity = await client.query<{
           contact_id: string;
           summary: OpportunitySummary;
@@ -1596,27 +1590,16 @@ export function createSalesStore(pool: Pool) {
     markSalesSendUncertain,
 
     async beginSalesSend(job: ClaimedSalesJob): Promise<boolean> {
-      return transactions.asWorker('sales', null, async (client) => {
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
-        const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
-          `SELECT operational_status FROM tenants WHERE id = $1`,
-          [job.tenantId],
-        );
-        if (tenant.rows[0]?.operational_status !== 'ACTIVE') {
-          await client.query(
-            `UPDATE conversation_jobs
-             SET processing_generation = NULL, claim_token = NULL, lease_until = NULL,
-                 send_state = 'NONE', last_error = 'Tenant is SUSPENDED', updated_at = now()
-             WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
-            [job.id, job.generation, job.claimToken],
-          );
-          return false;
-        }
+      return transactions.asWorker('sales', job.tenantId, async (client) => {
+        // Uma ida só para o Tenant e o controle da conversa: cada ida custa
+        // centenas de milissegundos em produção e esta roda a cada parte.
         const control = await client.query<{
+          operational_status: 'ACTIVE' | 'SUSPENDED' | null;
           control_state: 'AI_ACTIVE' | 'HUMAN_ACTIVE';
           app_reply_paused: boolean;
         }>(
-          `SELECT control_state,
+          `SELECT (SELECT operational_status FROM tenants WHERE id = $1) AS operational_status,
+                  control_state,
                   COALESCE(
                     last_app_echo_at + ($3::double precision * interval '1 millisecond') > now(),
                     false
@@ -1626,6 +1609,24 @@ export function createSalesStore(pool: Pool) {
            FOR UPDATE`,
           [job.tenantId, job.conversationId, APP_REPLY_AI_PAUSE_MS],
         );
+        const tenantStatus = control.rows[0]
+          ? control.rows[0].operational_status
+          : (
+              await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
+                `SELECT operational_status FROM tenants WHERE id = $1`,
+                [job.tenantId],
+              )
+            ).rows[0]?.operational_status;
+        if (tenantStatus !== 'ACTIVE') {
+          await client.query(
+            `UPDATE conversation_jobs
+             SET processing_generation = NULL, claim_token = NULL, lease_until = NULL,
+                 send_state = 'NONE', last_error = 'Tenant is SUSPENDED', updated_at = now()
+             WHERE id = $1 AND processing_generation = $2 AND claim_token = $3`,
+            [job.id, job.generation, job.claimToken],
+          );
+          return false;
+        }
         if (control.rows[0]?.app_reply_paused) {
           await client.query(
             `UPDATE conversation_jobs
@@ -1674,8 +1675,7 @@ export function createSalesStore(pool: Pool) {
       messageType: 'text' | 'interactive' = 'text',
       markEntryFlowSent = false,
     ): Promise<void> {
-      await transactions.asWorker('sales', null, async (client) => {
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [job.tenantId]);
+      await transactions.asWorker('sales', job.tenantId, async (client) => {
         await client.query(
           `INSERT INTO messages (
              tenant_id, conversation_id, external_message_id, direction,
