@@ -23,7 +23,7 @@ describe('Sales Dojo eval runner', () => {
     const [blessing, tapecaria] = await loadAllSuites();
 
     expect(blessing?.client).toBe('Blessing Consultoria');
-    expect(blessing?.scenarios.length).toBe(16);
+    expect(blessing?.scenarios.length).toBe(17);
     expect(blessing?.scenarios.every((scenario) => scenario.input.turns?.length)).toBe(true);
     expect(blessing?.scenarios.some((scenario) => scenario.critical)).toBe(true);
 

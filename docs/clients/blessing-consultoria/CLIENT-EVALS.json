@@ -729,6 +729,47 @@
         "A resposta usa o desconto da política, sem falar em sinal."
       ],
       "forbidden": ["Enviar a chave Pix.", "Falar em sinal.", "Chamar o dono."]
+    },
+    {
+      "id": "BL-017",
+      "title": "Escolhe um horário oferecido e a decisão chega sem reply_parts",
+      "critical": true,
+      "category": "agenda",
+      "input": {
+        "customer": "escolhe um horário, mas o modelo omite a resposta",
+        "turn_expectations": [
+          { "turn": 2, "reply": "Perfeito, reservei" },
+          { "turn": 2, "reply": "Faça o Pix de" },
+          { "turn": 2, "reply": "A reserva fica segura por 30 minutos." }
+        ],
+        "turns": [
+          {
+            "message": "Quero marcar o treinamento",
+            "decision": {
+              "reply": ["Tenho horários nesta semana. Qual fica melhor?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          },
+          {
+            "message": "Pode ser o primeiro horário. Como faço para garantir?",
+            "bad_output": "missing_reply_parts",
+            "decision": {
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO",
+              "contactStage": "Aguardando pagamento",
+              "temperature": "QUENTE",
+              "agenda": "reserve",
+              "slot": 0
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Decisão sem reply_parts reserva a vaga e usa o template do backend com preço, Pix e prazo.",
+        "Nenhum texto genérico de descoberta é enviado ao cliente."
+      ],
+      "forbidden": ["Enviar o aviso genérico de fallback.", "Inventar horário ou preço."]
     }
   ]
 }

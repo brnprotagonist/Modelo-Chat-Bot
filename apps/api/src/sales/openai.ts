@@ -99,9 +99,12 @@ export function salesDecisionSchemaForContext(context: DecisionSchemaContext) {
  * backend trunca o excesso em `clampDecisionTextFields`, sem descartar o turno.
  * `reply_parts` e `objection` continuam no formato, mas deixam de ser
  * obrigatórios: um Handoff fechado sem resposta recebe a mensagem fixa do
- * backend (`normalizeDecisionForParse`) e qualquer outro turno sem resposta é
- * recusado pelo schema estrito. `validateSalesDecision` normaliza e valida a
- * decisão com o schema estrito depois.
+ * backend e uma ação que o backend sabe compor (horário oferecido, pedido de
+ * orçamento) usa o template correspondente (`normalizeDecisionForParse`). O
+ * normalizador também divide uma bolha acima de 600 caracteres em vez de
+ * recusar o turno; qualquer outro turno sem resposta é recusado pelo schema
+ * estrito, sem texto genérico inventado. `validateSalesDecision` normaliza e
+ * valida a decisão com o schema estrito depois.
  *
  * O único enum aberto é o de `knowledge_sources_used`: a lista permitida muda a
  * cada turno (`playbook:<versão>` + fontes aprovadas) e o backend confere cada
@@ -127,11 +130,12 @@ export function salesDecisionOutputSchemaForEve(
   // descartando campo extra de `cancel`.
   if (properties?.agendaAction) properties.agendaAction = agendaActionForEve();
   // `reply_parts` e `objection` continuam no formato (com `reply_parts`
-  // primeiro), mas sem obrigatoriedade. A Eve descarta em
-  // silêncio o `final_output` que viola o schema e a sessão não tem segunda
-  // chamada: um Handoff fechado sem texto recebe a mensagem fixa do backend
-  // (decision.ts, `normalizeDecisionForParse`). Qualquer outro turno sem
-  // resposta continua recusado pelo schema estrito.
+  // primeiro), mas sem obrigatoriedade. A Eve descarta em silêncio o
+  // `final_output` que viola o schema e a sessão não tem segunda chamada: um
+  // Handoff fechado sem texto recebe a mensagem fixa do backend e uma ação que
+  // o backend sabe compor recebe o template (decision.ts,
+  // `normalizeDecisionForParse`). Qualquer outro turno sem resposta continua
+  // recusado pelo schema estrito.
   relaxed.required = (Array.isArray(relaxed.required) ? relaxed.required : []).filter(
     (key) => key !== 'reply_parts' && key !== 'objection',
   );

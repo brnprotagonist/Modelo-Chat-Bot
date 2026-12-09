@@ -584,6 +584,46 @@ export function agendaRescheduleReplyParts(input: {
 }
 
 /**
+ * Texto determinístico de uma ação de agenda que ainda será aplicada pelo
+ * worker. Serve para a decisão que escolheu um horário oferecido mas chegou sem
+ * `reply_parts`: o schema estrito exige o campo, e o worker substitui o valor
+ * pelo mesmo template depois de reservar. Devolve `null` quando a ação não casa
+ * com a oferta do turno (ou com a reserva aberta), para o backend nunca prometer
+ * um horário que não foi oferecido nem repetir preço fora do catálogo.
+ */
+export function agendaActionReplyParts(
+  agenda: SalesAgendaContext,
+  action: unknown,
+): string[] | null {
+  if (!action || typeof action !== 'object' || Array.isArray(action)) return null;
+  const value = action as Record<string, unknown>;
+  if (value.type === 'cancel') {
+    const open = agenda.openReservation;
+    if (!open || open.status !== 'AGUARDANDO_PIX') return null;
+    return agendaCancelReplyParts({
+      agenda,
+      catalogItemId: open.catalogItemId,
+      label: open.label,
+    });
+  }
+  if (value.type !== 'reserve' && value.type !== 'reschedule') return null;
+  if (typeof value.catalogItemId !== 'string' || typeof value.slotStart !== 'string') return null;
+  const slot = offeredSlot(agenda, value.catalogItemId, value.slotStart);
+  if (!slot) return null;
+  if (value.type === 'reschedule') {
+    const open = agenda.openReservation;
+    if (!open || open.status !== 'AGUARDANDO_PIX') return null;
+    return agendaRescheduleReplyParts({
+      agenda,
+      catalogItemId: value.catalogItemId,
+      fromLabel: open.label,
+      toLabel: slot.label,
+    });
+  }
+  return agendaReserveReplyParts({ agenda, catalogItemId: value.catalogItemId, label: slot.label });
+}
+
+/**
  * Valida a ação contra a oferta do turno e executa no backend. Recusa é texto
  * determinístico; nenhuma recusa chama o modelo de novo.
  */

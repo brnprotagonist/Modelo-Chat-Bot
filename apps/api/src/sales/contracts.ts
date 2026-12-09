@@ -63,6 +63,15 @@ export const DECISION_TEXT_LIMIT = {
   OWNER_SUMMARY: 280,
 } as const;
 
+/**
+ * Limite de cada bolha do cliente e de bolhas por turno no schema estrito. O
+ * schema enviado à Eve não repete esses limites (a Eve descarta o `final_output`
+ * inteiro quando o argumento viola o formato); o normalizador divide e corta o
+ * excesso antes do parse, sem recusar o turno.
+ */
+export const REPLY_PART_LIMIT = 600;
+export const REPLY_PARTS_LIMIT = 3;
+
 /** Texto livre com o limite de tamanho visível para o modelo. */
 function limitedText(limit: number, options: { trim?: boolean; min?: number } = {}) {
   const base = options.trim ? z.string().trim() : z.string();
@@ -138,7 +147,10 @@ export type QuoteRequestDetails = z.infer<typeof quoteRequestSchema>;
 
 export const salesTurnDecisionSchema = z
   .object({
-    reply_parts: z.array(z.string().trim().min(1).max(600)).min(1).max(3),
+    reply_parts: z
+      .array(z.string().trim().min(1).max(REPLY_PART_LIMIT))
+      .min(1)
+      .max(REPLY_PARTS_LIMIT),
     intent: limitedText(DECISION_TEXT_LIMIT.LABEL, { min: 1 }),
     commercial_stage: limitedText(DECISION_TEXT_LIMIT.LABEL, { min: 1 }),
     contact_stage: z.enum(AI_CONTACT_STAGES).optional(),

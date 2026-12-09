@@ -9,6 +9,7 @@ import {
 import { agendaCatalogItemId } from '../src/integrations/agenda-settings.js';
 import type { AgendaAction, ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import type { SalesAgendaDeps } from '../src/sales/agenda.js';
+import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import type { BatteryScenarioRow, BatteryTurn, ClientEvalSuite } from '../src/evals.js';
 import { formatBatteryReport } from '../src/evals.js';
@@ -414,7 +415,9 @@ function buildDecision(input: {
   spec: DecisionSpec;
   context: ContextPack;
   playbookVersion: string;
-}): SalesTurnDecision {
+  /** Decisão bruta como um modelo pode devolvê-la, sem `reply_parts`. */
+  missingReplyParts?: boolean;
+}): Record<string, unknown> {
   const { spec, context } = input;
   let agendaAction: AgendaAction | undefined;
   if (spec.agenda) {
@@ -434,7 +437,9 @@ function buildDecision(input: {
     }
   }
   return {
-    reply_parts: spec.reply ?? ['Me conta um pouco mais do que você precisa?'],
+    ...(input.missingReplyParts
+      ? {}
+      : { reply_parts: spec.reply ?? ['Me conta um pouco mais do que você precisa?'] }),
     intent: spec.intent ?? 'DISCOVERY',
     commercial_stage: spec.stage ?? 'DISCOVERY',
     ...(spec.contactStage ? { contact_stage: spec.contactStage } : {}),
@@ -538,6 +543,7 @@ async function runScenario(input: {
             spec: (turn.decision ?? {}) as DecisionSpec,
             context,
             playbookVersion: input.suite.playbookVersion,
+            missingReplyParts: turn.bad_output === 'missing_reply_parts',
           }),
         sendWhatsAppText: async ({ body }: { body: string }) => {
           sent.push(body);
@@ -639,6 +645,15 @@ function assertBadOutput(
       throw new Error(`bateria: ${scenarioId} turno ${turnNumber} ficou sem resposta de venda`);
     }
   }
+  if (turn.bad_output === 'missing_reply_parts') {
+    // A decisão sem `reply_parts` tem ação que o backend sabe compor; o cliente
+    // não pode receber o aviso genérico de descoberta.
+    if (result.sent.length === 0 || sent.includes(SALES_FALLBACK_REPLY)) {
+      throw new Error(
+        `bateria: ${scenarioId} turno ${turnNumber} caiu no fallback genérico sem reply_parts: ${sent}`,
+      );
+    }
+  }
 }
 
 function assertTurnExpectations(
@@ -646,23 +661,25 @@ function assertTurnExpectations(
   turnNumber: number,
   result: BatteryTurnResult,
 ): void {
-  const expectation = (scenario.input as ScenarioInput).turn_expectations?.find(
+  const expectations = ((scenario.input as ScenarioInput).turn_expectations ?? []).filter(
     (item) => item.turn === turnNumber,
   );
-  if (!expectation) return;
+  if (expectations.length === 0) return;
   const sent = result.sent.join('\n');
-  if (expectation.reply && !sent.includes(expectation.reply)) {
-    throw new Error(
-      `bateria: ${scenario.id} turno ${turnNumber} não enviou o texto esperado: ${sent}`,
-    );
-  }
-  if (
-    expectation.pendency &&
-    !result.pendencies.some((item) => item.kind === expectation.pendency)
-  ) {
-    throw new Error(
-      `bateria: ${scenario.id} turno ${turnNumber} não abriu a Pendência ${expectation.pendency}`,
-    );
+  for (const expectation of expectations) {
+    if (expectation.reply && !sent.includes(expectation.reply)) {
+      throw new Error(
+        `bateria: ${scenario.id} turno ${turnNumber} não enviou o texto esperado: ${sent}`,
+      );
+    }
+    if (
+      expectation.pendency &&
+      !result.pendencies.some((item) => item.kind === expectation.pendency)
+    ) {
+      throw new Error(
+        `bateria: ${scenario.id} turno ${turnNumber} não abriu a Pendência ${expectation.pendency}`,
+      );
+    }
   }
 }
 
