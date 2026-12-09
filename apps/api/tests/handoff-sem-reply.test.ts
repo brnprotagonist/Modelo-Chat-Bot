@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { POLICY_EXCEPTION_REASON_CODE, type ClaimedSalesJob } from '@pulso/database';
 import { describe, expect, it, vi } from 'vitest';
 import { buildContextPack } from '../src/sales/context.js';
 import { salesTurnDecisionSchema } from '../src/sales/contracts.js';
@@ -6,6 +8,7 @@ import {
   RejectedDecisionError,
   validateSalesDecision,
 } from '../src/sales/decision.js';
+import { handoffPendencyForDecision } from '../src/sales/handoff.js';
 import { salesDecisionOutputSchemaForEve } from '../src/sales/openai.js';
 
 /**
@@ -58,6 +61,15 @@ const quoteRequest = {
   photo_received: true,
   desired_date: null,
 };
+
+const job = {
+  id: randomUUID(),
+  tenantId: 'a6300000-0000-4000-8000-000000000781',
+  conversationId: randomUUID(),
+  phoneNumberId: 'w-sem-reply',
+  latestExternalMessageId: 'wamid.sem-reply.1',
+  generation: 1,
+} as unknown as ClaimedSalesJob;
 
 /** Cópia da decisão sem os campos que o modelo pode ter deixado de enviar. */
 function withoutModelReply(): Record<string, unknown> {
@@ -155,6 +167,55 @@ describe('Handoff fechado sem reply_parts recebe o texto fixo do motivo', () => 
     }
   });
 
+  // A fala fixa promete o dono ("Já deixei seu pedido com o responsável…").
+  // Sem a ação e a Pendência, o cliente ouviria o aviso e o dono nunca saberia.
+  it.each([
+    [
+      'CUSTOMER_ASKED_PERSON',
+      HANDOFF_CUSTOMER_MESSAGES.PERSON,
+      'HUMAN_REQUEST',
+      'Cliente pediu para falar com uma pessoa',
+    ],
+    [
+      'UNANSWERED_QUESTION',
+      HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+      'UNANSWERED_QUESTION',
+      'Pergunta sem resposta',
+    ],
+    [
+      'COMMERCIAL_POLICY_EXCEPTION',
+      HANDOFF_CUSTOMER_MESSAGES.CONDITION,
+      'HUMAN_REQUEST',
+      POLICY_EXCEPTION_REASON_CODE,
+    ],
+  ] as const)(
+    'REPLY_ONLY com motivo %s vira Handoff e abre a Pendência do dono',
+    (reasonCode, message, kind, reason) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const decision = validateSalesDecision(
+          {
+            ...withoutModelReply(),
+            proposed_action: 'REPLY_ONLY',
+            handoff: { requested: false, reason: null, reason_code: reasonCode },
+          },
+          context,
+        );
+
+        expect(decision.proposed_action).toBe('HANDOFF');
+        expect(decision.handoff.requested).toBe(true);
+        expect(decision.reply_parts).toEqual([message]);
+        expect(handoffPendencyForDecision(decision, job)).toMatchObject({
+          kind,
+          reasonCode: reason,
+        });
+        expect(warn).toHaveBeenCalledTimes(1);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
   it.each([
     ['null', null],
     ['ausente', undefined],
@@ -179,7 +240,12 @@ describe('Handoff fechado sem reply_parts recebe o texto fixo do motivo', () => 
       const decision = validateSalesDecision(input, context);
 
       expect(decision.proposed_action).toBe('REQUEST_QUOTE');
+      expect(decision.handoff.requested).toBe(true);
       expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+      // O pedido de orçamento é a Pendência do dono; não há outra no turno.
+      expect(
+        handoffPendencyForDecision(decision, job, undefined, { quoteRequestOpened: true }),
+      ).toBeNull();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toEqual({
         event: 'sales_decision_handoff_reply_filled',
@@ -239,23 +305,26 @@ describe('turno sem resposta fora de um Handoff fechado continua recusado', () =
     }
   });
 
-  it('HANDOFF com handoff.requested false continua recusado mesmo com motivo fechado', () => {
+  it('HANDOFF com requested false e motivo fechado vira um Handoff completo', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      expect(() =>
-        validateSalesDecision(
-          {
-            ...withoutModelReply(),
-            proposed_action: 'HANDOFF',
-            handoff: {
-              requested: false,
-              reason: null,
-              reason_code: 'CUSTOMER_ASKED_PERSON',
-            },
+      const decision = validateSalesDecision(
+        {
+          ...withoutModelReply(),
+          proposed_action: 'HANDOFF',
+          handoff: {
+            requested: false,
+            reason: null,
+            reason_code: 'CUSTOMER_ASKED_PERSON',
           },
-          context,
-        ),
-      ).toThrow(RejectedDecisionError);
+        },
+        context,
+      );
+
+      expect(decision.proposed_action).toBe('HANDOFF');
+      expect(decision.handoff.requested).toBe(true);
+      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
+      expect(handoffPendencyForDecision(decision, job)).toMatchObject({ kind: 'HUMAN_REQUEST' });
     } finally {
       warn.mockRestore();
     }
