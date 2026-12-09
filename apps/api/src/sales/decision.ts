@@ -10,8 +10,40 @@ import {
   salesTurnDecisionSchema,
 } from './contracts.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
+import {
+  checkCommercialValues,
+  hasCommercialValue,
+  withoutApprovedQuoteConditions,
+  type CommercialValueCheck,
+} from './price-authorization.js';
 
-export class RejectedDecisionError extends Error {}
+export class RejectedDecisionError extends Error {
+  /** Decisão barrada pela trava: a Pendência do dono guarda o texto recusado. */
+  readonly decision: SalesTurnDecision | undefined;
+  /** Texto recusado quando a decisão nem chegou a passar no schema. */
+  readonly rejectedText: string | undefined;
+  /** Campos do log `sales_decision_rejected`: só formato e contagens, nunca texto. */
+  readonly logFields: Readonly<Record<string, unknown>> | undefined;
+
+  constructor(
+    message: string,
+    detail: {
+      decision?: SalesTurnDecision;
+      rejectedText?: string;
+      logFields?: Record<string, unknown>;
+    } = {},
+  ) {
+    super(message);
+    this.decision = detail.decision;
+    this.rejectedText = detail.rejectedText;
+    this.logFields = detail.logFields;
+  }
+}
+
+/** Campos estruturados de uma recusa para o log do worker; vazio para outros erros. */
+export function rejectionLogFields(error: unknown): Record<string, unknown> {
+  return error instanceof RejectedDecisionError && error.logFields ? { ...error.logFields } : {};
+}
 
 /** A IA citou horário fora dos `offeredSlots` do turno; o fallback lista a oferta. */
 export class AgendaTimeRejectedError extends RejectedDecisionError {}
@@ -444,114 +476,42 @@ function sanitizePersistentMemoryUpdates(
   return safe;
 }
 
-// Every extra monetary assertion needs its own approved catalog match.
-const commercialValuePattern =
-  /(?:R\$\s*\d|\breais\b|\bBRL\b|\b(?:custa|custam|custara|custaram|preco|valor)\s+(?:(?:e|de|sera|apenas|so)\s+)*\d|\bdesconto\s+(?:de|e|sera)\b|\b\d+(?:[.,]\d+)?\s*%|\b\d+\s*(?:x|parcelas)\b|\b(?:gratis|gratuit[oa]s?|sem\s+custo)\b)/i;
-
-// A fixed advertised catalog price is different from a negotiated quote.
-function usesOnlyOwnerApprovedCatalogPrices(
+/**
+ * Política comercial e valores da resposta, na ordem das travas: a política
+ * sai do texto primeiro (as condições aprovadas do orçamento não contam como
+ * pedido de condição) e cada valor que sobra precisa de uma fonte aprovada.
+ * `values` é `null` quando a resposta não cita valor comercial.
+ */
+function commercialReplyValues(
   replyText: string,
   context: ContextPack,
-  policyValuesApproved = false,
-): boolean {
-  if (!policyValuesApproved && /desconto|parcelamento|parcelas|%/i.test(replyText)) return false;
-  const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
-  const matches = [...replyText.matchAll(prices)];
-  if (!matches.length) return false;
-  const remainder = replyText
-    .replace(prices, '[approved-price]')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '');
-  if (commercialValuePattern.test(remainder)) return false;
-  const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const label = (text: string) =>
-    normalize(text)
-      .replace(/[(),]/g, ' ')
-      .replace(/\bde\b/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  return matches.every((match, matchIndex) => {
-    // A price needs its approved item in the same clause, not elsewhere in the reply.
-    const clause = label(
-      replyText
-        .slice(0, match.index)
-        .split(/[.!?;\n]/u)
-        .at(-1) ?? '',
-    );
-    const raw = (match[1] ?? match[2] ?? '').replace(/\./g, '').replace(',', '.');
-    const cents = Math.round(Number(raw) * 100);
-    if (!Number.isSafeInteger(cents)) return false;
-    const priceTail = normalize(
-      replyText.slice(match.index, matches[matchIndex + 1]?.index ?? replyText.length),
-    );
-    const catalog = [
-      ...(context.approved_catalog ?? []),
-      ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
-    ];
-    return catalog.some((item) => {
-      const name = label(item.name);
-      const position = (' ' + clause + ' ').lastIndexOf(' ' + name + ' ');
-      const predicate = clause.slice(position + name.length).trim();
-      return (
-        item.priceCents === cents &&
-        position >= 0 &&
-        /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
-          predicate,
-        ) &&
-        !/\s+(?:e|mas|nao)\s+/u.test(clause.slice(position + name.length)) &&
-        !catalog.some((other) => {
-          const otherName = label(other.name);
-          return (
-            otherName !== name && (' ' + clause + ' ').lastIndexOf(' ' + otherName + ' ') > position
-          );
-        }) &&
-        !/\bpor\s+(?:dia|pessoa|funcionario|colaborador|participante)\b/u.test(priceTail) &&
-        (!/\bpor\s+sessao\b/u.test(priceTail) || item.unit === 'SESSION') &&
-        (!/\bpor\s+unidade\b/u.test(priceTail) || item.unit === 'UNIT') &&
-        (!/\bpor\s+curso\b/u.test(priceTail) || item.unit === 'COURSE') &&
-        (item.unit !== 'COURSE' ||
-          [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
-            (duration) => Number(duration[1]) === item.durationDays,
-          ))
-      );
-    });
-  });
+): {
+  policy: ReturnType<typeof analyzeCommercialPolicyReply>;
+  values: CommercialValueCheck | null;
+} {
+  const policy = analyzeCommercialPolicyReply(
+    withoutApprovedQuoteConditions(replyText, context),
+    context.commercial_policy,
+  );
+  const values =
+    policy.violation || !hasCommercialValue(policy.cleanedReply)
+      ? null
+      : checkCommercialValues(policy.cleanedReply, context, policy.approved);
+  return { policy, values };
 }
 
-/**
- * Um valor de orçamento só pode ser repetido quando o dono o aprovou e enviou
- * nesta conversa: o valor precisa bater exatamente com `approved_quote` e as
- * condições precisam vir do texto aprovado, sem nenhum outro valor comercial.
- */
-export function usesOnlyOwnerApprovedQuote(replyText: string, context: ContextPack): boolean {
-  const quote = context.approved_quote;
-  if (!quote || !Number.isSafeInteger(quote.amountCents) || quote.amountCents <= 0) return false;
-  let remainder = replyText;
-  if (quote.conditions) {
-    const index = remainder.indexOf(quote.conditions);
-    if (index >= 0) {
-      remainder =
-        remainder.slice(0, index) + ' ' + remainder.slice(index + quote.conditions.length);
-    }
-  }
-  const prices = /R\$\s*(\d+(?:\.\d{3})*(?:,\d{1,2})?)|\b(\d+(?:[.,]\d{1,2})?)\s*reais\b/gi;
-  let matched = 0;
-  let unknown = false;
-  remainder = remainder.replace(prices, (match, reais, reaisWords) => {
-    const raw = String(reais ?? reaisWords ?? '')
-      .replace(/\./g, '')
-      .replace(',', '.');
-    if (Math.round(Number(raw) * 100) === quote.amountCents) {
-      matched += 1;
-      return ' ';
-    }
-    unknown = true;
-    return match;
-  });
-  if (unknown || matched === 0) return false;
-  return !commercialValuePattern.test(
-    remainder.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
-  );
+/** Contagens da checagem de valores para o log, sem nenhum valor ou texto. */
+function priceCheckLogFields(check: CommercialValueCheck): Record<string, unknown> {
+  return {
+    priceCheck: {
+      values: check.values,
+      fromQuote: check.fromQuote,
+      fromCatalog: check.fromCatalog,
+      unauthorized: check.unauthorized,
+      residue: check.residue,
+      forms: check.forms,
+    },
+  };
 }
 
 /**
@@ -1114,32 +1074,27 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // parcelamento e sinal do Meu Assistente. Acima disso (ou quando a resposta
   // foi "não"), o turno vira Handoff por condição fora da política, com a
   // mensagem fixa ao cliente e a Pendência do dono. Nenhuma segunda inferência.
-  const policyOffer = analyzeCommercialPolicyReply(replyText, context.commercial_policy);
-  if (policyOffer.violation) {
+  const commercial = commercialReplyValues(replyText, context);
+  if (commercial.policy.violation) {
     return commercialPolicyExceptionDecision(decision);
   }
-  // Currency spelling is not authorization. Every detected value still needs
-  // the existing structured catalog check (item, cents, unit and duration).
   const internalDecisionField =
     /(?:^|\n)\s*['"]?(?:intent|commercial_stage|contact_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
   if (internalDecisionField.test(replyText)) {
-    throw new RejectedDecisionError('AI reply attempted to expose an internal decision field');
+    throw new RejectedDecisionError('AI reply attempted to expose an internal decision field', {
+      decision,
+    });
   }
 
-  const commercialReplyText = policyOffer.cleanedReply;
-  const hasCommercialValue = commercialValuePattern.test(
-    commercialReplyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
-  );
-  const hasValidatedCatalogPrice =
-    hasCommercialValue &&
-    usesOnlyOwnerApprovedCatalogPrices(commercialReplyText, context, policyOffer.approved);
-  // O valor de um orçamento que o dono aprovou nesta conversa pode ser repetido;
-  // qualquer outro valor continua barrado (#461).
-  const repeatsOwnerApprovedQuote =
-    hasCommercialValue && usesOnlyOwnerApprovedQuote(commercialReplyText, context);
-  if (hasCommercialValue && !hasValidatedCatalogPrice && !repeatsOwnerApprovedQuote) {
+  // Cada valor precisa da própria fonte: o orçamento aprovado nesta conversa
+  // (#461) ou o preço publicado do item citado. Misturar as duas fontes vale;
+  // qualquer valor sem fonte continua barrado.
+  if (commercial.values && !commercial.values.authorized) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
-    throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount');
+    throw new RejectedDecisionError('AI reply attempted to state an unapproved price or discount', {
+      decision,
+      logFields: priceCheckLogFields(commercial.values),
+    });
   }
 
   const unauthorizedPaymentConfirmation =
@@ -1151,7 +1106,9 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     )
   ) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
-    throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization');
+    throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization', {
+      decision,
+    });
   }
 
   // The runtime has no structured warranty, delivery commitment or stock
@@ -1162,6 +1119,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError(
       'AI reply attempted an unapproved warranty, deadline or availability commitment',
+      { decision },
     );
   }
 
@@ -1183,11 +1141,14 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
 
   const attemptedPixData = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i.test(replyText);
   if (attemptedPixData && !context.payment.pix) {
-    throw new RejectedDecisionError('AI reply attempted to send Pix data without an approved key');
+    throw new RejectedDecisionError('AI reply attempted to send Pix data without an approved key', {
+      decision,
+    });
   }
   if (attemptedPixData && context.payment.pix && !replyText.includes(context.payment.pix.key)) {
     throw new RejectedDecisionError(
       'AI reply attempted to send Pix data different from the approved key',
+      { decision },
     );
   }
 
@@ -1199,10 +1160,13 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   ) {
     throw new RejectedDecisionError(
       'AI reply omitted the approved Pix key requested by the customer',
+      { decision },
     );
   }
   if (customerRequestedPixData && !context.payment.pix && decision.proposed_action !== 'HANDOFF') {
-    throw new RejectedDecisionError('AI must hand off when requested Pix data is not configured');
+    throw new RejectedDecisionError('AI must hand off when requested Pix data is not configured', {
+      decision,
+    });
   }
 
   const lastCustomerMessage =
@@ -1210,11 +1174,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       ?.body ?? '';
   // Estilo nunca barra: a resposta reparada é enviada e os códigos ficam no log
   // (`sales_decision_style_warning`). Só as travas de conteúdo acima barram.
-  styleWarningsFor(
-    decision,
-    lastCustomerMessage,
-    hasValidatedCatalogPrice || repeatsOwnerApprovedQuote,
-  );
+  styleWarningsFor(decision, lastCustomerMessage, commercial.values?.authorized === true);
 
   return {
     ...decision,
@@ -1265,18 +1225,8 @@ export async function acceptSalesDecision(
   const lastCustomerMessage =
     [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND')
       ?.body ?? '';
-  const replyText = decision.reply_parts.join('\n');
-  const policyOffer = analyzeCommercialPolicyReply(replyText, context.commercial_policy);
-  const hasValidatedCatalogPrice =
-    commercialValuePattern.test(
-      policyOffer.cleanedReply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
-    ) &&
-    usesOnlyOwnerApprovedCatalogPrices(policyOffer.cleanedReply, context, policyOffer.approved);
-  const warnings = styleWarningsFor(
-    decision,
-    lastCustomerMessage,
-    hasValidatedCatalogPrice || usesOnlyOwnerApprovedQuote(policyOffer.cleanedReply, context),
-  );
+  const { values } = commercialReplyValues(decision.reply_parts.join('\n'), context);
+  const warnings = styleWarningsFor(decision, lastCustomerMessage, values?.authorized === true);
   return {
     decision,
     styleWarnings: warnings.length > 0 ? warnings : null,
