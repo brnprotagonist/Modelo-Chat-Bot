@@ -838,6 +838,10 @@ describeWithDatabase('sales worker tracer', () => {
       );
       expect(response.statusCode).toBe(200);
       await waitFor(() => sends === 1);
+      // O CRM é aplicado depois que a resposta sai.
+      await waitFor(
+        async () => (await database.getCrm('auth-daniel', tenantId)).pendingAutomation === 0,
+      );
       const contacts = await database.listCrmContacts(
         'auth-daniel',
         tenantId,

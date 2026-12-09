@@ -47,7 +47,7 @@ import {
 } from './reservation-notice.js';
 
 export { rejectedDecisionFallback } from './fallback.js';
-import { catalogScopeForTenantSlug, createSalesRound } from './round.js';
+import { catalogScopeForTenantSlug, createSalesRound, type SalesRound } from './round.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -115,6 +115,49 @@ async function ensureQuoteRequestForDecision(
     quoteRequestSummary(decision) ?? undefined,
   );
   return requestId !== null;
+}
+
+/**
+ * Move a Etapa do contato e aplica a automação de CRM da decisão aceita.
+ *
+ * Roda depois do envio: nenhuma das duas muda a resposta ao cliente, e o CRM
+ * trava a conversa antes da oportunidade, na ordem inversa do pedido de
+ * orçamento. Uma falha fica no log; o evento de CRM continua PENDING para a
+ * recuperação do painel.
+ */
+async function applyStageAndCrmAfterReply(input: {
+  database: Database;
+  job: ClaimedSalesJob;
+  round: SalesRound;
+  stage: ReturnType<typeof contactStageForDecision>;
+  crmEnabled: boolean;
+  logger: SalesWorkerLogger | undefined;
+}): Promise<void> {
+  const { database, job, logger } = input;
+  if (input.stage) {
+    try {
+      const data = await input.round.data();
+      await database.moveContactStageForAI(job.tenantId, data.contact.id, input.stage);
+    } catch (error) {
+      logger?.warn(
+        {
+          event: 'contact_stage_pending',
+          ...salesLogBase(job),
+          reason: error instanceof Error ? error.message : 'unknown error',
+        },
+        'contact stage not moved; the next turn moves it again',
+      );
+    }
+  }
+  if (!input.crmEnabled) return;
+  try {
+    await database.applyCrmAutomation(job);
+  } catch {
+    logger?.warn(
+      { event: 'crm_automation_pending', ...salesLogBase(job) },
+      'CRM update pending; retry uses the saved decision without another model call',
+    );
+  }
 }
 
 /**
@@ -676,6 +719,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   let handoffRejection: unknown;
   /** Só vira `true` quando o pedido de orçamento foi aberto ou mantido de fato. */
   let quoteRequestOpened = false;
+  let stageAndCrmAfterReply: (() => Promise<void>) | null = null;
   try {
     if (job.decisionGeneration === job.generation && job.decision) {
       const parsed = salesTurnDecisionSchema.safeParse(job.decision);
@@ -907,38 +951,21 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     }
     // A Etapa é do contato e a IA a move sozinha; nenhuma Etapa muda o
     // control_state nem silencia a conversa. `Comprou` nunca é aceito aqui.
-    const nextContactStage = contactStageForDecision(decision);
-    const acceptedDecision = decision;
-    const stageAndCrm = settled(() =>
-      (async () => {
-        if (nextContactStage) {
-          const contact = await round.data();
-          await database.moveContactStageForAI(job.tenantId, contact.contact.id, nextContactStage);
-        }
-        if (crmEnabled) {
-          try {
-            await database.applyCrmAutomation(job);
-          } catch {
-            logger?.warn(
-              { event: 'crm_automation_pending', ...salesLogBase(job) },
-              'CRM update pending; retry uses the saved decision without another model call',
-            );
-          }
-        }
-      })(),
-    );
+    const stage = contactStageForDecision(decision);
+    stageAndCrmAfterReply = () =>
+      applyStageAndCrmAfterReply({ database, job, round, stage, crmEnabled, logger });
     // A Pendência de Handoff é aberta depois do aviso entregue, no fim deste
     // turno: criá-la antes faria o envio ser recusado e o painel afirmar que o
     // cliente foi avisado sem nenhuma mensagem ter saído (#12).
     // O pedido de orçamento, porém, entra na fila do dono ainda antes do envio,
     // como no turno da decisão aceita: o motivo fechado não pode depender do
-    // caminho que a inferência tomou. Ele não depende da Etapa e corre junto;
-    // ambos terminam antes do envio, e o retry parte da decisão já gravada.
-    const quoteRequest = settled(() =>
-      ensureQuoteRequestForDecision(database, job, opportunityId, acceptedDecision),
+    // caminho que a inferência tomou.
+    quoteRequestOpened = await ensureQuoteRequestForDecision(
+      database,
+      job,
+      opportunityId,
+      decision,
     );
-    await unwrap(stageAndCrm);
-    quoteRequestOpened = await unwrap(quoteRequest);
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
     if (error instanceof AiProviderUnavailableError && error.kind === 'BUDGET') {
@@ -1057,16 +1084,23 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // Todas as partes desta geração já saíram: um retry não reenvia nada e o job
   // precisa fechar em vez de ficar preso sem `processed_generation`.
   if (sentReplyParts >= decision.reply_parts.length) {
+    await stageAndCrmAfterReply?.();
     return { outcome: 'without_send', reason: 'Reply already delivered for this generation' };
   }
-  const delivered = await deliverSalesMessages({
-    database,
-    adapters,
-    job,
-    messages: decision.reply_parts.map((body) => ({ type: 'text' as const, body })),
-    sentReplyParts,
-    to: deliveryData.contact.whatsappUserId,
-  });
+  let delivered: Awaited<ReturnType<typeof deliverSalesMessages>>;
+  try {
+    delivered = await deliverSalesMessages({
+      database,
+      adapters,
+      job,
+      messages: decision.reply_parts.map((body) => ({ type: 'text' as const, body })),
+      sentReplyParts,
+      to: deliveryData.contact.whatsappUserId,
+    });
+  } finally {
+    // Antes da Pendência de Handoff: com a conversa ainda da IA, o CRM aplica a decisão.
+    await stageAndCrmAfterReply?.();
+  }
   if (delivered !== 'delivered') {
     logger?.warn(
       {
