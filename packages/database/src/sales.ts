@@ -280,8 +280,8 @@ function quoteScopeItem(
 const quoteQuantityKeys = new Set(['quantidade', 'quantity', 'qtd']);
 
 /**
- * `true` quando o resumo corrente muda o que o pedido orçou: um fato do
- * snapshot com outro valor ou ausente, ou a quantidade do resumo do pedido
+ * `true` quando o resumo corrente muda o que o pedido orçou: o fato do item
+ * ou da quantidade do snapshot com outro valor ou ausente, ou a quantidade do resumo do pedido
  * ("PGR · quantidade 1") diferente da quantidade nos fatos correntes. Fato
  * novo que o snapshot não tinha (um horário, a cidade) não muda o orçamento.
  */
@@ -293,8 +293,13 @@ export function quoteScopeChanged(
   const currentFacts = new Map(
     current.facts.map((fact) => [normalize(fact.key), normalize(fact.value)]),
   );
+  // Só item e quantidade definem o orçamento. O modelo reescreve os outros
+  // fatos a cada turno ("transportadora" → "transportadora com 12
+  // funcionários"), e isso não muda o que o dono orçou.
   for (const fact of scope?.facts ?? []) {
-    if (currentFacts.get(normalize(fact.key)) !== normalize(fact.value)) return true;
+    const key = normalize(fact.key);
+    if (key !== 'item' && !quoteQuantityKeys.has(key)) continue;
+    if (currentFacts.get(key) !== normalize(fact.value)) return true;
   }
   // O item do resumo é texto livre do modelo ("Reforma de sofá 3 lugares"
   // contra o fato `item: sofá`): só a quantidade do resumo é comparada, e só
