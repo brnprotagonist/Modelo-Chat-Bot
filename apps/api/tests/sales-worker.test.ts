@@ -1567,7 +1567,7 @@ describeWithDatabase('sales worker tracer', () => {
           proposed_action: 'HANDOFF',
           handoff: {
             requested: true,
-            reason_code: 'CUSTOMER_ASKED_PERSON',
+            reason_code: null,
             reason: 'Lacuna de conhecimento específica da empresa.',
           },
         }),

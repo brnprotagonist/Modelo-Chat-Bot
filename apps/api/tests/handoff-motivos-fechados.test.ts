@@ -6,6 +6,7 @@ import {
   createDatabase,
   migrate,
   OPEN_HANDOFF_PENDENCY_SQL,
+  POLICY_EXCEPTION_REASON_CODE,
 } from '@pulso/database';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
@@ -307,6 +308,87 @@ describe('Handoff só por motivos fechados (#458)', () => {
     expect(handoffPendencyForDecision(unanswered, job)).toMatchObject({
       kind: 'UNANSWERED_QUESTION',
       reasonCode: 'Pergunta sem resposta',
+    });
+  });
+
+  // Jornada real de 09/12/2026 (#466): o modelo marcou GAP junto com o motivo
+  // fechado e a condição fora da política virou pergunta na lista do dono. O
+  // motivo fechado que tem Pendência própria vence a lacuna de conhecimento.
+  it('condição fora da política abre a Pendência da condição mesmo com knowledge_status GAP', () => {
+    const accepted = validateSalesDecision(
+      decision({
+        proposed_action: 'HANDOFF',
+        reply_parts: ['texto livre'],
+        knowledge_status: 'GAP',
+        handoff: {
+          requested: true,
+          reason: 'Cliente pediu 6x; a política permite 3x.',
+          reason_code: 'COMMERCIAL_POLICY_EXCEPTION',
+        },
+      }),
+      context(),
+    );
+
+    expect(accepted.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.CONDITION]);
+    expect(handoffPendencyForDecision(accepted, job)).toMatchObject({
+      kind: 'HUMAN_REQUEST',
+      reasonCode: POLICY_EXCEPTION_REASON_CODE,
+    });
+  });
+
+  it.each([
+    ['CUSTOMER_ASKED_PERSON', 'Cliente pediu para falar com uma pessoa'],
+    ['COMPLAINT_OR_REFUND', 'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar'],
+    ['PAID_RESCHEDULE_OR_CANCEL', 'Cliente quer remarcar ou cancelar depois do pagamento'],
+  ] as const)(
+    'motivo fechado %s abre a própria Pendência mesmo com knowledge_status GAP',
+    (reasonCode, reason) => {
+      const accepted = validateSalesDecision(
+        decision({
+          proposed_action: 'HANDOFF',
+          reply_parts: ['texto livre'],
+          knowledge_status: 'GAP',
+          handoff: { requested: true, reason: 'motivo do dono', reason_code: reasonCode },
+        }),
+        context(),
+      );
+
+      expect(handoffPendencyForDecision(accepted, job)).toMatchObject({
+        kind: 'HUMAN_REQUEST',
+        reasonCode: reason,
+      });
+    },
+  );
+
+  it('lacuna de conhecimento sem motivo fechado continua abrindo o bloqueio crítico', () => {
+    const gap = decision({
+      proposed_action: 'HANDOFF',
+      reply_parts: ['texto livre'],
+      knowledge_status: 'GAP',
+      handoff: { requested: true, reason: 'Informação que a IA não sabe responder.' },
+    });
+
+    expect(handoffPendencyForDecision(gap, job)).toMatchObject({
+      kind: 'CRITICAL_BLOCK',
+      reasonCode: 'KNOWLEDGE_GAP',
+    });
+  });
+
+  it('orçamento fora do catálogo com GAP e sem orçamento aberto continua abrindo a lacuna', () => {
+    const quoteGap = decision({
+      proposed_action: 'HANDOFF',
+      reply_parts: ['texto livre'],
+      knowledge_status: 'GAP',
+      handoff: {
+        requested: true,
+        reason: 'Orçamento de algo fora do catálogo',
+        reason_code: 'UNCATALOGUED_QUOTE',
+      },
+    });
+
+    expect(handoffPendencyForDecision(quoteGap, job)).toMatchObject({
+      kind: 'CRITICAL_BLOCK',
+      reasonCode: 'KNOWLEDGE_GAP',
     });
   });
 

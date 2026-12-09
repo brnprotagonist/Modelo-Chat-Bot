@@ -280,7 +280,7 @@ describeWithDatabase('handoff silencioso', () => {
       reasonCode: 'Cliente pediu para falar com uma pessoa',
     },
     {
-      label: 'KNOWLEDGE_GAP',
+      label: 'CLOSED_REASON_OVER_GAP',
       from: '5513995100340',
       decision: {
         ...handoffDecision,
@@ -293,8 +293,10 @@ describeWithDatabase('handoff silencioso', () => {
           reason: 'Lacuna de conhecimento.',
         },
       } satisfies SalesTurnDecision,
-      pendencyKind: 'CRITICAL_BLOCK',
-      reasonCode: 'KNOWLEDGE_GAP',
+      // O motivo fechado com Pendência própria vence a lacuna de conhecimento:
+      // o dono vê o pedido de pessoa, não uma pergunta genérica (#466).
+      pendencyKind: 'HUMAN_REQUEST',
+      reasonCode: 'Cliente pediu para falar com uma pessoa',
     },
     {
       label: 'KNOWLEDGE_CONFLICT',
