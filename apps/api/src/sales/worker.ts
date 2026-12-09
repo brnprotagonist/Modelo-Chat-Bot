@@ -407,6 +407,11 @@ async function runSalesJob(
     silence: settled(() => database.conversationSilence(job.tenantId, job.conversationId)),
     // Só leitura: processar a mídia continua depois dos portões.
     pendingMedia: settled(() => database.listPendingMediaForSalesJob(job)),
+    // A janela de 24 horas decide antes do contexto: fora dela o turno não
+    // espera a leitura pesada da rodada.
+    lastInbound: settled(() =>
+      database.getConversationLastInbound(job.tenantId, job.conversationId),
+    ),
     data: settled(() =>
       preMediaData ? Promise.resolve(preMediaData) : database.loadSalesContextData(job),
     ),
@@ -532,6 +537,73 @@ async function runSalesJob(
     },
   );
 
+  /**
+   * Aviso determinístico da reserva expirada. Devolve o desfecho que tomou
+   * conta do turno ou `null` quando não havia aviso a dar.
+   */
+  const deliverExpiryNotice = async (): Promise<SalesJobOutcome | null> => {
+    if (!agendaDeps) return null;
+    try {
+      const notice = await deliverReservationExpiryNotice({
+        database,
+        agenda: agendaDeps,
+        job,
+        adapters,
+        round,
+        ...(logger ? { logger } : {}),
+      });
+      if (!notice.handled) return null;
+      if (notice.outcome === 'delivered') {
+        return { outcome: 'delivered', replyPartCount: notice.replyPartCount };
+      }
+      if (notice.outcome === 'without_send') {
+        return { outcome: 'without_send', reason: notice.reason };
+      }
+      return { outcome: 'send_settled' };
+    } catch (error) {
+      return {
+        outcome: 'retry',
+        reason:
+          error instanceof Error ? error.message : 'Reservation expiry notice delivery failed',
+      };
+    }
+  };
+
+  // Janela de atendimento de 24 horas do WhatsApp: fora dela a Meta só aceita
+  // template aprovado, e reativação outbound está fora do MVP (AGENTS.md). O
+  // turno termina antes da inferência paga e sem bloqueio — não há decisão a
+  // tomar nem resposta a enviar, e pagar a IA para receber 422 transformava
+  // "Devolver para a IA" num loop de custo e erro (achado de produção de
+  // 08/12/2026). A conferência vem antes do contexto: a leitura da rodada já
+  // saiu junto dos portões, mas fora da janela o turno não espera por ela nem
+  // pelo portão do Meu Assistente. O aviso de reserva expirada continua na
+  // frente porque registra `janela_fechada` e atualiza a oportunidade mesmo sem
+  // enviar (A6); o inbound também continua registrado (mídia e comprovante).
+  let lastInbound: Awaited<ReturnType<Database['getConversationLastInbound']>>;
+  try {
+    lastInbound = await unwrap(gates.lastInbound);
+  } catch (error) {
+    return {
+      outcome: 'retry',
+      reason: error instanceof Error ? error.message : 'Customer service window read failed',
+    };
+  }
+  if (!lastInbound || Date.now() - lastInbound.receivedAt.getTime() > CUSTOMER_SERVICE_WINDOW_MS) {
+    const noticeOutcome = await deliverExpiryNotice();
+    if (noticeOutcome) return noticeOutcome;
+    const evidence = await recordInboundEvidence(database, mediaAdapters, job, gates.pendingMedia);
+    if ('failure' in evidence) return evidence.failure;
+    logger?.info(
+      {
+        event: 'sales_turn_outside_customer_service_window',
+        ...salesLogBase(job),
+        lastInboundAt: lastInbound?.receivedAt.toISOString() ?? null,
+      },
+      'sales turn skipped outside the 24 hour customer service window',
+    );
+    return { outcome: 'without_send', reason: WHATSAPP_WINDOW_CLOSED_REASON };
+  }
+
   // Portão do Meu Assistente (decisão de 01/12/2026): a IA não liga no
   // WhatsApp enquanto qualquer pergunta obrigatória estiver em aberto. Os
   // mesmos fatos que a IA receberia (perfil publicado + configuração) decidem
@@ -571,33 +643,8 @@ async function runSalesJob(
 
   // A expiração da reserva acorda a conversa sem mensagem nova. O aviso é
   // determinístico, sai uma vez e não abre Handoff nem chama a IA.
-  if (agendaDeps) {
-    try {
-      const notice = await deliverReservationExpiryNotice({
-        database,
-        agenda: agendaDeps,
-        job,
-        adapters,
-        round,
-        ...(logger ? { logger } : {}),
-      });
-      if (notice.handled) {
-        if (notice.outcome === 'delivered') {
-          return { outcome: 'delivered', replyPartCount: notice.replyPartCount };
-        }
-        if (notice.outcome === 'without_send') {
-          return { outcome: 'without_send', reason: notice.reason };
-        }
-        return { outcome: 'send_settled' };
-      }
-    } catch (error) {
-      return {
-        outcome: 'retry',
-        reason:
-          error instanceof Error ? error.message : 'Reservation expiry notice delivery failed',
-      };
-    }
-  }
+  const noticeOutcome = await deliverExpiryNotice();
+  if (noticeOutcome) return noticeOutcome;
 
   try {
     const persistedDeterministic =
@@ -657,42 +704,11 @@ async function runSalesJob(
     };
   }
 
-  // A última entrada não depende da mídia: a leitura corre junto com o registro.
-  const lastInboundRead = settled(() =>
-    database.getConversationLastInbound(job.tenantId, job.conversationId),
-  );
   const evidence = await recordInboundEvidence(database, mediaAdapters, job, gates.pendingMedia);
   if ('failure' in evidence) return evidence.failure;
   if (evidence.mediaProcessed === 0 && evidence.verificationId === null) reusableData = gateData;
   /** A verificação de pagamento já nasceu no registro da mensagem. */
   const paymentVerificationOpened = evidence.verificationId !== null;
-
-  // Janela de atendimento de 24 horas do WhatsApp: fora dela a Meta só aceita
-  // template aprovado, e reativação outbound está fora do MVP (AGENTS.md). O
-  // turno termina antes da inferência paga e sem bloqueio — não há decisão a
-  // tomar nem resposta a enviar, e pagar a IA para receber 422 transformava
-  // "Devolver para a IA" num loop de custo e erro (achado de produção de
-  // 08/12/2026).
-  let lastInbound: Awaited<ReturnType<Database['getConversationLastInbound']>>;
-  try {
-    lastInbound = await unwrap(lastInboundRead);
-  } catch (error) {
-    return {
-      outcome: 'retry',
-      reason: error instanceof Error ? error.message : 'Customer service window read failed',
-    };
-  }
-  if (!lastInbound || Date.now() - lastInbound.receivedAt.getTime() > CUSTOMER_SERVICE_WINDOW_MS) {
-    logger?.info(
-      {
-        event: 'sales_turn_outside_customer_service_window',
-        ...salesLogBase(job),
-        lastInboundAt: lastInbound?.receivedAt.toISOString() ?? null,
-      },
-      'sales turn skipped outside the 24 hour customer service window',
-    );
-    return { outcome: 'without_send', reason: WHATSAPP_WINDOW_CLOSED_REASON };
-  }
 
   const modelCalled = !(job.decisionGeneration === job.generation && job.decision);
   const contextRead = modelCalled ? settled(() => round.context()) : null;

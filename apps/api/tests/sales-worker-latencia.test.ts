@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import { HUMAN_CONTROL_SKIP_REASON, processSalesJob } from '../src/sales/worker.js';
+import { WHATSAPP_WINDOW_CLOSED_REASON } from '../src/sales/meta.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -26,6 +27,7 @@ const gateReads = [
   'conversationAppReplyPaused',
   'conversationSilence',
   'listPendingMediaForSalesJob',
+  'getConversationLastInbound',
   'loadSalesContextData',
 ] as const;
 
@@ -68,7 +70,7 @@ describe('latência do turno de vendas', () => {
     });
     await Promise.resolve();
 
-    // Em produção cada leitura custa centenas de milissegundos: as oito saem
+    // Em produção cada leitura custa centenas de milissegundos: as nove saem
     // antes de qualquer uma responder.
     expect([...started].sort()).toEqual([...gateReads].sort());
 
@@ -155,5 +157,42 @@ describe('latência do turno de vendas', () => {
     releaseAlert();
     expect(await turn).toEqual({ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON });
     expect(settled).toEqual([{ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON }]);
+  });
+
+  it('fora da janela de 24 horas não espera o contexto da rodada', async () => {
+    const { database, settle, settled } = pendingGateDatabase();
+    Object.assign(database, { ensurePaymentVerificationForIncoming: async () => null });
+    let decideCalls = 0;
+    const turn = processSalesJob({
+      database,
+      job,
+      adapters: {
+        decide: async () => {
+          decideCalls += 1;
+          throw new Error('o modelo não pode ser chamado');
+        },
+        sendWhatsAppText: async () => ({ messageId: 'nunca' }),
+      },
+    });
+    settle.get('tenantAiEnabled')!.resolve(true);
+    settle.get('subscriptionAllowsAi')!.resolve(true);
+    settle.get('conversationHasMessageSinceAiEnabled')!.resolve(true);
+    settle.get('messageLimitReached')!.resolve(false);
+    settle.get('conversationAppReplyPaused')!.resolve(false);
+    settle.get('conversationSilence')!.resolve({ silent: false });
+    settle.get('listPendingMediaForSalesJob')!.resolve([]);
+    settle.get('getConversationLastInbound')!.resolve({
+      externalMessageId: 'wamid.latencia',
+      receivedAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+    });
+    // `loadSalesContextData` fica pendente de propósito: se o turno a esperasse,
+    // o teste inteiro estouraria o prazo em vez de terminar sem envio.
+
+    expect(await turn).toEqual({
+      outcome: 'without_send',
+      reason: WHATSAPP_WINDOW_CLOSED_REASON,
+    });
+    expect(settled).toEqual([{ outcome: 'without_send', reason: WHATSAPP_WINDOW_CLOSED_REASON }]);
+    expect(decideCalls).toBe(0);
   });
 });
