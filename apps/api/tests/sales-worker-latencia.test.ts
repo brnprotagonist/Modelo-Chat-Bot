@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ClaimedSalesJob, Database } from '@pulso/database';
+import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import { processSalesJob } from '../src/sales/worker.js';
+
+type Database = ReturnType<typeof createDatabase>;
 
 const job = {
   id: 'job-latencia',

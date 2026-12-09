@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from 'pg';
+import { escapeLiteral, type Pool, type PoolClient } from 'pg';
 import { setPlatformPrincipal, setTenantPrincipal, type ActorScope } from './principal.js';
 
 /** Identidade atuando dentro de um Tenant, opcionalmente como Operador Pulso em suporte. */
@@ -153,13 +153,10 @@ type TransactionSetting = readonly [name: string, value: string];
  * com várias instruções não aceita parâmetros, então os valores entram como
  * literais escapados pelo próprio driver.
  */
-function beginStatement(client: PoolClient, settings: readonly TransactionSetting[]) {
+function beginStatement(settings: readonly TransactionSetting[]) {
   if (settings.length === 0) return 'BEGIN';
   const calls = settings
-    .map(
-      ([name, value]) =>
-        `set_config(${client.escapeLiteral(name)}, ${client.escapeLiteral(value)}, true)`,
-    )
+    .map(([name, value]) => `set_config(${escapeLiteral(name)}, ${escapeLiteral(value)}, true)`)
     .join(', ');
   return `BEGIN; SELECT ${calls}`;
 }
@@ -175,7 +172,7 @@ export function createTenantTransaction(pool: Pool): TenantTransaction {
         await client.query('BEGIN');
         await configure(client);
       } else {
-        await client.query(beginStatement(client, configure));
+        await client.query(beginStatement(configure));
       }
       const result = await fn(client);
       await client.query('COMMIT');

@@ -289,8 +289,15 @@ type Settled<T> = Promise<{ ok: true; value: T } | { ok: false; error: unknown }
 /**
  * Leitura começada antes de ser usada. A falha fica guardada até `unwrap`:
  * um ramo que retorna antes de ler o resultado não deixa rejeição sem dono.
+ * Um erro síncrono ao começar também espera o `unwrap`, como na leitura em série.
  */
-function settled<T>(promise: Promise<T>): Settled<T> {
+function settled<T>(start: () => Promise<T>): Settled<T> {
+  let promise: Promise<T>;
+  try {
+    promise = start();
+  } catch (error) {
+    promise = Promise.reject(error);
+  }
   return promise.then(
     (value) => ({ ok: true as const, value }),
     (error: unknown) => ({ ok: false as const, error }),
@@ -351,23 +358,25 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // dos portões não dependem umas das outras: saem juntas e são avaliadas na
   // mesma ordem de antes, com o mesmo desfecho para cada falha.
   const gates = {
-    aiEnabled: settled(database.tenantAiEnabled(job.tenantId)),
-    subscription: settled(database.subscriptionAllowsAi(job.tenantId, new Date())),
-    sinceAiEnabled: settled(
+    aiEnabled: settled(() => database.tenantAiEnabled(job.tenantId)),
+    subscription: settled(() => database.subscriptionAllowsAi(job.tenantId, new Date())),
+    sinceAiEnabled: settled(() =>
       database.conversationHasMessageSinceAiEnabled(
         job.tenantId,
         job.conversationId,
         job.latestExternalMessageId,
       ),
     ),
-    messageLimit: settled(
+    messageLimit: settled(() =>
       database.messageLimitReached(job.tenantId, operationalPeriod(new Date())),
     ),
-    appReplyPaused: settled(database.conversationAppReplyPaused(job.tenantId, job.conversationId)),
-    silence: settled(database.conversationSilence(job.tenantId, job.conversationId)),
+    appReplyPaused: settled(() =>
+      database.conversationAppReplyPaused(job.tenantId, job.conversationId),
+    ),
+    silence: settled(() => database.conversationSilence(job.tenantId, job.conversationId)),
     // Só leitura: processar a mídia continua depois dos portões.
-    pendingMedia: settled(database.listPendingMediaForSalesJob(job)),
-    data: settled(
+    pendingMedia: settled(() => database.listPendingMediaForSalesJob(job)),
+    data: settled(() =>
       preMediaData ? Promise.resolve(preMediaData) : database.loadSalesContextData(job),
     ),
   };
@@ -618,7 +627,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   }
 
   // A última entrada não depende da mídia: a leitura corre junto com o registro.
-  const lastInboundRead = settled(
+  const lastInboundRead = settled(() =>
     database.getConversationLastInbound(job.tenantId, job.conversationId),
   );
   const evidence = await recordInboundEvidence(database, mediaAdapters, job, gates.pendingMedia);
@@ -627,7 +636,9 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // A rodada lê o contexto depois da mídia processada e junto com a janela de
   // 24 horas; o modelo só é chamado depois que a janela passa.
   const contextRead =
-    job.decisionGeneration === job.generation && job.decision ? null : settled(round.context());
+    job.decisionGeneration === job.generation && job.decision
+      ? null
+      : settled(() => round.context());
   /** A verificação de pagamento já nasceu no registro da mensagem. */
   const paymentVerificationOpened = evidence.verificationId !== null;
 
@@ -674,7 +685,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       decision = parsed.data;
       sentReplyParts = job.sentReplyParts;
     } else {
-      context = await unwrap(contextRead ?? settled(round.context()));
+      context = await unwrap(contextRead ?? settled(() => round.context()));
       logger?.info(
         {
           event: 'sales_context_built',
@@ -898,7 +909,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     // control_state nem silencia a conversa. `Comprou` nunca é aceito aqui.
     const nextContactStage = contactStageForDecision(decision);
     const acceptedDecision = decision;
-    const stageAndCrm = settled(
+    const stageAndCrm = settled(() =>
       (async () => {
         if (nextContactStage) {
           const contact = await round.data();
@@ -923,7 +934,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     // como no turno da decisão aceita: o motivo fechado não pode depender do
     // caminho que a inferência tomou. Ele não depende da Etapa e corre junto;
     // ambos terminam antes do envio, e o retry parte da decisão já gravada.
-    const quoteRequest = settled(
+    const quoteRequest = settled(() =>
       ensureQuoteRequestForDecision(database, job, opportunityId, acceptedDecision),
     );
     await unwrap(stageAndCrm);
