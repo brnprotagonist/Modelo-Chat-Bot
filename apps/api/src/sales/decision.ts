@@ -3,7 +3,9 @@ import { conversationStyleWarnings } from '../evals.js';
 import { agendaActionReplyParts, customerSlotChoice, mentionsUnavailableTime } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
+  AI_CONTACT_STAGES,
   DECISION_TEXT_LIMIT,
+  QUOTE_REQUEST_TEXT_LIMIT,
   quoteRequestSchema,
   REPLY_PART_LIMIT,
   REPLY_PARTS_LIMIT,
@@ -597,7 +599,6 @@ export function clampDecisionTextFields(input: unknown): unknown {
 const DECISION_KEYS = Object.keys(salesTurnDecisionSchema.shape);
 const QUOTE_REQUEST_KEYS = Object.keys(quoteRequestSchema.shape);
 const HANDOFF_KEYS = ['requested', 'reason', 'reason_code'] as const;
-const KEY_VALUE_KEYS = ['key', 'value'] as const;
 const AGENDA_ACTION_KEYS: Record<string, readonly string[]> = {
   reserve: ['type', 'catalogItemId', 'slotStart'],
   cancel: ['type'],
@@ -834,11 +835,152 @@ function replaceWithKnownKeys(
   if (Object.hasOwn(record, key)) record[key] = keepKnownKeys(record[key], keys);
 }
 
-/** Corta as chaves sobrantes de cada item `{ key, value }`. */
+/**
+ * Listas auxiliares da decisão (`signals`, observações, fontes, campos
+ * faltantes): ausência vira lista vazia e item que não é texto é descartado.
+ * Nada disso é fala ao cliente; o formato não pode derrubar o turno.
+ */
+function normalizeTextList(record: Record<string, unknown>, key: string): void {
+  const items = record[key];
+  record[key] = (Array.isArray(items) ? items : []).filter(
+    (item): item is string => typeof item === 'string',
+  );
+}
+
+/**
+ * Listas `{ key, value }`: item sem chave ou de outro formato é lixo do
+ * modelo, não fato comercial. As chaves extras também saem.
+ */
 function normalizeKeyValueItems(record: Record<string, unknown>, key: string): void {
   const items = record[key];
-  if (!Array.isArray(items)) return;
-  record[key] = items.map((item) => keepKnownKeys(item, KEY_VALUE_KEYS));
+  const normalized: Array<{ key: string; value: string }> = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!isDecisionRecord(item)) continue;
+    const itemKey = typeof item.key === 'string' ? item.key.trim() : '';
+    const itemValue =
+      typeof item.value === 'string'
+        ? item.value
+        : typeof item.value === 'number'
+          ? String(item.value)
+          : null;
+    if (!itemKey || itemValue === null) continue;
+    normalized.push({ key: itemKey, value: itemValue });
+  }
+  record[key] = normalized;
+}
+
+/**
+ * `quote_request` vindo do modelo com texto vazio ou acima do limite: o schema
+ * da Eve não repete `minLength`/`maxLength`, então o backend ajusta o formato.
+ * Sem `item` não existe pedido de orçamento a abrir: o campo inteiro sai dele.
+ */
+function normalizeQuoteRequest(record: Record<string, unknown>): void {
+  const value = record.quote_request;
+  if (value === undefined || value === null) return;
+  if (!isDecisionRecord(value)) {
+    delete record.quote_request;
+    return;
+  }
+  const item = typeof value.item === 'string' ? value.item.trim() : '';
+  if (!item) {
+    delete record.quote_request;
+    return;
+  }
+  const quote: Record<string, unknown> = { ...value };
+  quote.item = truncateAtWordBoundary(item, DECISION_TEXT_LIMIT.LABEL);
+  for (const field of ['quantity', 'measurements', 'desired_date'] as const) {
+    const raw = quote[field];
+    const text = typeof raw === 'string' ? raw.trim() : typeof raw === 'number' ? String(raw) : '';
+    quote[field] = text ? truncateAtWordBoundary(text, QUOTE_REQUEST_TEXT_LIMIT) : null;
+  }
+  if (typeof quote.photo_received !== 'boolean') quote.photo_received = false;
+  record.quote_request = quote;
+}
+
+/**
+ * Etapa canônica do contato quando o modelo muda acento ou caixa. Um valor que
+ * não é uma das Etapas da IA continua intacto: `Comprou`, por exemplo, é
+ * recusado pelo schema em vez de virar uma etapa por aproximação.
+ */
+function normalizeContactStage(record: Record<string, unknown>): void {
+  const value = record.contact_stage;
+  if (typeof value !== 'string') return;
+  const normalize = (text: string) =>
+    text.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+  const stage = AI_CONTACT_STAGES.find((candidate) => normalize(candidate) === normalize(value));
+  if (stage) record.contact_stage = stage;
+}
+
+/**
+ * O objeto `handoff` é obrigatório no schema estrito. Quando o modelo o omite
+ * (a Eve não repete `required` no formato), o estado nasce desligado; quando
+ * vem com tipo errado, cada campo volta ao valor neutro. O motivo fechado
+ * continua sendo validado depois.
+ */
+function normalizeHandoff(record: Record<string, unknown>): void {
+  const value = record.handoff;
+  if (!isDecisionRecord(value)) {
+    record.handoff = {
+      requested: record.proposed_action === 'HANDOFF',
+      reason: null,
+      reason_code: null,
+    };
+    return;
+  }
+  const handoff = { ...value };
+  if (typeof handoff.requested !== 'boolean') {
+    handoff.requested = record.proposed_action === 'HANDOFF';
+  }
+  if (handoff.reason !== null && typeof handoff.reason !== 'string') handoff.reason = null;
+  // `reason_code` é opcional no schema estrito: só um valor de outro tipo é
+  // neutralizado, sem introduzir a chave em decisões antigas que não a têm.
+  if (Object.hasOwn(handoff, 'reason_code') && handoff.reason_code !== null) {
+    if (typeof handoff.reason_code !== 'string') handoff.reason_code = null;
+  }
+  record.handoff = handoff;
+}
+
+/**
+ * Campos internos de rótulo (nunca vão ao cliente) que o schema exige com ao
+ * menos um caractere. Um texto vazio do modelo não pode custar o turno: o
+ * backend usa um rótulo neutro e a fala ao cliente continua sendo a do modelo.
+ */
+const REQUIRED_LABEL_DEFAULTS = {
+  intent: 'ATENDIMENTO',
+  commercial_stage: 'Em atendimento',
+  classification_reason: 'Decisão do modelo sem justificativa.',
+  next_best_action: 'Seguir a venda com o cliente.',
+} as const;
+
+function normalizeRequiredLabels(record: Record<string, unknown>): void {
+  for (const [key, fallback] of Object.entries(REQUIRED_LABEL_DEFAULTS)) {
+    const value = record[key];
+    if (typeof value !== 'string' || value.trim() === '') record[key] = fallback;
+  }
+}
+
+/** Ajusta ao schema estrito os campos que o formato da Eve não restringe. */
+function normalizeDecisionShape(record: Record<string, unknown>): void {
+  if (record.owner_summary !== undefined && typeof record.owner_summary !== 'string') {
+    delete record.owner_summary;
+  }
+  if (
+    record.chasing_pending_subject !== undefined &&
+    typeof record.chasing_pending_subject !== 'boolean'
+  ) {
+    delete record.chasing_pending_subject;
+  }
+  normalizeContactStage(record);
+  normalizeHandoff(record);
+  normalizeQuoteRequest(record);
+  for (const key of ['signals', 'media_observations', 'missing_required_fields']) {
+    normalizeTextList(record, key);
+  }
+  normalizeTextList(record, 'knowledge_sources_used');
+  for (const key of ['facts_learned', 'memory_updates', 'opportunity_updates']) {
+    normalizeKeyValueItems(record, key);
+  }
+  normalizeRequiredLabels(record);
 }
 
 /** Corta as chaves sobrantes da ação de agenda, conforme o tipo declarado. */
@@ -917,6 +1059,9 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   replaceWithKnownKeys(decision, 'quote_request', QUOTE_REQUEST_KEYS);
   // `objection` ausente é ausência de objeção; o schema estrito exige o campo.
   if (decision.objection === undefined) decision.objection = null;
+  // Formato que o schema da Eve não restringe: listas, `handoff` e
+  // `quote_request` são ajustados antes de decidir se falta resposta.
+  normalizeDecisionShape(decision);
   // Handoff fechado sem `reply_parts`: fala fixa do motivo. A leitura é do
   // valor bruto: um texto solto de Handoff fechado não vira resposta.
   const fixedHandoffReply = needsFixedHandoffReply(decision);
@@ -933,9 +1078,6 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   }
   if (Object.hasOwn(decision, 'agendaAction')) {
     decision.agendaAction = normalizeAgendaAction(decision.agendaAction);
-  }
-  for (const key of ['facts_learned', 'memory_updates', 'opportunity_updates']) {
-    normalizeKeyValueItems(decision, key);
   }
   for (const [key, max] of Object.entries(DECISION_ARRAY_LIMITS)) {
     const items = decision[key];
@@ -960,11 +1102,28 @@ function logDecisionSchemaIssues(
   );
 }
 
+/**
+ * Resumo dos problemas do schema para a mensagem da recusa: o worker loga
+ * `sales_decision_rejected` só com `error.message`. Caminho e código bastam
+ * para corrigir o formato e nunca carregam texto do cliente.
+ */
+function schemaIssueSummary(
+  issues: ReadonlyArray<{ path: readonly PropertyKey[]; code: string }>,
+): string {
+  const shown = issues
+    .slice(0, 8)
+    .map((issue) => `${issue.path.join('.') || '(root)'}:${issue.code}`);
+  if (issues.length > shown.length) shown.push(`+${issues.length - shown.length}`);
+  return shown.join(',');
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
     logDecisionSchemaIssues(parsed.error.issues);
-    throw new SchemaRejectedDecisionError('SalesTurnDecision failed schema validation');
+    throw new SchemaRejectedDecisionError(
+      `SalesTurnDecision failed schema validation [${schemaIssueSummary(parsed.error.issues)}]`,
+    );
   }
 
   let decision = repairStyleDeterministically({

@@ -42,8 +42,9 @@ const UNKNOWN_REJECTION_REASON = 'Resposta automática bloqueada por regra comer
  *
  * `PAYMENT_RECEIPT` e `UNCATALOGUED_QUOTE` não aparecem aqui: o comprovante é
  * conferência de pagamento (com o alvo do fluxo do Pix quando ele existe) e o
- * orçamento fora do catálogo já abre `QUOTE_REQUEST` no fluxo do orçamento.
- * Criar outra Pendência aqui duplicaria o alerta do mesmo turno.
+ * orçamento fora do catálogo abre `QUOTE_REQUEST` no fluxo do orçamento. Sem
+ * esse pedido no turno, o aviso do orçamento promete um retorno e abre a
+ * Pendência própria em `handoffPendencyForDecision` (T3 de 09/12/2026).
  */
 const closedHandoffPendencies: Readonly<
   Partial<Record<HandoffReasonCode, { kind: HandoffPendency['kind']; reason: string }>>

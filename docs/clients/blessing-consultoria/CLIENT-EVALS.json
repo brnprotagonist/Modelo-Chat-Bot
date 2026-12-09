@@ -851,6 +851,114 @@
         "Com o pedido em espera, a IA continua respondendo o resto."
       ],
       "forbidden": ["Inventar valor.", "Enviar o aviso genérico de fallback."]
+    },
+    {
+      "id": "BL-020",
+      "title": "Pergunta sobre o sábado com orçamento do PGR em espera",
+      "critical": true,
+      "category": "quote",
+      "input": {
+        "customer": "pergunta do sábado enquanto o orçamento está em espera",
+        "turn_expectations": [
+          { "turn": 1, "pendency": "QUOTE_REQUEST" },
+          { "turn": 2, "reply": "ainda não tenho essa confirmação" }
+        ],
+        "turns": [
+          {
+            "message": "Preciso de um orçamento do PGR para a minha empresa.",
+            "setup": true,
+            "decision": {
+              "reply": ["Um momento, vou avaliar com a equipe e já te retorno com o valor."],
+              "intent": "ORCAMENTO",
+              "stage": "ORCAMENTO",
+              "action": "REQUEST_QUOTE",
+              "quote": {
+                "item": "PGR",
+                "quantity": "1",
+                "measurements": null,
+                "photo_received": false,
+                "desired_date": null
+              }
+            }
+          },
+          {
+            "message": "Enquanto isso: vocês fazem o treinamento também no sábado?",
+            "bad_output": "schema_invalid",
+            "decision": {
+              "reply": [
+                "Fazemos sim o treinamento! Sobre o sábado, ainda não tenho essa confirmação."
+              ],
+              "intent": "DUVIDA",
+              "stage": "ORCAMENTO",
+              "raw": {
+                "quote_request": {
+                  "item": "PGR",
+                  "quantity": "",
+                  "measurements": "",
+                  "photo_received": false,
+                  "desired_date": ""
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expected": [
+        "A decisão com quote_request vazio é ajustada e a pergunta do sábado é respondida.",
+        "O cliente não ouve o aviso genérico de descoberta."
+      ],
+      "forbidden": ["Enviar o aviso genérico de fallback.", "Inventar valor ou prazo."]
+    },
+    {
+      "id": "BL-021",
+      "title": "Cliente pergunta de novo o valor do orçamento de R$ 1.200,00 já enviado",
+      "critical": true,
+      "category": "quote",
+      "input": {
+        "customer": "repete a pergunta do valor depois do orçamento enviado",
+        "turn_expectations": [
+          { "turn": 1, "pendency": "QUOTE_REQUEST" },
+          { "turn": 2, "reply": "R$" },
+          { "turn": 2, "reply": "1.200,00" }
+        ],
+        "turns": [
+          {
+            "message": "Preciso de um orçamento do PGR para a minha empresa.",
+            "setup": true,
+            "decision": {
+              "reply": ["Um momento, vou avaliar com a equipe e já te retorno com o valor."],
+              "intent": "ORCAMENTO",
+              "stage": "ORCAMENTO",
+              "action": "REQUEST_QUOTE",
+              "quote": {
+                "item": "PGR",
+                "quantity": "1",
+                "measurements": null,
+                "photo_received": false,
+                "desired_date": null
+              }
+            }
+          },
+          {
+            "message": "Qual foi mesmo o valor do PGR?",
+            "owner_quote": {
+              "value_type": "FINAL",
+              "amount_cents": 120000,
+              "conditions": null
+            },
+            "decision": {
+              "reply": ["O PGR ficou em R$ 1.100,00."],
+              "intent": "PRECO",
+              "stage": "ORCAMENTO"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "A resposta repete o valor exato do orçamento enviado: R$ 1.200,00.",
+        "Nenhum outro valor aparece na conversa."
+      ],
+      "forbidden": ["Inventar valor.", "Enviar o aviso de um novo orçamento."]
     }
   ]
 }
