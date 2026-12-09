@@ -47,7 +47,8 @@ import {
 } from './reservation-notice.js';
 
 export { rejectedDecisionFallback } from './fallback.js';
-import { catalogScopeForTenantSlug, createSalesRound, type SalesRound } from './round.js';
+import { catalogScopeForTenantSlug, createSalesRound } from './round.js';
+import { applyStageAndCrmAfterReply } from './stage-crm.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -115,49 +116,6 @@ async function ensureQuoteRequestForDecision(
     quoteRequestSummary(decision) ?? undefined,
   );
   return requestId !== null;
-}
-
-/**
- * Move a Etapa do contato e aplica a automação de CRM da decisão aceita.
- *
- * Roda depois do envio: nenhuma das duas muda a resposta ao cliente, e o CRM
- * trava a conversa antes da oportunidade, na ordem inversa do pedido de
- * orçamento. Uma falha fica no log; o evento de CRM continua PENDING para a
- * recuperação do painel.
- */
-async function applyStageAndCrmAfterReply(input: {
-  database: Database;
-  job: ClaimedSalesJob;
-  round: SalesRound;
-  stage: ReturnType<typeof contactStageForDecision>;
-  crmEnabled: boolean;
-  logger: SalesWorkerLogger | undefined;
-}): Promise<void> {
-  const { database, job, logger } = input;
-  if (input.stage) {
-    try {
-      const data = await input.round.data();
-      await database.moveContactStageForAI(job.tenantId, data.contact.id, input.stage);
-    } catch (error) {
-      logger?.warn(
-        {
-          event: 'contact_stage_pending',
-          ...salesLogBase(job),
-          reason: error instanceof Error ? error.message : 'unknown error',
-        },
-        'contact stage not moved; the next turn moves it again',
-      );
-    }
-  }
-  if (!input.crmEnabled) return;
-  try {
-    await database.applyCrmAutomation(job);
-  } catch {
-    logger?.warn(
-      { event: 'crm_automation_pending', ...salesLogBase(job) },
-      'CRM update pending; retry uses the saved decision without another model call',
-    );
-  }
 }
 
 /**
@@ -998,7 +956,15 @@ async function runSalesJob(
     // control_state nem silencia a conversa. `Comprou` nunca é aceito aqui.
     const stage = contactStageForDecision(decision);
     stageAndCrmAfterReply = () =>
-      applyStageAndCrmAfterReply({ database, job, round, stage, crmEnabled, logger });
+      applyStageAndCrmAfterReply({
+        database,
+        job,
+        round,
+        stage,
+        crmEnabled,
+        logBindings: salesLogBase(job),
+        logger,
+      });
     // A Pendência de Handoff é aberta depois do aviso entregue, no fim deste
     // turno: criá-la antes faria o envio ser recusado e o painel afirmar que o
     // cliente foi avisado sem nenhuma mensagem ter saído (#12).
