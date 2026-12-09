@@ -110,6 +110,74 @@ function currentCustomerMessage(context: ContextPack): string {
   );
 }
 
+/**
+ * Campos cujo `null` carrega significado e por isso nunca saem do pacote:
+ * `approved_catalog[].priceCents` nulo é item sem preço publicado (base do
+ * orçamento por foto) e `payment.pix` nulo é ausência de chave aprovada.
+ */
+const MEANINGFUL_NULL_KEYS = new Set(['priceCents', 'pix']);
+
+/** Flags de sessão cujo `false` é o padrão e não precisa ir ao modelo. */
+const DEFAULT_FALSE_KEYS = new Set([
+  'reentry_after_idle',
+  'playbook_changed_since_opportunity_started',
+]);
+
+/**
+ * Recorte do Context Pack que vai ao modelo, sem os campos que só repetem a
+ * ausência de dado (`null`, string vazia, lista vazia, flag padrão `false`).
+ * A Eve serializa `clientContext` com `JSON.stringify` compacto; um
+ * `"interaction":null` por mensagem não informa nada além da ausência e paga
+ * token em todo turno. Nenhum campo com dado ou com `null` significativo é
+ * removido, e as chaves que o modelo lê continuam com o mesmo nome.
+ */
+export function contextForEve(context: ContextPack): Record<string, unknown> {
+  // O modelo não lê o id interno do tenant nem o instante em que a pendência
+  // nasceu; ambos seguem no pacote do backend e saem só do recorte do modelo.
+  return compactValue({
+    ...context,
+    tenant: { name: context.tenant.name },
+    ...(context.open_pendencies
+      ? {
+          open_pendencies: context.open_pendencies.map(({ subject }) => ({ subject })),
+        }
+      : {}),
+  } as unknown as Record<string, unknown>);
+}
+
+function compactValue(value: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (child === null || child === undefined) {
+      if (MEANINGFUL_NULL_KEYS.has(key)) result[key] = child;
+      continue;
+    }
+    if (child === false && DEFAULT_FALSE_KEYS.has(key)) continue;
+    if (typeof child === 'string') {
+      if (child.trim() !== '') result[key] = child;
+      continue;
+    }
+    if (Array.isArray(child)) {
+      if (child.length === 0) continue;
+      result[key] = child.map((item) => {
+        if (Array.isArray(item)) return item;
+        if (item && typeof item === 'object') {
+          return compactValue(item as Record<string, unknown>);
+        }
+        return item;
+      });
+      continue;
+    }
+    if (typeof child === 'object') {
+      const nested = compactValue(child as Record<string, unknown>);
+      if (Object.keys(nested).length > 0) result[key] = nested;
+      continue;
+    }
+    result[key] = child;
+  }
+  return result;
+}
+
 export function createEveSalesDecider(input: {
   host: string;
   username: string;
@@ -138,7 +206,7 @@ export function createEveSalesDecider(input: {
     try {
       const created = await client.sessions.create({
         message: currentCustomerMessage(context),
-        clientContext: context,
+        clientContext: contextForEve(context),
         // Schema relaxado: a Eve descarta em silêncio um `final_output` que
         // viola o schema e a sessão não tem segunda chamada. O backend valida
         // a decisão com o schema estrito depois de normalizar.

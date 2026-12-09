@@ -12,6 +12,7 @@
     "format:check": "prettier --check .",
     "test:e2e": "playwright test",
     "evals": "tsx scripts/run-evals.ts",
+    "measure:sales-turn": "tsx scripts/measure-sales-turn.ts",
     "compare:models": "tsx scripts/compare-sales-models.ts",
     "release:migrate-and-check": "tsx scripts/release-migrate-and-check.ts",
     "backup:restore:drill": "tsx scripts/backup-restore-drill.ts",
