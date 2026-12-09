@@ -2,7 +2,10 @@ import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, migrate } from '@pulso/database';
+import type { ClaimedSalesJob } from '@pulso/database';
 import { buildApp } from '../src/app.js';
+import type { SalesTurnDecision } from '../src/sales/contracts.js';
+import { handoffPendencyForDecision, openHandoffPendency } from '../src/sales/handoff.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -406,6 +409,75 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     expect(item.requestText).toBe('Consigo parcelar em 6x no cartão?');
     expect(item.requestedCondition).toBe('6x');
     expect(item.policyLimit).toBe('3x');
+  });
+
+  // Jornada real de 09/12/2026 (#466): a IA pediu Handoff por condição fora da
+  // política e também marcou GAP. A Pendência nasceu de pergunta e a condição
+  // pedida sumia do pop-up. Aqui o caminho real do Handoff alimenta a lista.
+  it('condição fora da política com GAP chega à lista como condição pedida', async () => {
+    const base = await seedConversation(tenant, phoneA, 'handoff-gap');
+    const customerRequest = 'E no cartão, consigo parcelar em 6x?';
+    await admin.query(
+      `UPDATE messages SET text_body = $3 WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenant, base.conversationId, customerRequest],
+    );
+    const policyDecision: SalesTurnDecision = {
+      reply_parts: ['Vou avaliar essa condição e já te retorno.'],
+      intent: 'CONDICAO',
+      commercial_stage: 'Em atendimento',
+      temperature: 'QUENTE',
+      signals: [],
+      classification_reason: 'Cliente pediu condição fora da política comercial.',
+      objection: null,
+      facts_learned: [],
+      media_observations: [],
+      knowledge_sources_used: [],
+      knowledge_status: 'GAP',
+      missing_required_fields: [],
+      next_best_action: 'O dono decide a condição pedida.',
+      proposed_action: 'HANDOFF',
+      handoff: {
+        requested: true,
+        reason_code: 'COMMERCIAL_POLICY_EXCEPTION',
+        reason: 'Cliente pediu 6x; a política permite 3x.',
+      },
+      memory_updates: [],
+      opportunity_updates: [],
+    };
+    const job = {
+      tenantId: tenant,
+      conversationId: base.conversationId,
+    } as unknown as ClaimedSalesJob;
+    const pendency = handoffPendencyForDecision(policyDecision, job)!;
+    await openHandoffPendency(db, job, pendency);
+
+    const list = await owner.inject(app, { method: 'GET', url: '/api/waiting-customers' });
+    expect(list.statusCode, list.body).toBe(200);
+    const item = (
+      list.json().items as Array<{
+        conversationId: string;
+        kind: string;
+        requestText: string | null;
+        requestedCondition: string | null;
+        policyLimit: string | null;
+      }>
+    ).find((candidate) => candidate.conversationId === base.conversationId)!;
+    expect(item).toMatchObject({
+      kind: 'POLICY_EXCEPTION',
+      requestText: customerRequest,
+      requestedCondition: '6x',
+      policyLimit: '3x',
+    });
+
+    // Uma Pendência por assunto: a condição não abre também uma pergunta.
+    const open = await admin.query<{ kind: string; reason_code: string | null }>(
+      `SELECT kind, reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'OPEN'`,
+      [tenant, base.conversationId],
+    );
+    expect(open.rows).toEqual([
+      { kind: 'HUMAN_REQUEST', reason_code: 'Condição fora da política comercial' },
+    ]);
   });
 
   it('aceita a condição, envia o texto fixo e não cala a IA', async () => {
