@@ -172,7 +172,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const [serviceText, setServiceText] = useState('');
   const [highlightService, setHighlightService] = useState('');
   const [editingService, setEditingService] = useState<number | null>(null);
-  const serviceSubmit = useRef<() => void>(() => {});
   const [proposals, setProposals] = useState<ConfiguratorConfiguration['proposedCatalogEntries']>(
     [],
   );
@@ -1366,11 +1365,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               ? {
                   footer: (
                     <>
-                      <Button
-                        type="button"
-                        variant="primary"
-                        onClick={() => serviceSubmit.current()}
-                      >
+                      <Button type="submit" form="assistant-service-form" variant="primary">
                         <Icon name="check" />
                         Salvar serviço
                       </Button>
@@ -1395,7 +1390,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                   ? { initial: (companyConfiguration?.catalogEntries ?? proposals)[editingService] }
                   : {})}
                 onSave={saveService}
-                submitRef={serviceSubmit}
               />
             ) : (
               <AssistantCatalog key={getSessionGeneration()} proposals={proposals} />

@@ -203,7 +203,17 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
     'true',
   );
   await insertConnection(tenantId);
-  // A aba lê a conexão ao abrir; recarregar mostra a conexão gravada depois disso.
+  // A aba lê a conexão ao abrir. Esperar o perfil real na API garante que a
+  // conexão gravada já é o estado servido; só então recarregar mostra o
+  // "Reconectar" sem depender do tempo de commit ou de uma nova leitura da aba.
+  await expect
+    .poll(async () => {
+      const profile = (await (await page.request.get(`${apiUrl}/api/company-profile`)).json()) as {
+        whatsapp?: { state?: string };
+      };
+      return profile.whatsapp?.state;
+    })
+    .toBe('connected');
   await page.reload();
   await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
     'aria-selected',

@@ -25,7 +25,6 @@ export function AssistantServicePanel({
   onTextChange,
   existingNames,
   onSave,
-  submitRef,
   initial,
 }: {
   text: string;
@@ -34,8 +33,6 @@ export function AssistantServicePanel({
   onTextChange: (value: string) => void;
   existingNames: string[];
   onSave: (entry: Item) => void;
-  /** O rodapé fixo fica fora do formulário; ele chama esta ação. */
-  submitRef?: { current: () => void };
 }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [kind, setKind] = useState<Item['kind']>(initial?.kind ?? 'SERVICE');
@@ -144,7 +141,6 @@ export function AssistantServicePanel({
       ...(scope.trim() ? { scope: scope.trim() } : {}),
     });
   }
-  if (submitRef) submitRef.current = attemptSave;
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     attemptSave();

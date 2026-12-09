@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantServiceList } from './assistant-service-list.js';
 import { AssistantServicePanel } from './assistant-service-panel.js';
@@ -59,7 +59,6 @@ export function AssistantCatalog({
   const [restoreApproved, setRestoreApproved] = useState(false);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [serviceText, setServiceText] = useState('');
-  const serviceSubmit = useRef<() => void>(() => {});
   const [confirmed, setConfirmed] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(''),
@@ -407,7 +406,9 @@ export function AssistantCatalog({
           onClose={() => setEditing(null)}
           footer={
             <>
-              <Button variant="primary" onClick={() => serviceSubmit.current()}>
+              {/* O rodapé fica fora do formulário: o atributo `form` entrega o
+                  clique ao onSubmit, que sempre lê o estado já confirmado. */}
+              <Button variant="primary" type="submit" form="assistant-service-form">
                 <Icon name="check" />
                 Salvar serviço
               </Button>
@@ -424,7 +425,6 @@ export function AssistantCatalog({
             existingNames={entries.filter((_, index) => index !== editing).map((item) => item.name)}
             {...(editedItem ? { initial: editedItem } : {})}
             onSave={saveService}
-            submitRef={serviceSubmit}
           />
         </Popup>
       ) : null}
