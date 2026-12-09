@@ -240,6 +240,8 @@ export type ApprovedQuote = {
   conditions: string | null;
   /** Fim da validade da proposta; depois dele o valor não é repetido. */
   expiresAt: string | null;
+  /** Item orçado ("pgr"), quando o pedido o registrou. */
+  item?: string | null;
 };
 
 export type SalesAgendaSlot = { start: string; label: string };

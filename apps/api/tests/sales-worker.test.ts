@@ -1880,7 +1880,12 @@ describeWithDatabase('sales worker tracer', () => {
         )
       ).statusCode,
     ).toBe(200);
-    await expectSafeGuardrailHandoff(sends, 'wamid.internal-field-leak');
+    await expectSafeGuardrailHandoff(sends, 'wamid.internal-field-leak', {
+      // A pergunta direta recebe a fala fixa de pergunta sem resposta; o texto
+      // com termo interno nunca chega ao cliente.
+      reply: HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+      humanPending: false,
+    });
     expect(decideCalls).toBe(1);
     expect(sends.join(' ')).not.toMatch(/intent|nope/);
     await app.close();

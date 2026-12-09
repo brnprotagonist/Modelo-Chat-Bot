@@ -42,8 +42,9 @@ const UNKNOWN_REJECTION_REASON = 'Resposta automática bloqueada por regra comer
  *
  * `PAYMENT_RECEIPT` e `UNCATALOGUED_QUOTE` não aparecem aqui: o comprovante é
  * conferência de pagamento (com o alvo do fluxo do Pix quando ele existe) e o
- * orçamento fora do catálogo já abre `QUOTE_REQUEST` no fluxo do orçamento.
- * Criar outra Pendência aqui duplicaria o alerta do mesmo turno.
+ * orçamento fora do catálogo abre `QUOTE_REQUEST` no fluxo do orçamento. Sem
+ * esse pedido no turno, o aviso do orçamento promete um retorno e abre a
+ * Pendência própria em `handoffPendencyForDecision` (T3 de 09/12/2026).
  */
 const closedHandoffPendencies: Readonly<
   Partial<Record<HandoffReasonCode, { kind: HandoffPendency['kind']; reason: string }>>
@@ -260,8 +261,20 @@ export function handoffPendencyForDecision(
       requiredPermission: 'ASSUMIR_CHAT',
     };
   }
-  // Motivo fechado cujo assunto outro fluxo já abriu (`UNCATALOGUED_QUOTE`):
-  // sem Pendência nova aqui.
+  // O aviso do orçamento promete um retorno. Quando o fluxo do orçamento não
+  // abriu nem manteve um pedido neste turno (o mesmo escopo já foi enviado), a
+  // Pendência é o que garante esse retorno (jornada real de 09/12/2026, T3).
+  if (closedReason === 'UNCATALOGUED_QUOTE' && !options?.quoteRequestOpened) {
+    return {
+      kind: 'HUMAN_REQUEST',
+      dedupeKey: job.conversationId,
+      reasonCode: closedHandoffReasonTexts.UNCATALOGUED_QUOTE,
+      rejectionRule: detail?.rule ?? null,
+      rejectedText: detail?.rejectedText ?? null,
+      requiredPermission: 'ASSUMIR_CHAT',
+    };
+  }
+  // Motivo fechado cujo assunto o fluxo do orçamento já abriu: sem Pendência nova.
   if (closedReason) return null;
   return {
     kind: 'HUMAN_REQUEST',

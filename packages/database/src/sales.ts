@@ -107,6 +107,8 @@ export type SalesContextData = {
     amountCents: number;
     conditions: string | null;
     expiresAt: string;
+    /** Item orçado, em minúsculas, lido do escopo do pedido (`quoteScopeItem`). */
+    item: string | null;
   } | null;
   paymentPix: {
     label: string;
@@ -954,6 +956,7 @@ export function createSalesStore(pool: Pool) {
             amountCents: number;
             conditions: string | null;
             expiresAt: string;
+            scope: { facts?: KeyValue[]; summary?: string } | null;
           } | null;
         }>(
           `SELECT tenants.name AS tenant_name,
@@ -1028,7 +1031,8 @@ export function createSalesStore(pool: Pool) {
                     SELECT jsonb_build_object(
                       'amountCents', versions.amount_cents,
                       'conditions', versions.conditions,
-                      'expiresAt', versions.expires_at
+                      'expiresAt', versions.expires_at,
+                      'scope', quote_requests.scope_snapshot
                     )
                     FROM quote_requests
                     JOIN quote_versions AS versions
@@ -1200,6 +1204,7 @@ export function createSalesStore(pool: Pool) {
                 amountCents: Number(row.approved_quote.amountCents),
                 conditions: row.approved_quote.conditions,
                 expiresAt: row.approved_quote.expiresAt,
+                item: quoteScopeItem(row.approved_quote.scope),
               }
             : null,
           paymentPix: payment.rows[0]
