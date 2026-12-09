@@ -172,7 +172,7 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
       await database.finishAiCall(a.id, dispatched, 'SUCCEEDED', {
         inputTokens: 10,
         outputTokens: 5,
-        costMicroUsd: 100,
+        costMicroUsd: 0,
         providerCalls: 1,
       }),
     ).toBe(true);
