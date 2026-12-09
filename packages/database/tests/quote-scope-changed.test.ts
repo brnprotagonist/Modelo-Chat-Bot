@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { quoteScopeChanged } from '../src/sales.js';
+import { quoteScopeChanged, type OpportunitySummary } from '../src/sales.js';
 
-const summary = (facts: Array<[string, string]>) => ({
+const summary = (facts: Array<[string, string]>): OpportunitySummary => ({
   facts: facts.map(([key, value]) => ({ key, value })),
   updates: [],
   objection: null,
