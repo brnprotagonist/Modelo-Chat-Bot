@@ -230,7 +230,17 @@ describe('Handoff só por motivos fechados (#458)', () => {
     );
     expect(quote.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
     // O orçamento abre QUOTE_REQUEST pelo fluxo do orçamento.
-    expect(handoffPendencyForDecision(quote, job)).toBeNull();
+    expect(
+      handoffPendencyForDecision(quote, job, undefined, { quoteRequestOpened: true }),
+    ).toBeNull();
+    // Sem pedido aberto no turno (o mesmo escopo já foi enviado), o aviso ainda
+    // promete um retorno: o dono recebe a Pendência (jornada real de 09/12/2026).
+    expect(handoffPendencyForDecision(quote, job)).toMatchObject({
+      kind: 'HUMAN_REQUEST',
+      dedupeKey: job.conversationId,
+      reasonCode: 'Orçamento de algo fora do catálogo',
+      requiredPermission: 'ASSUMIR_CHAT',
+    });
   });
 
   it('só repete o valor de um orçamento depois que o dono aprova (#461)', () => {

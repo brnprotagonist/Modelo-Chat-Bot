@@ -107,6 +107,10 @@ export type SalesContextData = {
     amountCents: number;
     conditions: string | null;
     expiresAt: string;
+    /** Item orçado, em minúsculas, lido do escopo do pedido (`quoteScopeItem`). */
+    item: string | null;
+    /** Quantidade orçada, em minúsculas, lida do escopo do pedido. */
+    quantity: string | null;
   } | null;
   paymentPix: {
     label: string;
@@ -275,6 +279,28 @@ function quoteScopeItem(
     ?.value.trim()
     .toLowerCase();
   return item || null;
+}
+
+/**
+ * Quantidade do orçamento a partir do snapshot do pedido. O resumo do painel
+ * traz "quantidade 50" e o fato usa `quantidade`/`qtd`; o valor é só o texto
+ * aprovado, sem inferência.
+ */
+function quoteScopeQuantity(
+  scope: { facts?: KeyValue[]; summary?: string } | null | undefined,
+): string | null {
+  const summaryQuantity = (scope?.summary ?? '')
+    .split('·')
+    .map((part) => part.trim().toLowerCase())
+    .find((part) => part.startsWith('quantidade '))
+    ?.slice('quantidade '.length)
+    .trim();
+  if (summaryQuantity) return summaryQuantity;
+  const fact = (scope?.facts ?? [])
+    .find((fact) => quoteQuantityKeys.has(fact.key.trim().toLowerCase()))
+    ?.value.trim()
+    .toLowerCase();
+  return fact || null;
 }
 
 const quoteQuantityKeys = new Set(['quantidade', 'quantity', 'qtd']);
@@ -950,6 +976,7 @@ export function createSalesStore(pool: Pool) {
             amountCents: number;
             conditions: string | null;
             expiresAt: string;
+            scope: { facts?: KeyValue[]; summary?: string } | null;
           } | null;
         }>(
           `SELECT tenants.name AS tenant_name,
@@ -1024,7 +1051,8 @@ export function createSalesStore(pool: Pool) {
                     SELECT jsonb_build_object(
                       'amountCents', versions.amount_cents,
                       'conditions', versions.conditions,
-                      'expiresAt', versions.expires_at
+                      'expiresAt', versions.expires_at,
+                      'scope', quote_requests.scope_snapshot
                     )
                     FROM quote_requests
                     JOIN quote_versions AS versions
@@ -1196,6 +1224,8 @@ export function createSalesStore(pool: Pool) {
                 amountCents: Number(row.approved_quote.amountCents),
                 conditions: row.approved_quote.conditions,
                 expiresAt: row.approved_quote.expiresAt,
+                item: quoteScopeItem(row.approved_quote.scope),
+                quantity: quoteScopeQuantity(row.approved_quote.scope),
               }
             : null,
           paymentPix: payment.rows[0]
@@ -1366,7 +1396,7 @@ export function createSalesStore(pool: Pool) {
       opportunityId: string,
       reasonCode?: string,
       summary?: string,
-    ): Promise<string | null> {
+    ): Promise<{ id: string; item: string | null } | null> {
       return transactions.asWorker('sales', job.tenantId, async (client) => {
         const opportunity = await client.query<{
           contact_id: string;
@@ -1456,8 +1486,12 @@ export function createSalesStore(pool: Pool) {
           });
         }
 
-        const existing = await client.query<{ id: string; status: string }>(
-          `SELECT id, status
+        const existing = await client.query<{
+          id: string;
+          status: string;
+          scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
+        }>(
+          `SELECT id, status, scope_snapshot
            FROM quote_requests
            WHERE tenant_id = $1
              AND opportunity_id = $2
@@ -1468,7 +1502,13 @@ export function createSalesStore(pool: Pool) {
           [job.tenantId, opportunityId, fingerprint],
         );
         if (existing.rows[0]?.status === 'PENDING') {
-          if (summary) {
+          const existingItem = quoteScopeItem(existing.rows[0].scope_snapshot);
+          const incomingItem = quoteScopeItem(scope);
+          const coversTurn = existingItem === null || existingItem === incomingItem;
+          // O resumo e a Pendência do pedido em espera são do assunto que o
+          // dono já tem. Um turno de outro item não pode reescrevê-los, ou o
+          // painel passaria a mostrar o item novo no pedido antigo.
+          if (summary && coversTurn) {
             await client.query(
               `UPDATE quote_requests
                SET scope_snapshot = scope_snapshot || jsonb_build_object('summary', $3::text),
@@ -1477,20 +1517,26 @@ export function createSalesStore(pool: Pool) {
               [job.tenantId, existing.rows[0].id, summary],
             );
           }
-          await ensureActionablePendency(client, {
-            tenantId: job.tenantId,
-            kind: 'QUOTE_REQUEST',
-            dedupeKey: existing.rows[0].id,
-            targetType: 'QUOTE_REQUEST',
-            targetId: existing.rows[0].id,
-            conversationId: job.conversationId,
-            requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
-            reasonCode: reasonCode ?? null,
-            requestDetail: summary ?? null,
-          });
-          return existing.rows[0].id;
+          if (coversTurn) {
+            await ensureActionablePendency(client, {
+              tenantId: job.tenantId,
+              kind: 'QUOTE_REQUEST',
+              dedupeKey: existing.rows[0].id,
+              targetType: 'QUOTE_REQUEST',
+              targetId: existing.rows[0].id,
+              conversationId: job.conversationId,
+              requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+              reasonCode: reasonCode ?? null,
+              requestDetail: summary ?? null,
+            });
+          }
+          // O item devolvido é o do pedido que o dono já tem. Um turno de outro
+          // item não pode usar este pedido para suprimir a Pendência nova.
+          return { id: existing.rows[0].id, item: existingItem };
         }
-        if (existing.rows[0]?.status === 'APPROVED') return existing.rows[0].id;
+        if (existing.rows[0]?.status === 'APPROVED') {
+          return { id: existing.rows[0].id, item: quoteScopeItem(existing.rows[0].scope_snapshot) };
+        }
         if (existing.rows[0]?.status === 'SENT') return null;
 
         const inserted = await client.query<{ id: string }>(
@@ -1512,12 +1558,21 @@ export function createSalesStore(pool: Pool) {
         );
         let requestId = inserted.rows[0]?.id ?? null;
         if (!requestId) {
-          const duplicate = await client.query<{ id: string; status: string }>(
-            `SELECT id, status FROM quote_requests
+          const duplicate = await client.query<{
+            id: string;
+            status: string;
+            scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
+          }>(
+            `SELECT id, status, scope_snapshot FROM quote_requests
              WHERE tenant_id = $1 AND source_external_message_id = $2`,
             [job.tenantId, job.latestExternalMessageId],
           );
-          if (duplicate.rows[0]?.status !== 'PENDING') return duplicate.rows[0]?.id ?? null;
+          if (duplicate.rows[0]?.status !== 'PENDING') {
+            const previous = duplicate.rows[0];
+            return previous
+              ? { id: previous.id, item: quoteScopeItem(previous.scope_snapshot) }
+              : null;
+          }
           requestId = duplicate.rows[0].id;
         }
         await ensureActionablePendency(client, {
@@ -1531,7 +1586,7 @@ export function createSalesStore(pool: Pool) {
           reasonCode: reasonCode ?? null,
           requestDetail: summary ?? null,
         });
-        return requestId;
+        return { id: requestId, item: quoteScopeItem(scope) };
       });
     },
 

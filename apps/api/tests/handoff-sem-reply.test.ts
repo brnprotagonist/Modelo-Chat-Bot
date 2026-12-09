@@ -437,7 +437,6 @@ describe('Orçamento já pendente não abre outra fala nem outra Pendência', ()
       expect(
         handoffPendencyForDecision(decision, job, undefined, { quoteRequestOpened: true }),
       ).toBe(null);
-      expect(handoffPendencyForDecision(decision, job)).toBeNull();
 
       const lines = warn.mock.calls.map((call) => String(call[0]));
       expect(lines).toHaveLength(1);
@@ -468,7 +467,10 @@ describe('Orçamento já pendente não abre outra fala nem outra Pendência', ()
       );
 
       expect(decision.reply_parts).toEqual([waitingMessageForSubject('orçamento')]);
-      expect(handoffPendencyForDecision(decision, job)).toBeNull();
+      // O worker mantém o pedido pendente do mesmo escopo e não abre outra Pendência.
+      expect(
+        handoffPendencyForDecision(decision, job, undefined, { quoteRequestOpened: true }),
+      ).toBeNull();
       expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([]);
     } finally {
       warn.mockRestore();

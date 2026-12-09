@@ -7,10 +7,12 @@ import {
   publishPlaybookVersion,
 } from '@pulso/database';
 import { agendaCatalogItemId } from '../src/integrations/agenda-settings.js';
+import { renderQuoteProposal } from '../src/quote-payment-routes.js';
 import type { AgendaAction, ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import type { SalesAgendaDeps } from '../src/sales/agenda.js';
 import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { processSalesJob } from '../src/sales/worker.js';
+import { sendApprovedQuote } from '../src/whatsapp/outbound.js';
 import type { BatteryScenarioRow, BatteryTurn, ClientEvalSuite } from '../src/evals.js';
 import { formatBatteryReport } from '../src/evals.js';
 import { seedCompleteAssistant, testAssistantConfiguration } from './test-helpers.js';
@@ -98,7 +100,12 @@ type DecisionSpec = {
   /** Ação de agenda: o runner escolhe o item e um horário ofertado do turno. */
   agenda?: 'reserve' | 'reschedule' | 'cancel';
   slot?: number;
+  /** Campos brutos por cima da decisão montada, como um modelo pode devolvê-los. */
+  raw?: Record<string, unknown>;
 };
+
+/** Identidade que publica o Playbook da bateria e aprova os orçamentos dela. */
+const BATTERY_OWNER = 'bateria-clientes';
 
 function fixtureOf(suite: ClientEvalSuite): BatteryFixture {
   if (!suite.fixture) throw new Error(`suite ${suite.client} has no battery fixture`);
@@ -148,7 +155,7 @@ export async function seedBatteryTenant(input: {
   publishedBy?: string;
 }): Promise<void> {
   const fixture = fixtureOf(input.suite);
-  const publishedBy = input.publishedBy ?? 'bateria-clientes';
+  const publishedBy = input.publishedBy ?? BATTERY_OWNER;
   await input.pool.query(
     `INSERT INTO tenants (id, slug, name, ai_enabled)
      VALUES ($1, $2, $3, true)
@@ -230,6 +237,12 @@ function allowedValues(suite: ClientEvalSuite) {
   }
   if (fixture.commercial_policy.deposit.required) {
     percents.add(fixture.commercial_policy.deposit.percent ?? 0);
+  }
+  // O valor que o dono aprova num passo `owner_quote` passa a ser autorizado.
+  for (const scenario of suite.scenarios) {
+    for (const turn of scenario.input.turns ?? []) {
+      if (turn.owner_quote) cents.add(turn.owner_quote.amount_cents);
+    }
   }
   const installments = new Set<number>();
   if (fixture.commercial_policy.installments.offered) {
@@ -466,7 +479,51 @@ function buildDecision(input: {
     memory_updates: [],
     opportunity_updates: [],
     ...(agendaAction ? { agendaAction } : {}),
+    ...spec.raw,
   };
+}
+
+/** O dono aprova e envia pelo painel o pedido de orçamento pendente da conversa. */
+async function approveOwnerQuote(input: {
+  pool: Pool;
+  database: Database;
+  tenantId: string;
+  conversationId: string;
+  quote: NonNullable<BatteryTurn['owner_quote']>;
+}): Promise<void> {
+  const request = await input.pool.query<{ id: string }>(
+    `SELECT id FROM quote_requests
+     WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'PENDING'
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [input.tenantId, input.conversationId],
+  );
+  const requestId = request.rows[0]?.id;
+  if (!requestId) throw new Error('bateria: owner_quote sem pedido de orçamento pendente');
+  await input.pool.query(
+    `INSERT INTO memberships (tenant_id, auth_subject, role) VALUES ($1, $2, 'OWNER')
+     ON CONFLICT DO NOTHING`,
+    [input.tenantId, BATTERY_OWNER],
+  );
+  const approval = {
+    valueType: input.quote.value_type,
+    amountCents: input.quote.amount_cents,
+    conditions: input.quote.conditions,
+  };
+  const result = await sendApprovedQuote({
+    database: input.database,
+    sender: async () => ({ messageId: `wamid.bateria.quote.${randomUUID()}` }),
+    authSubject: BATTERY_OWNER,
+    tenantId: input.tenantId,
+    requestId,
+    approval,
+    correlationId: null,
+    body: renderQuoteProposal(approval),
+    scope: 'TENANT',
+  });
+  if (result.status !== 'sent') {
+    throw new Error(`bateria: o orçamento do dono terminou em ${result.status}`);
+  }
 }
 
 type OpenPendency = { id: string; kind: string; reason_code: string | null };
@@ -484,7 +541,7 @@ async function openPendencies(
   return result.rows;
 }
 
-async function runScenario(input: {
+export async function runBatteryScenario(input: {
   pool: Pool;
   database: Database;
   suite: ClientEvalSuite;
@@ -515,6 +572,15 @@ async function runScenario(input: {
   let ownerCalls = 0;
 
   for (const [index, turn] of turns.entries()) {
+    if (turn.owner_quote) {
+      await approveOwnerQuote({
+        pool: input.pool,
+        database: input.database,
+        tenantId: input.tenantId,
+        conversationId,
+        quote: turn.owner_quote,
+      });
+    }
     // Único por execução: `pnpm evals` pode rodar mais de uma vez no mesmo banco.
     const externalMessageId = `wamid.bateria.${input.scenario.id}.${randomUUID()}`;
     await input.pool.query(
@@ -585,7 +651,7 @@ async function runScenario(input: {
         `bateria: ${input.scenario.id} turno ${index + 1} terminou em ${outcome.outcome} sem resposta nem Pendência (${turnResult.jobError ?? 'sem last_error'}; estado ${JSON.stringify(state.rows[0])}; pendencias ${JSON.stringify(pendencies.rows)}; turnos ${JSON.stringify(turnResults.map(({ message, sent, newPendencies: pendenciesOpened, outcome: turnOutcome, jobError: error }) => ({ message, sent: sent.length, pendenciesOpened, turnOutcome, error })))})`,
       );
     }
-    if (sent.length === 0 || opened > 0) ownerCalls += 1;
+    if (!turn.setup && (sent.length === 0 || opened > 0)) ownerCalls += 1;
     assertBadOutput(input.scenario.id, index + 1, turn, turnResults.at(-1)!);
     assertTurnExpectations(input.scenario, index + 1, turnResults.at(-1)!);
     // O job liquidado ocupa a conversa (UNIQUE tenant/conversa). O próximo turno
@@ -596,12 +662,13 @@ async function runScenario(input: {
     );
   }
 
+  const messages = countedTurns(turns);
   const row: BatteryScenarioRow = {
     id: input.scenario.id,
     customer,
-    messages: turns.length,
+    messages,
     ownerCalls,
-    handoffRate: turns.length === 0 ? 0 : ownerCalls / turns.length,
+    handoffRate: messages === 0 ? 0 : ownerCalls / messages,
   };
   return {
     id: input.scenario.id,
@@ -612,6 +679,11 @@ async function runScenario(input: {
     passed: true,
     reason: `${row.messages} mensagens, ${row.ownerCalls} chamadas ao dono`,
   };
+}
+
+/** Turnos que entram nas métricas: o preparo do cenário fica de fora. */
+function countedTurns(turns: readonly BatteryTurn[]): number {
+  return turns.filter((turn) => !turn.setup).length;
 }
 
 function assertBadOutput(
@@ -645,8 +717,9 @@ function assertBadOutput(
       throw new Error(`bateria: ${scenarioId} turno ${turnNumber} ficou sem resposta de venda`);
     }
   }
-  if (turn.bad_output === 'missing_reply_parts') {
-    // A decisão sem `reply_parts` tem ação que o backend sabe compor; o cliente
+  if (turn.bad_output === 'missing_reply_parts' || turn.bad_output === 'schema_invalid') {
+    // A decisão sem `reply_parts` tem ação que o backend sabe compor, e a
+    // decisão fora do schema é ajustada ou respondida com honestidade: o cliente
     // não pode receber o aviso genérico de descoberta.
     if (result.sent.length === 0 || sent.includes(SALES_FALLBACK_REPLY)) {
       throw new Error(
@@ -730,7 +803,7 @@ export async function runBatterySuite(input: {
         }
       : null;
     const needsPaidReservation = /depois de pagar|pós-pagamento/i.test(scenario.title);
-    const result = await runScenario({
+    const result = await runBatteryScenario({
       pool: input.pool,
       database: input.database,
       suite: input.suite,
@@ -772,8 +845,8 @@ export async function runBatterySuite(input: {
       row: {
         id: tag,
         customer: (scenario.input as ScenarioInput).customer ?? scenario.category,
-        messages: scenario.input.turns!.length,
-        ownerCalls: scenario.input.turns!.length,
+        messages: countedTurns(scenario.input.turns!),
+        ownerCalls: countedTurns(scenario.input.turns!),
         handoffRate: 1,
       },
       turns: [],

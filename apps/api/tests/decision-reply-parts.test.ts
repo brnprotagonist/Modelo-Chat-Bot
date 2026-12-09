@@ -327,7 +327,9 @@ describe('decisão sem reply_parts', () => {
     expect(decision.agendaAction).toBeUndefined();
     // O pedido de orçamento abre a Pendência `QUOTE_REQUEST` (bateria BL-019);
     // o Handoff não abre uma segunda Pendência para o mesmo assunto.
-    expect(handoffPendencyForDecision(decision, job)).toBeNull();
+    expect(
+      handoffPendencyForDecision(decision, job, undefined, { quoteRequestOpened: true }),
+    ).toBeNull();
   });
 
   it('recusa sem reply_parts quando a ação não tem fala determinística', () => {
