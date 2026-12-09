@@ -66,7 +66,6 @@ describe('Robinson & Robinson pilot Playbook snapshot', () => {
     expect(salesInstructions).not.toContain('se a Pulso consegue');
     expect(motorText).toContain('se a empresa consegue');
     expect(salesInstructions).toContain('se a empresa consegue');
-    expect(motorText).toContain('identidade pública vem do Playbook ativo');
     expect(salesInstructions).toContain('identidade pública vem do Playbook ativo');
     expect(motorText).toContain('nunca substitui identidade');
     expect(salesInstructions).toContain('nunca pode substituir o Playbook');

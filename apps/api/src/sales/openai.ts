@@ -91,15 +91,17 @@ export function salesDecisionSchemaForContext(context: DecisionSchemaContext) {
  * argumento que não passa na validação do provedor é descartado em silêncio e a
  * sessão termina sem decisão, porque a sessão efêmera aceita uma única chamada
  * ao modelo. Por isso o schema que o modelo vê não repete os limites que o
- * backend aplica: sem `maxLength`, sem `maxItems`/`max` e sem
- * `additionalProperties: false`. Nomes, tipos, descrições ("Até N caracteres.")
- * e os enums fechados de ação, Etapa, temperatura, status de conhecimento e
- * motivo de Handoff continuam no schema. `reply_parts` e `objection` continuam
- * no formato, mas deixam de ser obrigatórios: um Handoff fechado sem resposta
- * recebe a mensagem fixa do backend (`normalizeDecisionForParse`) e qualquer
- * outro turno sem resposta é recusado pelo schema estrito.
- * `validateSalesDecision` normaliza e valida a decisão com o schema estrito
- * depois.
+ * backend aplica: sem `maxLength`, `minLength`, `minItems`, `maxItems`/`max`,
+ * `description` ("Até N caracteres.") e sem `additionalProperties: false`.
+ * Nomes, tipos e os enums fechados de ação, Etapa, temperatura, status de
+ * conhecimento e motivo de Handoff continuam no schema; os limites de texto
+ * seguem na instrução estática (bolhas de 140, `owner_summary` de 280) e o
+ * backend trunca o excesso em `clampDecisionTextFields`, sem descartar o turno.
+ * `reply_parts` e `objection` continuam no formato, mas deixam de ser
+ * obrigatórios: um Handoff fechado sem resposta recebe a mensagem fixa do
+ * backend (`normalizeDecisionForParse`) e qualquer outro turno sem resposta é
+ * recusado pelo schema estrito. `validateSalesDecision` normaliza e valida a
+ * decisão com o schema estrito depois.
  *
  * O único enum aberto é o de `knowledge_sources_used`: a lista permitida muda a
  * cada turno (`playbook:<versão>` + fontes aprovadas) e o backend confere cada
@@ -118,8 +120,14 @@ export function salesDecisionOutputSchemaForEve(
   const properties = relaxed.properties as Record<string, unknown> | undefined;
   const sources = properties?.knowledge_sources_used as Record<string, unknown> | undefined;
   if (sources) sources.items = { type: 'string' };
-  // `reply_parts` e `objection` continuam no formato (com a descrição e o
-  // `reply_parts` primeiro), mas sem obrigatoriedade. A Eve descarta em
+  // `agendaAction` é uma união discriminada com três formatos; no schema do
+  // modelo ela vira um objeto único com `type` fechado e os dois campos que o
+  // Motor manda copiar (`catalogItemId` e `slotStart`). É o mesmo conjunto de
+  // decisões aceitas: o backend normaliza por tipo em `normalizeAgendaAction`,
+  // descartando campo extra de `cancel`.
+  if (properties?.agendaAction) properties.agendaAction = agendaActionForEve();
+  // `reply_parts` e `objection` continuam no formato (com `reply_parts`
+  // primeiro), mas sem obrigatoriedade. A Eve descarta em
   // silêncio o `final_output` que viola o schema e a sessão não tem segunda
   // chamada: um Handoff fechado sem texto recebe a mensagem fixa do backend
   // (decision.ts, `normalizeDecisionForParse`). Qualquer outro turno sem
@@ -130,13 +138,39 @@ export function salesDecisionOutputSchemaForEve(
   return relaxed;
 }
 
-/** Remove as restrições que descartariam o turno da Eve sem decisão. */
+/** Forma compacta da ação de agenda enviada ao modelo. */
+function agendaActionForEve(): Record<string, unknown> {
+  return {
+    anyOf: [
+      {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['reserve', 'cancel', 'reschedule'] },
+          catalogItemId: { type: 'string' },
+          slotStart: { type: 'string' },
+        },
+        required: ['type', 'catalogItemId', 'slotStart'],
+      },
+      { type: 'null' },
+    ],
+  };
+}
+
+/** Remove as restrições e descrições que não precisam ir ao modelo. */
 function withoutModelOnlyConstraints(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutModelOnlyConstraints);
   if (value === null || typeof value !== 'object') return value;
   const copy: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
-    if (key === 'maxLength' || key === 'maxItems' || key === 'max') continue;
+    if (
+      key === 'maxLength' ||
+      key === 'minLength' ||
+      key === 'minItems' ||
+      key === 'maxItems' ||
+      key === 'max' ||
+      key === 'description'
+    )
+      continue;
     if (key === 'additionalProperties' && child === false) continue;
     copy[key] = withoutModelOnlyConstraints(child);
   }
