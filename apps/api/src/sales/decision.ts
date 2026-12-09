@@ -817,7 +817,13 @@ function fillAgendaReply(decision: Record<string, unknown>, context: ContextPack
   if (!context.agenda) return false;
   let source = 'agenda_action';
   let parts = agendaActionReplyParts(context.agenda, decision.agendaAction);
-  if (!parts && (decision.agendaAction === undefined || decision.agendaAction === null)) {
+  // A escolha deduzida do texto nunca passa por cima de um pedido de orçamento
+  // do modelo: `REQUEST_QUOTE` segue para o orçamento fora do catálogo.
+  if (
+    !parts &&
+    decision.proposed_action !== 'REQUEST_QUOTE' &&
+    (decision.agendaAction === undefined || decision.agendaAction === null)
+  ) {
     const choice = customerSlotChoice(context);
     parts = choice ? agendaActionReplyParts(context.agenda, choice) : null;
     if (parts) {
@@ -828,9 +834,12 @@ function fillAgendaReply(decision: Record<string, unknown>, context: ContextPack
   if (!parts) return false;
   decision.reply_parts = parts;
   // O horário oferecido já tem preço publicado: nem orçamento nem Handoff sem
-  // motivo fechado (os fechados foram tratados antes) cabem neste turno.
-  decision.proposed_action = 'REPLY_ONLY';
-  decision.handoff = { requested: false, reason: null, reason_code: null };
+  // motivo fechado cabem neste turno. Um Handoff com motivo fechado nunca é
+  // desfeito aqui: só a resposta é preenchida e o dono continua avisado.
+  if (closedHandoffReplyReason(decision) === null) {
+    decision.proposed_action = 'REPLY_ONLY';
+    decision.handoff = { requested: false, reason: null, reason_code: null };
+  }
   console.warn(JSON.stringify({ event: 'sales_decision_reply_filled', source }));
   return true;
 }

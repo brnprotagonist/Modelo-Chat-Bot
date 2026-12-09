@@ -1,7 +1,7 @@
 import type { ClaimedSalesJob } from '@pulso/database';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { formatAgendaPrice } from '../src/sales/agenda.js';
+import { customerSlotChoice, formatAgendaPrice } from '../src/sales/agenda.js';
 import type { ContextPack, SalesAgendaOpenReservation } from '../src/sales/contracts.js';
 import {
   REPLY_PART_LIMIT,
@@ -209,16 +209,18 @@ describe('decisão sem reply_parts', () => {
     expect(decision.proposed_action).toBe('REPLY_ONLY');
   });
 
-  it('a escolha de um horário oferecido vence o REQUEST_QUOTE sem resposta', () => {
-    // O serviço tem preço publicado: o turno reserva, não pede orçamento.
+  it('o REQUEST_QUOTE do modelo não vira reserva pela mensagem do cliente', () => {
+    // A escolha deduzida do texto nunca passa por cima de um pedido de
+    // orçamento do modelo: o turno segue o orçamento fora do catálogo.
     const decision = validateSalesDecision(
       rawDecisionWithoutReply({ proposed_action: 'REQUEST_QUOTE' }),
       contextWithAgenda(),
     );
 
-    expect(decision.agendaAction).toEqual({ type: 'reserve', catalogItemId: serviceId, slotStart });
-    expect(decision.proposed_action).toBe('REPLY_ONLY');
-    expect(decision.handoff.requested).toBe(false);
+    expect(decision.agendaAction).toBeUndefined();
+    expect(decision.proposed_action).toBe('REQUEST_QUOTE');
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+    expect(decision.handoff.reason_code).toBe('UNCATALOGUED_QUOTE');
   });
 
   it.each([
@@ -227,10 +229,48 @@ describe('decisão sem reply_parts', () => {
     ['negação', 'Não posso às 11:30'],
     ['dois horários', 'Pode ser às 10:30 ou às 11:30'],
     ['sem horário', 'Como faço para garantir?'],
+    ['recusa', 'Às 11:30 fica difícil, quero outro horário'],
   ])('não reserva nada sem escolha inequívoca (%s)', (_case, message) => {
     expect(() =>
       validateSalesDecision(rawDecisionWithoutReply(), contextWithAgenda({}, message)),
     ).toThrow(RejectedDecisionError);
+  });
+
+  it.each([
+    // Revisão da rodada 3: recusa, comparação, outro dia e pergunta.
+    'Às 11:30 fica difícil, quero outro horário',
+    'Impossível às 11:30, prefiro à tarde',
+    'Prefiro depois das 11:30',
+    'Quero antes das 11:30',
+    'Pode ser quinta às 11:30?',
+    'Às 11:30 eu tenho reunião, ok?',
+    'às 11:30?',
+    // Cada guarda isolada.
+    'Pode ser quinta às 11:30',
+    'Pode ser amanhã às 11:30',
+    'Pode ser às 11:30 do dia 10/12',
+    'Às 11:30 eu tenho aula',
+    'Pode ser às 11:30?',
+  ])('customerSlotChoice não deduz escolha de "%s"', (message) => {
+    expect(customerSlotChoice(contextWithAgenda({}, message))).toBeNull();
+  });
+
+  it.each([
+    'Pode ser às 11:30 então. Como faço para garantir?',
+    'Quero reservar o horário das 11:30 de hoje para o treinamento.',
+    'Pode ser quarta às 11:30',
+    'Pode ser às 11:30 do dia 09/12',
+    'Fico com 11:30',
+    '11:30 está ótimo',
+    'Reserva 11:30',
+    'Quero às 11:30',
+    'às 11h30',
+  ])('customerSlotChoice aceita a escolha explícita "%s"', (message) => {
+    expect(customerSlotChoice(contextWithAgenda({}, message))).toEqual({
+      type: 'reserve',
+      catalogItemId: serviceId,
+      slotStart,
+    });
   });
 
   it('não deduz escolha quando já existe reserva aberta', () => {
