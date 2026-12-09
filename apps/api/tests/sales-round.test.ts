@@ -310,9 +310,7 @@ describe('Rodada de vendas', () => {
     );
 
     expect(whatsapp.motor_rules).toEqual(simulation.motor_rules.slice(0, -1));
-    expect(whatsapp.motor_rules.join(' ')).toContain(
-      'O estilo fixo selecionado é Profissional e objetivo',
-    );
+    expect(whatsapp.motor_rules.join(' ')).toContain('Estilo fixo: Profissional e objetivo');
     expect(whatsapp.motor_rules.join(' ')).toContain('sem emoji');
   });
 });

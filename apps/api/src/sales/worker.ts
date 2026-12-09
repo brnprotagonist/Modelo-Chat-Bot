@@ -65,6 +65,59 @@ export function shouldCreateQuoteRequest(decision: SalesTurnDecision): boolean {
 }
 
 /**
+ * Qualifica a oportunidade do turno e devolve o id aberto.
+ *
+ * Todo turno com decisão passa por aqui antes de abrir qualquer Pendência: o
+ * pedido de orçamento aponta para a oportunidade, não para a mensagem, e um
+ * turno de decisão rejeitada também precisa dela para o dono receber o alerta.
+ */
+async function applyOpportunityQualification(
+  database: Database,
+  job: ClaimedSalesJob,
+  decision: SalesTurnDecision,
+  firstContactSince: Date | undefined,
+): Promise<string | null> {
+  return database.upsertOpportunityQualification(job, {
+    commercialStage: decision.commercial_stage,
+    ...(firstContactSince ? { scopeStartedAt: firstContactSince } : {}),
+    temperature: decision.temperature,
+    signals: decision.signals,
+    classificationReason: decision.classification_reason,
+    ownerSummary: decision.owner_summary,
+    nextBestAction: decision.next_best_action,
+    proposedAction: decision.proposed_action,
+    objection: decision.objection,
+    factsLearned: decision.facts_learned,
+    memoryUpdates: decision.memory_updates,
+    opportunityUpdates: decision.opportunity_updates,
+  });
+}
+
+/**
+ * Abre (ou mantém) o pedido de orçamento do turno na fila do dono.
+ *
+ * Dois caminhos viram pedido: a ação estruturada `REQUEST_QUOTE` completa e o
+ * Handoff do motivo fechado `UNCATALOGUED_QUOTE`. Devolve `true` só quando o
+ * pedido existe de fato; um retorno `null` não pode ser contado como aberto.
+ */
+async function ensureQuoteRequestForDecision(
+  database: Database,
+  job: ClaimedSalesJob,
+  opportunityId: string,
+  decision: SalesTurnDecision,
+): Promise<boolean> {
+  const uncataloguedQuote = !shouldCreateQuoteRequest(decision);
+  if (uncataloguedQuote && decision.handoff.reason_code !== 'UNCATALOGUED_QUOTE') return false;
+  const requestId = await database.ensureQuoteRequest(
+    job,
+    opportunityId,
+    uncataloguedQuote ? 'UNCATALOGUED_QUOTE' : undefined,
+    quoteRequestSummary(decision) ?? undefined,
+  );
+  return requestId !== null;
+}
+
+/**
  * Motivo gravado em `conversation_jobs.last_error` quando o turno é pulado
  * porque uma pessoa controla a conversa.
  */
@@ -542,6 +595,8 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   let context: ContextPack | null = null;
   /** Rejeição que originou o Handoff deste turno, para gravar a regra e o texto. */
   let handoffRejection: unknown;
+  /** Só vira `true` quando o pedido de orçamento foi aberto ou mantido de fato. */
+  let quoteRequestOpened = false;
   try {
     if (job.decisionGeneration === job.generation && job.decision) {
       const parsed = salesTurnDecisionSchema.safeParse(job.decision);
@@ -759,20 +814,12 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         'sales decision accepted',
       );
     }
-    const opportunityId = await database.upsertOpportunityQualification(job, {
-      commercialStage: decision.commercial_stage,
-      ...(firstContactSince ? { scopeStartedAt: firstContactSince } : {}),
-      temperature: decision.temperature,
-      signals: decision.signals,
-      classificationReason: decision.classification_reason,
-      ownerSummary: decision.owner_summary,
-      nextBestAction: decision.next_best_action,
-      proposedAction: decision.proposed_action,
-      objection: decision.objection,
-      factsLearned: decision.facts_learned,
-      memoryUpdates: decision.memory_updates,
-      opportunityUpdates: decision.opportunity_updates,
-    });
+    const opportunityId = await applyOpportunityQualification(
+      database,
+      job,
+      decision,
+      firstContactSince,
+    );
     if (!opportunityId) {
       return {
         outcome: 'without_send',
@@ -799,24 +846,15 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     // A Pendência de Handoff é aberta depois do aviso entregue, no fim deste
     // turno: criá-la antes faria o envio ser recusado e o painel afirmar que o
     // cliente foi avisado sem nenhuma mensagem ter saído (#12).
-    if (shouldCreateQuoteRequest(decision)) {
-      await database.ensureQuoteRequest(
-        job,
-        opportunityId,
-        undefined,
-        quoteRequestSummary(decision) ?? undefined,
-      );
-    } else if (decision.handoff.reason_code === 'UNCATALOGUED_QUOTE') {
-      // Orçamento fora do catálogo é motivo fechado: o pedido entra na fila de
-      // orçamentos com `QUOTE_REQUEST`, e não como pedido de pessoa. O resumo
-      // organizado vem dos campos estruturados que a IA coletou (#461).
-      await database.ensureQuoteRequest(
-        job,
-        opportunityId,
-        'UNCATALOGUED_QUOTE',
-        quoteRequestSummary(decision) ?? undefined,
-      );
-    }
+    // O pedido de orçamento, porém, entra na fila do dono ainda antes do envio,
+    // como no turno da decisão aceita: o motivo fechado não pode depender do
+    // caminho que a inferência tomou.
+    quoteRequestOpened = await ensureQuoteRequestForDecision(
+      database,
+      job,
+      opportunityId,
+      decision,
+    );
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
     if (error instanceof AiProviderUnavailableError && error.kind === 'BUDGET') {
@@ -885,6 +923,35 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
           reason: fallbackError instanceof Error ? fallbackError.message : error.message,
         };
       }
+      if (decision.handoff.reason_code === 'UNCATALOGUED_QUOTE') {
+        // A decisão rejeitada não passa pelo bloco de qualificação do turno
+        // aceito. Sem este ramo, o dono nunca receberia o pedido de orçamento e
+        // o turno fecharia sem alerta (produção de 09/12/2026, Blessing).
+        try {
+          const opportunityId = await applyOpportunityQualification(
+            database,
+            job,
+            decision,
+            firstContactSince,
+          );
+          if (opportunityId) {
+            quoteRequestOpened = await ensureQuoteRequestForDecision(
+              database,
+              job,
+              opportunityId,
+              decision,
+            );
+          }
+        } catch (quoteError) {
+          // O job volta para a fila: o retry parte da decisão já gravada e
+          // abre o pedido antes de avisar o cliente, sem segunda inferência.
+          return {
+            outcome: 'retry',
+            reason:
+              quoteError instanceof Error ? quoteError.message : 'Quote request creation failed',
+          };
+        }
+      }
     } else {
       return {
         outcome: 'retry',
@@ -898,8 +965,6 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // descarte) e nenhuma Pendência nasce dizendo que o cliente foi avisado.
   // O turno já abriu (ou manteve) o orçamento na fila do dono. A mesma mensagem
   // não abre também uma Pendência de pergunta (achado D de 02/12/2026).
-  const quoteRequestOpened =
-    shouldCreateQuoteRequest(decision) || decision.handoff.reason_code === 'UNCATALOGUED_QUOTE';
   const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection, {
     paymentVerificationOpened,
     quoteRequestOpened,

@@ -679,22 +679,37 @@ function handoffFixedReply(reasonCode: unknown): string {
 }
 
 /**
- * `true` quando o turno é um Handoff fechado e o modelo não devolveu
- * `reply_parts`. A Eve descarta em silêncio o `final_output` que viola o schema
- * e a sessão aceita uma única chamada; sem esta reposição o turno terminaria
- * sem decisão. Qualquer outra ação sem resposta continua sendo recusada pelo
- * schema estrito.
+ * Motivo fechado conhecido pelo texto fixo ao cliente, ou `null` quando o
+ * motivo está ausente ou fora da lista. Sem motivo fechado não existe fala
+ * aprovada para repor: o turno continua sendo recusado pelo schema estrito.
+ */
+function closedHandoffReplyReason(decision: Record<string, unknown>): string | null {
+  const handoff = decision.handoff;
+  if (!isDecisionRecord(handoff) || typeof handoff.reason_code !== 'string') return null;
+  return handoffCustomerMessage(handoff.reason_code) === null ? null : handoff.reason_code;
+}
+
+/** `reply_parts` presente e utilizável: lista não vazia de textos. */
+function hasUsableReplyParts(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((part) => typeof part === 'string' && part.trim().length > 0)
+  );
+}
+
+/**
+ * `true` quando a decisão traz um motivo fechado de Handoff e o modelo não
+ * devolveu uma resposta utilizável. A Eve descarta em silêncio o `final_output`
+ * que viola o schema e a sessão aceita uma única chamada; sem esta reposição o
+ * turno terminaria sem decisão. Vale para qualquer `proposed_action`: o modelo
+ * pode pedir `HANDOFF`, `REQUEST_QUOTE` ou só marcar `handoff.requested`, e o
+ * motivo fechado é o que autoriza repetir a fala aprovada. Qualquer outra
+ * decisão sem resposta continua sendo recusada pelo schema estrito.
  */
 function needsFixedHandoffReply(decision: Record<string, unknown>): boolean {
-  if (decision.proposed_action !== 'HANDOFF') return false;
-  const handoff = decision.handoff;
-  if (!isDecisionRecord(handoff) || handoff.requested !== true) return false;
-  const replyParts = decision.reply_parts;
-  return (
-    replyParts === undefined ||
-    replyParts === null ||
-    (Array.isArray(replyParts) && replyParts.length === 0)
-  );
+  if (closedHandoffReplyReason(decision) === null) return false;
+  return !hasUsableReplyParts(decision.reply_parts);
 }
 
 function replaceWithKnownKeys(
@@ -789,14 +804,22 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   // `objection` ausente é ausência de objeção; o schema estrito exige o campo.
   if (decision.objection === undefined) decision.objection = null;
   // Handoff fechado sem `reply_parts`: o cliente recebe a mensagem fixa do
-  // motivo e o journal conta quantas vezes isso aconteceu. Só o motivo é
-  // logado, nunca o texto do cliente.
+  // motivo e o dono, a Pendência. Só o motivo é logado, nunca o texto do
+  // cliente.
   if (needsFixedHandoffReply(decision)) {
-    const reasonCode =
-      isDecisionRecord(decision.handoff) && typeof decision.handoff.reason_code === 'string'
-        ? decision.handoff.reason_code
-        : null;
+    const reasonCode = closedHandoffReplyReason(decision);
     decision.reply_parts = [handoffFixedReply(reasonCode)];
+    // A fala fixa é um Handoff de verdade: sem `requested` e sem a ação, o
+    // cliente ouviria o aviso e o dono nunca saberia do assunto.
+    decision.handoff = {
+      ...(decision.handoff as Record<string, unknown>),
+      requested: true,
+    };
+    // O orçamento fora do catálogo continua `REQUEST_QUOTE`: o worker abre o
+    // pedido do dono por esse caminho, com a ação estruturada.
+    const keepsQuoteRequest =
+      decision.proposed_action === 'REQUEST_QUOTE' && reasonCode === 'UNCATALOGUED_QUOTE';
+    if (!keepsQuoteRequest) decision.proposed_action = 'HANDOFF';
     console.warn(
       JSON.stringify({
         event: 'sales_decision_handoff_reply_filled',
@@ -897,7 +920,14 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   }
   const handoffAction = decision.proposed_action === 'HANDOFF';
-  if (handoffAction !== decision.handoff.requested) {
+  // O orçamento fora do catálogo é a exceção: a ação continua `REQUEST_QUOTE`
+  // para o worker abrir o pedido do dono, e `handoff.requested` marca que a
+  // fala fixa do motivo é um Handoff de verdade.
+  const quoteRequestHandoff =
+    decision.proposed_action === 'REQUEST_QUOTE' &&
+    decision.handoff.reason_code === 'UNCATALOGUED_QUOTE' &&
+    decision.handoff.requested === true;
+  if (handoffAction !== decision.handoff.requested && !quoteRequestHandoff) {
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
   }
   // Handoff só por motivo fechado. Sem motivo conhecido, o backend troca por

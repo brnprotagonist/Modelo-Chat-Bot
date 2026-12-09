@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { AI_CONTACT_STAGES, HANDOFF_REASON_CODES } from '../src/sales/contracts.js';
-import { createEveSalesDecider, SalesTurnCapReachedError } from '../src/sales/eve.js';
+import {
+  createEveSalesDecider,
+  contextForEve,
+  SalesTurnCapReachedError,
+} from '../src/sales/eve.js';
 import { RejectedDecisionError } from '../src/sales/decision.js';
 import { AiProviderUnavailableError } from '../src/sales/ai-provider-error.js';
 import { salesDecisionOutputSchemaForEve } from '../src/sales/openai.js';
@@ -126,11 +130,49 @@ describe('Eve sales decider', () => {
     await expect(decide(context)).resolves.toEqual(decision);
     expect(create).toHaveBeenCalledTimes(1);
     const input = create.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(input.clientContext).toEqual(context);
+    expect(input.clientContext).toEqual(contextForEve(context));
     expect((input.clientContext as ContextPack).assistant_profile?.name).toBe('Lia');
     expect(input.outputSchema).toBeDefined();
     expect(input.message).toBe('Tenho interesse em reformar um sofá velho');
     expect(reset).toHaveBeenCalledWith({ reason: 'Pulso turn completed' });
+  });
+
+  it('sends the Context Pack without fields that only repeat an absent value', () => {
+    const compact = contextForEve(context);
+
+    // O dado continua com o mesmo nome e valor.
+    expect(compact.tenant).toEqual({ name: context.tenant.name });
+    expect(compact.motor_rules).toEqual(context.motor_rules);
+    // Nulls, listas vazias e o `false` padrão de sessão não pagam token.
+    expect(compact.entry_route).toBeUndefined();
+    expect(compact.quote_state).toBeUndefined();
+    expect(compact.opportunity_summary).toBeUndefined();
+    expect(compact.contact_memory).toBeUndefined();
+    expect(compact.missing_required_fields).toBeUndefined();
+    expect(compact.session).toBeUndefined();
+    expect(compact.assistant_profile).toEqual(context.assistant_profile);
+    const [message] = compact.recent_messages as Array<Record<string, unknown>>;
+    expect(message).not.toHaveProperty('interaction');
+    expect(message).not.toHaveProperty('media');
+  });
+
+  it('keeps the nulls that carry meaning and drops empty strings', () => {
+    const compact = contextForEve({
+      ...context,
+      approved_catalog: [
+        { kind: 'PRODUCT', name: 'Sob encomenda', priceCents: null, unit: 'UNIT' },
+      ],
+      payment: { pix: null },
+      session: { reentry_after_idle: true, playbook_changed_since_opportunity_started: false },
+      assistant_profile: { ...context.assistant_profile!, instructions_text: '' },
+    });
+
+    expect(compact.approved_catalog).toEqual([
+      { kind: 'PRODUCT', name: 'Sob encomenda', priceCents: null, unit: 'UNIT' },
+    ]);
+    expect(compact.payment).toEqual({ pix: null });
+    expect(compact.session).toEqual({ reentry_after_idle: true });
+    expect(compact.assistant_profile).not.toHaveProperty('instructions_text');
   });
 
   it('sends Eve the relaxed decision schema and keeps the closed action, stage and handoff reason enums', async () => {
@@ -156,7 +198,10 @@ describe('Eve sales decider', () => {
     const keys = new Set<string>();
     collectSchemaKeys(schema, keys);
     expect(keys.has('maxLength')).toBe(false);
+    expect(keys.has('minLength')).toBe(false);
     expect(keys.has('maxItems')).toBe(false);
+    expect(keys.has('minItems')).toBe(false);
+    expect(keys.has('description')).toBe(false);
     expect(closesObject(schema)).toBe(false);
     expect(input.outputSchema).toEqual(salesDecisionOutputSchemaForEve(context));
 
@@ -198,9 +243,14 @@ describe('Eve sales decider', () => {
     expect(schemaValue(schema, 'required')).not.toContain('objection');
     expect(Object.keys(schemaObject(schema, 'properties'))[0]).toBe('reply_parts');
     expect(schemaValue(schema, 'properties', 'objection')).toBeDefined();
-    expect(schemaValue(schema, 'properties', 'intent', 'description')).toBe('Até 120 caracteres.');
-    expect(schemaValue(schema, 'properties', 'owner_summary', 'description')).toBe(
-      'Até 280 caracteres.',
+    // Os limites de texto ficam na instrução estática e no parser; o schema
+    // enviado ao modelo não repete "Até N caracteres." em cada campo.
+    expect(schemaValue(schema, 'properties', 'intent', 'description')).toBeUndefined();
+    expect(schemaValue(schema, 'properties', 'owner_summary', 'description')).toBeUndefined();
+    // A união discriminada de agenda vira um objeto único no schema do modelo;
+    // o backend normaliza por tipo em `normalizeAgendaAction`.
+    expect(JSON.stringify(schemaValue(schema, 'properties', 'agendaAction'))).not.toContain(
+      'oneOf',
     );
   });
 

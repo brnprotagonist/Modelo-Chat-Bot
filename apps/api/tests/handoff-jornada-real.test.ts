@@ -195,6 +195,25 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     return result.rows[0]?.control_state ?? 'MISSING';
   }
 
+  async function quoteRequests(conversationId: string) {
+    const result = await pool.query<{
+      id: string;
+      status: string;
+      reason_code: string | null;
+    }>(
+      `SELECT requests.id, requests.status, pendencies.reason_code
+       FROM quote_requests AS requests
+       LEFT JOIN actionable_pendencies AS pendencies
+         ON pendencies.tenant_id = requests.tenant_id
+        AND pendencies.kind = 'QUOTE_REQUEST'
+        AND pendencies.target_id = requests.id
+        AND pendencies.status = 'OPEN'
+       WHERE requests.tenant_id = $1 AND requests.conversation_id = $2`,
+      [tenantId, conversationId],
+    );
+    return result.rows;
+  }
+
   it('responde a pergunta de aderência do achado #7 com o catálogo, sem Handoff', async () => {
     const sends: Send[] = [];
     let seen: ContextPack | null = null;
@@ -309,6 +328,60 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
       [job.id],
     );
     expect(jobState.rows[0]?.last_error).toContain('Meta recusou');
+  });
+
+  it('decisão rejeitada de orçamento fora do catálogo abre o pedido do dono antes do aviso', async () => {
+    // Produção de 09/12/2026 (Blessing, #466 rodada 3): o PGR não está no
+    // catálogo, o modelo devolveu reply_parts nulo e o guard rejeitou o turno.
+    // O fallback é HANDOFF/UNCATALOGUED_QUOTE e o dono precisa receber o pedido
+    // de orçamento mesmo sem decisão aceita.
+    const sends: Send[] = [];
+    const { job, conversationId } = await seedTurn({
+      body: 'Vocês também fazem o PGR da empresa? Quanto fica?',
+    });
+    const first = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () => {
+          throw new RejectedDecisionError('SalesTurnDecision failed schema validation');
+        },
+        // O primeiro aviso não sai: o job fica para o retry e o pedido do dono
+        // já precisa existir antes de o cliente ser avisado.
+        sendWhatsAppText: async () => ({ failure: 'retryable' as const, reason: 'Meta oscilou' }),
+      },
+    });
+
+    expect(first.outcome).toBe('send_settled');
+    expect(sends).toEqual([]);
+    expect(await quoteRequests(conversationId)).toEqual([
+      expect.objectContaining({ status: 'PENDING', reason_code: 'UNCATALOGUED_QUOTE' }),
+    ]);
+
+    // Retry do mesmo job: usa a decisão já gravada, sem segunda inferência, e
+    // não abre um segundo pedido nem uma segunda Pendência.
+    await pool.query(
+      `UPDATE conversation_jobs SET available_at = now() - interval '1 second' WHERE id = $1`,
+      [job.id],
+    );
+    const retryJob = await database.claimSalesJob();
+    if (!retryJob) throw new Error('expected the retried sales job');
+    const second = await processSalesJob({
+      database,
+      job: retryJob,
+      catalogTenantSlug: '*',
+      adapters: adapters(async () => {
+        throw new Error('AI must not run again for the persisted rejected decision');
+      }, sends),
+    });
+
+    expect(second.outcome).toBe('delivered');
+    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_MESSAGES.QUOTE }]);
+    expect(await quoteRequests(conversationId)).toEqual([
+      expect.objectContaining({ status: 'PENDING', reason_code: 'UNCATALOGUED_QUOTE' }),
+    ]);
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
   });
 
   it('mantém a conversa com uma pessoa quando a Pendência do Handoff não abre', async () => {

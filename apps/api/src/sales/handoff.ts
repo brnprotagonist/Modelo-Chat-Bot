@@ -197,21 +197,29 @@ export function handoffPendencyForDecision(
     };
   }
   const closedReason = closedHandoffReason(decision);
+  // O motivo fechado que tem Pendência própria vence a lacuna de conhecimento:
+  // o dono decide aquele assunto (condição, reclamação, pedido de pessoa,
+  // remarcação), não responde uma pergunta genérica. A jornada real de
+  // 09/12/2026 (#466) abriu a condição dos 6x como pergunta porque o GAP vinha
+  // antes do motivo.
+  const closedPendency = closedReason
+    ? handoffPendencyForReason(closedReason, job.conversationId)
+    : null;
   // Uma Pendência por assunto: o orçamento fora do catálogo já abriu
   // `QUOTE_REQUEST` neste turno; a mesma mensagem não abre também uma pergunta
   // (jornada real de 02/12/2026, achado D).
   if (
     options?.quoteRequestOpened &&
-    (closedReason === 'UNANSWERED_QUESTION' || decision.knowledge_status === 'GAP')
+    (closedReason === 'UNANSWERED_QUESTION' ||
+      (!closedPendency && decision.knowledge_status === 'GAP'))
   ) {
     return null;
   }
   // Pergunta sem resposta é o motivo 7: Pendência leve, que avisa o dono e deixa
   // a IA continuar a venda, mesmo quando o modelo marcou knowledge_status GAP.
   if (closedReason === 'UNANSWERED_QUESTION') {
-    const closed = handoffPendencyForReason(closedReason, job.conversationId)!;
     return {
-      ...closed,
+      ...closedPendency!,
       rejectionRule: detail?.rule ?? null,
       rejectedText: detail?.rejectedText ?? null,
     };
@@ -232,6 +240,16 @@ export function handoffPendencyForDecision(
       targetId: job.conversationId,
     };
   }
+  if (closedPendency) {
+    return {
+      ...closedPendency,
+      rejectionRule: detail?.rule ?? null,
+      rejectedText: detail?.rejectedText ?? null,
+    };
+  }
+  // O bloqueio de conhecimento fica para quando nenhum motivo fechado abriu
+  // Pendência neste turno. O orçamento fora do catálogo, por exemplo, abre
+  // `QUOTE_REQUEST`; sem esse orçamento aberto, a lacuna ainda alerta o dono.
   if (decision.knowledge_status === 'GAP') {
     return {
       kind: 'CRITICAL_BLOCK',
@@ -242,15 +260,9 @@ export function handoffPendencyForDecision(
       requiredPermission: 'ASSUMIR_CHAT',
     };
   }
-  if (closedReason) {
-    const closed = handoffPendencyForReason(closedReason, job.conversationId);
-    if (!closed) return null;
-    return {
-      ...closed,
-      rejectionRule: detail?.rule ?? null,
-      rejectedText: detail?.rejectedText ?? null,
-    };
-  }
+  // Motivo fechado cujo assunto outro fluxo já abriu (`UNCATALOGUED_QUOTE`):
+  // sem Pendência nova aqui.
+  if (closedReason) return null;
   return {
     kind: 'HUMAN_REQUEST',
     dedupeKey: job.conversationId,

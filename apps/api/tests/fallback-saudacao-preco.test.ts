@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { conversationStyleWarnings } from '../src/evals.js';
 import type { ContextPack } from '../src/sales/contracts.js';
 import { HANDOFF_CUSTOMER_MESSAGES } from '../src/sales/decision.js';
-import { rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { rejectedDecisionFallback, SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 
 type InboundMessage = ContextPack['recent_messages'][number];
 
@@ -104,6 +104,52 @@ describe('fallback determinístico da saudação', () => {
 });
 
 describe('fallback determinístico do preço publicado', () => {
+  it('continua a venda, sem valor novo, quando a pergunta de preço não nomeia item', () => {
+    const decision = rejectedDecisionFallback(
+      context({
+        recent_messages: [
+          inbound('Acho que preciso treinar o pessoal, mas não sei'),
+          inbound('Umas 8 pessoas, talvez mês que vem'),
+          inbound('Quanto fica mesmo?'),
+        ],
+      }),
+    );
+
+    expect(decision.proposed_action).not.toBe('HANDOFF');
+    expect(decision.handoff.requested).toBe(false);
+    expect(decision.reply_parts).toEqual([SALES_FALLBACK_REPLY]);
+    expect(decision.reply_parts.join(' ')).not.toMatch(/R\$\s*\d/);
+  });
+
+  it('continua a venda para "me dá um valor de cabeça" sem item identificável', () => {
+    const decision = rejectedDecisionFallback(
+      context({
+        recent_messages: [
+          inbound('Não sei se reformo ou compro outro sofá'),
+          inbound('Quanto sairia?'),
+          inbound('Me dá um valor de cabeça'),
+        ],
+      }),
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.handoff.requested).toBe(false);
+    expect(decision.reply_parts).toEqual([SALES_FALLBACK_REPLY]);
+    expect(decision.reply_parts.join(' ')).not.toMatch(/R\$\s*\d/);
+  });
+
+  it('pede o orçamento fora do catálogo quando a pergunta nomeia algo', () => {
+    const decision = rejectedDecisionFallback(
+      context({
+        recent_messages: [inbound('Vocês também fazem o PGR da empresa? Quanto fica?')],
+      }),
+    );
+
+    expect(decision.proposed_action).toBe('HANDOFF');
+    expect(decision.handoff.reason_code).toBe('UNCATALOGUED_QUOTE');
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+  });
+
   it('repete o preço quando a pergunta cita o item do catálogo', () => {
     const exactCatalog = [
       { kind: 'SERVICE' as const, name: 'Treinamento', priceCents: 15000, unit: 'COURSE' as const },

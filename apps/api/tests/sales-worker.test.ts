@@ -1441,7 +1441,7 @@ describeWithDatabase('sales worker tracer', () => {
     await pool.end();
   });
 
-  it('uses one model call then sends a deterministic handoff when commercial validation rejects the reply', async () => {
+  it('uses one model call then sends a deterministic sales reply when commercial validation rejects the reply', async () => {
     const sends: string[] = [];
     let decideCalls = 0;
     const app = await buildApp({
@@ -1466,7 +1466,9 @@ describeWithDatabase('sales worker tracer', () => {
     expect((await postWebhook(app, body)).statusCode).toBe(200);
     await waitFor(() => sends.length === 1);
     expect(decideCalls).toBe(1);
-    expect(sends).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+    // Pergunta de preço sem item identificável não vira pedido de orçamento: a
+    // conversa continua com a IA, sem valor novo e sem chamar o dono.
+    expect(sends).toEqual([SALES_FALLBACK_REPLY]);
     await app.close();
   });
 
@@ -1567,7 +1569,7 @@ describeWithDatabase('sales worker tracer', () => {
           proposed_action: 'HANDOFF',
           handoff: {
             requested: true,
-            reason_code: 'CUSTOMER_ASKED_PERSON',
+            reason_code: null,
             reason: 'Lacuna de conhecimento específica da empresa.',
           },
         }),
