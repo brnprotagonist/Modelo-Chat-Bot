@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import type { ClaimedSalesJob, Database } from '@pulso/database';
+import { processSalesJob } from '../src/sales/worker.js';
+
+const job = {
+  id: 'job-latencia',
+  tenantId: '11111111-1111-4111-8111-111111111111',
+  conversationId: '22222222-2222-4222-8222-222222222222',
+  phoneNumberId: 'phone-latencia',
+  latestExternalMessageId: 'wamid.latencia',
+  generation: '1',
+  decisionGeneration: null,
+  decision: null,
+  sendState: 'NONE',
+  sentReplyParts: 0,
+  claimToken: 'claim-latencia',
+} as unknown as ClaimedSalesJob;
+
+const gateReads = [
+  'tenantAiEnabled',
+  'subscriptionAllowsAi',
+  'conversationHasMessageSinceAiEnabled',
+  'messageLimitReached',
+  'conversationAppReplyPaused',
+  'conversationSilence',
+  'listPendingMediaForSalesJob',
+  'loadSalesContextData',
+] as const;
+
+/** Banco de teste em que cada leitura do portão fica pendente até o teste soltar. */
+function pendingGateDatabase() {
+  const started: string[] = [];
+  const settle = new Map<
+    string,
+    { resolve: (value: unknown) => void; reject: (e: unknown) => void }
+  >();
+  const settled: unknown[] = [];
+  const database: Record<string, unknown> = {
+    settleSalesJob: async (_job: unknown, outcome: unknown) => {
+      settled.push(outcome);
+    },
+  };
+  for (const name of gateReads) {
+    database[name] = () => {
+      started.push(name);
+      return new Promise((resolve, reject) => settle.set(name, { resolve, reject }));
+    };
+  }
+  return { database: database as unknown as Database, started, settle, settled };
+}
+
+describe('latência do turno de vendas', () => {
+  it('começa as leituras dos portões juntas, sem esperar uma pela outra', async () => {
+    const { database, started, settle, settled } = pendingGateDatabase();
+    let decideCalls = 0;
+    const turn = processSalesJob({
+      database,
+      job,
+      adapters: {
+        decide: async () => {
+          decideCalls += 1;
+          throw new Error('o modelo não pode ser chamado');
+        },
+        sendWhatsAppText: async () => ({ messageId: 'nunca' }),
+      },
+    });
+    await Promise.resolve();
+
+    // Em produção cada leitura custa centenas de milissegundos: as oito saem
+    // antes de qualquer uma responder.
+    expect([...started].sort()).toEqual([...gateReads].sort());
+
+    // O primeiro portão fecha o turno. As leituras que ninguém vai usar falham
+    // depois, e a falha não pode virar rejeição sem dono.
+    settle.get('tenantAiEnabled')!.resolve(false);
+    const outcome = await turn;
+    for (const name of gateReads.slice(1)) settle.get(name)!.reject(new Error(`${name} falhou`));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(outcome).toEqual({ outcome: 'without_send', reason: 'AI is disabled for this tenant' });
+    expect(settled).toEqual([
+      { outcome: 'without_send', reason: 'AI is disabled for this tenant' },
+    ]);
+    expect(decideCalls).toBe(0);
+  });
+
+  it('mantém a ordem dos portões: a falha de leitura do controle ainda vira retry', async () => {
+    const { database, settle } = pendingGateDatabase();
+    const turn = processSalesJob({
+      database,
+      job,
+      adapters: {
+        decide: async () => {
+          throw new Error('o modelo não pode ser chamado');
+        },
+        sendWhatsAppText: async () => ({ messageId: 'nunca' }),
+      },
+    });
+    await Promise.resolve();
+    settle.get('conversationSilence')!.reject(new Error('controle indisponível'));
+    settle.get('loadSalesContextData')!.reject(new Error('dados indisponíveis'));
+    settle.get('listPendingMediaForSalesJob')!.resolve([]);
+    settle.get('tenantAiEnabled')!.resolve(true);
+    settle.get('subscriptionAllowsAi')!.resolve(true);
+    settle.get('conversationHasMessageSinceAiEnabled')!.resolve(true);
+    settle.get('messageLimitReached')!.resolve(false);
+    settle.get('conversationAppReplyPaused')!.resolve(false);
+
+    expect(await turn).toEqual({ outcome: 'retry', reason: 'controle indisponível' });
+  });
+});

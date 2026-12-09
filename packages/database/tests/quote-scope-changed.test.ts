@@ -4,6 +4,7 @@ import { quoteScopeChanged } from '../src/sales.js';
 const summary = (facts: Array<[string, string]>) => ({
   facts: facts.map(([key, value]) => ({ key, value })),
   updates: [],
+  objection: null,
 });
 
 describe('quoteScopeChanged', () => {

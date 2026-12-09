@@ -152,9 +152,18 @@ async function recordInboundEvidence(
   database: Database,
   mediaAdapters: MediaExternalAdapters | undefined,
   job: ClaimedSalesJob,
-): Promise<{ failure: SalesJobOutcome } | { verificationId: string | null }> {
+  pendingMedia?: Settled<Awaited<ReturnType<Database['listPendingMediaForSalesJob']>>>,
+): Promise<
+  { failure: SalesJobOutcome } | { verificationId: string | null; mediaProcessed: number }
+> {
+  let mediaProcessed: number;
   try {
-    await processPendingMediaForSalesJob(database, mediaAdapters, job);
+    mediaProcessed = await processPendingMediaForSalesJob(
+      database,
+      mediaAdapters,
+      job,
+      pendingMedia ? unwrap(pendingMedia) : undefined,
+    );
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { failure: { outcome: 'ai_limit' } };
     return {
@@ -167,7 +176,7 @@ async function recordInboundEvidence(
 
   try {
     const verificationId = await database.ensurePaymentVerificationForIncoming(job);
-    return { verificationId };
+    return { verificationId, mediaProcessed };
   } catch (error) {
     return {
       failure: {
@@ -275,6 +284,25 @@ async function syncAiPausedAlert(
   await database.syncAiPausedAlert(tenantId, paused).catch(() => null);
 }
 
+type Settled<T> = Promise<{ ok: true; value: T } | { ok: false; error: unknown }>;
+
+/**
+ * Leitura começada antes de ser usada. A falha fica guardada até `unwrap`:
+ * um ramo que retorna antes de ler o resultado não deixa rejeição sem dono.
+ */
+function settled<T>(promise: Promise<T>): Settled<T> {
+  return promise.then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+}
+
+async function unwrap<T>(result: Settled<T>): Promise<T> {
+  const outcome = await result;
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
+}
+
 async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   const {
     database,
@@ -289,11 +317,14 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     agenda,
   } = input;
 
+  /** Leitura de antes da mídia, reaproveitada pelo portão do Meu Assistente. */
+  let preMediaData: Awaited<ReturnType<Database['loadSalesContextData']>> | null = null;
   if (allowedWhatsappUserIds?.size) {
     try {
       // Pre-round guard: the controlled test allowlist is checked before any media
       // work, so this read stays outside the round snapshot.
       const data = await database.loadSalesContextData(job);
+      preMediaData = data;
       if (!allowedWhatsappUserIds.has(data.contact.whatsappUserId)) {
         return {
           outcome: 'without_send',
@@ -316,15 +347,40 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
+  // Cada ida ao banco custa centenas de milissegundos em produção. As leituras
+  // dos portões não dependem umas das outras: saem juntas e são avaliadas na
+  // mesma ordem de antes, com o mesmo desfecho para cada falha.
+  const gates = {
+    aiEnabled: settled(database.tenantAiEnabled(job.tenantId)),
+    subscription: settled(database.subscriptionAllowsAi(job.tenantId, new Date())),
+    sinceAiEnabled: settled(
+      database.conversationHasMessageSinceAiEnabled(
+        job.tenantId,
+        job.conversationId,
+        job.latestExternalMessageId,
+      ),
+    ),
+    messageLimit: settled(
+      database.messageLimitReached(job.tenantId, operationalPeriod(new Date())),
+    ),
+    appReplyPaused: settled(database.conversationAppReplyPaused(job.tenantId, job.conversationId)),
+    silence: settled(database.conversationSilence(job.tenantId, job.conversationId)),
+    // Só leitura: processar a mídia continua depois dos portões.
+    pendingMedia: settled(database.listPendingMediaForSalesJob(job)),
+    data: settled(
+      preMediaData ? Promise.resolve(preMediaData) : database.loadSalesContextData(job),
+    ),
+  };
+
   // Portão único da assinatura: empresa sem assinatura não é bloqueada aqui;
   // pendente responde até o fim da tolerância; pausada e cancelada silenciam.
   // Conectar o WhatsApp nunca liga a IA: al�m da assinatura, a empresa precisa
   // ter `ai_enabled` verdadeiro.
-  if (!(await database.tenantAiEnabled(job.tenantId))) {
+  if (!(await unwrap(gates.aiEnabled))) {
     return { outcome: 'without_send', reason: 'AI is disabled for this tenant' };
   }
 
-  if (!(await database.subscriptionAllowsAi(job.tenantId, new Date()))) {
+  if (!(await unwrap(gates.subscription))) {
     // O dono precisa saber que a cobrança pausou a IA (#1). O alerta é da
     // empresa, não de cada mensagem, e some quando o portão libera de novo.
     // Nenhuma Pendência e nenhuma mensagem ao cliente: a pausa continua
@@ -337,26 +393,20 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   }
   await syncAiPausedAlert(database, job.tenantId, false);
 
-  if (
-    !(await database.conversationHasMessageSinceAiEnabled(
-      job.tenantId,
-      job.conversationId,
-      job.latestExternalMessageId,
-    ))
-  ) {
+  if (!(await unwrap(gates.sinceAiEnabled))) {
     return { outcome: 'without_send', reason: 'Messages arrived before the AI was turned on' };
   }
 
   // Limite mensal de mensagens da conta: o alerta do mês corrente bloqueia a
   // IA até o mês virar. O worker cria o alerta ao atingir o limite configurado.
-  if (await database.messageLimitReached(job.tenantId, operationalPeriod(new Date()))) {
+  if (await unwrap(gates.messageLimit)) {
     return {
       outcome: 'without_send',
       reason: 'Monthly message limit reached for this WhatsApp account',
     };
   }
 
-  if (await database.conversationAppReplyPaused(job.tenantId, job.conversationId)) {
+  if (await unwrap(gates.appReplyPaused)) {
     return { outcome: 'without_send', reason: APP_REPLY_PAUSE_REASON };
   }
 
@@ -370,7 +420,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // para a IA.
   let silence: Awaited<ReturnType<Database['conversationSilence']>>;
   try {
-    silence = await database.conversationSilence(job.tenantId, job.conversationId);
+    silence = await unwrap(gates.silence);
   } catch (error) {
     return {
       outcome: 'retry',
@@ -386,7 +436,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       },
       'sales turn silenced while a person controls the conversation',
     );
-    const evidence = await recordInboundEvidence(database, mediaAdapters, job);
+    const evidence = await recordInboundEvidence(database, mediaAdapters, job, gates.pendingMedia);
     if ('failure' in evidence) return evidence.failure;
     return { outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON };
   }
@@ -394,45 +444,53 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // The sales round owns the Context Pack assembly and loads the conversation data
   // once, so the decision and the delivery read the same snapshot.
   const agendaDeps = agenda ?? null;
-  const round = createSalesRound(() => database.loadSalesContextData(job), {
-    catalog: catalogScopeForTenantSlug(catalogTenantSlug),
-    firstContactSince,
-    ...(agendaDeps
-      ? {
-          loadAgenda: async (context) =>
-            (
-              await loadSalesAgenda({
-                deps: agendaDeps,
-                tenantId: job.tenantId,
-                conversationId: job.conversationId,
-                catalog: context.approved_catalog ?? [],
-                paymentPix: context.payment.pix,
-                recentMessages: context.recent_messages,
-              })
-            ).agenda,
-          onAgendaUnavailable: (error: unknown) =>
-            logger?.warn(
-              {
-                event: 'sales_agenda_failed',
-                ...salesLogBase(job),
-                reason: error instanceof Error ? error.message : 'unknown error',
-              },
-              'sales agenda unavailable for this turn',
-            ),
-        }
-      : {}),
-    ...(crmEnabled
-      ? {
-          loadCrmFields: () => database.getCrmRuntimeContext(job),
-          onCrmFieldsUnavailable: () =>
-            logger?.warn(
-              { event: 'crm_context_unavailable' },
-              'CRM fields unavailable for this turn',
-            ),
-        }
-      : {}),
-    loadOpenPendencies: () => database.openPendencies(job.tenantId, job.conversationId),
-  });
+  /**
+   * Leitura de antes da mídia que ainda vale para a rodada: o turno não tinha
+   * mídia e não abriu verificação de pagamento, então nada que a rodada lê mudou.
+   */
+  let reusableData: Awaited<ReturnType<Database['loadSalesContextData']>> | null = null;
+  const round = createSalesRound(
+    () => (reusableData ? Promise.resolve(reusableData) : database.loadSalesContextData(job)),
+    {
+      catalog: catalogScopeForTenantSlug(catalogTenantSlug),
+      firstContactSince,
+      ...(agendaDeps
+        ? {
+            loadAgenda: async (context) =>
+              (
+                await loadSalesAgenda({
+                  deps: agendaDeps,
+                  tenantId: job.tenantId,
+                  conversationId: job.conversationId,
+                  catalog: context.approved_catalog ?? [],
+                  paymentPix: context.payment.pix,
+                  recentMessages: context.recent_messages,
+                })
+              ).agenda,
+            onAgendaUnavailable: (error: unknown) =>
+              logger?.warn(
+                {
+                  event: 'sales_agenda_failed',
+                  ...salesLogBase(job),
+                  reason: error instanceof Error ? error.message : 'unknown error',
+                },
+                'sales agenda unavailable for this turn',
+              ),
+          }
+        : {}),
+      ...(crmEnabled
+        ? {
+            loadCrmFields: () => database.getCrmRuntimeContext(job),
+            onCrmFieldsUnavailable: () =>
+              logger?.warn(
+                { event: 'crm_context_unavailable' },
+                'CRM fields unavailable for this turn',
+              ),
+          }
+        : {}),
+      loadOpenPendencies: () => database.openPendencies(job.tenantId, job.conversationId),
+    },
+  );
 
   // Portão do Meu Assistente (decisão de 01/12/2026): a IA não liga no
   // WhatsApp enquanto qualquer pergunta obrigatória estiver em aberto. Os
@@ -446,7 +504,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // perfil publicado.
   let gateData: Awaited<ReturnType<Database['loadSalesContextData']>>;
   try {
-    gateData = await database.loadSalesContextData(job);
+    gateData = await unwrap(gates.data);
   } catch (error) {
     return {
       outcome: 'retry',
@@ -525,9 +583,10 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
         : { outcome: 'send_settled' };
     }
     if (job.decisionGeneration !== job.generation) {
-      // A fresh read before media processing: the entry flow may fall through to
-      // the round below, which must still see the media handled by this job.
-      const data = await database.loadSalesContextData(job);
+      // The gate read is also from before media processing, and nothing above
+      // wrote to the conversation: the entry flow may fall through to the round
+      // below, which still reads the media handled by this job.
+      const data = gateData;
       if (data.playbook.entryFlow && !data.entryFlowSent) {
         const entryDecision = entryFlowDecisionSchema.parse({
           kind: 'ENTRY_FLOW',
@@ -558,8 +617,17 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     };
   }
 
-  const evidence = await recordInboundEvidence(database, mediaAdapters, job);
+  // A última entrada não depende da mídia: a leitura corre junto com o registro.
+  const lastInboundRead = settled(
+    database.getConversationLastInbound(job.tenantId, job.conversationId),
+  );
+  const evidence = await recordInboundEvidence(database, mediaAdapters, job, gates.pendingMedia);
   if ('failure' in evidence) return evidence.failure;
+  if (evidence.mediaProcessed === 0 && evidence.verificationId === null) reusableData = gateData;
+  // A rodada lê o contexto depois da mídia processada e junto com a janela de
+  // 24 horas; o modelo só é chamado depois que a janela passa.
+  const contextRead =
+    job.decisionGeneration === job.generation && job.decision ? null : settled(round.context());
   /** A verificação de pagamento já nasceu no registro da mensagem. */
   const paymentVerificationOpened = evidence.verificationId !== null;
 
@@ -571,7 +639,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   // 08/12/2026).
   let lastInbound: Awaited<ReturnType<Database['getConversationLastInbound']>>;
   try {
-    lastInbound = await database.getConversationLastInbound(job.tenantId, job.conversationId);
+    lastInbound = await unwrap(lastInboundRead);
   } catch (error) {
     return {
       outcome: 'retry',
@@ -606,7 +674,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       decision = parsed.data;
       sentReplyParts = job.sentReplyParts;
     } else {
-      context = await round.context();
+      context = await unwrap(contextRead ?? settled(round.context()));
       logger?.info(
         {
           event: 'sales_context_built',
@@ -829,32 +897,37 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     // A Etapa é do contato e a IA a move sozinha; nenhuma Etapa muda o
     // control_state nem silencia a conversa. `Comprou` nunca é aceito aqui.
     const nextContactStage = contactStageForDecision(decision);
-    if (nextContactStage) {
-      const contact = await round.data();
-      await database.moveContactStageForAI(job.tenantId, contact.contact.id, nextContactStage);
-    }
-    if (crmEnabled) {
-      try {
-        await database.applyCrmAutomation(job);
-      } catch {
-        logger?.warn(
-          { event: 'crm_automation_pending', ...salesLogBase(job) },
-          'CRM update pending; retry uses the saved decision without another model call',
-        );
-      }
-    }
+    const acceptedDecision = decision;
+    const stageAndCrm = settled(
+      (async () => {
+        if (nextContactStage) {
+          const contact = await round.data();
+          await database.moveContactStageForAI(job.tenantId, contact.contact.id, nextContactStage);
+        }
+        if (crmEnabled) {
+          try {
+            await database.applyCrmAutomation(job);
+          } catch {
+            logger?.warn(
+              { event: 'crm_automation_pending', ...salesLogBase(job) },
+              'CRM update pending; retry uses the saved decision without another model call',
+            );
+          }
+        }
+      })(),
+    );
     // A Pendência de Handoff é aberta depois do aviso entregue, no fim deste
     // turno: criá-la antes faria o envio ser recusado e o painel afirmar que o
     // cliente foi avisado sem nenhuma mensagem ter saído (#12).
     // O pedido de orçamento, porém, entra na fila do dono ainda antes do envio,
     // como no turno da decisão aceita: o motivo fechado não pode depender do
-    // caminho que a inferência tomou.
-    quoteRequestOpened = await ensureQuoteRequestForDecision(
-      database,
-      job,
-      opportunityId,
-      decision,
+    // caminho que a inferência tomou. Ele não depende da Etapa e corre junto;
+    // ambos terminam antes do envio, e o retry parte da decisão já gravada.
+    const quoteRequest = settled(
+      ensureQuoteRequestForDecision(database, job, opportunityId, acceptedDecision),
     );
+    await unwrap(stageAndCrm);
+    quoteRequestOpened = await unwrap(quoteRequest);
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
     if (error instanceof AiProviderUnavailableError && error.kind === 'BUDGET') {

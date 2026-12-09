@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SalesContextData } from '@pulso/database';
-import { buildContextPack } from '../src/sales/context.js';
+import { SALES_AGENDA_MOTOR_RULES } from '../src/sales/agenda.js';
+import { buildContextPack, OPEN_PENDENCY_MOTOR_RULE } from '../src/sales/context.js';
 import {
   buildSalesRoundContext,
   catalogScopeApplies,
@@ -218,6 +219,40 @@ describe('Rodada de vendas', () => {
     });
     expect(warnings).toBe(1);
     expect(unavailable.crm_fields).toBeUndefined();
+  });
+
+  it('começa CRM, agenda e pendências juntos e mantém a ordem das regras', async () => {
+    const source = salesRoundSourceFromDatabase(salesContextData());
+    const started: string[] = [];
+    const release: Array<() => void> = [];
+    const later = <T>(name: string, value: T) => {
+      started.push(name);
+      return new Promise<T>((resolve) => release.push(() => resolve(value)));
+    };
+
+    const building = buildSalesRoundContext(source, {
+      catalog: catalogScopeForTenantSlug('acme'),
+      loadCrmFields: () => later('crm', [{ key: 'cidade', name: 'Cidade', type: 'TEXT' as const }]),
+      loadAgenda: () => later('agenda', { timezone: 'America/Sao_Paulo' } as never),
+      loadOpenPendencies: () =>
+        later('pendencies', [{ subject: 'orçamento', since: new Date('2026-12-09T12:00:00Z') }]),
+    });
+    await Promise.resolve();
+
+    // Cada leitura custa idas ao banco: nenhuma espera a anterior terminar.
+    expect(started).toEqual(['crm', 'agenda', 'pendencies']);
+    for (const resolve of release.reverse()) resolve();
+    const context = await building;
+
+    const rules = context.motor_rules;
+    const crmAt = rules.findIndex((rule) => rule.includes('crm_fields descreve dados'));
+    const agendaAt = rules.indexOf(SALES_AGENDA_MOTOR_RULES[0]!);
+    expect(crmAt).toBeGreaterThanOrEqual(0);
+    expect(agendaAt).toBeGreaterThan(crmAt);
+    expect(rules.at(-1)).toBe(OPEN_PENDENCY_MOTOR_RULE);
+    expect(context.open_pendencies).toEqual([
+      { subject: 'orçamento', since: '2026-12-09T12:00:00.000Z' },
+    ]);
   });
 
   it('monta a rodada isolada do simulador com o rascunho do proprietário', async () => {

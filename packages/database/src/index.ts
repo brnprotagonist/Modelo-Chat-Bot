@@ -590,14 +590,18 @@ export function createDatabase(
         // sem criar Contato, Conversa, mensagem ou job.
         if (row.swapped) return true;
         const tenantId = row.tenant_id;
-        await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
-        await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
-        const tenant = await client.query<{ operational_status: 'ACTIVE' | 'SUSPENDED' }>(
-          'SELECT operational_status FROM tenants WHERE id=$1',
+        // Cada ida ao banco atrasa o job da conversa: leituras e configurações
+        // vizinhas do mesmo worker saem juntas.
+        await client.query(
+          `SELECT set_config('app.worker', 'ingest', true), set_config('app.tenant_id', $1, true)`,
           [tenantId],
         );
-        const activePlaybook = await client.query(
-          'SELECT 1 FROM active_playbooks WHERE tenant_id = $1',
+        const tenant = await client.query<{
+          operational_status: 'ACTIVE' | 'SUSPENDED' | null;
+          has_playbook: boolean;
+        }>(
+          `SELECT (SELECT operational_status FROM tenants WHERE id = $1) AS operational_status,
+                  EXISTS (SELECT 1 FROM active_playbooks WHERE tenant_id = $1) AS has_playbook`,
           [tenantId],
         );
         await client.query(`SELECT set_config('app.worker', 'sales', true)`);
@@ -605,12 +609,17 @@ export function createDatabase(
           'SELECT 1 FROM assistant_profile_active WHERE tenant_id = $1',
           [tenantId],
         );
-        await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
         const salesReady =
           tenant.rows[0]?.operational_status === 'ACTIVE' &&
-          (activePlaybook.rowCount === 1 || publishedAssistant.rowCount === 1);
+          (tenant.rows[0].has_playbook || publishedAssistant.rowCount === 1);
+        /** O worker da transação volta a `ingest` só antes da próxima escrita. */
+        let worker: 'ingest' | 'sales' = 'sales';
 
         for (const message of messages) {
+          if (worker !== 'ingest') {
+            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+            worker = 'ingest';
+          }
           const contact = await client.query<{ id: string }>(
             `INSERT INTO contacts (tenant_id, whatsapp_user_id, display_name)
              VALUES ($1, $2, $3)
@@ -697,7 +706,7 @@ export function createDatabase(
               phoneNumberId,
               latestExternalMessageId: message.externalMessageId,
             });
-            await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
+            worker = 'sales';
           }
         }
         // ponytail: per-message inserts fit pilot volume; batch only if measured webhook latency demands it.
