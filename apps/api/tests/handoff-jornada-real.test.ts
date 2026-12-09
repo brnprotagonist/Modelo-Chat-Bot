@@ -9,7 +9,6 @@ import {
 } from '@pulso/database';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import { HANDOFF_CUSTOMER_MESSAGES, RejectedDecisionError } from '../src/sales/decision.js';
-import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { MetaSendError } from '../src/sales/meta.js';
 import { processSalesJob } from '../src/sales/worker.js';
 
@@ -264,10 +263,54 @@ describeWithDatabase('jornada real 01/12 no worker: aderência, motivo do Handof
     });
 
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual([{ body: SALES_FALLBACK_REPLY }]);
-    // Estilo nunca vira Handoff: a resposta reparada sai e nenhuma Pendência nasce.
-    expect(await openPendency(conversationId)).toEqual([]);
+    // A pergunta direta que o fallback não sabe responder recebe a fala fixa e
+    // o dono recebe a Pendência leve, em vez do aviso genérico de descoberta.
+    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_MESSAGES.QUESTION }]);
+    expect(await openPendency(conversationId)).toEqual([
+      {
+        kind: 'UNANSWERED_QUESTION',
+        reason_code: 'Pergunta sem resposta',
+        rejection_rule: 'style:period_heavy_bubble',
+        rejected_text: rejectedReply.join('\n'),
+      },
+    ]);
     expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+  });
+
+  it('loga caminho e código do schema na recusa de sales_decision_rejected', async () => {
+    const sends: Send[] = [];
+    const warnings: Array<Record<string, unknown>> = [];
+    const { job } = await seedTurn({
+      body: 'Enquanto isso: vocês fazem o treinamento também no sábado?',
+    });
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      logger: {
+        info: () => {},
+        warn: (bindings) => warnings.push(bindings),
+        error: () => {},
+      },
+      adapters: adapters(
+        async () => ({
+          ...handoffDecision(),
+          reply_parts: [],
+          proposed_action: 'REPLY_ONLY',
+          handoff: { requested: false, reason: null, reason_code: null },
+        }),
+        sends,
+      ),
+    });
+
+    expect(outcome.outcome).toBe('delivered');
+    expect(sends).toEqual([{ body: HANDOFF_CUSTOMER_MESSAGES.QUESTION }]);
+    const rejected = warnings.find((entry) => entry.event === 'sales_decision_rejected');
+    // O worker loga `reason: error.message`; a mensagem leva o campo e o código
+    // do problema, sem texto do cliente (B3 da jornada de 09/12/2026).
+    expect(rejected?.reason).toContain('SalesTurnDecision failed schema validation');
+    expect(rejected?.reason).toContain('reply_parts:invalid_type');
+    expect(JSON.stringify(rejected)).not.toContain('sábado');
   });
 
   it('avisa o cliente uma única vez e mantém a IA atendendo depois do Handoff', async () => {

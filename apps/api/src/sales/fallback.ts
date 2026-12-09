@@ -1,4 +1,5 @@
 import { agendaServiceName, agendaTimeFallbackDecision, offeredLabels } from './agenda.js';
+import { approvedQuoteReply } from './approved-quote-reply.js';
 import { closedHandoffReasonText } from './handoff.js';
 import {
   AI_CONTACT_STAGES,
@@ -36,7 +37,20 @@ const humanPricingQuantityPattern = /\b\d+\b/;
 
 /** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
 const bareQuestionWord =
-  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|sai|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite|cabeca)$/;
+  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|ficou|ficar|foi|era|vai|sai|saiu|sair|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite|cabeca)$/;
+
+/** Abertura interrogativa quando a mensagem chega sem o ponto de interrogação. */
+const directQuestionStart =
+  /^(?:qual|quais|quando|onde|como|por\s+que|porque|quem|quanto|quantos|quantas|tem|teria|teriam|voces|vcs|voce|fazem|faz|atendem|atende|consegue|conseguem|da|pode|poderia|precisa|funciona|acontece|seria|existe|existem|e\s+(?:possivel|que))\b/;
+
+/**
+ * Pergunta direta do cliente. Interrogação explícita ou abertura interrogativa:
+ * é o que o aviso genérico de descoberta não pode ignorar (T3 de 09/12/2026).
+ */
+function isDirectQuestion(text: string): boolean {
+  if (!text.trim()) return false;
+  return /\?/.test(text) || directQuestionStart.test(normalize(text));
+}
 
 /** Pedido de preço sem assunto próprio: nenhuma palavra identifica um item. */
 function isBarePriceQuestion(text: string): boolean {
@@ -691,6 +705,26 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     if (receipt) return receipt;
   }
 
+  // Orçamento enviado pelo painel (#461): a pergunta do valor recebe o valor
+  // aprovado, e não o aviso de um orçamento novo (jornada real de 09/12/2026).
+  const quoteReply =
+    priceRequestPattern.test(lastInbound) && !commercialConditionPattern.test(lastInbound)
+      ? approvedQuoteReply(context, { text: lastInbound, bare: isBarePriceQuestion(lastInbound) })
+      : null;
+  if (quoteReply) {
+    const quoteDecision = validatedFallbackReply(context, {
+      reply: quoteReply,
+      intent: 'PRICE',
+      commercial_stage: 'Em atendimento',
+      contact_stage: priceFallbackStage(context.contact.stage),
+      signals: ['cliente perguntou o valor do orçamento enviado'],
+      classification_reason: 'Fallback determinístico com o orçamento aprovado pelo dono.',
+      source,
+      next_best_action: 'Aguardar a resposta do cliente ao orçamento enviado.',
+    });
+    if (quoteDecision) return quoteDecision;
+  }
+
   const quoted = catalogPriceForRequest(context);
   if (quoted) {
     // O simulador isolado cita o catálogo do rascunho; o WhatsApp cita o aprovado.
@@ -799,6 +833,19 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
   const closedReason = closedReasonForCustomer(context);
   if (closedReason) {
     return closedReasonDecision(context, closedReason.reasonCode, closedReason.message);
+  }
+
+  // Pergunta direta que as fontes determinísticas não responderam. O aviso
+  // genérico de descoberta finge que o cliente não perguntou nada; a fala fixa
+  // de pergunta sem resposta reconhece a pergunta e a Pendência leve garante o
+  // retorno prometido (jornada real de 09/12/2026, T3). Pedido de preço fica de
+  // fora: sem item identificável, o backend segue a venda sem inventar valor.
+  if (
+    lastInboundMessage &&
+    isDirectQuestion(lastInboundMessage.body ?? '') &&
+    !priceRequestPattern.test(lastInbound)
+  ) {
+    return closedReasonDecision(context, 'UNANSWERED_QUESTION', HANDOFF_CUSTOMER_MESSAGES.QUESTION);
   }
   return salesReplyDecision(context);
 }
