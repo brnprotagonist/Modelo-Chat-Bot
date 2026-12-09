@@ -2,7 +2,6 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   CONDITION_ACCEPTED_MESSAGE,
-  CONDITION_REFUSED_MESSAGE,
   type createDatabase,
   type WaitingCustomerAnswerKind,
 } from '@pulso/database';
@@ -150,14 +149,27 @@ export function registerWaitingCustomerRoutes(
       invalid: 'invalid_waiting_condition',
       handle: async ({ request, actor, params, body }) => {
         if (!sender) throw new TenantRouteError(503, { error: 'whatsapp_sender_unavailable' });
+        let message = CONDITION_ACCEPTED_MESSAGE;
+        if (body.decision === 'REFUSE') {
+          const refusal = await database.readConditionRefusalMessage(
+            actor.authSubject,
+            actor.tenant.id,
+            params.pendencyId,
+            actor.scope,
+          );
+          if (refusal.status === 'forbidden')
+            throw new TenantRouteError(403, { error: 'missing_permission' });
+          if (refusal.status === 'not_found')
+            throw new TenantRouteError(404, { error: 'pendency_not_found' });
+          message = refusal.message;
+        }
         const result = await sendWaitingCustomerAnswer({
           database,
           sender,
           actor,
           pendencyId: params.pendencyId,
           kind: 'CONDITION',
-          message:
-            body.decision === 'ACCEPT' ? CONDITION_ACCEPTED_MESSAGE : CONDITION_REFUSED_MESSAGE,
+          message,
           correlationId: request.id,
         });
         if (result.status === 'forbidden')
