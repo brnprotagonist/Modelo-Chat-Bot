@@ -679,22 +679,37 @@ function handoffFixedReply(reasonCode: unknown): string {
 }
 
 /**
- * `true` quando o turno é um Handoff fechado e o modelo não devolveu
- * `reply_parts`. A Eve descarta em silêncio o `final_output` que viola o schema
- * e a sessão aceita uma única chamada; sem esta reposição o turno terminaria
- * sem decisão. Qualquer outra ação sem resposta continua sendo recusada pelo
- * schema estrito.
+ * Motivo fechado conhecido pelo texto fixo ao cliente, ou `null` quando o
+ * motivo está ausente ou fora da lista. Sem motivo fechado não existe fala
+ * aprovada para repor: o turno continua sendo recusado pelo schema estrito.
+ */
+function closedHandoffReplyReason(decision: Record<string, unknown>): string | null {
+  const handoff = decision.handoff;
+  if (!isDecisionRecord(handoff) || typeof handoff.reason_code !== 'string') return null;
+  return handoffCustomerMessage(handoff.reason_code) === null ? null : handoff.reason_code;
+}
+
+/** `reply_parts` presente e utilizável: lista não vazia de textos. */
+function hasUsableReplyParts(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((part) => typeof part === 'string' && part.trim().length > 0)
+  );
+}
+
+/**
+ * `true` quando a decisão traz um motivo fechado de Handoff e o modelo não
+ * devolveu uma resposta utilizável. A Eve descarta em silêncio o `final_output`
+ * que viola o schema e a sessão aceita uma única chamada; sem esta reposição o
+ * turno terminaria sem decisão. Vale para qualquer `proposed_action`: o modelo
+ * pode pedir `HANDOFF`, `REQUEST_QUOTE` ou só marcar `handoff.requested`, e o
+ * motivo fechado é o que autoriza repetir a fala aprovada. Qualquer outra
+ * decisão sem resposta continua sendo recusada pelo schema estrito.
  */
 function needsFixedHandoffReply(decision: Record<string, unknown>): boolean {
-  if (decision.proposed_action !== 'HANDOFF') return false;
-  const handoff = decision.handoff;
-  if (!isDecisionRecord(handoff) || handoff.requested !== true) return false;
-  const replyParts = decision.reply_parts;
-  return (
-    replyParts === undefined ||
-    replyParts === null ||
-    (Array.isArray(replyParts) && replyParts.length === 0)
-  );
+  if (closedHandoffReplyReason(decision) === null) return false;
+  return !hasUsableReplyParts(decision.reply_parts);
 }
 
 function replaceWithKnownKeys(
@@ -792,10 +807,7 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   // motivo e o journal conta quantas vezes isso aconteceu. Só o motivo é
   // logado, nunca o texto do cliente.
   if (needsFixedHandoffReply(decision)) {
-    const reasonCode =
-      isDecisionRecord(decision.handoff) && typeof decision.handoff.reason_code === 'string'
-        ? decision.handoff.reason_code
-        : null;
+    const reasonCode = closedHandoffReplyReason(decision);
     decision.reply_parts = [handoffFixedReply(reasonCode)];
     console.warn(
       JSON.stringify({

@@ -154,6 +154,41 @@ describe('Handoff fechado sem reply_parts recebe o texto fixo do motivo', () => 
       warn.mockRestore();
     }
   });
+
+  it.each([
+    ['null', null],
+    ['ausente', undefined],
+    ['texto solto', 'quero um orçamento'],
+    ['lista sem texto', [42]],
+  ])('REQUEST_QUOTE com motivo fechado e reply_parts %s recebe o texto fixo', (_, replyParts) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const input: Record<string, unknown> = {
+        ...baseDecision,
+        proposed_action: 'REQUEST_QUOTE',
+        handoff: {
+          requested: false,
+          reason: null,
+          reason_code: 'UNCATALOGUED_QUOTE',
+        },
+        quote_request: quoteRequest,
+      };
+      if (replyParts === undefined) delete input.reply_parts;
+      else input.reply_parts = replyParts;
+
+      const decision = validateSalesDecision(input, context);
+
+      expect(decision.proposed_action).toBe('REQUEST_QUOTE');
+      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toEqual({
+        event: 'sales_decision_handoff_reply_filled',
+        reason_code: 'UNCATALOGUED_QUOTE',
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe('turno sem resposta fora de um Handoff fechado continua recusado', () => {
@@ -174,7 +209,37 @@ describe('turno sem resposta fora de um Handoff fechado continua recusado', () =
     }
   });
 
-  it('HANDOFF sem handoff.requested true também não é preenchido', () => {
+  it('HANDOFF sem motivo fechado e sem reply_parts continua recusado', () => {
+    for (const reasonCode of [null, 'OUTRO_MOTIVO']) {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        expect(() =>
+          validateSalesDecision(
+            {
+              ...withoutModelReply(),
+              proposed_action: 'HANDOFF',
+              handoff: {
+                requested: true,
+                reason: 'motivo sem código fechado',
+                reason_code: reasonCode,
+              },
+            },
+            context,
+          ),
+        ).toThrow(RejectedDecisionError);
+        // Nenhuma linha de preenchimento: sem fala aprovada, nada é inventado.
+        expect(
+          warn.mock.calls.some((call) =>
+            String(call[0]).includes('sales_decision_handoff_reply_filled'),
+          ),
+        ).toBe(false);
+      } finally {
+        warn.mockRestore();
+      }
+    }
+  });
+
+  it('HANDOFF com handoff.requested false continua recusado mesmo com motivo fechado', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       expect(() =>
