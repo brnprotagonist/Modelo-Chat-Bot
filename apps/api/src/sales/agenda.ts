@@ -801,6 +801,64 @@ export function mentionsUnavailableTime(text: string, context: ContextPack): boo
   return mentionedTimes(text).some((time) => !offered.has(time));
 }
 
+/** Texto do cliente depois da última resposta enviada (o pedido deste turno). */
+function currentCustomerText(context: ContextPack): string {
+  const messages = context.recent_messages;
+  let start = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.direction === 'OUTBOUND') {
+      start = index + 1;
+      break;
+    }
+  }
+  return messages
+    .slice(start)
+    .filter((message) => message.direction === 'INBOUND')
+    .flatMap((message) => [message.body ?? '', message.media?.transcript ?? ''])
+    .join('\n');
+}
+
+/** Palavras com que o cliente aceita um horário ("pode ser", "quero reservar"). */
+const slotChoiceCuePattern =
+  /\b(?:pode ser|quero|queria|vou querer|fico com|prefiro|reserv\w*|marc\w*|agend\w*|garant\w*|fechad\w*|fecha|serve|combinado|bora|beleza|ok)\b/;
+const slotChoiceNegationPattern = /\b(?:nao|nem)\b/;
+/** O que sobra de uma resposta que é só o horário ("às 11:30", "11h"). */
+const bareTimeFillerPattern = /\b(?:as|a|o|h|de|hoje|entao|pode)\b/g;
+
+/**
+ * Horário oferecido neste turno que o cliente escolheu pela própria mensagem
+ * ("Pode ser às 11:30 então"), ou `null` sem escolha inequívoca. Serve só para
+ * a decisão que chegou sem `reply_parts` e sem `agendaAction`: o backend então
+ * segue o mesmo caminho da reserva (validação contra a oferta, idempotência por
+ * turno, template com preço do catálogo e chave Pix).
+ *
+ * A escolha exige um único horário citado, que case com exatamente um horário
+ * de `offeredSlots`, sem negação e com palavra de aceite (ou a mensagem ser só o
+ * horário). Com reserva já aberta o turno não deduz nada: trocar ou pagar a
+ * reserva é decisão do modelo ou do dono.
+ */
+export function customerSlotChoice(context: ContextPack): AgendaAction | null {
+  const agenda = context.agenda;
+  if (!agenda || agenda.openReservation) return null;
+  const text = currentCustomerText(context);
+  const times = [...new Set(mentionedTimes(text))];
+  if (times.length !== 1) return null;
+  const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  if (slotChoiceNegationPattern.test(normalized)) return null;
+  const bare = normalized
+    .replace(timePattern, ' ')
+    .replace(bareTimeFillerPattern, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+  if (bare && !slotChoiceCuePattern.test(normalized)) return null;
+  const matches = agenda.services.flatMap((service) =>
+    service.offeredSlots
+      .filter((slot) => localTimeLabel(new Date(slot.start)) === times[0])
+      .map((slot) => ({ catalogItemId: service.catalogItemId, slotStart: slot.start })),
+  );
+  if (matches.length !== 1) return null;
+  return { type: 'reserve', ...matches[0]! };
+}
+
 /** Credenciais Google já resolvidas pelo app; o worker não lê variáveis de ambiente. */
 export type SalesAgendaGoogleOptions = {
   clientId: string;

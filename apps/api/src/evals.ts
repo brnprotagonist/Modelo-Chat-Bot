@@ -520,7 +520,7 @@ export const runtimeEvalProbeGroups = {
  * os grupos de probe do Vitest, por isso o mapeamento vazio.
  */
 const batteryScenarioIds = [
-  ...Array.from({ length: 17 }, (_, index) => `BL-${String(index + 1).padStart(3, '0')}`),
+  ...Array.from({ length: 19 }, (_, index) => `BL-${String(index + 1).padStart(3, '0')}`),
   ...Array.from({ length: 15 }, (_, index) => `TP-${String(index + 1).padStart(3, '0')}`),
 ];
 

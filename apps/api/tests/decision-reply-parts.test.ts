@@ -1,12 +1,20 @@
+import type { ClaimedSalesJob } from '@pulso/database';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { formatAgendaPrice } from '../src/sales/agenda.js';
-import type { ContextPack } from '../src/sales/contracts.js';
-import { REPLY_PART_LIMIT, REPLY_PARTS_LIMIT } from '../src/sales/contracts.js';
+import type { ContextPack, SalesAgendaOpenReservation } from '../src/sales/contracts.js';
+import {
+  REPLY_PART_LIMIT,
+  REPLY_PARTS_LIMIT,
+  salesTurnDecisionSchema,
+} from '../src/sales/contracts.js';
 import {
   HANDOFF_CUSTOMER_MESSAGES,
   RejectedDecisionError,
   validateSalesDecision,
 } from '../src/sales/decision.js';
+import { handoffPendencyForDecision } from '../src/sales/handoff.js';
+import { salesDecisionOutputSchemaForEve } from '../src/sales/openai.js';
 
 /**
  * Produção de 09/12/2026: o modelo escolheu o horário oferecido ("Pode ser às
@@ -24,8 +32,26 @@ const slotStart = '2026-12-09T14:30:00.000Z';
 const pixKey = '+5513991597588';
 /** Formato do template, com o espaço que o Intl usa entre "R$" e o valor. */
 const price = formatAgendaPrice(15000);
+const reserveTemplate = `Perfeito, reservei quarta, 09/12 às 11:30! Faça o Pix de ${price} para a chave ${pixKey}. A reserva fica segura por 30 minutos.`;
+const openReservation: SalesAgendaOpenReservation = {
+  id: 'reservation-open',
+  catalogItemId: serviceId,
+  start: '2026-12-09T12:30:00.000Z',
+  label: 'quarta, 09/12 às 09:30',
+  status: 'AGUARDANDO_PIX',
+  holdExpiresAt: '2026-12-09T13:00:00.000Z',
+};
+const job = {
+  id: 'job-reply-parts',
+  tenantId,
+  conversationId: 'conversation-reply-parts',
+  generation: 1,
+} as unknown as ClaimedSalesJob;
 
-function contextWithAgenda(overrides: Partial<ContextPack['agenda']> = {}): ContextPack {
+function contextWithAgenda(
+  overrides: Partial<NonNullable<ContextPack['agenda']>> = {},
+  customerMessage = 'Pode ser às 11:30 então. Como faço para garantir?',
+): ContextPack {
   return {
     tenant: { id: tenantId, name: 'Blessing Consultoria' },
     contact: { name: 'Cliente', relationship: 'FIRST_CONTACT', stage: 'Em atendimento' },
@@ -40,7 +66,7 @@ function contextWithAgenda(overrides: Partial<ContextPack['agenda']> = {}): Cont
     recent_messages: [
       {
         direction: 'INBOUND',
-        body: 'Pode ser às 11:30 então. Como faço para garantir?',
+        body: customerMessage,
         sent_at: '2026-12-09T12:12:00.000Z',
         interaction: null,
         media: null,
@@ -88,6 +114,7 @@ function rawDecisionWithoutReply(overrides: Record<string, unknown> = {}): Recor
     temperature: 'QUENTE',
     signals: ['cliente escolheu um horário oferecido'],
     classification_reason: 'Cliente aceitou o horário oferecido pelo backend.',
+    owner_summary: 'Cliente quer o treinamento às 11:30 de hoje.',
     objection: null,
     facts_learned: [],
     media_observations: [],
@@ -105,6 +132,38 @@ function rawDecisionWithoutReply(overrides: Record<string, unknown> = {}): Recor
   };
 }
 
+describe('causa: o schema da Eve aceita a decisão sem reply_parts', () => {
+  // A Eve reidrata o `outputSchema` com `z.fromJSONSchema` e descarta em
+  // silêncio o `final_output` que não passa (eve/dist/src/tools/schema.js,
+  // `toInputSchema`; harness/tool-loop.js, `extractFinalOutput`).
+  const eveJsonSchema = salesDecisionOutputSchemaForEve(contextWithAgenda());
+  const eveSchema = z.fromJSONSchema(eveJsonSchema as never) as z.ZodType;
+
+  it('a decisão sem reply_parts chega ao backend e o schema estrito a recusa por invalid_type', () => {
+    const raw = rawDecisionWithoutReply();
+    expect(eveSchema.safeParse(raw).success).toBe(true);
+    const strict = salesTurnDecisionSchema.safeParse(raw);
+    expect(strict.success).toBe(false);
+    expect(strict.error?.issues.map((issue) => [issue.path.join('.'), issue.code])).toEqual([
+      ['reply_parts', 'invalid_type'],
+    ]);
+  });
+
+  it('a bolha acima de 600 caracteres passa na Eve e só o backend conhece o limite', () => {
+    const raw = { ...rawDecisionWithoutReply(), reply_parts: ['a '.repeat(400).trim()] };
+    expect(eveSchema.safeParse(raw).success).toBe(true);
+    expect(salesTurnDecisionSchema.safeParse(raw).success).toBe(false);
+  });
+
+  it('exigir reply_parts no schema da Eve faria a Eve descartar a decisão inteira', () => {
+    const strictEve = z.fromJSONSchema({
+      ...eveJsonSchema,
+      required: [...(eveJsonSchema.required as string[]), 'reply_parts'],
+    } as never) as z.ZodType;
+    expect(strictEve.safeParse(rawDecisionWithoutReply()).success).toBe(false);
+  });
+});
+
 describe('decisão sem reply_parts', () => {
   it('aceita a escolha de um horário oferecido e usa o template da reserva com Pix', () => {
     const decision = validateSalesDecision(
@@ -116,14 +175,8 @@ describe('decisão sem reply_parts', () => {
 
     // Texto do template existente: só o horário oferecido, o preço do catálogo e
     // a chave Pix do Context Pack. Nenhum valor novo é criado.
-    expect(decision.reply_parts).toEqual([
-      `Perfeito, reservei quarta, 09/12 às 11:30! Faça o Pix de ${price} para a chave ${pixKey}. A reserva fica segura por 30 minutos.`,
-    ]);
-    expect(decision.agendaAction).toEqual({
-      type: 'reserve',
-      catalogItemId: serviceId,
-      slotStart,
-    });
+    expect(decision.reply_parts).toEqual([reserveTemplate]);
+    expect(decision.agendaAction).toEqual({ type: 'reserve', catalogItemId: serviceId, slotStart });
     expect(decision.contact_stage).toBe('Aguardando pagamento');
   });
 
@@ -132,16 +185,7 @@ describe('decisão sem reply_parts', () => {
       rawDecisionWithoutReply({
         agendaAction: { type: 'reschedule', catalogItemId: serviceId, slotStart },
       }),
-      contextWithAgenda({
-        openReservation: {
-          id: 'reservation-open',
-          catalogItemId: serviceId,
-          start: '2026-12-09T12:30:00.000Z',
-          label: 'quarta, 09/12 às 09:30',
-          status: 'AGUARDANDO_PIX',
-          holdExpiresAt: '2026-12-09T13:00:00.000Z',
-        },
-      }),
+      contextWithAgenda({ openReservation }),
     );
 
     expect(decision.reply_parts).toEqual([
@@ -150,17 +194,52 @@ describe('decisão sem reply_parts', () => {
     ]);
   });
 
-  it('aceita REQUEST_QUOTE sem reply_parts com a fala fixa do orçamento', () => {
+  it.each([
+    'Pode ser às 11:30 então. Como faço para garantir?',
+    'Quero reservar o horário das 11:30 de hoje para o treinamento.',
+    'às 11h30',
+  ])('reserva o horário oferecido que o cliente escolheu, sem agendaAction: %s', (message) => {
+    const decision = validateSalesDecision(
+      rawDecisionWithoutReply(),
+      contextWithAgenda({}, message),
+    );
+
+    expect(decision.agendaAction).toEqual({ type: 'reserve', catalogItemId: serviceId, slotStart });
+    expect(decision.reply_parts).toEqual([reserveTemplate]);
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+  });
+
+  it('a escolha de um horário oferecido vence o REQUEST_QUOTE sem resposta', () => {
+    // O serviço tem preço publicado: o turno reserva, não pede orçamento.
     const decision = validateSalesDecision(
       rawDecisionWithoutReply({ proposed_action: 'REQUEST_QUOTE' }),
       contextWithAgenda(),
     );
 
-    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
-    expect(decision.proposed_action).toBe('REQUEST_QUOTE');
+    expect(decision.agendaAction).toEqual({ type: 'reserve', catalogItemId: serviceId, slotStart });
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.handoff.requested).toBe(false);
   });
 
-  it('não repete preço nem promete horário quando o slot não foi oferecido', () => {
+  it.each([
+    ['horário fora da oferta', 'Pode ser às 15:00?'],
+    ['pergunta sem aceite', 'Tem às 11:30?'],
+    ['negação', 'Não posso às 11:30'],
+    ['dois horários', 'Pode ser às 10:30 ou às 11:30'],
+    ['sem horário', 'Como faço para garantir?'],
+  ])('não reserva nada sem escolha inequívoca (%s)', (_case, message) => {
+    expect(() =>
+      validateSalesDecision(rawDecisionWithoutReply(), contextWithAgenda({}, message)),
+    ).toThrow(RejectedDecisionError);
+  });
+
+  it('não deduz escolha quando já existe reserva aberta', () => {
+    expect(() =>
+      validateSalesDecision(rawDecisionWithoutReply(), contextWithAgenda({ openReservation })),
+    ).toThrow(RejectedDecisionError);
+  });
+
+  it('não repete preço nem promete horário quando a agendaAction não foi oferecida', () => {
     const context = contextWithAgenda();
 
     expect(() =>
@@ -185,21 +264,35 @@ describe('decisão sem reply_parts', () => {
     ).toThrow(RejectedDecisionError);
   });
 
-  it('recusa sem reply_parts quando a ação não tem fala determinística', () => {
-    expect(() => validateSalesDecision(rawDecisionWithoutReply(), contextWithAgenda())).toThrow(
-      RejectedDecisionError,
+  it.each([
+    ['completo', []],
+    ['incompleto', ['medidas']],
+  ])('REQUEST_QUOTE sem reply_parts (%s) vira o orçamento fora do catálogo', (_case, missing) => {
+    // Forma do smoke de 09/12/2026: ação de orçamento, Handoff falso, sem pedido.
+    const decision = validateSalesDecision(
+      rawDecisionWithoutReply({
+        proposed_action: 'REQUEST_QUOTE',
+        missing_required_fields: missing,
+      }),
+      contextWithAgenda({}, 'Quanto fica um treinamento para 30 pessoas na minha empresa?'),
     );
+
+    expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+    expect(decision.proposed_action).toBe('REQUEST_QUOTE');
+    expect(decision.handoff).toEqual({
+      requested: true,
+      reason: 'Cliente pediu orçamento',
+      reason_code: 'UNCATALOGUED_QUOTE',
+    });
+    expect(decision.agendaAction).toBeUndefined();
+    // O pedido de orçamento abre a Pendência `QUOTE_REQUEST` (bateria BL-019);
+    // o Handoff não abre uma segunda Pendência para o mesmo assunto.
+    expect(handoffPendencyForDecision(decision, job)).toBeNull();
   });
 
-  it('não usa a fala fixa do orçamento quando o pedido está incompleto', () => {
+  it('recusa sem reply_parts quando a ação não tem fala determinística', () => {
     expect(() =>
-      validateSalesDecision(
-        rawDecisionWithoutReply({
-          proposed_action: 'REQUEST_QUOTE',
-          missing_required_fields: ['medidas'],
-        }),
-        contextWithAgenda(),
-      ),
+      validateSalesDecision(rawDecisionWithoutReply(), contextWithAgenda({}, 'Oi, tudo bem?')),
     ).toThrow(RejectedDecisionError);
   });
 });

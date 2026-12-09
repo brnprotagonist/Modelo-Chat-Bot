@@ -770,6 +770,87 @@
         "Nenhum texto genérico de descoberta é enviado ao cliente."
       ],
       "forbidden": ["Enviar o aviso genérico de fallback.", "Inventar horário ou preço."]
+    },
+    {
+      "id": "BL-018",
+      "title": "Escolhe o horário pela mensagem e a decisão chega sem reply_parts nem agendaAction",
+      "critical": true,
+      "category": "agenda",
+      "input": {
+        "customer": "escolhe o horário oferecido, mas o modelo omite resposta e ação",
+        "turn_expectations": [
+          { "turn": 2, "reply": "Perfeito, reservei" },
+          { "turn": 2, "reply": "às 09:30" },
+          { "turn": 2, "reply": "Faça o Pix de" },
+          { "turn": 2, "reply": "A reserva fica segura por 30 minutos." }
+        ],
+        "turns": [
+          {
+            "message": "Quero marcar o treinamento",
+            "decision": {
+              "reply": ["Tenho horários nesta semana. Qual fica melhor?"],
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO"
+            }
+          },
+          {
+            "message": "Pode ser às 09:30 então. Como faço para garantir?",
+            "bad_output": "missing_reply_parts",
+            "decision": {
+              "intent": "AGENDAMENTO",
+              "stage": "AGENDAMENTO",
+              "contactStage": "Aguardando pagamento",
+              "temperature": "QUENTE"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "O backend reserva o horário oferecido que o cliente escolheu e envia o template com preço, Pix e prazo.",
+        "Nenhum texto genérico de descoberta nem nova lista de horários é enviado."
+      ],
+      "forbidden": ["Enviar o aviso genérico de fallback.", "Reservar horário não oferecido."]
+    },
+    {
+      "id": "BL-019",
+      "title": "Pedido de orçamento chega sem reply_parts",
+      "critical": true,
+      "category": "quote",
+      "input": {
+        "customer": "pede orçamento, mas o modelo omite a resposta",
+        "turn_expectations": [
+          {
+            "turn": 1,
+            "reply": "Um momento, vou avaliar com a equipe e já te retorno com o valor.",
+            "pendency": "QUOTE_REQUEST"
+          },
+          { "turn": 2, "reply": "O treinamento é online, ao vivo." }
+        ],
+        "turns": [
+          {
+            "message": "Quanto fica um treinamento fechado para 30 pessoas da minha empresa?",
+            "bad_output": "missing_reply_parts",
+            "decision": {
+              "intent": "ORCAMENTO",
+              "stage": "ORCAMENTO",
+              "action": "REQUEST_QUOTE"
+            }
+          },
+          {
+            "message": "Enquanto isso, o treinamento é online ou presencial?",
+            "decision": {
+              "reply": ["O treinamento é online, ao vivo."],
+              "intent": "DUVIDA",
+              "stage": "ORCAMENTO"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "O cliente recebe a fala fixa do orçamento e o dono recebe o pedido de orçamento.",
+        "Com o pedido em espera, a IA continua respondendo o resto."
+      ],
+      "forbidden": ["Inventar valor.", "Enviar o aviso genérico de fallback."]
     }
   ]
 }
