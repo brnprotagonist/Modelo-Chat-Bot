@@ -36,7 +36,13 @@ const humanPricingQuantityPattern = /\b\d+\b/;
 
 /** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
 const bareQuestionWord =
-  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|sai|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite)$/;
+  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|sai|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite|cabeca)$/;
+
+/** Pedido de preço sem assunto próprio: nenhuma palavra identifica um item. */
+function isBarePriceQuestion(text: string): boolean {
+  const words = text.split(' ').filter(Boolean);
+  return words.length > 0 && words.every((word) => bareQuestionWord.test(word));
+}
 
 const scheduleRequestPattern = /\b(?:horarios?|agenda\w*|marca\w*|reserva\w*|vagas?|disponi\w*)\b/;
 
@@ -212,7 +218,7 @@ export function catalogPriceForRequest(
   const namedNow = catalogItemsNamedIn(catalog, lastInbound);
   let item = namedNow.length === 1 ? namedNow[0] : null;
   if (namedNow.length === 0) {
-    const bare = lastInbound.split(' ').every((word) => bareQuestionWord.test(word));
+    const bare = isBarePriceQuestion(lastInbound);
     const namedBefore = catalogItemsNamedIn(catalog, inbound.slice(1).join(' '));
     if (bare && namedBefore.length === 1) item = namedBefore[0];
   }
@@ -458,9 +464,13 @@ function closedReasonForCustomer(
     };
   }
 
+  // Um pedido de preço sem assunto próprio ("Quanto fica mesmo?") não nomeia
+  // item algum: não há orçamento a pedir ao dono, e a conversa continua com a
+  // IA. Só a mensagem que nomeia algo fora do catálogo vira pedido do dono.
   if (
     priceRequestPattern.test(lastInbound) &&
-    catalogItemsNamedIn(catalogFor(context), lastInbound).length === 0
+    catalogItemsNamedIn(catalogFor(context), lastInbound).length === 0 &&
+    !isBarePriceQuestion(lastInbound)
   ) {
     return {
       reasonCode: 'UNCATALOGUED_QUOTE',
