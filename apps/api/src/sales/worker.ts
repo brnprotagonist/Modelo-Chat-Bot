@@ -324,7 +324,6 @@ async function unwrap<T>(result: Settled<T>): Promise<T> {
   return outcome.value;
 }
 
-/** Trabalho que não condiciona a resposta: corre junto e termina antes da liquidação. */
 type FinishBeforeSettling = (work: Promise<unknown>, event: string) => void;
 
 function logTrailingFailure(input: SalesJobInput, event: string, error: unknown): void {
@@ -695,8 +694,6 @@ async function runSalesJob(
     return { outcome: 'without_send', reason: WHATSAPP_WINDOW_CLOSED_REASON };
   }
 
-  // Com a janela aberta, o contexto (lido depois da mídia) e a reserva da
-  // consulta de IA saem juntos.
   const modelCalled = !(job.decisionGeneration === job.generation && job.decision);
   const contextRead = modelCalled ? settled(() => round.context()) : null;
   const aiCall = modelCalled
@@ -1109,7 +1106,6 @@ async function runSalesJob(
       to: deliveryData.contact.whatsappUserId,
     });
   } finally {
-    // Antes da Pendência de Handoff: com a conversa ainda da IA, o CRM aplica a decisão.
     await stageAndCrmAfterReply?.();
   }
   if (delivered !== 'delivered') {
