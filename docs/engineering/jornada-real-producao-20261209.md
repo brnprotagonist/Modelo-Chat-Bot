@@ -59,3 +59,20 @@ O teste mandou primeiro uma figurinha, por engano do WhatsApp Web. A Pulso ignor
 | Interpretação de mídia  | 1        | 630 tokens    | 1.380 tokens | —          | 7,1 s           |
 
 A entrada média ficou abaixo da meta de 6.000 tokens. A saída média ficou 52 tokens acima da meta de 800.
+
+## Rodada 3c — release `20261209-ia-economia-r7`, 14:06 a 14:10 de Brasília
+
+A rodada 3c refaz a etapa 7 com a correção da PR #486. A conversa continua depois da venda da rodada 3b.
+
+| #   | Etapa                          | Resultado                                                                                              | Tempo | OK  |
+| --- | ------------------------------ | ------------------------------------------------------------------------------------------------------ | ----- | --- |
+| 5   | Orçamento do PGR (12 pessoas)  | "Um momento, vou avaliar com a equipe e já te retorno com o valor." Pedido e pendência                 | 44 s  | Sim |
+| 6   | Pergunta durante a espera      | "Me conta um pouco mais do que você precisa, que eu te ajudo a seguir" (achado Q5)                     | 40 s  | Não |
+| 7   | Dono envia R$ 1.200,00         | 201; o cliente recebeu "O valor final fica em R$ 1.200,00. Esse valor é válido por 7 dias…"; a pendência fechou | —     | Sim |
+| 7b  | Cliente pergunta o valor de novo | "Um momento, vou avaliar com a equipe e já te retorno com o valor." Sem pendência (achado Q6)         | 41 s  | Não |
+
+## Achados da rodada 3c
+
+- **Q5.** A decisão do modelo falhou na validação do schema. O fallback `REPLY_ONLY` ignorou a pergunta do cliente. O log não diz qual campo falhou.
+- **Q6.** O contexto tinha o orçamento enviado (`quoteState: SENT`). O guard de preço recusou a resposta do modelo como "unapproved price or discount". O fallback `HANDOFF` prometeu um retorno, mas não abriu pendência para o dono. O texto do modelo não fica gravado, nem no log nem no Eve.
+- As correções de Q5 e Q6 estão em andamento na run `20261208-blessing-ia-economia` (tarefa FIX7).
