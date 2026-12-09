@@ -260,8 +260,20 @@ export function handoffPendencyForDecision(
       requiredPermission: 'ASSUMIR_CHAT',
     };
   }
-  // Motivo fechado cujo assunto outro fluxo já abriu (`UNCATALOGUED_QUOTE`):
-  // sem Pendência nova aqui.
+  // O aviso do orçamento promete um retorno. Quando o fluxo do orçamento não
+  // abriu nem manteve um pedido neste turno (o mesmo escopo já foi enviado), a
+  // Pendência é o que garante esse retorno (jornada real de 09/12/2026, T3).
+  if (closedReason === 'UNCATALOGUED_QUOTE' && !options?.quoteRequestOpened) {
+    return {
+      kind: 'HUMAN_REQUEST',
+      dedupeKey: job.conversationId,
+      reasonCode: closedHandoffReasonTexts.UNCATALOGUED_QUOTE,
+      rejectionRule: detail?.rule ?? null,
+      rejectedText: detail?.rejectedText ?? null,
+      requiredPermission: 'ASSUMIR_CHAT',
+    };
+  }
+  // Motivo fechado cujo assunto o fluxo do orçamento já abriu: sem Pendência nova.
   if (closedReason) return null;
   return {
     kind: 'HUMAN_REQUEST',

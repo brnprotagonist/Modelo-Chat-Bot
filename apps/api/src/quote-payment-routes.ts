@@ -33,7 +33,7 @@ const paymentDecisionSchema = z
     }
   });
 
-function renderQuoteProposal(input: {
+export function renderQuoteProposal(input: {
   valueType: 'ESTIMATE' | 'FINAL';
   amountCents: number;
   conditions: string | null;

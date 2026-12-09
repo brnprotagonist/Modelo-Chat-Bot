@@ -16,10 +16,29 @@ const batteryTurnSchema = z
      * estilo é reparado, preço inventado e Handoff sem motivo fechado caem na
      * resposta determinística, e uma decisão sem `reply_parts` de uma ação que o
      * backend sabe compor (horário oferecido, orçamento) usa o template, nunca
-     * o aviso genérico.
+     * o aviso genérico. Uma decisão fora do schema estrito é tolerada quando o
+     * ajuste é seguro; senão, a pergunta direta recebe uma resposta honesta,
+     * nunca o aviso genérico.
      */
     bad_output: z
-      .enum(['style', 'invented_price', 'unclosed_handoff', 'missing_reply_parts'])
+      .enum([
+        'style',
+        'invented_price',
+        'unclosed_handoff',
+        'missing_reply_parts',
+        'schema_invalid',
+      ])
+      .optional(),
+    /** Turno de preparo: roda e é conferido, mas fica fora das métricas da bateria. */
+    setup: z.boolean().optional(),
+    /** O dono aprova e envia pelo painel o orçamento pendente antes desta mensagem. */
+    owner_quote: z
+      .object({
+        value_type: z.enum(['ESTIMATE', 'FINAL']),
+        amount_cents: z.number().int().positive(),
+        conditions: z.string().min(1).nullable(),
+      })
+      .strict()
       .optional(),
   })
   .strict();

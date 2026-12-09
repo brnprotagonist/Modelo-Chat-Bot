@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
-import { RejectedDecisionError, validateSalesDecision } from '../src/sales/decision.js';
+import {
+  HANDOFF_CUSTOMER_MESSAGES,
+  RejectedDecisionError,
+  validateSalesDecision,
+} from '../src/sales/decision.js';
+import { rejectedDecisionFallback } from '../src/sales/fallback.js';
 
 /**
  * Jornada real de 09/12/2026 (Blessing, release r7), turno T3: o cliente
@@ -174,5 +179,88 @@ describe('valor do orçamento aprovado em qualquer forma (T3 de 09/12)', () => {
       },
     });
     expect(JSON.stringify(error.logFields)).not.toMatch(/PGR|400|1\.200/);
+  });
+});
+
+function asking(body: string, overrides: Partial<ContextPack> = {}): ContextPack {
+  return context({
+    approved_quote: {
+      amountCents: 120_000,
+      conditions: null,
+      expiresAt: inSevenDays(),
+      item: 'pgr',
+    },
+    recent_messages: [
+      {
+        direction: 'INBOUND',
+        body,
+        sent_at: new Date().toISOString(),
+        interaction: null,
+        media: null,
+      },
+    ],
+    ...overrides,
+  });
+}
+
+describe('fallback com o orçamento enviado pelo painel (T3 de 09/12)', () => {
+  it.each(['Qual foi mesmo o valor do PGR?', 'Quanto ficou?', 'Qual foi o valor mesmo?'])(
+    'repete o valor aprovado para "%s", sem prometer retorno',
+    (body) => {
+      const fallback = rejectedDecisionFallback(asking(body));
+      expect(fallback.proposed_action).toBe('REPLY_ONLY');
+      expect(fallback.handoff.requested).toBe(false);
+      expect(fallback.reply_parts.join(' ')).toContain('1.200,00');
+      expect(fallback.reply_parts.join(' ')).not.toContain(HANDOFF_CUSTOMER_MESSAGES.QUOTE);
+    },
+  );
+
+  it('repete as condições aprovadas junto com o valor', () => {
+    const conditions = 'Entrada de 50% no Pix e o restante na entrega.';
+    const fallback = rejectedDecisionFallback(
+      asking('Qual foi mesmo o valor do PGR?', {
+        approved_quote: { amountCents: 120_000, conditions, expiresAt: inSevenDays(), item: 'pgr' },
+      }),
+    );
+    expect(fallback.proposed_action).toBe('REPLY_ONLY');
+    expect(fallback.reply_parts.join(' ')).toContain(conditions);
+  });
+
+  it('pergunta de outro item fora do catálogo continua no orçamento do dono', () => {
+    const fallback = rejectedDecisionFallback(asking('E o laudo de insalubridade, quanto fica?'));
+    expect(fallback.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+    expect(fallback.handoff.reason_code).toBe('UNCATALOGUED_QUOTE');
+  });
+
+  it('não troca um item por outro de nome parecido', () => {
+    const fallback = rejectedDecisionFallback(
+      asking('Quanto fica o curso NR 10?', {
+        approved_quote: {
+          amountCents: 120_000,
+          conditions: null,
+          expiresAt: inSevenDays(),
+          item: 'curso nr 35',
+        },
+      }),
+    );
+    expect(fallback.reply_parts.join(' ')).not.toContain('1.200,00');
+  });
+
+  it('condição de pagamento e orçamento vencido não repetem o valor', () => {
+    const pix = rejectedDecisionFallback(asking('O PGR no Pix fica quanto?'));
+    expect(pix.handoff.reason_code).toBe('COMMERCIAL_POLICY_EXCEPTION');
+    expect(pix.reply_parts.join(' ')).not.toContain('1.200,00');
+
+    const expired = rejectedDecisionFallback(
+      asking('Qual foi mesmo o valor do PGR?', {
+        approved_quote: {
+          amountCents: 120_000,
+          conditions: null,
+          expiresAt: new Date(Date.now() - 60_000).toISOString(),
+          item: 'pgr',
+        },
+      }),
+    );
+    expect(expired.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
   });
 });
