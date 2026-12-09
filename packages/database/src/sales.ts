@@ -260,6 +260,23 @@ export function quoteScopeFingerprint(summary: OpportunitySummary): string {
     .digest('hex');
 }
 
+/**
+ * Item do orçamento a partir do snapshot do pedido. O resumo montado pelo
+ * backend começa pelo item ("PGR · quantidade 1"); pedidos sem resumo caem no
+ * fato `item`. Devolve `null` quando não há como identificar o item.
+ */
+function quoteScopeItem(
+  scope: { facts?: KeyValue[]; summary?: string } | null | undefined,
+): string | null {
+  const summaryItem = scope?.summary?.split('·')[0]?.trim().toLowerCase();
+  if (summaryItem) return summaryItem;
+  const item = (scope?.facts ?? [])
+    .find((fact) => fact.key.trim().toLowerCase() === 'item')
+    ?.value.trim()
+    .toLowerCase();
+  return item || null;
+}
+
 export async function enqueueConversationJob(
   client: PoolClient,
   input: {
@@ -1354,22 +1371,50 @@ export function createSalesStore(pool: Pool) {
            RETURNING requests.id`,
           [job.tenantId, opportunityId],
         );
-        const stale = await client.query<{ id: string }>(
-          `UPDATE quote_requests
-           SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+        const stale = await client.query<{
+          id: string;
+          status: 'PENDING' | 'APPROVED' | 'SENT';
+          scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
+        }>(
+          `SELECT id, status, scope_snapshot
+           FROM quote_requests
            WHERE tenant_id = $1
              AND opportunity_id = $2
              AND status IN ('PENDING', 'APPROVED', 'SENT')
              AND scope_fingerprint <> $3
-           RETURNING id`,
+           FOR UPDATE`,
           [job.tenantId, opportunityId, fingerprint],
         );
-        for (const request of [...expired.rows, ...stale.rows]) {
+        // Aprovar um pedido PENDENTE atualiza o fingerprint dele, então um
+        // orçamento já autorizado segue o escopo aprovado. O que ainda não tem
+        // valor também não é invalidado por fatos novos: o dono aprova pelo
+        // resumo do próprio pedido. Só o pedido PENDENTE do mesmo item é
+        // substituído pelo turno novo; outro item mantém a própria Pendência.
+        const currentItem = quoteScopeItem({
+          ...quoteScopeSnapshot(row.summary),
+          ...(summary ? { summary } : {}),
+        });
+        const staleIds = stale.rows
+          .filter((request) => {
+            if (request.status !== 'PENDING') return true;
+            const requestItem = quoteScopeItem(request.scope_snapshot);
+            return requestItem !== null && currentItem !== null && requestItem === currentItem;
+          })
+          .map((request) => request.id);
+        if (staleIds.length > 0) {
+          await client.query(
+            `UPDATE quote_requests
+             SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+             WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+            [job.tenantId, staleIds],
+          );
+        }
+        for (const targetId of [...expired.rows.map((request) => request.id), ...staleIds]) {
           await closeActionablePendencies(client, {
             tenantId: job.tenantId,
             status: 'REPLACED',
             kind: 'QUOTE_REQUEST',
-            targetId: request.id,
+            targetId,
           });
         }
 
