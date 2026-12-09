@@ -1,8 +1,14 @@
 import type { ContactStage, PendingSubject } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
-import { mentionsUnavailableTime } from './agenda.js';
+import { agendaActionReplyParts, mentionsUnavailableTime } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
-import { DECISION_TEXT_LIMIT, quoteRequestSchema, salesTurnDecisionSchema } from './contracts.js';
+import {
+  DECISION_TEXT_LIMIT,
+  quoteRequestSchema,
+  REPLY_PART_LIMIT,
+  REPLY_PARTS_LIMIT,
+  salesTurnDecisionSchema,
+} from './contracts.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
 export class RejectedDecisionError extends Error {}
@@ -699,6 +705,66 @@ function hasUsableReplyParts(value: unknown): boolean {
 }
 
 /**
+ * Ponto de corte de uma bolha longa: fim de frase, senão espaço, senão o
+ * próprio limite. Sempre avança pelo menos um caractere.
+ */
+function replyPartCut(text: string, limit: number): number {
+  const head = text.slice(0, limit);
+  const sentence = Math.max(...['. ', '? ', '! '].map((boundary) => head.lastIndexOf(boundary)));
+  if (sentence >= 0) return sentence + 1;
+  const space = head.lastIndexOf(' ');
+  return space > 0 ? space : limit;
+}
+
+/** Divide um texto acima do limite em bolhas inteiras, sem perder o conteúdo. */
+function splitReplyPart(text: string, limit: number): string[] {
+  const chunks: string[] = [];
+  let rest = text;
+  while (rest.length > limit) {
+    const cut = replyPartCut(rest, limit);
+    const head = rest.slice(0, cut).trim();
+    if (head) chunks.push(head);
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+
+/**
+ * Ajusta `reply_parts` ao schema estrito antes do parse. O schema do modelo não
+ * repete `maxLength`/`maxItems` para a Eve não descartar o `final_output`
+ * inteiro por causa de uma bolha; a normalização é do backend: lista ou texto
+ * solto vira lista de textos, item vazio ou de outro tipo é descartado, bolha
+ * acima do limite é dividida e o excesso de bolhas é cortado na palavra. Nada
+ * disso inventa conteúdo: só reduz o que veio do modelo ao formato aceito.
+ */
+function normalizeReplyParts(decision: Record<string, unknown>): void {
+  const value = decision.reply_parts;
+  const items = typeof value === 'string' ? [value] : Array.isArray(value) ? value : null;
+  if (!items) return;
+  const parts: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') continue;
+    const text = item.trim();
+    if (!text) continue;
+    parts.push(...splitReplyPart(text, REPLY_PART_LIMIT));
+  }
+  if (parts.length === 0) {
+    delete decision.reply_parts;
+    return;
+  }
+  if (parts.length > REPLY_PARTS_LIMIT) {
+    // O excedente continua no começo da última bolha; só o fim do texto é cortado.
+    parts.splice(
+      REPLY_PARTS_LIMIT - 1,
+      parts.length,
+      truncateAtWordBoundary(parts.slice(REPLY_PARTS_LIMIT - 1).join(' '), REPLY_PART_LIMIT),
+    );
+  }
+  decision.reply_parts = parts;
+}
+
+/**
  * `true` quando a decisão traz um motivo fechado de Handoff e o modelo não
  * devolveu uma resposta utilizável. A Eve descarta em silêncio o `final_output`
  * que viola o schema e a sessão aceita uma única chamada; sem esta reposição o
@@ -710,6 +776,34 @@ function hasUsableReplyParts(value: unknown): boolean {
 function needsFixedHandoffReply(decision: Record<string, unknown>): boolean {
   if (closedHandoffReplyReason(decision) === null) return false;
   return !hasUsableReplyParts(decision.reply_parts);
+}
+
+/**
+ * Texto que o backend já sabe compor quando o modelo decidiu a ação e não
+ * devolveu `reply_parts`. Só as ações com fala aprovada entram: um horário
+ * oferecido usa o template da reserva/cancelamento (preço do catálogo e chave
+ * Pix do Context Pack) e `REQUEST_QUOTE` completo usa a fala fixa do orçamento.
+ * Qualquer outra decisão sem resposta continua sendo recusada pelo schema
+ * estrito, em vez de receber texto genérico inventado aqui.
+ */
+function deterministicReplyForAction(
+  decision: Record<string, unknown>,
+  context: ContextPack,
+): { parts: string[]; source: 'agenda' | 'quote' } | null {
+  if (context.agenda) {
+    const parts = agendaActionReplyParts(context.agenda, decision.agendaAction);
+    if (parts) return { parts, source: 'agenda' };
+  }
+  // O pedido de orçamento só existe quando não falta dado (`shouldCreateQuoteRequest`);
+  // sem o mínimo, o dono não recebe pedido nenhum e a frase fixa prometeria o
+  // que não foi aberto.
+  const quoteReady =
+    Array.isArray(decision.missing_required_fields) &&
+    decision.missing_required_fields.length === 0;
+  if (decision.proposed_action === 'REQUEST_QUOTE' && quoteReady) {
+    return { parts: [HANDOFF_CUSTOMER_MESSAGES.QUOTE], source: 'quote' };
+  }
+  return null;
 }
 
 function replaceWithKnownKeys(
@@ -805,8 +899,10 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   if (decision.objection === undefined) decision.objection = null;
   // Handoff fechado sem `reply_parts`: o cliente recebe a mensagem fixa do
   // motivo e o dono, a Pendência. Só o motivo é logado, nunca o texto do
-  // cliente.
-  if (needsFixedHandoffReply(decision)) {
+  // cliente. A leitura é do valor bruto: um texto solto de Handoff fechado não
+  // vira resposta, é substituído pela fala do motivo.
+  const fixedHandoffReply = needsFixedHandoffReply(decision);
+  if (fixedHandoffReply) {
     const reasonCode = closedHandoffReplyReason(decision);
     decision.reply_parts = [handoffFixedReply(reasonCode)];
     // A fala fixa é um Handoff de verdade: sem `requested` e sem a ação, o
@@ -826,6 +922,19 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
         reason_code: reasonCode,
       }),
     );
+  }
+  // O formato bruto é ajustado ao schema estrito (texto solto vira lista, bolha
+  // longa é dividida) antes de decidir se falta resposta.
+  normalizeReplyParts(decision);
+  if (!fixedHandoffReply && !hasUsableReplyParts(decision.reply_parts)) {
+    // Sem fala do modelo, a ação determinística vence o fallback genérico: a
+    // escolha de um horário oferecido segue o template da reserva e o pedido de
+    // orçamento, a fala fixa do orçamento (issue Q2, produção de 09/12/2026).
+    const fixed = deterministicReplyForAction(decision, context);
+    if (fixed) {
+      decision.reply_parts = fixed.parts;
+      console.warn(JSON.stringify({ event: 'sales_decision_reply_filled', source: fixed.source }));
+    }
   }
   if (Object.hasOwn(decision, 'agendaAction')) {
     decision.agendaAction = normalizeAgendaAction(decision.agendaAction);
