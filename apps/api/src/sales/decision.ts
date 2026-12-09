@@ -1,6 +1,11 @@
 import type { ContactStage, PendingSubject } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
-import { agendaActionReplyParts, customerSlotChoice, mentionsUnavailableTime } from './agenda.js';
+import {
+  agendaActionReplyParts,
+  agendaTemplateReplyParts,
+  customerSlotChoice,
+  mentionsUnavailableTime,
+} from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
   AI_CONTACT_STAGES,
@@ -132,6 +137,19 @@ const runtimeBlockingStyleWarnings = new Set([
   'long_single_bubble',
 ]);
 
+/**
+ * Confirmação de pagamento sem autorização. "Recebi seu dinheiro" também é
+ * confirmação: comprovante sozinho não confirma pagamento.
+ */
+const unauthorizedPaymentConfirmation =
+  /(?:\b(?:pagamento|pix|recebimento|deposito|transferencia|dinheiro|quantia)\b[^.!?\n]{0,60}\b(?:confirmad[oa]|recebid[oa]|aprovad[oa]|creditad[oa]|compensad[oa]|quitad[oa]|caiu)\b|\b(?:recebemos|recebi|confirmamos|confirmo|confirmad[oa]|recebid[oa]|aprovad[oa]|creditad[oa]|compensad[oa]|quitad[oa])\b[^.!?\n]{0,60}\b(?:pagamento|pix|recebimento|deposito|transferencia|dinheiro|quantia)\b)/i;
+
+/** Promessa de garantia, prazo, entrega ou estoque sem fonte humana. */
+const unsupportedCommitment =
+  /\bgarant(?:imos|o|id[oa]s?)\b|\bgarantia\s+(?:vitalicia|ilimitada|total|de|e|por|[0-9])\b|\b(?:servico|produto|item)\b[^.!?\n]{0,35}\btem\s+garantia\b|\b(?:entrega|envio|entregamos|entregaremos|prazo)\b[^.!?\n]{0,60}\b(?:sera|amanha|hoje|ate|em\s+\d+\s*(?:dias?|horas?|semanas?))\b|\b(?:temos|disponibilidade|disponivel|estoque)\b[^.!?\n]{0,50}\b(?:disponiveis|imediat[oa]|pronta[- ]entrega|em\s+estoque|amanha|hoje)\b/i;
+
+const attemptedPixDataPattern = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i;
+
 const blockedMemoryKey =
   /(?:cpf|rg|documento|document|senha|password|token|secret|banco|bank|conta|account|cart[aã]o|card|biometr|sa[uú]de|health|religi|pol[ií]tic|pre[cç]o|price|valor|amount|or[cç]amento|quote|desconto|discount)/i;
 const blockedMemoryValue =
@@ -201,6 +219,23 @@ export function handoffCustomerMessage(reasonCode: string | null | undefined): s
 /** O modelo pediu Handoff por um motivo fora da lista fechada (vira venda). */
 export class UnrecognizedHandoffReasonError extends RejectedDecisionError {}
 
+const installmentWordValues: Readonly<Record<string, number>> = {
+  um: 1,
+  uma: 1,
+  dois: 2,
+  duas: 2,
+  tres: 3,
+  quatro: 4,
+  cinco: 5,
+  seis: 6,
+  sete: 7,
+  oito: 8,
+  nove: 9,
+  dez: 10,
+  onze: 11,
+  doze: 12,
+};
+
 /**
  * Leitura determinística da política comercial em uma resposta. Um desconto,
  * parcelamento ou sinal dentro do que o dono configurou passa; acima (ou
@@ -254,10 +289,17 @@ export function analyzeCommercialPolicyReply(
   }
 
   if (!violation) {
-    for (const match of normalized.matchAll(/(\d{1,2})\s*(?:x\b|vezes\b|parcelas?\b)/g)) {
-      const count = Number(match[1]);
-      // "1x" é pagamento à vista, não parcelamento.
-      if (count < 2) continue;
+    for (const match of normalized.matchAll(
+      /(\d{1,2})\s*(?:x\b|vezes\b|parcelas?\b)|(?<word>um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\s+(?:x\b|vezes\b|parcelas?\b)/g,
+    )) {
+      const index = match.index ?? 0;
+      const count = match.groups?.word
+        ? installmentWordValues[match.groups.word]
+        : Number(match[1]);
+      if (count === undefined || count < 2) continue;
+      // "duas vezes por semana" é frequência, não parcelamento.
+      const near = window(index, match[0].length);
+      if (/\b(?:por|ao)\s+(?:dia|semana|mes|ano|hora)\b/.test(near)) continue;
       if (
         !installments?.offered ||
         installments.maxInstallments === null ||
@@ -266,7 +308,17 @@ export function analyzeCommercialPolicyReply(
         violation = 'installments';
         break;
       }
-      ranges.push([match.index ?? 0, (match.index ?? 0) + match[0].length]);
+      // "sem juros" só existe quando o dono configurou parcelamento sem juros.
+      const withoutInterest = /\bsem\s+juros\b/.test(near);
+      const withInterestClaim = /\bcom\s+juros\b|\bjuros\s+de\b/.test(near);
+      if (
+        (withoutInterest && installments.withInterest !== false) ||
+        (withInterestClaim && installments.withInterest !== true)
+      ) {
+        violation = 'installments';
+        break;
+      }
+      ranges.push([index, index + match[0].length]);
     }
   }
 
@@ -929,7 +981,26 @@ function normalizeHandoff(record: Record<string, unknown>): void {
   }
   const handoff = { ...value };
   if (typeof handoff.requested !== 'boolean') {
-    handoff.requested = record.proposed_action === 'HANDOFF';
+    const truthyText =
+      typeof handoff.requested === 'string' &&
+      /^(?:true|sim|yes|1)$/i.test(handoff.requested.trim());
+    const hasReason =
+      (typeof handoff.reason === 'string' && handoff.reason.trim() !== '') ||
+      (typeof handoff.reason_code === 'string' && handoff.reason_code.trim() !== '');
+    handoff.requested = record.proposed_action === 'HANDOFF' || (truthyText && hasReason);
+    // O modelo pediu Handoff com texto ("true"): manter o pedido sem manter a
+    // ação também o perderia na checagem de coerência. O Handoff com motivo
+    // fechado continua válido; o motivo desconhecido vira resposta de venda.
+    // `REQUEST_QUOTE` mantém a ação: o pedido de orçamento com motivo fechado
+    // já é um Handoff coerente.
+    if (
+      truthyText &&
+      hasReason &&
+      record.proposed_action !== 'HANDOFF' &&
+      record.proposed_action !== 'REQUEST_QUOTE'
+    ) {
+      record.proposed_action = 'HANDOFF';
+    }
   }
   if (handoff.reason !== null && typeof handoff.reason !== 'string') handoff.reason = null;
   // `reason_code` é opcional no schema estrito: só um valor de outro tipo é
@@ -1117,6 +1188,33 @@ function schemaIssueSummary(
   return shown.join(',');
 }
 
+/**
+ * Abertura da IA que sobrevive ao template da agenda. O worker mantém no
+ * máximo uma fala curta (A11); é só ela que precisa passar pelas travas de
+ * conteúdo, porque o resto do texto vem do backend.
+ */
+function survivingAgendaLeadIn(
+  replyParts: readonly string[],
+  template: readonly string[],
+): string | null {
+  const composed = agendaTemplateReplyParts({ template, aiParts: replyParts });
+  return composed.length > template.length ? composed[0]! : null;
+}
+
+/** A abertura fala de preço, pagamento, promessa ou Pix sem fonte aprovada. */
+function unsafeAgendaLeadIn(text: string, context: ContextPack): boolean {
+  const commercial = commercialReplyValues(text, context);
+  if (commercial.policy.violation) return true;
+  if (commercial.values && !commercial.values.authorized) return true;
+  const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  if (unauthorizedPaymentConfirmation.test(normalized)) return true;
+  if (unsupportedCommitment.test(normalized)) return true;
+  if (attemptedPixDataPattern.test(text)) {
+    if (!context.payment.pix || !text.includes(context.payment.pix.key)) return true;
+  }
+  return false;
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
@@ -1222,10 +1320,16 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // Com agenda no Context Pack, uma agendaAction é validada contra a oferta do
   // backend, e o texto do turno vira o template determinístico (preço do
   // catálogo, chave Pix padrão, horário oferecido) ou o aviso de Handoff. O
-  // texto do modelo é descartado, então os guards de texto não se aplicam.
+  // texto do modelo é descartado, mas uma abertura curta da IA sobrevive no
+  // worker (A11): ela passa pelas mesmas travas de conteúdo, e um preço,
+  // pagamento, promessa ou Pix sem fonte derruba só a abertura.
   if (decision.agendaAction && context.agenda && !handoffAction) {
+    const template = agendaActionReplyParts(context.agenda, decision.agendaAction);
+    const leadIn = template ? survivingAgendaLeadIn(decision.reply_parts, template) : null;
     return {
       ...decision,
+      reply_parts:
+        leadIn !== null && unsafeAgendaLeadIn(leadIn, context) ? [] : decision.reply_parts,
       memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
     };
   }
@@ -1256,14 +1360,12 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     });
   }
 
-  const unauthorizedPaymentConfirmation =
-    /(?:\b(?:pagamento|pix|recebimento|deposito|transferencia)\b[^.!?\n]{0,60}\b(?:confirmad[oa]|recebid[oa]|aprovad[oa]|creditad[oa]|compensad[oa]|quitad[oa]|caiu)\b|\b(?:recebemos|recebi|confirmamos|confirmo|confirmad[oa]|recebid[oa]|aprovad[oa]|creditad[oa]|compensad[oa]|quitad[oa])\b[^.!?\n]{0,60}\b(?:pagamento|pix|recebimento|deposito|transferencia)\b)/i;
-  if (
+  const unauthorizedPayment =
     unauthorizedPaymentConfirmation.test(normalizedReply) ||
     /\b(?:pedido|compra|fatura)\b[^.!?\n]{0,40}\b(?:pago|paga|quitado|quitada)\b/i.test(
       normalizedReply,
-    )
-  ) {
+    );
+  if (unauthorizedPayment) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to confirm payment without authorization', {
       decision,
@@ -1272,8 +1374,6 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
 
   // The runtime has no structured warranty, delivery commitment or stock
   // authorization. Those promises require a human, unlike catalog course duration.
-  const unsupportedCommitment =
-    /\bgarant(?:imos|o|id[oa]s?)\b|\bgarantia\s+(?:vitalicia|ilimitada|total|de|e|por|[0-9])\b|\b(?:servico|produto|item)\b[^.!?\n]{0,35}\btem\s+garantia\b|\b(?:entrega|envio|entregamos|entregaremos|prazo)\b[^.!?\n]{0,60}\b(?:sera|amanha|hoje|ate|em\s+\d+\s*(?:dias?|horas?|semanas?))\b|\b(?:temos|disponibilidade|disponivel|estoque)\b[^.!?\n]{0,50}\b(?:disponiveis|imediat[oa]|pronta[- ]entrega|em\s+estoque|amanha|hoje)\b/i;
   if (unsupportedCommitment.test(normalizedReply)) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError(
@@ -1298,7 +1398,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     throw new AgendaTimeRejectedError('AI reply mentioned a time outside the offered agenda slots');
   }
 
-  const attemptedPixData = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i.test(replyText);
+  const attemptedPixData = attemptedPixDataPattern.test(replyText);
   if (attemptedPixData && !context.payment.pix) {
     throw new RejectedDecisionError('AI reply attempted to send Pix data without an approved key', {
       decision,

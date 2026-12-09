@@ -30,6 +30,7 @@ import {
   handoffCustomerMessage,
   isWaitingMessageReply,
   quoteRequestSummary,
+  rejectionLogFields,
   RejectedDecisionError,
 } from './decision.js';
 import { deliverSalesMessages } from './delivery.js';
@@ -105,16 +106,18 @@ async function ensureQuoteRequestForDecision(
   job: ClaimedSalesJob,
   opportunityId: string,
   decision: SalesTurnDecision,
-): Promise<boolean> {
+): Promise<{ opened: boolean; item: string | null }> {
   const uncataloguedQuote = !shouldCreateQuoteRequest(decision);
-  if (uncataloguedQuote && decision.handoff.reason_code !== 'UNCATALOGUED_QUOTE') return false;
-  const requestId = await database.ensureQuoteRequest(
+  if (uncataloguedQuote && decision.handoff.reason_code !== 'UNCATALOGUED_QUOTE') {
+    return { opened: false, item: null };
+  }
+  const request = await database.ensureQuoteRequest(
     job,
     opportunityId,
     uncataloguedQuote ? 'UNCATALOGUED_QUOTE' : undefined,
     quoteRequestSummary(decision) ?? undefined,
   );
-  return requestId !== null;
+  return { opened: request !== null, item: request?.item ?? null };
 }
 
 /**
@@ -597,6 +600,8 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   let handoffRejection: unknown;
   /** Só vira `true` quando o pedido de orçamento foi aberto ou mantido de fato. */
   let quoteRequestOpened = false;
+  /** Item do pedido que o fluxo do orçamento abriu ou manteve neste turno. */
+  let quoteRequestItem: string | null = null;
   try {
     if (job.decisionGeneration === job.generation && job.decision) {
       const parsed = salesTurnDecisionSchema.safeParse(job.decision);
@@ -849,12 +854,14 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     // O pedido de orçamento, porém, entra na fila do dono ainda antes do envio,
     // como no turno da decisão aceita: o motivo fechado não pode depender do
     // caminho que a inferência tomou.
-    quoteRequestOpened = await ensureQuoteRequestForDecision(
+    const quoteRequest = await ensureQuoteRequestForDecision(
       database,
       job,
       opportunityId,
       decision,
     );
+    quoteRequestOpened = quoteRequest.opened;
+    quoteRequestItem = quoteRequest.item;
   } catch (error) {
     if (error instanceof AiUsageLimitError) return { outcome: 'ai_limit' };
     if (error instanceof AiProviderUnavailableError && error.kind === 'BUDGET') {
@@ -898,7 +905,12 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       (error instanceof AiProviderUnavailableError && error.kind === 'RATE_LIMIT')
     ) {
       logger?.warn(
-        { event: 'sales_decision_rejected', ...salesLogBase(job), reason: error.message },
+        {
+          event: 'sales_decision_rejected',
+          ...salesLogBase(job),
+          reason: error.message,
+          ...rejectionLogFields(error),
+        },
         'sales decision rejected',
       );
       if (!context) return { outcome: 'discard', reason: error.message };
@@ -935,12 +947,14 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
             firstContactSince,
           );
           if (opportunityId) {
-            quoteRequestOpened = await ensureQuoteRequestForDecision(
+            const quoteRequest = await ensureQuoteRequestForDecision(
               database,
               job,
               opportunityId,
               decision,
             );
+            quoteRequestOpened = quoteRequest.opened;
+            quoteRequestItem = quoteRequest.item;
           }
         } catch (quoteError) {
           // O job volta para a fila: o retry parte da decisão já gravada e
@@ -968,6 +982,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   const handoffPendency = handoffPendencyForDecision(decision, job, handoffRejection, {
     paymentVerificationOpened,
     quoteRequestOpened,
+    quoteRequestItem,
   });
   const deliveryData = await round.data();
   // Todas as partes desta geração já saíram: um retry não reenvia nada e o job

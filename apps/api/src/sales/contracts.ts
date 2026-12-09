@@ -242,6 +242,8 @@ export type ApprovedQuote = {
   expiresAt: string | null;
   /** Item orçado ("pgr"), quando o pedido o registrou. */
   item?: string | null;
+  /** Quantidade pedida ("50 funcionários"), quando o pedido a registrou. */
+  quantity?: string | null;
 };
 
 export type SalesAgendaSlot = { start: string; label: string };

@@ -252,7 +252,7 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
       undefined,
       'PGR · quantidade 1',
     );
-    expect(reused).toBe(requestId);
+    expect(reused?.id).toBe(requestId);
   });
 
   it('não substitui o pedido PENDENTE de outro item quando o novo turno pede um orçamento diferente', async () => {
@@ -288,7 +288,7 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
       'Treinamento NR-35 · quantidade 1',
     );
     expect(trainingRequestId).not.toBeNull();
-    expect(trainingRequestId).not.toBe(pgrRequestId);
+    expect(trainingRequestId?.id).not.toBe(pgrRequestId);
 
     const requests = await admin.query<{ id: string; status: string }>(
       `SELECT id, status FROM quote_requests
@@ -298,7 +298,7 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
     expect(requests.rows).toEqual(
       expect.arrayContaining([
         { id: pgrRequestId, status: 'PENDING' },
-        { id: trainingRequestId, status: 'PENDING' },
+        { id: trainingRequestId?.id, status: 'PENDING' },
       ]),
     );
 
@@ -309,7 +309,7 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
       [tenantId],
     );
     expect(pendencies.rows.map((row) => row.target_id).sort()).toEqual(
-      [pgrRequestId, trainingRequestId].sort(),
+      [pgrRequestId, trainingRequestId?.id].sort(),
     );
   });
 
@@ -372,7 +372,7 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
     const replacement = await admin.query<{ status: string; scope_fingerprint: string }>(
       `SELECT status, scope_fingerprint FROM quote_requests
        WHERE tenant_id = $1 AND id = $2`,
-      [tenantId, replacementId],
+      [tenantId, replacementId?.id],
     );
     expect(replacement.rows[0]).toEqual({
       status: 'PENDING',
@@ -442,7 +442,7 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
       'PGR · quantidade 2',
     );
     expect(replacementId).not.toBeNull();
-    expect(replacementId).not.toBe(requestId);
+    expect(replacementId?.id).not.toBe(requestId);
   });
 
   it('não aprova o pedido PENDENTE quando a quantidade do resumo mudou nos fatos', async () => {
@@ -518,12 +518,12 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
        WHERE tenant_id = $1 AND opportunity_id = $2 AND status = 'PENDING'`,
       [tenantId, opportunityId],
     );
-    expect(pending.rows.map((row) => row.id)).toEqual([second]);
+    expect(pending.rows.map((row) => row.id)).toEqual([second?.id]);
     const open = await admin.query<{ target_id: string }>(
       `SELECT target_id FROM actionable_pendencies
        WHERE tenant_id = $1 AND kind = 'QUOTE_REQUEST' AND status = 'OPEN'`,
       [tenantId],
     );
-    expect(open.rows.map((row) => row.target_id)).toEqual([second]);
+    expect(open.rows.map((row) => row.target_id)).toEqual([second?.id]);
   });
 });

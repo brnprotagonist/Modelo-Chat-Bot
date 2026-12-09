@@ -100,7 +100,25 @@ describeWithDatabase('orçamento pendente não abre segundo pedido nem segunda P
     );
 
     expect(first).not.toBeNull();
-    expect(second).toBe(first);
+    expect(second).toEqual(first);
+    expect(first?.item).toBe('pgr (nr-35)');
+
+    // Um turno que pede outro item não reescreve o pedido em espera nem o item
+    // que o worker devolve para a comparação de escopo (revisão 7c).
+    const otherItem = await database.ensureQuoteRequest(
+      job,
+      opportunityId,
+      'UNCATALOGUED_QUOTE',
+      'Laudo de insalubridade',
+    );
+    expect(otherItem?.id).toBe(first?.id);
+    expect(otherItem?.item).toBe('pgr (nr-35)');
+    const storedSummary = await pool.query<{ summary: string | null }>(
+      `SELECT scope_snapshot->>'summary' AS summary
+       FROM quote_requests WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, first?.id],
+    );
+    expect(storedSummary.rows[0]?.summary).toBe('PGR (NR-35)');
 
     const requests = await pool.query<{ status: string; count: number }>(
       `SELECT status, count(*)::int AS count
@@ -120,7 +138,7 @@ describeWithDatabase('orçamento pendente não abre segundo pedido nem segunda P
          AND kind = 'QUOTE_REQUEST'
          AND target_id = $2
          AND status = 'OPEN'`,
-      [tenantId, first],
+      [tenantId, first!.id],
     );
     expect(pendencies.rows[0]?.count).toBe(1);
   });

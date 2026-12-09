@@ -73,7 +73,7 @@ const closedHandoffPendencies: Readonly<
 
 function closedHandoffReason(decision: SalesTurnDecision): HandoffReasonCode | null {
   const code = decision.handoff.reason_code;
-  return code && code in closedHandoffReasonTexts ? (code as HandoffReasonCode) : null;
+  return code && Object.hasOwn(closedHandoffReasonTexts, code) ? (code as HandoffReasonCode) : null;
 }
 
 /** Motivo legível do dono; os dois últimos são abertos pelo fluxo próprio. */
@@ -97,8 +97,8 @@ export function handoffPendencyForReason(
   reasonCode: HandoffReasonCode,
   conversationId: string,
 ): HandoffPendency | null {
-  const closed = closedHandoffPendencies[reasonCode];
-  if (!closed) return null;
+  if (!Object.hasOwn(closedHandoffPendencies, reasonCode)) return null;
+  const closed = closedHandoffPendencies[reasonCode]!;
   return {
     kind: closed.kind,
     dedupeKey: conversationId,
@@ -180,7 +180,12 @@ export function handoffPendencyForDecision(
   decision: SalesTurnDecision,
   job: ClaimedSalesJob,
   rejection?: unknown,
-  options?: { paymentVerificationOpened?: boolean; quoteRequestOpened?: boolean },
+  options?: {
+    paymentVerificationOpened?: boolean;
+    quoteRequestOpened?: boolean;
+    /** Item do pedido de orçamento que o worker abriu ou manteve neste turno. */
+    quoteRequestItem?: string | null;
+  },
 ): HandoffPendency | null {
   const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
   if (!handoff) return null;
@@ -264,7 +269,15 @@ export function handoffPendencyForDecision(
   // O aviso do orçamento promete um retorno. Quando o fluxo do orçamento não
   // abriu nem manteve um pedido neste turno (o mesmo escopo já foi enviado), a
   // Pendência é o que garante esse retorno (jornada real de 09/12/2026, T3).
-  if (closedReason === 'UNCATALOGUED_QUOTE' && !options?.quoteRequestOpened) {
+  // Um pedido em espera de OUTRO item não cobre este: o assunto novo precisa da
+  // própria Pendência. Sem item de um dos lados não há como separar os assuntos,
+  // e o pedido existente continua valendo.
+  const decisionItem = decision.quote_request?.item?.trim().toLowerCase() ?? null;
+  const openedItem = options?.quoteRequestItem?.trim().toLowerCase() ?? null;
+  const quoteRequestCoversDecision =
+    options?.quoteRequestOpened === true &&
+    (decisionItem === null || openedItem === null || decisionItem === openedItem);
+  if (closedReason === 'UNCATALOGUED_QUOTE' && !quoteRequestCoversDecision) {
     return {
       kind: 'HUMAN_REQUEST',
       dedupeKey: job.conversationId,
