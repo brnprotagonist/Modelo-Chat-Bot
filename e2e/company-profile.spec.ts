@@ -357,7 +357,23 @@ test('Produtos e serviços adds, edits and publishes services through the pop-up
   page,
 }) => {
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  // O catálogo aceita 20 itens e este cenário publica 2 a cada rodada sem
+  // remover. Sem devolver o catálogo ao estado inicial, a 11ª rodada (ou rodadas
+  // de outras specs somadas) encontra o botão "Adicionar serviço" desabilitado.
+  let catalogBefore: { active: number | null; latest: number } | undefined;
   try {
+    const activeBefore = await pool.query<{ version: number }>(
+      'SELECT version FROM assistant_catalog_active WHERE tenant_id = $1',
+      [tenantId],
+    );
+    const latestBefore = await pool.query<{ version: number }>(
+      'SELECT COALESCE(MAX(version), 0) AS version FROM assistant_catalog_versions WHERE tenant_id = $1',
+      [tenantId],
+    );
+    catalogBefore = {
+      active: activeBefore.rows[0]?.version ?? null,
+      latest: latestBefore.rows[0]!.version,
+    };
     // A publicação isolada de catálogo é recusada com configuração integrada
     // ativa (`hasIntegratedPublishedProfile`). Limpa a configuração só durante
     // este cenário e devolve a completa ao final: o portão do Meu Assistente lê
@@ -431,6 +447,20 @@ test('Produtos e serviços adds, edits and publishes services through the pop-up
     );
   } finally {
     await publishSharedAssistantConfiguration(pool, tenantId, e2eCompleteCompanyConfiguration);
+    if (catalogBefore) {
+      if (catalogBefore.active === null) {
+        await pool.query('DELETE FROM assistant_catalog_active WHERE tenant_id = $1', [tenantId]);
+      } else {
+        await pool.query('UPDATE assistant_catalog_active SET version = $2 WHERE tenant_id = $1', [
+          tenantId,
+          catalogBefore.active,
+        ]);
+      }
+      await pool.query(
+        'DELETE FROM assistant_catalog_versions WHERE tenant_id = $1 AND version > $2',
+        [tenantId, catalogBefore.latest],
+      );
+    }
     await pool.end();
   }
 });

@@ -67,7 +67,9 @@ try {
           /treinamento|seguran[çc]a/i.test(facts) &&
           /tempo|conversa|qualifica/i.test(facts) &&
           /50/.test(facts);
-        return raw;
+        // Devolve a decisão já normalizada: o `acceptSalesDecision` do simulador
+        // valida de novo, mas sem repetir os logs de normalização/preenchimento.
+        return decision;
       },
     },
   });

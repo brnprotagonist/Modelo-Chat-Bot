@@ -9,7 +9,7 @@ import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
 export const CONDITION_ACCEPTED_MESSAGE =
   'Consegui aprovar essa condição para você! Podemos seguir?';
 
-/** Texto fixo do botão Recusar da condição fora da política (#463). */
+/** Texto do botão Recusar quando a política não publica um limite para citar (#463). */
 export const CONDITION_REFUSED_MESSAGE =
   'Dessa vez não consigo essa condição, mas sigo com as condições normais. Podemos seguir?';
 
@@ -112,33 +112,81 @@ function quoteSummary(scope: unknown): string | null {
   return value;
 }
 
-function policyLimitFor(requestText: string | null, configuration: unknown): string | null {
+type PolicyKey = 'discount' | 'installments' | 'deposit';
+
+type CommercialPolicy = {
+  discount?: { offered?: boolean; maxPercentPix?: number | null } | null;
+  installments?: {
+    offered?: boolean;
+    maxInstallments?: number | null;
+    withInterest?: boolean | null;
+  } | null;
+  deposit?: { required?: boolean; percent?: number | null } | null;
+};
+
+function policyKeyFor(requestText: string | null): PolicyKey | null {
   if (!requestText) return null;
-  const key = policyKeywords.find((item) => item.pattern.test(requestText))?.key;
+  return policyKeywords.find((item) => item.pattern.test(requestText))?.key ?? null;
+}
+
+function commercialPolicyFor(configuration: unknown): CommercialPolicy | null {
+  return (
+    (configuration as { commercialPolicy?: CommercialPolicy } | null)?.commercialPolicy ?? null
+  );
+}
+
+function policyLimitFor(requestText: string | null, configuration: unknown): string | null {
+  const key = policyKeyFor(requestText);
   if (!key) return null;
-  const policy = (configuration as { commercialPolicy?: Record<string, unknown> } | null)
-    ?.commercialPolicy;
+  const policy = commercialPolicyFor(configuration);
   if (!policy) return null;
   if (key === 'discount') {
-    const discount = policy.discount as { offered?: boolean; maxPercentPix?: number | null } | null;
+    const discount = policy.discount;
     if (!discount) return null;
     return discount.offered && discount.maxPercentPix
       ? `${discount.maxPercentPix}% de desconto`
       : 'sem desconto';
   }
   if (key === 'installments') {
-    const installments = policy.installments as {
-      offered?: boolean;
-      maxInstallments?: number | null;
-    } | null;
+    const installments = policy.installments;
     if (!installments) return null;
     return installments.offered && installments.maxInstallments
       ? `${installments.maxInstallments}x`
       : 'sem parcelamento';
   }
-  const deposit = policy.deposit as { required?: boolean; percent?: number | null } | null;
+  const deposit = policy.deposit;
   if (!deposit) return null;
   return deposit.required && deposit.percent ? `sinal de ${deposit.percent}%` : 'sem sinal';
+}
+
+/**
+ * A recusa cita o limite da política publicada, o mesmo que o pop-up mostra.
+ * Sem desconto, parcela ou sinal reconhecidos na pergunta, mantém o texto fixo
+ * e não inventa condição.
+ */
+export function conditionRefusalMessageFor(
+  requestText: string | null,
+  configuration: unknown,
+): string {
+  const key = policyKeyFor(requestText);
+  const limit = policyLimitFor(requestText, configuration);
+  if (!key || !limit) return CONDITION_REFUSED_MESSAGE;
+  let condition: string;
+  if (key === 'installments') {
+    if (limit === 'sem parcelamento') {
+      condition = 'Não consigo parcelar.';
+    } else {
+      const withInterest = commercialPolicyFor(configuration)?.installments?.withInterest;
+      const interest =
+        withInterest === false ? ' sem juros' : withInterest === true ? ' com juros' : '';
+      condition = `Consigo parcelar em até ${limit}${interest}.`;
+    }
+  } else if (key === 'discount') {
+    condition = limit === 'sem desconto' ? 'Não consigo desconto.' : `Consigo até ${limit} no Pix.`;
+  } else {
+    condition = limit === 'sem sinal' ? 'Não é necessário sinal.' : `Consigo ${limit}.`;
+  }
+  return `Dessa vez não consigo essa condição. ${condition} Podemos seguir?`;
 }
 
 /** A condição pedida, no mesmo vocabulário do limite (ex.: `6x`, `15% de desconto`). */
@@ -404,6 +452,63 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           };
         });
         return { canAnswer: true, items };
+      });
+    },
+
+    /**
+     * Texto da recusa da condição com o limite publicado. Lê a mesma mensagem
+     * que o pop-up mostra: `request_text` e, quando falta, a última mensagem
+     * do cliente.
+     */
+    async readConditionRefusalMessage(
+      authSubject: string,
+      tenantId: string,
+      pendencyId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<
+      { status: 'ok'; message: string } | { status: 'forbidden' } | { status: 'not_found' }
+    > {
+      return transactions.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (!(await assertAttend(client, authSubject, tenantId))) {
+          return { status: 'forbidden' as const };
+        }
+        const result = await client.query<{
+          request_text: string | null;
+          reason_code: string | null;
+          company_configuration: unknown;
+        }>(
+          `SELECT COALESCE(pendencies.request_text, last_inbound.text_body) AS request_text,
+                  pendencies.reason_code, profile.company_configuration
+           FROM actionable_pendencies pendencies
+           LEFT JOIN assistant_profile_active active
+             ON active.tenant_id = pendencies.tenant_id
+           LEFT JOIN assistant_profile_versions profile
+             ON profile.tenant_id = active.tenant_id AND profile.version = active.version
+           LEFT JOIN LATERAL (
+             SELECT messages.text_body
+             FROM messages
+             WHERE messages.tenant_id = pendencies.tenant_id
+               AND messages.conversation_id = pendencies.conversation_id
+               AND messages.direction = 'INBOUND'
+               AND messages.text_body IS NOT NULL
+             ORDER BY messages.sent_at DESC
+             LIMIT 1
+           ) last_inbound ON true
+           WHERE pendencies.tenant_id = $1
+             AND pendencies.id = $2
+             AND pendencies.status = 'OPEN'
+             AND pendencies.kind = 'HUMAN_REQUEST'`,
+          [tenantId, pendencyId],
+        );
+        const row = result.rows[0];
+        if (!row || !isPolicyException(row.reason_code)) return { status: 'not_found' as const };
+        return {
+          status: 'ok' as const,
+          message: conditionRefusalMessageFor(
+            compactText(row.request_text),
+            row.company_configuration,
+          ),
+        };
       });
     },
 

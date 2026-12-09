@@ -220,6 +220,8 @@ import {
   createSalesStore,
   enqueueConversationJob,
   quoteScopeFingerprint,
+  quoteScopeChanged,
+  quoteScopeSnapshot,
   type OpportunitySummary,
 } from './sales.js';
 
@@ -1303,14 +1305,14 @@ export function createDatabase(
         }
         const request = await client.query<{
           status: QuoteRequestView['status'];
-          scope_fingerprint: string;
+          scope_snapshot: { facts?: { key: string; value: string }[]; summary?: string } | null;
           opportunity_summary: OpportunitySummary;
           conversation_id: string;
           control_state: ConversationControlState;
           phone_number_id: string | null;
           whatsapp_user_id: string;
         }>(
-          `SELECT quote_requests.status, quote_requests.scope_fingerprint,
+          `SELECT quote_requests.status, quote_requests.scope_snapshot,
                   opportunities.summary AS opportunity_summary,
                   quote_requests.conversation_id, conversations.control_state,
                   conversations.phone_number_id, contacts.whatsapp_user_id
@@ -1331,7 +1333,14 @@ export function createDatabase(
         const row = request.rows[0];
         if (!row) return { status: 'not_found' as const };
         if (row.status !== 'PENDING') return { status: 'conflict' as const };
-        if (quoteScopeFingerprint(row.opportunity_summary) !== row.scope_fingerprint) {
+        // Fatos novos no resumo da oportunidade não invalidam um pedido ainda
+        // PENDENTE: ainda não existe valor autorizado a revalidar. O dono é a
+        // autoridade e aprova o pedido pelo próprio resumo dele ("PGR ·
+        // quantidade 1"). O escopo é atualizado para o resumo corrente para que
+        // a checagem do orçamento SENT compare com o escopo aprovado. Quando o
+        // que foi orçado mudou (item, quantidade ou outro fato do pedido), o
+        // valor do dono não vale para o escopo novo: o pedido pede revalidação.
+        if (quoteScopeChanged(row.scope_snapshot, row.opportunity_summary)) {
           await client.query(
             `UPDATE quote_requests
              SET status = 'REVALIDATION_REQUIRED', updated_at = now()
@@ -1347,6 +1356,11 @@ export function createDatabase(
           });
           return { status: 'stale' as const };
         }
+        const requestSummary = row.scope_snapshot?.summary;
+        const approvedScope = {
+          ...quoteScopeSnapshot(row.opportunity_summary),
+          ...(typeof requestSummary === 'string' ? { summary: requestSummary } : {}),
+        };
         if (!row.phone_number_id) {
           return { status: 'conflict' as const };
         }
@@ -1372,9 +1386,16 @@ export function createDatabase(
           ],
         );
         await client.query(
-          `UPDATE quote_requests SET status = 'APPROVED', updated_at = now()
+          `UPDATE quote_requests
+           SET status = 'APPROVED', scope_snapshot = $3::jsonb,
+               scope_fingerprint = $4, updated_at = now()
            WHERE tenant_id = $1 AND id = $2`,
-          [tenantId, requestId],
+          [
+            tenantId,
+            requestId,
+            JSON.stringify(approvedScope),
+            quoteScopeFingerprint(row.opportunity_summary),
+          ],
         );
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         // Aprovar o orçamento resolve a Pendência sem iniciar o silêncio de 15

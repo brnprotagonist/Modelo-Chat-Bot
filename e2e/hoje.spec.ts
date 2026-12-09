@@ -1,6 +1,36 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { Pool } from 'pg';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+let pool: Pool;
+
+test.beforeAll(async () => {
+  pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+});
+
+test.afterAll(async () => {
+  await pool.end();
+});
+
+/**
+ * A semente grava as conversas do Funil com `now()` quando o banco é preparado.
+ * Numa suíte inteira isso pode acontecer antes da meia-noite de America/Sao_Paulo
+ * e o teste executar depois: o corte de "hoje" do app já virou outro dia e as
+ * mensagens ficam fora dele. Reancorar no início de cada teste mantém a semente
+ * no dia civil que o app usa agora.
+ */
+test.beforeEach(async () => {
+  await pool.query(
+    `UPDATE messages
+        SET sent_at = now(), received_at = now()
+      WHERE external_message_id IN (
+        'wamid.e2e.funnel.quote.in',
+        'wamid.e2e.funnel.receipt.in',
+        'wamid.e2e.funnel.confirm.in'
+      )`,
+  );
+});
 
 async function signIn(page: Page) {
   await page.goto('/#hoje');

@@ -509,7 +509,7 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     expect(audit.rows).toEqual([{ action: 'WAITING_CONDITION_ACCEPTED' }]);
   });
 
-  it('recusa a condição com o texto fixo e o segundo clique não envia de novo', async () => {
+  it('recusa sem limite publicado com o texto fixo e o segundo clique não envia de novo', async () => {
     const base = await seedPendency(tenant, phoneA, 'refuse', {
       kind: 'HUMAN_REQUEST',
       reasonCode: 'Condição fora da política comercial',
@@ -517,6 +517,7 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
       minutesAgo: 2,
     });
     const payload = { decision: 'REFUSE' };
+    const before = sent.length;
     const first = await owner.inject(app, {
       method: 'POST',
       url: `/api/waiting-customers/${base.pendencyId}/condition`,
@@ -534,7 +535,38 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
       payload,
     });
     expect(second.statusCode).toBe(404);
-    expect(sent.filter((item) => item.body.includes('Dessa vez não consigo'))).toHaveLength(1);
+    expect(
+      sent.slice(before).filter((item) => item.body.includes('Dessa vez não consigo')),
+    ).toHaveLength(1);
+  });
+
+  it('recusa a condição citando o parcelamento publicado e o segundo clique não envia de novo', async () => {
+    const base = await seedPendency(tenant, phoneA, 'refuse-installments', {
+      kind: 'HUMAN_REQUEST',
+      reasonCode: 'Condição fora da política comercial',
+      text: 'Consigo parcelar em 6x no cartão?',
+      minutesAgo: 2,
+    });
+    const payload = { decision: 'REFUSE' };
+    const before = sent.length;
+    const first = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/waiting-customers/${base.pendencyId}/condition`,
+      headers: { 'content-type': 'application/json' },
+      payload,
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(sent.at(-1)?.body).toBe(
+      'Dessa vez não consigo essa condição. Consigo parcelar em até 3x sem juros. Podemos seguir?',
+    );
+    const second = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/waiting-customers/${base.pendencyId}/condition`,
+      headers: { 'content-type': 'application/json' },
+      payload,
+    });
+    expect(second.statusCode).toBe(404);
+    expect(sent.slice(before)).toHaveLength(1);
   });
 
   it('responde a pergunta, resolve a Pendência e salva a orientação quando marcado', async () => {

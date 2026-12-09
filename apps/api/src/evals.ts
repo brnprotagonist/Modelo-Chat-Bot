@@ -14,9 +14,13 @@ const batteryTurnSchema = z
     /**
      * Saída ruim de propósito. A bateria prova que o backend repara ou barra:
      * estilo é reparado, preço inventado e Handoff sem motivo fechado caem na
-     * resposta determinística.
+     * resposta determinística, e uma decisão sem `reply_parts` de uma ação que o
+     * backend sabe compor (horário oferecido, orçamento) usa o template, nunca
+     * o aviso genérico.
      */
-    bad_output: z.enum(['style', 'invented_price', 'unclosed_handoff']).optional(),
+    bad_output: z
+      .enum(['style', 'invented_price', 'unclosed_handoff', 'missing_reply_parts'])
+      .optional(),
   })
   .strict();
 
@@ -516,7 +520,7 @@ export const runtimeEvalProbeGroups = {
  * os grupos de probe do Vitest, por isso o mapeamento vazio.
  */
 const batteryScenarioIds = [
-  ...Array.from({ length: 16 }, (_, index) => `BL-${String(index + 1).padStart(3, '0')}`),
+  ...Array.from({ length: 19 }, (_, index) => `BL-${String(index + 1).padStart(3, '0')}`),
   ...Array.from({ length: 15 }, (_, index) => `TP-${String(index + 1).padStart(3, '0')}`),
 ];
 
