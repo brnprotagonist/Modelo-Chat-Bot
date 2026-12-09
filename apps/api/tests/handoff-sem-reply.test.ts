@@ -7,6 +7,7 @@ import {
   HANDOFF_CUSTOMER_MESSAGES,
   RejectedDecisionError,
   validateSalesDecision,
+  waitingMessageForSubject,
 } from '../src/sales/decision.js';
 import { handoffPendencyForDecision } from '../src/sales/handoff.js';
 import { salesDecisionOutputSchemaForEve } from '../src/sales/openai.js';
@@ -325,6 +326,150 @@ describe('turno sem resposta fora de um Handoff fechado continua recusado', () =
       expect(decision.handoff.requested).toBe(true);
       expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
       expect(handoffPendencyForDecision(decision, job)).toMatchObject({ kind: 'HUMAN_REQUEST' });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+/**
+ * `handoffFixedReply(null)` cairia na fala de pergunta, mas
+ * `needsFixedHandoffReply` exige um motivo fechado. Um Handoff de pergunta sem
+ * `reason_code` não recebe texto fixo nenhum e continua recusado quando o
+ * modelo não respondeu.
+ */
+describe('Handoff de pergunta sem motivo fechado não ganha a fala fixa', () => {
+  function questionHandoffWithoutReason(reasonCode: string | null | undefined) {
+    return {
+      ...withoutModelReply(),
+      proposed_action: 'HANDOFF' as const,
+      knowledge_status: 'GAP' as const,
+      handoff:
+        reasonCode === undefined
+          ? { requested: true, reason: 'pergunta que a IA não sabe responder' }
+          : {
+              requested: true,
+              reason: 'pergunta que a IA não sabe responder',
+              reason_code: reasonCode,
+            },
+    };
+  }
+
+  it.each([
+    ['null', null],
+    ['ausente', undefined],
+    ['vazio', ''],
+    ['fora da lista', 'PERGUNTA_SEM_CODIGO'],
+  ])('motivo %s sem reply_parts continua recusado, sem preencher texto', (_, reasonCode) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(() =>
+        validateSalesDecision(questionHandoffWithoutReason(reasonCode), context),
+      ).toThrow(RejectedDecisionError);
+
+      const lines = warn.mock.calls.map((call) => String(call[0]));
+      // Sem motivo fechado não existe fala aprovada: nada é inventado, nem a
+      // mensagem de pergunta usada como fallback de `handoffFixedReply`.
+      expect(lines.some((line) => line.includes('sales_decision_handoff_reply_filled'))).toBe(
+        false,
+      );
+      expect(lines.some((line) => line.includes(HANDOFF_CUSTOMER_MESSAGES.QUESTION))).toBe(false);
+      expect(JSON.parse(lines[0]!)).toMatchObject({
+        event: 'sales_decision_schema_rejected',
+        issues: [{ path: 'reply_parts' }],
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('com texto do modelo, o reparo usa a fala de pergunta e não registra preenchimento', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const decision = validateSalesDecision(
+        {
+          ...questionHandoffWithoutReason(null),
+          reply_parts: ['Deixa eu confirmar essa informação.'],
+        },
+        context,
+      );
+
+      // O texto vem de `repairStyleDeterministically` (GAP), nunca do
+      // preenchimento de motivo fechado.
+      expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
+      expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([]);
+      expect(handoffPendencyForDecision(decision, job)).toMatchObject({
+        kind: 'CRITICAL_BLOCK',
+        reasonCode: 'KNOWLEDGE_GAP',
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+/**
+ * Orçamento já em espera: o preenchimento da fala fixa termina em `HANDOFF`,
+ * que o worker traduz no mesmo pedido do dono. Nenhuma segunda Pendência nasce
+ * do Handoff e nenhum segundo pedido é aberto para o mesmo escopo.
+ */
+describe('Orçamento já pendente não abre outra fala nem outra Pendência', () => {
+  const pendingQuoteContext = {
+    ...context,
+    quote_state: { status: 'PENDING' as const },
+    open_pendencies: [{ subject: 'orçamento' as const, since: new Date().toISOString() }],
+  };
+
+  it('preenche a fala do orçamento e deixa o pedido como a única Pendência', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const decision = validateSalesDecision(
+        handoffWithoutReply('UNCATALOGUED_QUOTE'),
+        pendingQuoteContext,
+      );
+
+      // O orçamento em espera não repete o aviso do orçamento: a fala fixa é
+      // preenchida e o turno vira HANDOFF, que o worker traduz no mesmo pedido
+      // do dono em vez de abrir outro.
+      expect(decision.proposed_action).toBe('HANDOFF');
+      expect(decision.handoff.requested).toBe(true);
+      expect(decision.reply_parts).toEqual([waitingMessageForSubject('orçamento')]);
+      expect(
+        handoffPendencyForDecision(decision, job, undefined, { quoteRequestOpened: true }),
+      ).toBe(null);
+      expect(handoffPendencyForDecision(decision, job)).toBeNull();
+
+      const lines = warn.mock.calls.map((call) => String(call[0]));
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toEqual({
+        event: 'sales_decision_handoff_reply_filled',
+        reason_code: 'UNCATALOGUED_QUOTE',
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('com reply_parts do modelo, o orçamento pendente recebe a espera fixa', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const decision = validateSalesDecision(
+        {
+          ...baseDecision,
+          proposed_action: 'HANDOFF',
+          handoff: {
+            requested: true,
+            reason: 'Orçamento de algo fora do catálogo',
+            reason_code: 'UNCATALOGUED_QUOTE',
+          },
+          quote_request: quoteRequest,
+        },
+        pendingQuoteContext,
+      );
+
+      expect(decision.reply_parts).toEqual([waitingMessageForSubject('orçamento')]);
+      expect(handoffPendencyForDecision(decision, job)).toBeNull();
+      expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([]);
     } finally {
       warn.mockRestore();
     }
