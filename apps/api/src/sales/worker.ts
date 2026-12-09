@@ -1,4 +1,4 @@
-import { AiUsageLimitError, runMeteredAiCall } from '../ai-usage.js';
+import { AiUsageLimitError, beginMeteredAiCall, runMeteredAiCall } from '../ai-usage.js';
 import { AiProviderUnavailableError } from './ai-provider-error.js';
 import {
   APP_REPLY_PAUSE_REASON,
@@ -307,7 +307,20 @@ export type SalesJobInput = {
  * `SalesJobOutcome` e a liquidação acontece num único ponto antes do retorno.
  */
 export async function processSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
-  const outcome = await runSalesJob(input);
+  const trailing: Promise<void>[] = [];
+  let outcome: SalesJobOutcome;
+  try {
+    outcome = await runSalesJob(input, (work, event) =>
+      trailing.push(
+        work.then(
+          () => undefined,
+          (error: unknown) => logTrailingFailure(input, event, error),
+        ),
+      ),
+    );
+  } finally {
+    await Promise.all(trailing);
+  }
   input.onSettling?.();
   await settleSalesJob(input.database, input.job, outcome);
   return outcome;
@@ -353,7 +366,25 @@ async function unwrap<T>(result: Settled<T>): Promise<T> {
   return outcome.value;
 }
 
-async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
+/** Trabalho que não condiciona a resposta: corre junto e termina antes da liquidação. */
+type FinishBeforeSettling = (work: Promise<unknown>, event: string) => void;
+
+function logTrailingFailure(input: SalesJobInput, event: string, error: unknown): void {
+  const reason = error instanceof Error ? error.message : 'unknown error';
+  if (input.logger) {
+    input.logger.error(
+      { event, ...salesLogBase(input.job), reason },
+      'sales turn trailing work failed',
+    );
+  } else {
+    console.error(`${event}:`, reason);
+  }
+}
+
+async function runSalesJob(
+  input: SalesJobInput,
+  finishBeforeSettling: FinishBeforeSettling,
+): Promise<SalesJobOutcome> {
   const {
     database,
     adapters,
@@ -443,7 +474,7 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       reason: 'Subscription does not allow AI replies',
     };
   }
-  await syncAiPausedAlert(database, job.tenantId, false);
+  finishBeforeSettling(syncAiPausedAlert(database, job.tenantId, false), 'ai_paused_alert_failed');
 
   if (!(await unwrap(gates.sinceAiEnabled))) {
     return { outcome: 'without_send', reason: 'Messages arrived before the AI was turned on' };
@@ -676,12 +707,6 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
   const evidence = await recordInboundEvidence(database, mediaAdapters, job, gates.pendingMedia);
   if ('failure' in evidence) return evidence.failure;
   if (evidence.mediaProcessed === 0 && evidence.verificationId === null) reusableData = gateData;
-  // A rodada lê o contexto depois da mídia processada e junto com a janela de
-  // 24 horas; o modelo só é chamado depois que a janela passa.
-  const contextRead =
-    job.decisionGeneration === job.generation && job.decision
-      ? null
-      : settled(() => round.context());
   /** A verificação de pagamento já nasceu no registro da mensagem. */
   const paymentVerificationOpened = evidence.verificationId !== null;
 
@@ -712,6 +737,18 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
     return { outcome: 'without_send', reason: WHATSAPP_WINDOW_CLOSED_REASON };
   }
 
+  // Com a janela aberta, o contexto (lido depois da mídia) e a reserva da
+  // consulta de IA saem juntos.
+  const modelCalled = !(job.decisionGeneration === job.generation && job.decision);
+  const contextRead = modelCalled ? settled(() => round.context()) : null;
+  const aiCall = modelCalled
+    ? beginMeteredAiCall(database, {
+        tenantId: job.tenantId,
+        source: 'SALES',
+        model: adapters.model ?? 'unreported:sales',
+      })
+    : null;
+
   let decision: SalesTurnDecision;
   let sentReplyParts = 0;
   let context: ContextPack | null = null;
@@ -729,7 +766,12 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
       decision = parsed.data;
       sentReplyParts = job.sentReplyParts;
     } else {
-      context = await unwrap(contextRead ?? settled(() => round.context()));
+      try {
+        context = await unwrap(contextRead ?? settled(() => round.context()));
+      } catch (error) {
+        await aiCall?.abandon();
+        throw error;
+      }
       logger?.info(
         {
           event: 'sales_context_built',
@@ -755,6 +797,9 @@ async function runSalesJob(input: SalesJobInput): Promise<SalesJobOutcome> {
               tenantId: job.tenantId,
               source: 'SALES',
               model: adapters.model ?? 'unreported:sales',
+              ...(aiCall ? { begun: aiCall } : {}),
+              deferRecording: (recording) =>
+                finishBeforeSettling(recording, 'sales_ai_usage_record_failed'),
               run: (reportUsage) => adapters.decide(prepared, { onUsage: reportUsage }),
             }),
           context,

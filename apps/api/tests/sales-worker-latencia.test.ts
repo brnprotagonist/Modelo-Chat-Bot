@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
-import { processSalesJob } from '../src/sales/worker.js';
+import { HUMAN_CONTROL_SKIP_REASON, processSalesJob } from '../src/sales/worker.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -109,5 +109,51 @@ describe('latência do turno de vendas', () => {
     settle.get('conversationAppReplyPaused')!.resolve(false);
 
     expect(await turn).toEqual({ outcome: 'retry', reason: 'controle indisponível' });
+  });
+
+  it('segue os portões sem esperar o espelho do alerta de cobrança, que termina antes da liquidação', async () => {
+    const { database, settle, settled } = pendingGateDatabase();
+    let releaseAlert!: () => void;
+    Object.assign(database, {
+      syncAiPausedAlert: () =>
+        new Promise<void>((resolve) => {
+          releaseAlert = resolve;
+        }),
+      ensurePaymentVerificationForIncoming: async () => null,
+    });
+    const events: string[] = [];
+    const turn = processSalesJob({
+      database,
+      job,
+      logger: {
+        info: (bindings) => events.push(String(bindings.event)),
+        warn: () => undefined,
+        error: () => undefined,
+      },
+      adapters: {
+        decide: async () => {
+          throw new Error('o modelo não pode ser chamado');
+        },
+        sendWhatsAppText: async () => ({ messageId: 'nunca' }),
+      },
+    });
+    settle.get('tenantAiEnabled')!.resolve(true);
+    settle.get('subscriptionAllowsAi')!.resolve(true);
+    settle.get('conversationHasMessageSinceAiEnabled')!.resolve(true);
+    settle.get('messageLimitReached')!.resolve(false);
+    settle.get('conversationAppReplyPaused')!.resolve(false);
+    settle.get('conversationSilence')!.resolve({ silent: true, reason: 'HUMAN_ACTIVE' });
+    settle.get('listPendingMediaForSalesJob')!.resolve([]);
+    settle.get('loadSalesContextData')!.resolve(null);
+
+    for (let tick = 0; tick < 50 && !events.includes('sales_turn_silenced_by_human'); tick += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(events).toContain('sales_turn_silenced_by_human');
+    expect(settled).toEqual([]);
+
+    releaseAlert();
+    expect(await turn).toEqual({ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON });
+    expect(settled).toEqual([{ outcome: 'without_send', reason: HUMAN_CONTROL_SKIP_REASON }]);
   });
 });

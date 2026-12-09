@@ -147,6 +147,52 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
     });
   });
 
+  it('reserves and starts in one transaction and refunds only a consultation never dispatched', async () => {
+    const a = await tenant();
+    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 2, revision: 0 });
+    const begun = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        database.beginAiCall({ tenantId: a.id, source: 'SALES', model: 'eve:test-model' }),
+      ),
+    );
+    expect(begun.filter((result) => result.status === 'limit')).toHaveLength(3);
+    const [dispatched, unused] = begun.flatMap((result) =>
+      result.status === 'started' ? [result.id] : [],
+    );
+    if (!dispatched || !unused) throw new Error('two started consultations required');
+    expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
+      usedCalls: 2,
+      startedCalls: 2,
+    });
+    expect(await call(a.id)).toMatchObject({ status: 'limit' });
+
+    expect(await database.abandonAiCall(a.id, unused)).toBe(true);
+    expect(await database.abandonAiCall(a.id, unused)).toBe(false);
+    expect(
+      await database.finishAiCall(a.id, dispatched, 'SUCCEEDED', {
+        inputTokens: 10,
+        outputTokens: 5,
+        costMicroUsd: 100,
+        providerCalls: 1,
+      }),
+    ).toBe(true);
+    expect(await database.abandonAiCall(a.id, dispatched)).toBe(false);
+    expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
+      usedCalls: 1,
+      succeededCalls: 1,
+      startedCalls: 0,
+    });
+    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
+
+    const suspended = await tenant();
+    await admin.query("UPDATE tenants SET operational_status='SUSPENDED' WHERE id=$1", [
+      suspended.id,
+    ]);
+    expect(
+      await database.beginAiCall({ tenantId: suspended.id, source: 'SALES', model: 'eve:test' }),
+    ).toEqual({ status: 'inactive' });
+  });
+
   it('rechecks a lowered ceiling before dispatch while retaining consultations already started', async () => {
     const a = await tenant();
     await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 2, revision: 0 });
