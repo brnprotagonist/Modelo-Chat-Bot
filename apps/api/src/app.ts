@@ -4,7 +4,7 @@ import { buildAiBudgetSummary } from './ai-budget.js';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { createDatabase } from '@pulso/database';
+import { createDatabase, type DatabasePoolOptions } from '@pulso/database';
 import { getAuthenticatedIdentity, proxyNeonAuth } from './auth/neon.js';
 import { createAccessGuard } from './auth/access-guard.js';
 import { createTurnstileVerifier, turnstileSecretFromEnv } from './auth/turnstile.js';
@@ -103,6 +103,7 @@ import {
 export type BuildAppOptions = {
   crmEnabled?: boolean;
   databaseUrl: string;
+  databasePool?: DatabasePoolOptions;
   requireRestrictedDatabaseRole?: boolean;
   backupStatusFile?: string;
   neonAuthBaseUrl: string;
@@ -216,6 +217,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const database = createDatabase(options.databaseUrl, {
     billingEnabled:
       options.billingEnabled ?? Boolean(options.billingConfig && options.amploPayClient),
+    ...(options.databasePool ? { pool: options.databasePool } : {}),
   });
   if (options.requireRestrictedDatabaseRole) {
     try {

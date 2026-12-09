@@ -52,38 +52,89 @@ export function createAiUsageStore(transactions: TenantTransaction) {
     return { canEdit: scope === 'TENANT' && membership.role === 'OWNER' };
   }
 
+  type CallInput = { tenantId: string; source: AiCallSource; model: string };
+
+  function validateCall(input: CallInput) {
+    if (!sources.includes(input.source) || !input.model.trim() || input.model.length > 200)
+      throw new Error('ai_usage_invalid');
+  }
+
+  /**
+   * Under the tenant lock, one statement checks the tenant, creates the default
+   * policy, expires stale reservations, checks the quota and reserves. The lock
+   * runs first, in its own statement, so the quota count sees every call
+   * committed while this transaction waited for it.
+   */
+  async function reserve(c: PoolClient, input: CallInput) {
+    await lock(c, input.tenantId);
+    const id = randomUUID();
+    const result = await c.query<{ active: boolean; reserved: boolean }>(
+      `WITH tenant AS (
+         SELECT id FROM tenants WHERE id=$1 AND operational_status='ACTIVE'
+       ), created_policy AS (
+         INSERT INTO ai_usage_policies(tenant_id) SELECT id FROM tenant
+         ON CONFLICT DO NOTHING
+         RETURNING monthly_call_limit
+       ), expired AS (
+         UPDATE ai_usage_calls SET status='CANCELLED',finished_at=clock_timestamp()
+         WHERE tenant_id=$1 AND status='RESERVED' AND lease_until<=clock_timestamp()
+           AND EXISTS (SELECT 1 FROM tenant)
+       ), quota AS (
+         SELECT (SELECT monthly_call_limit FROM ai_usage_policies WHERE tenant_id=$1
+                 UNION ALL SELECT monthly_call_limit FROM created_policy
+                 LIMIT 1) AS monthly_call_limit,
+                (SELECT count(*) FROM ai_usage_calls
+                 WHERE tenant_id=$1 AND period_start=${utcMonth} AND ${activeCalls}) AS used
+       ), reserved AS (
+         INSERT INTO ai_usage_calls(id,tenant_id,period_start,source,model)
+         SELECT $2,tenant.id,${utcMonth},$3,$4 FROM tenant, quota
+         WHERE quota.monthly_call_limit IS NULL OR quota.used < quota.monthly_call_limit
+         RETURNING id
+       )
+       SELECT EXISTS (SELECT 1 FROM tenant) AS active, EXISTS (SELECT 1 FROM reserved) AS reserved`,
+      [input.tenantId, id, input.source, input.model],
+    );
+    const row = result.rows[0]!;
+    if (!row.active) return { status: 'inactive' as const };
+    if (!row.reserved) return { status: 'limit' as const };
+    return { status: 'reserved' as const, id };
+  }
+
   return {
-    async reserveAiCall(input: { tenantId: string; source: AiCallSource; model: string }) {
-      if (!sources.includes(input.source) || !input.model.trim() || input.model.length > 200)
-        throw new Error('ai_usage_invalid');
+    async reserveAiCall(input: CallInput) {
+      validateCall(input);
+      return transactions.asWorker('ai_usage', input.tenantId, (c) => reserve(c, input));
+    },
+
+    /**
+     * Reserves and starts a consultation in one transaction. The reservation
+     * already checked the quota under the tenant lock, so the start cannot
+     * exceed it. A caller that never dispatches the consultation must call
+     * `abandonAiCall`.
+     */
+    async beginAiCall(input: CallInput) {
+      validateCall(input);
       return transactions.asWorker('ai_usage', input.tenantId, async (c) => {
-        await lock(c, input.tenantId);
-        const active = await c.query(
-          "SELECT 1 FROM tenants WHERE id=$1 AND operational_status='ACTIVE'",
-          [input.tenantId],
-        );
-        if (!active.rowCount) return { status: 'inactive' as const };
-        await initialize(c, input.tenantId);
+        const reservation = await reserve(c, input);
+        if (reservation.status !== 'reserved') return reservation;
         await c.query(
-          "UPDATE ai_usage_calls SET status='CANCELLED',finished_at=clock_timestamp() WHERE tenant_id=$1 AND status='RESERVED' AND lease_until<=clock_timestamp()",
-          [input.tenantId],
+          `UPDATE ai_usage_calls SET status='STARTED',started_at=clock_timestamp()
+          WHERE tenant_id=$1 AND id=$2`,
+          [input.tenantId, reservation.id],
         );
-        const quota = await c.query<{ monthly_call_limit: number | null; used: string }>(
-          `SELECT p.monthly_call_limit,
-          (SELECT count(*) FROM ai_usage_calls WHERE tenant_id=$1 AND period_start=${utcMonth} AND ${activeCalls}) AS used
-          FROM ai_usage_policies p WHERE tenant_id=$1`,
-          [input.tenantId],
+        return { status: 'started' as const, id: reservation.id };
+      });
+    },
+
+    /** Returns the capacity of a begun consultation that never reached the provider. */
+    async abandonAiCall(tenantId: string, id: string) {
+      return transactions.asWorker('ai_usage', tenantId, async (c) => {
+        const r = await c.query(
+          `UPDATE ai_usage_calls SET status='CANCELLED',started_at=NULL,finished_at=clock_timestamp()
+          WHERE tenant_id=$1 AND id=$2 AND status='STARTED'`,
+          [tenantId, id],
         );
-        const policy = quota.rows[0]!;
-        if (policy.monthly_call_limit !== null && Number(policy.used) >= policy.monthly_call_limit)
-          return { status: 'limit' as const };
-        const id = randomUUID();
-        await c.query(
-          `INSERT INTO ai_usage_calls(id,tenant_id,period_start,source,model)
-          VALUES ($1,$2,${utcMonth},$3,$4)`,
-          [id, input.tenantId, input.source, input.model],
-        );
-        return { status: 'reserved' as const, id };
+        return r.rowCount === 1;
       });
     },
 

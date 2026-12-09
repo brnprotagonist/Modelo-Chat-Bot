@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from 'pg';
+import { escapeLiteral, type Pool, type PoolClient } from 'pg';
 import { setPlatformPrincipal, setTenantPrincipal, type ActorScope } from './principal.js';
 
 /** Identidade atuando dentro de um Tenant, opcionalmente como Operador Pulso em suporte. */
@@ -142,15 +142,38 @@ export type TenantTransaction = {
   asDatabaseSetup<T>(fn: (client: PoolClient) => Promise<T>): Promise<T>;
 };
 
+/** Configuração local da transação, aplicada com `set_config(name, value, true)`. */
+type TransactionSetting = readonly [name: string, value: string];
+
+/**
+ * Abre a transação e aplica as configurações locais numa única ida ao banco.
+ *
+ * Cada ida ao Neon custa centenas de milissegundos em produção; `BEGIN` e cada
+ * `set_config` separados somavam até três idas por transação. A consulta simples
+ * com várias instruções não aceita parâmetros, então os valores entram como
+ * literais escapados pelo próprio driver.
+ */
+function beginStatement(settings: readonly TransactionSetting[]) {
+  if (settings.length === 0) return 'BEGIN';
+  const calls = settings
+    .map(([name, value]) => `set_config(${escapeLiteral(name)}, ${escapeLiteral(value)}, true)`)
+    .join(', ');
+  return `BEGIN; SELECT ${calls}`;
+}
+
 export function createTenantTransaction(pool: Pool): TenantTransaction {
   async function run<T>(
-    configure: (client: PoolClient) => Promise<void>,
+    configure: ((client: PoolClient) => Promise<void>) | readonly TransactionSetting[],
     fn: (client: PoolClient) => Promise<T>,
   ): Promise<T> {
     const client = await pool.connect();
     try {
-      await client.query('BEGIN');
-      await configure(client);
+      if (typeof configure === 'function') {
+        await client.query('BEGIN');
+        await configure(client);
+      } else {
+        await client.query(beginStatement(configure));
+      }
       const result = await fn(client);
       await client.query('COMMIT');
       return result;
@@ -201,17 +224,18 @@ export function createTenantTransaction(pool: Pool): TenantTransaction {
       }, fn);
     },
     asWorker(worker, tenantId, fn) {
-      return run(async (client) => {
-        await client.query(`SELECT set_config('app.worker', $1, true)`, [worker]);
-        if (tenantId !== null) {
-          await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
-        }
-      }, fn);
+      return run(
+        tenantId === null
+          ? [['app.worker', worker]]
+          : [
+              ['app.worker', worker],
+              ['app.tenant_id', tenantId],
+            ],
+        fn,
+      );
     },
     asWebhookPhoneNumber(phoneNumberId, fn) {
-      return run(async (client) => {
-        await client.query(`SELECT set_config('app.phone_number_id', $1, true)`, [phoneNumberId]);
-      }, fn);
+      return run([['app.phone_number_id', phoneNumberId]], fn);
     },
     asLegacyPulsoOperator(authSubject, fn) {
       return run(async (client) => {
