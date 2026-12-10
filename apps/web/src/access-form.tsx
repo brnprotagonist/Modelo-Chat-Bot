@@ -315,11 +315,11 @@ export function AccessPasswordField({
             <button
               className="access-password-toggle"
               type="button"
-              aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
               aria-pressed={visible}
               aria-controls={fieldId}
               onClick={() => setVisible((current) => !current)}
             >
+              <span className="sr-only">{visible ? 'Ocultar senha' : 'Mostrar senha'}</span>
               <svg
                 className="ui-icon"
                 viewBox="0 0 24 24"
@@ -348,13 +348,15 @@ export function AccessPasswordField({
                 <span className="access-strength-bar" />
                 <span className="access-strength-bar" />
               </span>
-              {value ? (
-                <>
-                  Força da senha: <strong>{strength.label}</strong>
-                </>
-              ) : (
-                `Use ${PASSWORD_MIN_LENGTH} caracteres ou mais.`
-              )}
+              <span className="access-strength-label">
+                {value ? (
+                  <>
+                    Força da senha: <strong>{strength.label}</strong>
+                  </>
+                ) : (
+                  `Use ${PASSWORD_MIN_LENGTH} caracteres ou mais.`
+                )}
+              </span>
             </p>
           ) : null}
         </>

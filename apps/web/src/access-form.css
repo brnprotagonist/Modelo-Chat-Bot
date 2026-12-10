@@ -481,6 +481,11 @@
   gap: 5px;
 }
 
+.access-strength-label {
+  text-align: right;
+  white-space: nowrap;
+}
+
 .access-strength-bar {
   height: 5px;
   border-radius: 999px;
