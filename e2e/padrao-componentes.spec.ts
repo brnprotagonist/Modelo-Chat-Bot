@@ -223,10 +223,9 @@ test('o tempo decorrido usa um único formato em toda a lista', async ({ page })
   );
 
   const times = page.locator('.pend-card-age');
-  await expect(times).toHaveCount(3);
-  await expect(times.nth(0)).toHaveText('agora');
-  await expect(times.nth(1)).toHaveText('45 min');
-  await expect(times.nth(2)).toHaveText(/^2 h \d+ min$/);
+  // O agrupamento por idade põe os mais antigos primeiro; o formato é o mesmo
+  // em todos: "agora", "45 min" e "2 h 5 min".
+  await expect(times).toHaveText([/^2 h \d+ min$/, '45 min', 'agora']);
   await expect(page.getByRole('region', { name: 'Pendências' })).not.toContainText(/\d+h\d{2}/);
   await page.unroute('**/api/action-center');
 });
