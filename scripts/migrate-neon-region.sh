@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Migra o banco da Pulso do projeto Neon antigo (odd-credit-28755252, us-east-2)
-# para o projeto Neon novo (tiny-sky-40735761, sa-east-1), com ensaio e corte.
+# Migra o banco da Pulso entre projetos Neon, com ensaio e corte.
 #
-# Uso:
-#   scripts/migrate-neon-region.sh rehearse
-#   scripts/migrate-neon-region.sh final
+# Uso (todos os IDs explícitos; o script não tem projeto padrão):
+#   OLD_PROJECT_ID=<origem> NEW_PROJECT_ID=<destino> \
+#     CURRENT_PRODUCTION_PROJECT_ID=<produção atual> \
+#     scripts/migrate-neon-region.sh rehearse|final
 #
 # Modos:
-#   rehearse  refaz a restauração completa no projeto novo e compara as contagens.
-#             Pode rodar quantas vezes quiser; a produção não é tocada.
-#   final     igual ao rehearse, mas é o passo do corte: derruba os dados do banco
-#             novo, restaura um dump fresco, copia as tabelas de autenticação e
-#             imprime os NOMES das variáveis que o operador deve trocar.
-#             O script nunca edita /etc/pulso.
+#   rehearse  refaz a restauração completa no projeto de destino e compara as
+#             contagens. É DESTRUTIVO para o destino: derruba os schemas dele
+#             (DROP SCHEMA ... CASCADE) e apaga os usuários de neon_auth do
+#             projeto indicado. Nunca aponte o destino para a produção.
+#   final     igual ao rehearse, mas é o passo do corte: derruba os dados do
+#             banco de destino, restaura um dump fresco, copia as tabelas de
+#             autenticação e imprime os NOMES das variáveis que o operador deve
+#             trocar. O script nunca edita /etc/pulso.
+#
+# Recusa: o script sai antes de qualquer comando destrutivo quando o destino é
+# o mesmo projeto da origem ou o projeto de produção atual
+# (CURRENT_PRODUCTION_PROJECT_ID).
 #
 # Segredos: lidos só de arquivos (modo 600) ou variáveis de ambiente. Nada é
 # impresso: nem URLs com senha, nem a chave da API, nem a senha do SMTP.
@@ -22,7 +28,11 @@
 #            C:/Users/Bryan/.local/pg18/bin neste computador).
 #
 # Variáveis obrigatórias (uma de cada par):
-#   OLD_DATABASE_URL        DATABASE_URL de produção (lida do runtime.env)
+#   OLD_PROJECT_ID          projeto Neon de origem
+#   NEW_PROJECT_ID          projeto Neon de destino
+#   CURRENT_PRODUCTION_PROJECT_ID  projeto que o runtime usa hoje; o destino
+#                           não pode ser este
+#   OLD_DATABASE_URL        DATABASE_URL administrativa da origem (lida do runtime.env)
 #   OLD_DATABASE_URL_FILE   arquivo 600 com essa URL
 #   NEON_API_KEY            chave da API do Neon
 #   NEON_API_KEY_FILE       arquivo 600 com a chave
@@ -31,8 +41,6 @@
 #
 # Opcionais:
 #   ORG_ID                  padrão org-blue-flower-57833312
-#   OLD_PROJECT_ID          padrão odd-credit-28755252
-#   NEW_PROJECT_ID          padrão tiny-sky-40735761
 #   NEW_DB                  padrão neondb
 #   NEW_ADMIN_ROLE          padrão neondb_owner
 #   RUNTIME_ROLE            padrão pulso_runtime
@@ -52,8 +60,9 @@ esac
 
 API=https://console.neon.tech/api/v2
 ORG_ID=${ORG_ID:-org-blue-flower-57833312}
-OLD_PROJECT_ID=${OLD_PROJECT_ID:-odd-credit-28755252}
-NEW_PROJECT_ID=${NEW_PROJECT_ID:-tiny-sky-40735761}
+OLD_PROJECT_ID=${OLD_PROJECT_ID:-}
+NEW_PROJECT_ID=${NEW_PROJECT_ID:-}
+CURRENT_PRODUCTION_PROJECT_ID=${CURRENT_PRODUCTION_PROJECT_ID:-}
 NEW_DB=${NEW_DB:-neondb}
 NEW_ADMIN_ROLE=${NEW_ADMIN_ROLE:-neondb_owner}
 RUNTIME_ROLE=${RUNTIME_ROLE:-pulso_runtime}
@@ -76,6 +85,17 @@ read_secret() {
     die "defina $value ou $file"
   fi
 }
+
+# Desde a migração de 10/12/2026 os IDs não têm valor padrão: o projeto de
+# destino virou a produção. Esta checagem vem antes de qualquer segredo,
+# ferramenta ou declaração destrutiva.
+for project_var in OLD_PROJECT_ID NEW_PROJECT_ID CURRENT_PRODUCTION_PROJECT_ID; do
+  [[ -n ${!project_var:-} ]] || die "defina $project_var (o script não tem projeto padrão)"
+done
+[[ $OLD_PROJECT_ID != "$NEW_PROJECT_ID" ]] ||
+  die "recusado: origem e destino são o mesmo projeto ($NEW_PROJECT_ID)"
+[[ $NEW_PROJECT_ID != "$CURRENT_PRODUCTION_PROJECT_ID" ]] ||
+  die "recusado: $NEW_PROJECT_ID é o projeto de produção atual; o ensaio e o corte derrubam os dados do destino (DROP SCHEMA ... CASCADE) e não podem apontar para a produção"
 
 OLD_DATABASE_URL=$(read_secret OLD_DATABASE_URL OLD_DATABASE_URL_FILE)
 NEON_API_KEY=$(read_secret NEON_API_KEY NEON_API_KEY_FILE)

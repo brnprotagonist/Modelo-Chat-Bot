@@ -1,13 +1,23 @@
 # Migração do Neon para São Paulo (aws-sa-east-1)
 
 Runbook do ensaio e do corte do banco de produção da Pulso do projeto Neon
-`pulso-producao` (`odd-credit-28755252`, `aws-us-east-2`) para o projeto novo
+`pulso-producao` (`odd-credit-28755252`, `aws-us-east-2`) para o projeto
 `pulso-producao-sp` (`tiny-sky-40735761`, `aws-sa-east-1`), na mesma organização
-e no plano Free. O objetivo é tirar a latência de rede entre a VM (OCI
-`sa-saopaulo-1`) e o PostgreSQL, que hoje faz cada ida e volta custar ~160 ms.
+e no plano Free. O objetivo era tirar a latência de rede entre a VM (OCI
+`sa-saopaulo-1`) e o PostgreSQL, que fazia cada ida e volta custar ~160 ms.
 
-O ensaio foi feito em 10/12/2026. O corte é do Brian; este documento e
-`scripts/migrate-neon-region.sh` são a ferramenta.
+**Migração concluída em 10/12/2026.** O corte foi feito das 18:58 às 19:00 UTC
+(ver `memory/events/`), o projeto `tiny-sky-40735761` é a produção desde então e
+o projeto antigo `odd-credit-28755252` fica guardado para rollback até
+17/12/2026. O `scripts/migrate-neon-region.sh` continua no repositório como
+ferramenta histórica, mas não aceita mais valores padrão de projeto.
+
+> **Atenção:** o modo `rehearse` é **destrutivo para o projeto de destino**:
+> ele executa `DROP SCHEMA ... CASCADE` em todos os schemas e apaga os usuários
+> de `neon_auth` do destino. Ele **nunca** pode apontar para a produção. Por
+> isso o script exige `OLD_PROJECT_ID`, `NEW_PROJECT_ID` e
+> `CURRENT_PRODUCTION_PROJECT_ID` explícitos e recusa, antes de qualquer
+> comando destrutivo, destino igual à origem ou igual à produção atual.
 
 ## Estado do projeto novo
 
@@ -93,6 +103,9 @@ ssh ubuntu@147.15.75.34 'sudo grep ^RESEND_API_KEY= /etc/pulso/runtime.env' | se
 
 ## Corte (Brian)
 
+Corte executado em **10/12/2026**. O roteiro fica registrado para auditoria e
+para uma migração futura; os IDs abaixo são os daquela janela.
+
 Janela estimada: **5 a 10 minutos** de API parada. O dump tem ~0,5 MB e a
 restauração leva segundos; o grosso do tempo é trocar configuração e reiniciar.
 
@@ -103,18 +116,23 @@ restauração leva segundos; o grosso do tempo é trocar configuração e reinic
    sudo systemctl stop pulso-api.service
    ```
 
-2. Rode o passo final no computador com as ferramentas 18 (Git Bash):
+2. Rode o passo final no computador com as ferramentas 18 (Git Bash). Na janela
+   do corte a produção ainda era o projeto antigo; hoje o comando recusa destino
+   igual à produção:
 
    ```bash
    cd <checkout>
+   export OLD_PROJECT_ID=odd-credit-28755252
+   export NEW_PROJECT_ID=tiny-sky-40735761
+   export CURRENT_PRODUCTION_PROJECT_ID=odd-credit-28755252
    export OLD_DATABASE_URL_FILE=~/old-admin.url
    export NEON_API_KEY_FILE=C:/Users/Bryan/.config/pulso/neon-api-key
    export RESEND_API_KEY_FILE=~/resend.key
    bash scripts/migrate-neon-region.sh final
    ```
 
-   Ele derruba e recria os dados do banco novo a partir de um dump fresco, copia
-   as tabelas de Auth, recria o `pulso_runtime` e as permissões, compara as
+   Ele derruba e recria os dados do banco de destino a partir de um dump fresco,
+   copia as tabelas de Auth, recria o `pulso_runtime` e as permissões, compara as
    contagens e grava os valores novos em
    `~/.config/pulso/neon-sp-runtime.env` (modo 600). O script **não** edita
    `/etc/pulso` nem reinicia nada.
@@ -192,8 +210,11 @@ tabelas de Auth.
 
 ## Observações
 
-- O ensaio pode ser repetido a qualquer momento: `bash scripts/migrate-neon-region.sh rehearse`.
-  Ele mexe só no projeto novo. Não rode `final` sem parar a API.
+- O ensaio é **destrutivo para o projeto de destino** e não pode ser repetido
+  apontando para a produção. Para um novo ensaio, passe os três IDs explícitos
+  (`OLD_PROJECT_ID`, `NEW_PROJECT_ID` e `CURRENT_PRODUCTION_PROJECT_ID`); o
+  script recusa destino igual à origem ou à produção atual. `final` só com a API
+  parada.
 - O dump é feito com `--no-owner --no-privileges`; o script recria o
   `pulso_runtime` e os `GRANT`s como em `scripts/verify-audit-database.ts`.
 - A primeira conexão com o banco novo acorda o compute (≈200 ms); depois disso a
