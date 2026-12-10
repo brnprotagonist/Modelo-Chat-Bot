@@ -1,20 +1,263 @@
+/* Pendências — design aprovado de 10/12 (D5a).
+ *
+ * A aba é o trabalho que espera uma pessoa, não um painel de números: um cartão
+ * por Pendência, agrupado pelo tempo de espera (o mais antigo primeiro), sobre a
+ * página. Nada de card dentro de card. A Hoje continua com a fila compacta em
+ * `today.css`; aqui só nascem as classes `.pend-*` e o resumo da aba.
+ */
+
 .pendencias {
   display: grid;
-  gap: var(--ui-space-5);
+  gap: var(--ui-space-4);
   font-family: var(--ui-font);
   color: var(--ui-text);
   min-width: 0;
   max-width: 100%;
 }
 
-.pendencias > .ui-section,
-.pendencias .today-queue,
-.pendencias .today-queue-row {
+/* ---------- Resumo honesto da aba ---------- */
+
+.pendencias-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
   min-width: 0;
-  max-width: 100%;
 }
 
-/* Erro ao devolver para a IA sem sair da lista: fica junto da pendência. */
+.pendencias-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pendencias-count::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ui-brand);
+}
+
+.pendencias-open {
+  margin-left: auto;
+}
+
+/* ---------- Grupos por tempo de espera ---------- */
+
+.pend-groups {
+  display: grid;
+  gap: var(--ui-space-5);
+  min-width: 0;
+}
+
+.pend-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pend-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ui-muted-strong);
+}
+
+.pend-group-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Cartão da Pendência ---------- */
+
+.pend-grid {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+@media (min-width: 1200px) {
+  .pend-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.pend-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-card);
+  color: var(--ui-text);
+  animation: pend-card-in var(--ui-duration-pop) var(--ui-ease-out) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+@keyframes pend-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (hover: hover) {
+  .pend-card:hover {
+    box-shadow: var(--ui-shadow-hover);
+  }
+
+  .pend-card[data-late='true']:hover {
+    box-shadow:
+      inset 3px 0 0 var(--ui-warning),
+      var(--ui-shadow-hover);
+  }
+}
+
+.pend-card-head {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.pend-card-tile {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.pend-card-tile[data-tone='brand'] {
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.pend-card-tile[data-tone='success'] {
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+.pend-card-tile[data-tone='warning'] {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+}
+
+.pend-card-tile .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.pend-card-id {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pend-card-title {
+  margin: 0;
+  font-size: var(--ui-title-3);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+  text-wrap: pretty;
+}
+
+.pend-card-text {
+  margin: 0;
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+  color: var(--ui-muted);
+  overflow-wrap: anywhere;
+}
+
+.pend-card-text strong {
+  color: var(--ui-muted-strong);
+  font-weight: 650;
+}
+
+.pend-card-since {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  align-content: start;
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pend-card-since .ui-badge {
+  white-space: normal;
+  text-align: right;
+}
+
+.pend-card-since[data-late='true'] .pend-card-age {
+  color: var(--ui-warning-ink);
+  font-weight: 700;
+}
+
+/* Espera longa: o cartão ganha um fio de atenção, sem virar outro card. */
+.pend-card[data-late='true'] {
+  box-shadow:
+    inset 3px 0 0 var(--ui-warning),
+    var(--ui-shadow-card);
+}
+
+.pend-card-error {
+  margin: 0;
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  color: var(--ui-danger-ink);
+}
+
+.pend-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* "Ver conversa" fica à esquerda; a ação que decide fica à direita. */
+.pend-card-foot > .ui-button[data-variant='ghost'] {
+  margin-right: auto;
+}
+
+.pend-card-skeleton {
+  animation: none;
+}
+
+/* ---------- Erro ao devolver para a IA sem sair da lista ---------- */
+
 .today-queue-error {
   margin: 2px 0 0;
   font-size: var(--ui-text-xs);
@@ -31,4 +274,45 @@
   font-size: var(--ui-text-xs);
   font-weight: 600;
   color: var(--ui-warning-ink);
+}
+
+/* ---------- Celular ---------- */
+
+@media (max-width: 560px) {
+  .pend-card-head {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .pend-card-since {
+    grid-column: 2;
+    display: flex;
+    align-items: center;
+    gap: 4px 10px;
+    flex-wrap: wrap;
+    justify-items: start;
+  }
+
+  .pend-card-since .ui-badge {
+    text-align: left;
+  }
+}
+
+@media (max-width: 430px) {
+  .pend-card {
+    padding: 14px;
+  }
+
+  .pend-card-foot > .ui-button {
+    width: 100%;
+  }
+
+  .pend-card-foot > .ui-button[data-variant='ghost'] {
+    margin-right: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pend-card {
+    animation: none;
+  }
 }
