@@ -161,6 +161,9 @@ export async function processPendingMediaForSalesJob(
   return pending.length;
 }
 
+/** Janela quente de 5 s: retenção não precisa acordar o Neon a cada segundo. */
+export const MEDIA_RETENTION_WARM_POLL_MS = 5_000;
+
 export function startMediaRetentionWorker(database: Database, adapters: MediaExternalAdapters) {
   let stopped = false;
   let activeTick: Promise<void> | null = null;
@@ -190,7 +193,7 @@ export function startMediaRetentionWorker(database: Database, adapters: MediaExt
   const scheduler = createIdleWorkerScheduler(
     async () => {
       await tick();
-      return Date.now() < warmUntil ? 1_000 : untilNextRecoverySlot();
+      return Date.now() < warmUntil ? MEDIA_RETENTION_WARM_POLL_MS : untilNextRecoverySlot();
     },
     (error) => console.error('media retention schedule failed:', error),
   );

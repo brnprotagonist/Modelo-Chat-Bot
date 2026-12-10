@@ -22,9 +22,9 @@ describe('controlled environment release contract', () => {
     expect(env.HOST).toBe('0.0.0.0');
   });
 
-  it('keeps database connections warm between WhatsApp turns unless the operator tunes the pool', () => {
+  it('keeps the database pool small by default and lets the operator tune it', () => {
     expect(parseEnv(inertEnvironment)).toMatchObject({
-      DATABASE_POOL_MAX: 20,
+      DATABASE_POOL_MAX: 5,
       DATABASE_POOL_IDLE_TIMEOUT_MS: 240_000,
     });
     expect(
