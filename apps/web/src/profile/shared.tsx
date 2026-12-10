@@ -160,3 +160,97 @@ export function whatsappFooterStatus(view: WhatsAppConnectionView, now = Date.no
   const checked = connectionCheckLabel(view.checkedAt, now);
   return { tone, text: checked ? `${label} · ${checked}` : label };
 }
+
+export type TeamPermission =
+  | 'ASSUMIR_CHAT'
+  | 'APROVAR_PAGAMENTOS'
+  | 'VISUALIZAR_ORCAMENTOS'
+  | 'APROVAR_REJEITAR_ORCAMENTOS'
+  | 'GERENCIAR_EQUIPE';
+
+export type PixKeyType = 'CPF' | 'CNPJ' | 'EMAIL' | 'PHONE' | 'RANDOM';
+
+export type PaymentMethod = {
+  id: string;
+  method: 'PIX';
+  label: string;
+  pixKeyType: PixKeyType;
+  pixKey: string;
+  recipientName: string;
+  isDefault: boolean;
+};
+
+export type TeamMember = {
+  authSubject: string;
+  email: string;
+  displayName: string | null;
+  role: 'OWNER' | 'MEMBER';
+  permissions: TeamPermission[];
+};
+
+export type InvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
+
+export type PendingInvitation = {
+  id: string;
+  email: string;
+  inviteeName: string | null;
+  role: 'MEMBER';
+  permissions: TeamPermission[];
+  status: 'PENDING';
+  deliveryStatus: 'PENDING' | 'SENT' | 'FAILED';
+  expiresAt: string;
+};
+
+/** Resposta de `/api/settings`: a mesma leitura alimenta todas as abas do perfil. */
+export type SettingsView = {
+  canManageTeam: boolean;
+  canManagePaymentMethods: boolean;
+  canEditPaymentNotIdentifiedText: boolean;
+  canRequestPlaybookChange: boolean;
+  viewerPermissions: TeamPermission[];
+  billingEnabled: boolean;
+  whatsapp: { connected: boolean; integrationCount: number };
+  paymentMethods: PaymentMethod[];
+  paymentNotIdentifiedText: string;
+  retention: {
+    rawMediaDaysAfterOpportunityClose: number;
+    messagesDaysAfterOpportunityClose: number;
+    commercialMemoryMonthsAfterLastActivity: number;
+    technicalLogsDays: number;
+    criticalAuditMonths: number;
+  };
+  team: TeamMember[];
+  pendingInvites: PendingInvitation[];
+};
+
+/** Erro, aviso e recarga da página do perfil, usados pelas abas que salvam. */
+export type ProfileFeedback = {
+  setError: (message: string) => void;
+  setNotice: (message: string) => void;
+  reload: () => Promise<boolean>;
+};
+
+const playbookSourceLabels: Record<string, string> = {
+  'catalogo-aprovado': 'Catálogo aprovado',
+  'catalog:approved': 'Catálogo aprovado',
+  'catalog-reference-set': 'Catálogo de referência',
+  'validacao-proprietario': 'Validado pelo dono',
+  'owner:validation': 'Validado pelo dono',
+  playbook: 'Playbook da empresa',
+};
+
+/** Rótulo humano para a fonte do Playbook; código cru nunca chega à tela. */
+export function playbookSourceLabel(source: string) {
+  const key = source.trim();
+  const file = key.split(/[\\/]/).pop() ?? key;
+  const base = file.replace(/\.[a-z0-9]+$/i, '');
+  const known = playbookSourceLabels[key.toLowerCase()] ?? playbookSourceLabels[base.toLowerCase()];
+  if (known) return known;
+  const words = base
+    .replace(/[-_:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (!words) return 'Fonte do Playbook';
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
