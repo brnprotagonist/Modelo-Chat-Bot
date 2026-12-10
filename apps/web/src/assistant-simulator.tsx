@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
+import './assistant-simulator.css';
 import './assistant-simulator-notice.css';
 
 type Message = { role: 'user' | 'assistant'; content: string; at?: string };

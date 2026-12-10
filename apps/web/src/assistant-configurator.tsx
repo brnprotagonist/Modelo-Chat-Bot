@@ -4,6 +4,7 @@ import { AssistantIcon } from './assistant-panel.js';
 import { prepareRecordedAudio } from './assistant-recording.js';
 import { Button, useConfirm } from './ui/index.js';
 import { buildCompanySummary, type SummaryProfile } from './assistant-summary.js';
+import './assistant-configurator.css';
 
 export type ConfiguratorConfiguration = {
   assistantName: string;
