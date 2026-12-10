@@ -25,13 +25,35 @@ export function withoutApprovedQuoteConditions(text: string, context: ContextPac
   const conditions = usableApprovedQuote(context)?.conditions?.trim();
   if (!conditions) return text;
   const escaped = conditions.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}.,])${escaped}(?![\\p{L}\\p{N}])`, 'giu');
+  // Só remove a condição quando ela fecha a oração. Uma condição extra logo
+  // depois ("5% de desconto no Pix e no cartão") fica no texto para a política
+  // comercial ver o acréscimo, em vez de pegar carona na condição aprovada.
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}.,])${escaped}(?![\\p{L}\\p{N}])(?=\\s*(?:$|[.!?;:\\n)]))`,
+    'giu',
+  );
   return text.replace(pattern, ' ');
 }
 
-type PriceForm = 'symbol' | 'reais' | 'words' | 'keyword' | 'commerce' | 'commerceTotal';
+type PriceForm =
+  | 'symbol'
+  | 'reais'
+  | 'words'
+  | 'keyword'
+  | 'commerce'
+  | 'commerceTotal'
+  | 'colon'
+  | 'valueAfter'
+  | 'installment';
 
-type PriceMention = { start: number; end: number; cents: number | null; form: PriceForm };
+type PriceMention = {
+  start: number;
+  end: number;
+  cents: number | null;
+  form: PriceForm;
+  /** Número de parcelas quando o valor é a parcela ("3x de 400"). */
+  count?: number;
+};
 
 const AMOUNT = String.raw`\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
 
@@ -97,6 +119,28 @@ const mentionPatterns: ReadonlyArray<readonly [PriceForm, RegExp]> = [
   [
     'commerce',
     new RegExp(
+      String.raw`\b(?:est[aá]|est[aã]o|t[aá]|t[aã]o|vai\s+(?:ficar|sair|ser|custar))\s+(?:(?:em|por|de|a|apenas|so|só)\s+)*${BARE_AMOUNT}(?<thousand>\s*mil\b)?(?!\s*${UNIT_GUARD}\b)`,
+      'gi',
+    ),
+  ],
+  ['colon', new RegExp(String.raw`:\s+${BARE_AMOUNT}(?<thousand>\s*mil\b)?`, 'gi')],
+  [
+    'valueAfter',
+    new RegExp(
+      String.raw`${BARE_AMOUNT}(?<thousand>\s*mil\b)?\s+(?:[eé]|eh)\s+(?:o\s+)?(?:valor|pre[cç]o|total|investimento|custo)\b`,
+      'gi',
+    ),
+  ],
+  [
+    'installment',
+    new RegExp(
+      String.raw`\b(?<count>\d{1,2})\s*(?:x|vezes|parcelas?|presta[cç][oõ]es)\s+(?:de\s+)?(?:R\$\s*)?(?<amount>${AMOUNT})(?<thousand>\s*mil\b)?(?!\s*${UNIT_GUARD}\b)`,
+      'gi',
+    ),
+  ],
+  [
+    'commerce',
+    new RegExp(
       String.raw`\b(?:fica|ficam|ficou|ficaram|sai|saem|saiu|sairia|seria|investimento|valor|pre[cç]o|total)\s+(?:(?:em|por|de|a|apenas|so|só|e|é)\s+)*(?<words>${NUMBER_WORD}(?:\s+(?:e\s+)?${NUMBER_WORD})*)(?!\s*${UNIT_GUARD}\b)`,
       'giu',
     ),
@@ -124,6 +168,9 @@ const FORM_ORDER: Readonly<Record<PriceForm, number>> = {
   keyword: 3,
   commerce: 4,
   commerceTotal: 4,
+  colon: 4,
+  valueAfter: 4,
+  installment: 3,
 };
 
 const WORD_VALUES: Readonly<Record<string, number>> = {
@@ -256,11 +303,14 @@ function priceMentions(text: string): PriceMention[] {
       const amount = groups.amount ?? '';
       const thousand = groups.thousand ?? '';
       const cents = centsFromAmount(amount, thousand.trim() !== '');
+      const count = groups.count === undefined ? undefined : Number(groups.count);
       // Nas formas com palavra antes ("valor é 1.200", "fica em 990"), só o
       // número é o valor; a palavra fica no texto.
       const valueStart =
-        form === 'keyword' || form === 'commerce' ? end - amount.length - thousand.length : start;
-      found.push({ start: valueStart, end, cents, form });
+        form === 'keyword' || form === 'commerce' || form === 'colon'
+          ? end - amount.length - thousand.length
+          : start;
+      found.push({ start: valueStart, end, cents, form, ...(count ? { count } : {}) });
     }
   }
   found.sort(
@@ -296,9 +346,16 @@ export function usableApprovedQuote(context: ContextPack): ApprovedQuote | null 
  */
 export function quantityMention(text: string): number | null {
   const normalized = plain(text);
-  const digit = normalized.match(new RegExp(String.raw`\b(\d{1,5})\s*${COUNT_UNIT}\b`, 'u'));
+  // "Temos 3 horários" e "equipe de 12 funcionários" descrevem a operação,
+  // não a quantidade do item orçado; não invalidam o valor aprovado.
+  const notOperationalQuantity = String.raw`(?<!\btemos\s+)(?<!\batendemos\s+)(?<!\bsomos\s+)(?<!\bcontamos\s+com\s+)(?<!\bequipe\s+de\s+)(?<!\btime\s+de\s+)(?<!\bficam\s+)`;
+  const digit = normalized.match(
+    new RegExp(String.raw`\b${notOperationalQuantity}(\d{1,5})\s*${COUNT_UNIT}\b`, 'u'),
+  );
   if (digit) return Number(digit[1]);
-  const word = normalized.match(new RegExp(String.raw`\b(${NUMBER_WORD})\s+${COUNT_UNIT}\b`, 'u'));
+  const word = normalized.match(
+    new RegExp(String.raw`\b${notOperationalQuantity}(${NUMBER_WORD})\s+${COUNT_UNIT}\b`, 'u'),
+  );
   if (word) {
     const cents = centsFromWords(word[1]!);
     return cents === null ? null : cents / 100;
@@ -330,7 +387,7 @@ export function quantityFromText(value: string | null | undefined): number | nul
 
 /** Um valor por pessoa, mês ou parcela não é o total que o dono aprovou. */
 const perUnitClause =
-  /\b(?:por|cada|ao)\s+(?:dia|pessoa|pessoas|funcionari[oa]s?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|sessao|sessoes|unidade|unidades|curso|cursos|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres)\b/u;
+  /\b(?:por|cada|ao)\s+(?:\d+\s+)?(?:dia|pessoa|pessoas|funcionario[as]?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|sessao|sessoes|unidade|unidades|curso|cursos|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres|turma|turmas)\b|\b(?:mensais?|bimestrais?|trimestrais?|semestrais?|anuais?)\b|\ba\s+cada\s+(?:\d+\s+)?(?:dias?|semanas?|meses|anos?)\b/u;
 
 const catalogConnectives = new Set([
   'a',
@@ -356,11 +413,28 @@ const catalogConnectives = new Set([
 ]);
 
 function label(value: string): string {
-  return plain(value)
-    .replace(/[(),]/g, ' ')
-    .replace(/\bde\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return (
+    plain(value)
+      // Pontuação de frase não faz parte do nome: sem isto, "Treinamento?" não
+      // casa com o item "Treinamento" do catálogo (r8 de 09/12/2026).
+      .replace(/[(),?!.;:]/g, ' ')
+      .replace(/\bde\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
+/**
+ * Formas de nomear o item: o nome completo, o nome sem o qualificador entre
+ * parênteses e o próprio qualificador. "PGR (NR-35)" responde a "PGR" e a
+ * "NR-35", sem perder o nome exato quando o cliente escreve os dois.
+ */
+function catalogNameVariants(name: string): string[] {
+  const base = label(name.replace(/\([^)]*\)/g, ' '));
+  const qualifiers = [...name.matchAll(/\(([^)]*)\)/g)]
+    .map((match) => label(match[1] ?? ''))
+    .filter(Boolean);
+  return [...new Set([label(name), base, ...qualifiers].filter(Boolean))];
 }
 
 function catalogFor(context: ContextPack) {
@@ -374,7 +448,9 @@ function catalogFor(context: ContextPack) {
 function catalogItemsNamedIn(text: string, context: ContextPack) {
   const catalog = catalogFor(context);
   const full = ` ${label(text)} `;
-  const exact = catalog.filter((item) => full.includes(` ${label(item.name)} `));
+  const exact = catalog.filter((item) =>
+    catalogNameVariants(item.name).some((name) => full.includes(` ${name} `)),
+  );
   if (exact.length > 0) return exact;
   return catalog.filter((item) => {
     const words = label(item.name)
@@ -416,6 +492,137 @@ function scopeQuantity(quote: ApprovedQuote): number | null {
   return quantityFromText(quote.quantity);
 }
 
+/** Palavras que descrevem o valor, não o item orçado. */
+const genericSubjectWords = new Set([
+  'valor',
+  'valores',
+  'preco',
+  'precos',
+  'total',
+  'investimento',
+  'custo',
+  'orcamento',
+  'proposta',
+  'pagamento',
+  'parcela',
+  'parcelas',
+  'sinal',
+  'entrada',
+  'desconto',
+  'condicao',
+  'condicoes',
+  'taxa',
+  'prazo',
+  'servico',
+  'produto',
+  'item',
+  'kit',
+  'pacote',
+  'combo',
+  'plano',
+  'atendimento',
+  'trabalho',
+  'projeto',
+  'tudo',
+  'isso',
+  'esse',
+  'essa',
+  'este',
+  'esta',
+  'ele',
+  'ela',
+]);
+
+const subjectStopwords = new Set([
+  'a',
+  'o',
+  'as',
+  'os',
+  'um',
+  'uma',
+  'uns',
+  'umas',
+  'de',
+  'do',
+  'da',
+  'dos',
+  'das',
+  'em',
+  'no',
+  'na',
+  'nos',
+  'nas',
+  'para',
+  'pra',
+  'por',
+  'com',
+  'e',
+  'ou',
+  'ao',
+  'aos',
+  'que',
+  'qual',
+  'quais',
+  'seu',
+  'sua',
+  'seus',
+  'suas',
+  'eh',
+  'e',
+]);
+
+const subjectQuantityUnit = new RegExp(String.raw`^(?:${COUNT_UNIT})$`, 'u');
+
+const priceSubjectPredicate =
+  /^(?<subject>.+?)\s+(?:custa|custam|custar[aá]?|custaram|fica|ficam|ficou|ficaram|sai|saem|saiu|sairam|sairia|seria|vale|valem|est[aá]|est[aã]o|t[aá]|t[aã]o|vai(?:\s+(?:ficar|sair|ser|custar))?|é|eh|e)\s*(?:(?:em|por|de|a|apenas|so|só)\s*)*$/u;
+
+/**
+ * Palavras do sujeito que recebe o preço na oração ("o laudo fica em"). O
+ * sujeito nomeado precisa ser o item do orçamento; "o valor do PGR" continua
+ * sendo o PGR, e "fica em" sem sujeito não restringe nada.
+ */
+function namedSubjectWords(head: string): string[] | null {
+  // Só a oração que recebe o preço importa: "Temos 3 horários e o PGR fica em"
+  // tem sujeito "o PGR", não a quantidade da operação (achado 8 de 09/12/2026).
+  const segment = head.split(/(?:[,;]|\s+e\s+|\s+mas\s+)/u).at(-1) ?? head;
+  const trimmed = segment.trim();
+  const colon = /^(?<subject>[^:]+):$/u.exec(trimmed);
+  const match = colon ?? priceSubjectPredicate.exec(trimmed);
+  const subject = match?.groups?.subject;
+  if (subject === undefined) return null;
+  return plain(subject)
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .split(/\s+/)
+    .filter(
+      (word) =>
+        word !== '' &&
+        !subjectStopwords.has(word) &&
+        !genericSubjectWords.has(word) &&
+        !subjectQuantityUnit.test(word) &&
+        !/^\d/u.test(word) &&
+        !/^\d+[-/.]/u.test(word),
+    );
+}
+
+function quoteItemWords(quote: ApprovedQuote): string[] {
+  return label(quote.item ?? '')
+    .split(' ')
+    .filter((word) => word !== '' && !catalogConnectives.has(word));
+}
+
+/** O sujeito nomeado na oração é o item orçado (ou não há sujeito nomeado). */
+function quoteNamesSubject(head: string, quote: ApprovedQuote): boolean {
+  const subject = namedSubjectWords(head);
+  if (subject === null) return true;
+  const itemWords = quoteItemWords(quote);
+  if (itemWords.length === 0) return true;
+  return subject.every(
+    (word) =>
+      itemWords.some((itemWord) => itemWord === word) ||
+      itemWords.some((itemWord) => itemWord.includes(word) || word.includes(itemWord)),
+  );
+}
+
 /**
  * O valor só pode vir do orçamento quando o escopo é o mesmo: item igual ao
  * orçado e nenhuma quantidade diferente. Item de catálogo citado usa o preço
@@ -429,25 +636,51 @@ function quoteAuthorizes(
   context: ContextPack,
 ): boolean {
   const mention = mentions[index]!;
-  if (!quote || mention.cents !== quote.amountCents) return false;
-  if (catalogItemsNamedIn(sentenceScope(text, mention), context).length > 0) return false;
+  const totalCents = mention.cents === null ? null : mention.cents * (mention.count ?? 1);
+  if (!quote || totalCents !== quote.amountCents) {
+    if (process.env.DEBUG_489)
+      console.log('quoteAuthorizes: cents', totalCents, quote?.amountCents);
+    return false;
+  }
+  if (catalogItemsNamedIn(sentenceScope(text, mention), context).length > 0) {
+    if (process.env.DEBUG_489) console.log('quoteAuthorizes: catalog named');
+    return false;
+  }
   const head =
     text
       .slice(0, mention.start)
       .split(/[.!?;\n]/u)
       .at(-1) ?? '';
+  if (!quoteNamesSubject(head, quote)) {
+    if (process.env.DEBUG_489) console.log('quoteAuthorizes: subject', JSON.stringify(head));
+    return false;
+  }
   const tail = valueScopeTail(text, mention.end, mentions[index + 1]?.start ?? text.length);
   const scope = `${head} ${tail}`;
-  if (perUnitClause.test(plain(scope))) return false;
-  const quantity = quantityMention(scope);
+  if (perUnitClause.test(plain(scope))) {
+    if (process.env.DEBUG_489) console.log('quoteAuthorizes: per unit', scope);
+    return false;
+  }
+  // A quantidade pode estar na bolha anterior ("Para 100 funcionários," /
+  // "o PGR fica em R$ 1.200,00"): o escopo do valor continua sendo ela.
+  const previousSentence =
+    text
+      .slice(0, mention.start)
+      .split(/[.!?;\n]/u)
+      .slice(-2, -1)
+      .at(0) ?? '';
+  const quantity = quantityMention(scope) ?? quantityMention(previousSentence);
   const quoteQuantity = scopeQuantity(quote);
-  if (quantity !== null && (quoteQuantity === null || quantity !== quoteQuantity)) return false;
+  if (quantity !== null && (quoteQuantity === null || quantity !== quoteQuantity)) {
+    if (process.env.DEBUG_489) console.log('quoteAuthorizes: quantity', quantity, quoteQuantity);
+    return false;
+  }
   return true;
 }
 
 /** Unidade de tempo ou pessoa que o catálogo publicado não expressa. */
 const unsupportedCatalogUnit =
-  /\b(?:por|cada|ao)\s+(?:dia|pessoa|pessoas|funcionari[oa]s?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres)\b/u;
+  /\b(?:por|cada|ao)\s+(?:\d+\s+)?(?:dia|pessoa|pessoas|funcionari[oa]s?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres|turma|turmas)\b|\b(?:mensais?|bimestrais?|trimestrais?|semestrais?|anuais?)\b|\ba\s+cada\s+(?:\d+\s+)?(?:dias?|semanas?|meses|anos?)\b/u;
 
 /** O preço precisa do item aprovado na mesma oração, com unidade e duração do catálogo. */
 function catalogAuthorizes(
@@ -457,7 +690,7 @@ function catalogAuthorizes(
   context: ContextPack,
 ): boolean {
   const mention = mentions[index]!;
-  const cents = mention.cents;
+  const cents = mention.cents === null ? null : mention.cents * (mention.count ?? 1);
   if (cents === null) return false;
   const clause = label(
     text
@@ -468,21 +701,30 @@ function catalogAuthorizes(
   const priceTail = plain(text.slice(mention.start, mentions[index + 1]?.start ?? text.length));
   const catalog = catalogFor(context);
   return catalog.some((item) => {
-    const name = label(item.name);
-    const position = (' ' + clause + ' ').lastIndexOf(' ' + name + ' ');
-    const predicate = clause.slice(position + name.length).trim();
+    const variants = catalogNameVariants(item.name);
+    const positions = variants
+      .map((variant) => ({
+        variant,
+        position: (' ' + clause + ' ').lastIndexOf(' ' + variant + ' '),
+      }))
+      .filter((candidate) => candidate.position >= 0)
+      .sort((left, right) => right.position - left.position);
+    const named = positions[0];
+    if (!named) return false;
+    const predicate = clause.slice(named.position + named.variant.length).trim();
+    const name = variants[0] ?? label(item.name);
     return (
       item.priceCents === cents &&
-      position >= 0 &&
       /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
         predicate,
       ) &&
-      !/\s+(?:e|mas|nao)\s+/u.test(clause.slice(position + name.length)) &&
+      !/\s+(?:e|mas|nao)\s+/u.test(clause.slice(named.position + named.variant.length)) &&
       !catalog.some((other) => {
         const otherName = label(other.name);
-        return (
-          otherName !== name && (' ' + clause + ' ').lastIndexOf(' ' + otherName + ' ') > position
+        const otherPositions = catalogNameVariants(other.name).map((variant) =>
+          (' ' + clause + ' ').lastIndexOf(' ' + variant + ' '),
         );
+        return otherName !== name && Math.max(...otherPositions) > named.position;
       }) &&
       !unsupportedCatalogUnit.test(priceTail) &&
       (!/\bpor\s+sessao\b/u.test(priceTail) || item.unit === 'SESSION') &&
@@ -494,6 +736,38 @@ function catalogAuthorizes(
         ))
     );
   });
+}
+
+const priceQuestion = /\b(?:quanto|preco|valores?|custa|custam|custo|orcamento)\b/u;
+
+const catalogUnitLabels = {
+  COURSE: ' por curso completo',
+  SESSION: ' por sessão',
+  UNIT: ' por unidade',
+  UNSPECIFIED: '',
+} as const;
+
+/**
+ * Preço publicado de um item que o cliente acabou de pedir. Resposta
+ * determinística para o turno em que o modelo tentou apenas esperar: o assunto
+ * em espera é outro e o catálogo já responde este.
+ */
+export function catalogPriceAnswerForInbound(context: ContextPack): string | null {
+  const lastInbound = [...context.recent_messages]
+    .reverse()
+    .find((message) => message.direction === 'INBOUND');
+  const text = plain(lastInbound?.body ?? '');
+  if (!text || !priceQuestion.test(text)) return null;
+  const named = catalogItemsNamedIn(text, context);
+  if (named.length !== 1) return null;
+  const item = named[0]!;
+  if (item.priceCents === null || !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0) {
+    return null;
+  }
+  const price = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+    item.priceCents / 100,
+  );
+  return `${item.name} custa ${price}${catalogUnitLabels[item.unit]}. Quer seguir?`;
 }
 
 export type CommercialValueCheck = {
@@ -520,7 +794,14 @@ export function checkCommercialValues(
   policyValuesApproved: boolean,
 ): CommercialValueCheck {
   const quote = usableApprovedQuote(context);
-  const catalogAllowed = policyValuesApproved || !/desconto|parcelamento|parcelas|%/i.test(text);
+  // "Sem desconto" (ou "não temos desconto") é uma negativa: o preço do
+  // catálogo continua autorizado. Só uma condição realmente afirmada bloqueia.
+  const withoutNegatedDiscount = text.replace(
+    /\bsem\s+desconto\b|\bn[aã]o\s+(?:temos|tem|h[aá]|oferecemos|oferece|dou|damos|trabalhamos\s+com)\s+desconto\b/giu,
+    ' ',
+  );
+  const catalogAllowed =
+    policyValuesApproved || !/desconto|parcelamento|parcelas|%/i.test(withoutNegatedDiscount);
   const mentions = priceMentions(text);
   let remainder = '';
   let cursor = 0;
