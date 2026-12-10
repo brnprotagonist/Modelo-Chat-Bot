@@ -802,6 +802,136 @@ if (typeof document !== 'undefined') {
     window.addEventListener('pagehide', () => window.clearTimeout(timer), { once: true });
   }
 
+  /* ---------- como funciona: passos, celular e cartão do painel ---------- */
+
+  /* Exemplos de conversa: sem preço, sem cliente real. O celular é rotulado
+   * como exemplo na própria seção. */
+  const HOW_STEPS = [
+    {
+      msgs: [
+        { dir: 'in', text: 'Oi! Vocês atendem no sábado?', time: '09:12' },
+        { dir: 'out', text: 'Oi! Atendemos até 13h no sábado. Quer marcar um horário?', time: '09:12' },
+      ],
+      card: { card: 'panel', time: '09:12', icon: 'chat', title: 'Nova conversa', sub: 'A Pulso respondeu na hora' },
+    },
+    {
+      msgs: [
+        { dir: 'in', text: 'Quanto custa a limpeza de pele?', time: '09:13' },
+        { dir: 'out', text: 'O valor é o do nosso catálogo, com o desconto no Pix que a empresa definiu. Quer que eu reserve?', time: '09:13' },
+      ],
+      card: { card: 'panel', icon: 'tag', title: 'Respondeu pelo catálogo', sub: 'Preço e condição definidos pela empresa' },
+    },
+    {
+      msgs: [
+        { dir: 'in', text: 'Consigo parcelar em 6x?', time: '09:14' },
+        { dir: 'out', text: 'Essa condição eu preciso confirmar com a equipe. Já te aviso por aqui.', time: '09:14' },
+      ],
+      card: { card: 'panel', icon: 'bell', title: 'A Pulso chamou você', sub: 'Pedido fora da regra · precisa da sua decisão', action: true },
+    },
+    {
+      msgs: [
+        { dir: 'in', text: 'Mandei o comprovante', time: '09:30' },
+        { dir: 'out', text: 'Recebi! Vou pedir para conferirem e já te confirmo.', time: '09:30' },
+      ],
+      card: { card: 'panel', icon: 'check', title: 'Pagamento para conferir', sub: 'Comprovante recebido · aguarda uma pessoa autorizada' },
+    },
+  ];
+
+  const EXAMPLE_DEMO = {
+    name: 'Clínica Aurora',
+    initials: 'CA',
+    color: '#b5607e',
+    msgs: [
+      { dir: 'in', text: 'Oi! Vocês fazem limpeza de pele?', time: '09:12' },
+      { dir: 'out', text: 'Fazemos sim! Tenho quinta às 10h e sexta às 15h. Qual fica melhor?', time: '09:12' },
+      { dir: 'in', text: 'Sexta às 15h', time: '09:13' },
+      { dir: 'out', text: 'Sexta às 15h está livre. Posso reservar pra você?', time: '09:13' },
+      { dir: 'in', text: 'Pode!', time: '09:14' },
+      { dir: 'out', text: 'Prontinho! Sexta às 15h está marcada. Te espero na Clínica Aurora.', time: '09:14' },
+    ],
+  };
+
+  const WA_TICKS =
+    '<svg viewBox="0 0 18 12" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 6 4 4 7-8"/><path d="m7 6 4 4 6-7"/></svg>';
+
+  function waMessageMarkup(message) {
+    const ticks = message.dir === 'out' ? WA_TICKS : '';
+    return `<span class="wa-text">${escapeMarkup(message.text)}</span><span class="wa-meta">${message.time || ''}${ticks}</span>`;
+  }
+
+  function fillPhone(phone, messages) {
+    const body = phone.querySelector('.wa-body');
+    if (!body) return;
+    body.innerHTML = '';
+    messages.forEach((message) => {
+      const element = document.createElement('div');
+      element.className = 'wa-msg tail';
+      element.dataset.dir = message.dir;
+      element.innerHTML = waMessageMarkup(message);
+      body.append(element);
+    });
+  }
+
+  function initHowDemo() {
+    const steps = document.getElementById('how-steps');
+    const phone = document.getElementById('how-phone');
+    const card = document.getElementById('how-card');
+    if (!steps || !phone || !card) return;
+
+    phone.innerHTML = HERO_PHONE_HTML;
+    const nameEl = phone.querySelector('.who strong');
+    const stateEl = phone.querySelector('.who span');
+    const avatar = phone.querySelector('.av');
+    const buttons = [...steps.querySelectorAll('[role="tab"]')];
+    if (nameEl) nameEl.textContent = 'Clínica Aurora';
+    if (stateEl) stateEl.textContent = 'Conta comercial';
+    if (avatar) {
+      avatar.textContent = 'CA';
+      avatar.style.setProperty('--av', '#b5607e');
+    }
+
+    let current = -1;
+    const render = (index) => {
+      if (index === current) return;
+      current = index;
+      const data = HOW_STEPS[index];
+      buttons.forEach((button, i) => button.setAttribute('aria-selected', String(i === index)));
+      fillPhone(phone, data.msgs);
+      card.innerHTML = `<div class="pcard">${heroCardMarkup(data.card)}</div>`;
+    };
+
+    steps.addEventListener('click', (event) => {
+      const button = event.target.closest('[role="tab"]');
+      if (button) render(Number(button.dataset.i));
+    });
+    steps.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(event.key)) return;
+      event.preventDefault();
+      const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
+      const next = (current + (forward ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[next].focus();
+      render(next);
+    });
+
+    render(0);
+  }
+
+  function initExamplePhone() {
+    const phone = document.getElementById('example-phone');
+    if (!phone) return;
+    phone.innerHTML = HERO_PHONE_HTML;
+    const nameEl = phone.querySelector('.who strong');
+    const stateEl = phone.querySelector('.who span');
+    const avatar = phone.querySelector('.av');
+    if (nameEl) nameEl.textContent = EXAMPLE_DEMO.name;
+    if (stateEl) stateEl.textContent = 'Conta comercial';
+    if (avatar) {
+      avatar.textContent = EXAMPLE_DEMO.initials;
+      avatar.style.setProperty('--av', EXAMPLE_DEMO.color);
+    }
+    fillPhone(phone, EXAMPLE_DEMO.msgs);
+  }
+
   function initSequenceReplay() {
     const sequences = [...document.querySelectorAll('[data-chat-sequence], [data-panel-sequence]')];
     if (!sequences.length) return;
@@ -826,6 +956,8 @@ if (typeof document !== 'undefined') {
   initHeader();
   initReveal();
   initHeroDemo();
+  initHowDemo();
+  initExamplePhone();
   initRotatingWord();
   initSequenceReplay();
   initReferenceAdminPanel();
