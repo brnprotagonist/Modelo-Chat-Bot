@@ -21,6 +21,30 @@ export const ASSISTANT_BASE_PLAYBOOK = {
 const CLAIM_LEASE_SECONDS = 120;
 const MAX_SALES_RETRY_COUNT = 3;
 
+/** Postgres cancelou a transação por deadlock: repetir uma vez é seguro. */
+export function isPostgresDeadlock(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === '40P01'
+  );
+}
+
+/**
+ * O pedido de orçamento trava a oportunidade e depois a conversa; a automação
+ * de CRM faz o caminho inverso. Quando as duas transações se cruzam, o
+ * Postgres cancela uma com 40P01 e o job inteiro voltava para a fila. Uma nova
+ * tentativa imediata resolve a corrida sem custo e sem segunda inferência.
+ */
+export async function retryOnDeadlockOnce<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!isPostgresDeadlock(error)) throw error;
+    return run();
+  }
+}
+
 const paymentEvidencePattern =
   /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
 
@@ -1397,7 +1421,8 @@ export function createSalesStore(pool: Pool) {
       reasonCode?: string,
       summary?: string,
     ): Promise<{ id: string; item: string | null } | null> {
-      return transactions.asWorker('sales', job.tenantId, async (client) => {
+      return retryOnDeadlockOnce(() =>
+        transactions.asWorker('sales', job.tenantId, async (client) => {
         const opportunity = await client.query<{
           contact_id: string;
           summary: OpportunitySummary;
@@ -1535,7 +1560,16 @@ export function createSalesStore(pool: Pool) {
           return { id: existing.rows[0].id, item: existingItem };
         }
         if (existing.rows[0]?.status === 'APPROVED') {
-          return { id: existing.rows[0].id, item: quoteScopeItem(existing.rows[0].scope_snapshot) };
+          const approvedItem = quoteScopeItem(existing.rows[0].scope_snapshot);
+          const incomingItem = quoteScopeItem(scope);
+          // Um orçamento aprovado de OUTRO assunto não cobre o retorno
+          // prometido deste turno: sem isso, a Pendência nova não nasce e o
+          // cliente fica esperando um retorno que ninguém viu (achado 9 de
+          // 09/12/2026). Sem item de um dos lados não há como separar.
+          if (approvedItem !== null && incomingItem !== null && approvedItem !== incomingItem) {
+            return null;
+          }
+          return { id: existing.rows[0].id, item: approvedItem };
         }
         if (existing.rows[0]?.status === 'SENT') return null;
 
@@ -1587,7 +1621,8 @@ export function createSalesStore(pool: Pool) {
           requestDetail: summary ?? null,
         });
         return { id: requestId, item: quoteScopeItem(scope) };
-      });
+        }),
+      );
     },
 
     async saveSalesDecision(

@@ -18,6 +18,7 @@ import {
 } from './contracts.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import {
+  catalogPriceAnswerForInbound,
   checkCommercialValues,
   hasCommercialValue,
   withoutApprovedQuoteConditions,
@@ -234,6 +235,15 @@ const installmentWordValues: Readonly<Record<string, number>> = {
   dez: 10,
   onze: 11,
   doze: 12,
+  treze: 13,
+  quatorze: 14,
+  catorze: 14,
+  quinze: 15,
+  dezesseis: 16,
+  dezessete: 17,
+  dezoito: 18,
+  dezenove: 19,
+  vinte: 20,
 };
 
 /**
@@ -260,13 +270,18 @@ export function analyzeCommercialPolicyReply(
   const installments = policy?.installments ?? null;
   const deposit = policy?.deposit ?? null;
 
-  for (const match of normalized.matchAll(/(\d{1,3})\s*%/g)) {
+  for (const match of normalized.matchAll(/(\d{1,3}(?:[.,]\d+)?)\s*(?:%|por\s+cento)/g)) {
     const index = match.index ?? 0;
-    const percent = Number(match[1]);
-    if (!Number.isInteger(percent)) continue;
+    const percent = Number(match[1]!.replace(',', '.'));
+    if (!Number.isFinite(percent)) continue;
     const near = window(index, match[0].length);
     const depositClaim = /\b(?:sinal|entrada)\b/.test(near);
     const discountClaim = /\bdesconto\b|\boff\b|\bpix\b|\ba\s*vista\b/.test(near);
+    // O desconto publicado é o do Pix. Cartão, boleto ou parcelado com desconto
+    // é condição fora da política, mesmo dentro do percentual máximo.
+    const cardChannel =
+      /\b(?:cartao|credito|debito|boleto|parcelado)\b/.test(near) &&
+      !/\bpix\b|\ba\s*vista\b/.test(near);
     if (depositClaim) {
       if (!deposit?.required || deposit.percent === null || deposit.percent !== percent) {
         violation = 'deposit';
@@ -277,6 +292,7 @@ export function analyzeCommercialPolicyReply(
     }
     if (discountClaim) {
       if (
+        cardChannel ||
         !discount?.offered ||
         discount.maxPercentPix === null ||
         percent > discount.maxPercentPix
@@ -290,7 +306,7 @@ export function analyzeCommercialPolicyReply(
 
   if (!violation) {
     for (const match of normalized.matchAll(
-      /(\d{1,2})\s*(?:x\b|vezes\b|parcelas?\b)|(?<word>um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\s+(?:x\b|vezes\b|parcelas?\b)/g,
+      /(\d{1,2})\s*(?:x\b|vezes\b|parcelas?\b|presta[cç][oõ]es\b)|(?<word>um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte)\s+(?:x\b|vezes\b|parcelas?\b|presta[cç][oõ]es\b)/g,
     )) {
       const index = match.index ?? 0;
       const count = match.groups?.word
@@ -309,7 +325,9 @@ export function analyzeCommercialPolicyReply(
         break;
       }
       // "sem juros" só existe quando o dono configurou parcelamento sem juros.
-      const withoutInterest = /\bsem\s+juros\b/.test(near);
+      const withoutInterest = /\bsem\s+juros\b|\b(?:nao|não)\s+(?:paga|pagar|tem|ha|há|cobra|incide)\w*\s+(?:nenhum\s+|nada\s+de\s+)?juros\b|\bjuros\s+zero\b/.test(
+        near,
+      );
       const withInterestClaim = /\bcom\s+juros\b|\bjuros\s+de\b/.test(near);
       if (
         (withoutInterest && installments.withInterest !== false) ||
@@ -318,8 +336,25 @@ export function analyzeCommercialPolicyReply(
         violation = 'installments';
         break;
       }
-      ranges.push([index, index + match[0].length]);
+      // "3x de 100" é valor comercial: o guard de preço confere parcela × total.
+      // "3x sem juros" é só condição e sai do texto antes da checagem de valor.
+      const after = normalized.slice(index + match[0].length);
+      if (!/^\s+de\s+(?:R\$\s*)?\d/.test(after)) {
+        ranges.push([index, index + match[0].length]);
+      }
     }
+  }
+
+  // Prometer ausência de juros sem dizer o número de parcelas também é uma
+  // condição: só vale quando a política é sem juros.
+  if (
+    !violation &&
+    installments?.withInterest !== false &&
+    /\b(?:nao|não)\s+(?:paga|pagar|tem|ha|há|cobra|incide)\w*\s+(?:nenhum\s+|nada\s+de\s+)?juros\b|\bjuros\s+zero\b/.test(
+      normalized,
+    )
+  ) {
+    violation = 'installments';
   }
 
   if (violation) return { violation, approved: false, cleanedReply: replyText };
@@ -1257,8 +1292,27 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     context.open_pendencies && context.open_pendencies.length > 0
       ? waitingMessageForSubject(context.open_pendencies[0]!.subject)
       : null;
-  if (openPendencyWaiting && decision.chasing_pending_subject === true) {
-    return withWaitingReply(decision, openPendencyWaiting);
+  if (
+    openPendencyWaiting &&
+    (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts))
+  ) {
+    // O assunto em espera é outro: se o cliente acabou de pedir o preço de um
+    // item publicado no catálogo, a espera não pode engolir essa resposta
+    // (r8 de 09/12/2026). O valor vem do catálogo, nunca de uma inferência.
+    const catalogPrice = catalogPriceAnswerForInbound(context);
+    if (catalogPrice) {
+      decision = {
+        ...decision,
+        reply_parts: [catalogPrice],
+        proposed_action: 'REPLY_ONLY',
+        handoff: { requested: false, reason: null, reason_code: null },
+        agendaAction: undefined,
+      };
+      replyText = decision.reply_parts.join('\n');
+      normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    } else {
+      return withWaitingReply(decision, openPendencyWaiting);
+    }
   }
   // O aviso do orçamento sai uma vez por orçamento (#461): com o assunto já em
   // espera, um novo pedido de orçamento vira a espera fixa, que é limitada a uma

@@ -415,9 +415,6 @@ async function runSalesJob(
     lastInbound: settled(() =>
       database.getConversationLastInbound(job.tenantId, job.conversationId),
     ),
-    data: settled(() =>
-      preMediaData ? Promise.resolve(preMediaData) : database.loadSalesContextData(job),
-    ),
   };
 
   // Portão único da assinatura: empresa sem assinatura não é bloqueada aqui;
@@ -616,10 +613,11 @@ async function runSalesJob(
   // Leitura própria, fora da rodada: a mídia do turno é processada depois e a
   // rodada precisa enxergar o contexto já atualizado (o cache do round é o
   // snapshot que a decisão e a entrega leem). O portão só precisa do nome e do
-  // perfil publicado.
+  // perfil publicado, e só agora: um turno barrado antes daqui não paga a
+  // leitura do contexto (achado de latência de 09/12/2026).
   let gateData: Awaited<ReturnType<Database['loadSalesContextData']>>;
   try {
-    gateData = await unwrap(gates.data);
+    gateData = preMediaData ?? (await database.loadSalesContextData(job));
   } catch (error) {
     return {
       outcome: 'retry',
@@ -1123,6 +1121,7 @@ async function runSalesJob(
   // Todas as partes desta geração já saíram: um retry não reenvia nada e o job
   // precisa fechar em vez de ficar preso sem `processed_generation`.
   if (sentReplyParts >= decision.reply_parts.length) {
+    input.onSettling?.();
     await stageAndCrmAfterReply?.();
     return { outcome: 'without_send', reason: 'Reply already delivered for this generation' };
   }
@@ -1136,6 +1135,10 @@ async function runSalesJob(
       sentReplyParts,
       to: deliveryData.contact.whatsappUserId,
     });
+    // A última parte liquidou o job (ou o envio já gravou retry/descarte): o
+    // lease não pertence mais a este worker. Avisar antes da Etapa e do CRM
+    // evita `sales_lease_lost` falso quando eles passam de 30 s.
+    input.onSettling?.();
   } finally {
     await stageAndCrmAfterReply?.();
   }
