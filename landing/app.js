@@ -274,17 +274,37 @@ if (typeof document !== 'undefined') {
   }
 
   function initFaq() {
-    document.querySelectorAll('.faq-question').forEach((button) => {
+    const buttons = [...document.querySelectorAll('.faq-toggle')];
+    if (!buttons.length) return;
+
+    const closeAll = () => {
+      buttons.forEach((button) => {
+        button.setAttribute('aria-expanded', 'false');
+        const panel = document.getElementById(button.getAttribute('aria-controls'));
+        if (panel) panel.hidden = true;
+      });
+    };
+
+    buttons.forEach((button, index) => {
       button.addEventListener('click', () => {
         const willOpen = button.getAttribute('aria-expanded') !== 'true';
-        document.querySelectorAll('.faq-question').forEach((other) => {
-          const panel = document.getElementById(other.getAttribute('aria-controls'));
-          other.setAttribute('aria-expanded', 'false');
-          if (panel) panel.hidden = true;
-        });
+        closeAll();
         const panel = document.getElementById(button.getAttribute('aria-controls'));
         button.setAttribute('aria-expanded', String(willOpen));
         if (panel) panel.hidden = !willOpen;
+      });
+
+      button.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && button.getAttribute('aria-expanded') === 'true') {
+          event.preventDefault();
+          closeAll();
+          return;
+        }
+        const jumps = { ArrowDown: 1, ArrowUp: -1, Home: -index, End: buttons.length - 1 - index };
+        if (!(event.key in jumps)) return;
+        event.preventDefault();
+        const target = (index + jumps[event.key] + buttons.length) % buttons.length;
+        buttons[target].focus();
       });
     });
   }

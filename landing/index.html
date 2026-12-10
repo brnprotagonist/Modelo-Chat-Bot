@@ -44,7 +44,8 @@
       <nav class="nav-links" id="nav-links" aria-label="Seções">
         <a href="#produto">O que faz</a>
         <a href="#como-funciona">Como funciona</a>
-        <a href="#na-pratica">Exemplo</a>
+        <a href="#funil">Funil</a>
+        <a href="#integracoes">Google Agenda</a>
         <a href="#duvidas">Dúvidas</a>
       </nav>
       <div class="nav-cta">
@@ -371,31 +372,250 @@
         <div class="center-cta" data-reveal><a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Começar agora</a></div>
       </div>
     </section>
-    <section id="duvidas" class="section-space faq-section" aria-labelledby="duvidas-title">
-      <div class="container-page faq-wrap">
-        <header class="section-heading centered" data-reveal><p class="eyebrow"><span></span> Dúvidas</p><h2 id="duvidas-title" data-word-reveal>Ficou com dúvida? A gente responde.</h2></header>
+
+    <section id="funil" class="sect" aria-labelledby="funil-title">
+      <div class="wrap">
+        <header class="sect-head" data-reveal>
+          <p class="eyebrow"><span></span> Funil de vendas</p>
+          <h2 id="funil-title">Cada conversa vira um cartão. <span class="hl">A IA move.</span></h2>
+          <p>Conforme a venda anda no WhatsApp, a Pulso leva o cartão para a etapa seguinte. Você olha o quadro e sabe quem está perto de comprar.</p>
+        </header>
+
+        <div class="funil" data-reveal>
+          <div class="funil-shell" aria-hidden="true">
+            <div class="funil-head">
+              <strong><img src="assets/pulso-mark.svg" alt=""> Funil de vendas</strong>
+              <span>Todos os clientes</span>
+            </div>
+            <div class="funil-board">
+              <div class="funil-col" data-stage="novo">
+                <h4>Novo</h4>
+                <div class="funil-card"><strong>Perguntou sobre NR-35</strong><span>Chegou agora no WhatsApp</span></div>
+              </div>
+              <div class="funil-col" data-stage="atendimento">
+                <h4>Em atendimento</h4>
+                <div class="funil-card"><strong>Turma in company</strong><span>Pediu detalhes de data</span></div>
+              </div>
+              <div class="funil-col" data-stage="orcamento-enviado">
+                <h4>Orçamento enviado</h4>
+                <div class="funil-card"><strong>PGR</strong><span>Aguardando resposta</span><span class="tag">A IA moveu</span></div>
+              </div>
+              <div class="funil-col" data-stage="comprovante">
+                <h4>Comprovante</h4>
+                <div class="funil-card"><strong>NR-10</strong><span>Comprovante recebido</span></div>
+              </div>
+              <div class="funil-col" data-stage="comprou">
+                <h4>Comprou</h4>
+                <div class="funil-card is-won"><strong>NR-35</strong><span>Pagamento confirmado por você</span></div>
+              </div>
+            </div>
+          </div>
+          <p class="vis-note"><strong>Exemplo ilustrativo.</strong> Sem nomes, valores ou conversas reais.</p>
+        </div>
+
+        <div class="center-cta" data-reveal><a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Começar agora</a></div>
+      </div>
+    </section>
+
+    <section id="integracoes" class="sect sect-alt" aria-labelledby="integracoes-title">
+      <div class="wrap">
+        <header class="sect-head" data-reveal>
+          <p class="eyebrow"><span></span> Google Agenda</p>
+          <h2 id="integracoes-title">Ela consulta a agenda e <span class="hl">marca sozinha</span></h2>
+          <p>Conecte sua conta Google uma vez. A partir daí, a Pulso consulta seus horários livres e marca direto na sua agenda, sem você abrir nada.</p>
+        </header>
+
+        <div class="integ">
+          <div class="integ-col">
+            <article class="icard" data-reveal>
+              <h3>Só oferece horário livre</h3>
+              <p>Antes de responder, ela olha a sua agenda. Nada de marcar em cima de outro compromisso.</p>
+              <div class="week" aria-hidden="true">
+                <div class="week-days"><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span></div>
+                <div class="week-slots">
+                  <i></i><i class="busy"></i><i class="free"></i><i></i><i class="busy"></i>
+                  <i class="free"></i><i></i><i class="busy"></i><i class="free pick"></i><i></i>
+                  <i></i><i class="free"></i><i></i><i class="busy"></i><i class="free"></i>
+                </div>
+                <div class="week-legend">
+                  <span><i class="busy"></i>Ocupado</span><span><i class="free"></i>Livre</span><span><i class="pick"></i>Marcado</span>
+                </div>
+              </div>
+            </article>
+
+            <article class="icard" data-reveal data-delay="80">
+              <h3>Evento completo</h3>
+              <p>Nome do cliente, serviço e WhatsApp vão para o evento. Você abre a agenda e sabe quem vem.</p>
+              <div class="evmini" aria-hidden="true">
+                <strong>Avaliação — cliente do WhatsApp</strong>
+                <span>Sexta, 10:00 às 11:00</span>
+                <span>Contato pelo WhatsApp — marcado pela Pulso</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="integ-col">
+            <article class="icard" data-reveal data-delay="120">
+              <h3>Você fica sabendo</h3>
+              <p>Cada horário marcado aparece no painel e no seu celular.</p>
+              <div class="gnotif" aria-hidden="true">
+                <img src="assets/pulso-mark.svg" alt="">
+                <div><strong>Pulso — horário marcado</strong><span>Sexta, 10h — avaliação</span></div>
+              </div>
+              <div class="gnotif is-soft" aria-hidden="true">
+                <img src="assets/pulso-mark.svg" alt="">
+                <div><strong>Pulso — horário marcado</strong><span>Quinta, 14h — retorno</span></div>
+              </div>
+            </article>
+
+            <article class="icard" data-reveal data-delay="200">
+              <h3>Serve para qualquer agenda</h3>
+              <p>Se o seu negócio trabalha com horário, ela marca.</p>
+              <div class="pills">
+                <span>Consultas</span><span>Turmas</span><span>Visitas técnicas</span><span>Banho e tosa</span><span>Avaliações</span><span>Aulas</span>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <aside class="gcal-note" data-reveal>
+          <h3>Antes de conectar</h3>
+          <p>O Google vai mostrar <strong>“O Google não verificou este app”</strong>. Isso é esperado enquanto o acesso está em validação. Toque em <strong>Avançado</strong> e depois em <strong>Acessar Pulso (não seguro)</strong>.</p>
+          <p>É seguro: o login é o oficial do Google e a Pulso só pede seu e-mail para identificar a conta, os eventos e os horários livres da agenda. Não pede acesso a e-mails, Drive ou contatos. Você pode desconectar a agenda no painel e revogar o acesso quando quiser em <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">myaccount.google.com/permissions</a>.</p>
+          <p class="vis-note"><strong>Imagens ilustrativas.</strong> Sem dados reais de agenda.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="duvidas" class="sect faq-section" aria-labelledby="duvidas-title">
+      <div class="wrap">
+        <header class="sect-head" data-reveal>
+          <p class="eyebrow"><span></span> Dúvidas</p>
+          <h2 id="duvidas-title">Ficou com dúvida? A gente responde.</h2>
+          <p>O que as pessoas mais perguntam antes de colocar a Pulso para atender.</p>
+        </header>
         <div class="faq-list">
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-1" id="faq-button-1">A Pulso funciona no meu próprio WhatsApp?<span>+</span></button><div class="faq-panel" id="faq-panel-1" role="region" aria-labelledby="faq-button-1" hidden><p>Sim. O cliente continua falando com sua empresa pelo WhatsApp normalmente. A configuração depende de como sua empresa usa o WhatsApp hoje.</p></div></article>
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-2" id="faq-button-2">Ela consegue falar do jeito da minha empresa?<span>+</span></button><div class="faq-panel" id="faq-panel-2" role="region" aria-labelledby="faq-button-2" hidden><p>Sim. Antes de começar, configuramos seus serviços, regras, dúvidas comuns, limites e o jeito que sua empresa costuma conversar com os clientes.</p></div></article>
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-3" id="faq-button-3">Ela entende áudio, foto e documentos?<span>+</span></button><div class="faq-panel" id="faq-panel-3" role="region" aria-labelledby="faq-button-3" hidden><p>Sim. A Pulso consegue usar essas informações durante o atendimento para entender melhor o que o cliente precisa e continuar a conversa.</p></div></article>
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-4" id="faq-button-4">E se meu preço depender de orçamento?<span>+</span></button><div class="faq-panel" id="faq-panel-4" role="region" aria-labelledby="faq-button-4" hidden><p>Se o valor já estiver definido, a Pulso pode informar. Se depender de cada caso, ela coleta as informações necessárias e chama você só para a decisão que falta. Depois, continua o atendimento quando puder.</p></div></article>
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-5" id="faq-button-5">O que acontece quando eu ou alguém da equipe assume a conversa?<span>+</span></button><div class="faq-panel" id="faq-panel-5" role="region" aria-labelledby="faq-button-5" hidden><p>A Pulso para de responder e deixa o atendimento com a pessoa da equipe. Quando fizer sentido, a conversa pode voltar para a Pulso.</p></div></article>
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-6" id="faq-button-6">Ela pode confirmar um PIX sozinha?<span>+</span></button><div class="faq-panel" id="faq-panel-6" role="region" aria-labelledby="faq-button-6" hidden><p>Não. A Pulso pode enviar a cobrança, receber o comprovante e organizar o pedido, mas uma pessoa autorizada confirma o pagamento antes de a venda seguir como paga.</p></div></article>
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-7" id="faq-button-7">Posso adicionar pessoas da minha equipe?<span>+</span></button><div class="faq-panel" id="faq-panel-7" role="region" aria-labelledby="faq-button-7" hidden><p>Sim. Você pode adicionar pessoas e definir o que cada uma pode fazer, como acompanhar conversas, assumir atendimentos ou aprovar determinadas ações.</p></div></article>
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-8" id="faq-button-8">O que acontece fora do horário de atendimento?<span>+</span></button><div class="faq-panel" id="faq-panel-8" role="region" aria-labelledby="faq-button-8" hidden><p>A Pulso responde normalmente, avisa que sua equipe está fora do expediente e continua a conversa até onde as regras da sua empresa permitirem.</p></div></article>
-          <article class="faq-item"><button class="faq-question" type="button" aria-expanded="false" aria-controls="faq-panel-9" id="faq-button-9">A Pulso substitui minha equipe?<span>+</span></button><div class="faq-panel" id="faq-panel-9" role="region" aria-labelledby="faq-button-9" hidden><p>Não é essa a ideia. Ela cuida do que consegue resolver sozinha e chama sua equipe quando realmente precisa de uma pessoa.</p></div></article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-1" aria-expanded="false" aria-controls="faq-panel-1">A Pulso funciona no meu próprio WhatsApp?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-1" role="region" aria-labelledby="faq-button-1" hidden>
+              <p>Sim. O cliente continua falando com sua empresa pelo WhatsApp normalmente. A configuração depende de como sua empresa usa o WhatsApp hoje.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-2" aria-expanded="false" aria-controls="faq-panel-2">Ela consegue falar do jeito da minha empresa?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-2" role="region" aria-labelledby="faq-button-2" hidden>
+              <p>Sim. Antes de começar, configuramos seus serviços, regras, dúvidas comuns, limites e o jeito que sua empresa costuma conversar com os clientes.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-3" aria-expanded="false" aria-controls="faq-panel-3">Ela entende áudio, foto e documentos?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-3" role="region" aria-labelledby="faq-button-3" hidden>
+              <p>Sim. A Pulso consegue usar essas informações durante o atendimento para entender melhor o que o cliente precisa e continuar a conversa.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-4" aria-expanded="false" aria-controls="faq-panel-4">E se meu preço depender de orçamento?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-4" role="region" aria-labelledby="faq-button-4" hidden>
+              <p>Se o valor já estiver definido, a Pulso pode informar. Se depender de cada caso, ela coleta as informações necessárias e chama você só para a decisão que falta. Depois, continua o atendimento quando puder.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-5" aria-expanded="false" aria-controls="faq-panel-5">O que acontece quando eu ou alguém da equipe assume a conversa?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-5" role="region" aria-labelledby="faq-button-5" hidden>
+              <p>A Pulso para de responder e deixa o atendimento com a pessoa da equipe. Quando fizer sentido, a conversa pode voltar para a Pulso.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-6" aria-expanded="false" aria-controls="faq-panel-6">Ela pode confirmar um PIX sozinha?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-6" role="region" aria-labelledby="faq-button-6" hidden>
+              <p>Não. A Pulso pode enviar a cobrança, receber o comprovante e organizar o pedido, mas uma pessoa autorizada confirma o pagamento antes de a venda seguir como paga.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-7" aria-expanded="false" aria-controls="faq-panel-7">Posso adicionar pessoas da minha equipe?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-7" role="region" aria-labelledby="faq-button-7" hidden>
+              <p>Sim. Você pode adicionar pessoas e definir o que cada uma pode fazer, como acompanhar conversas, assumir atendimentos ou aprovar determinadas ações.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-8" aria-expanded="false" aria-controls="faq-panel-8">O que acontece fora do horário de atendimento?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-8" role="region" aria-labelledby="faq-button-8" hidden>
+              <p>A Pulso responde normalmente, avisa que sua equipe está fora do expediente e continua a conversa até onde as regras da sua empresa permitirem.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-9" aria-expanded="false" aria-controls="faq-panel-9">A Pulso substitui minha equipe?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-9" role="region" aria-labelledby="faq-button-9" hidden>
+              <p>Não é essa a ideia. Ela cuida do que consegue resolver sozinha e chama sua equipe quando realmente precisa de uma pessoa.</p>
+            </div>
+          </article>
+          <article class="faq-item">
+            <h3 class="faq-term">
+              <button class="faq-toggle" type="button" id="faq-button-10" aria-expanded="false" aria-controls="faq-panel-10">Como funciona a conexão com o Google Agenda?<span class="faq-icon" aria-hidden="true"></span></button>
+            </h3>
+            <div class="faq-answer" id="faq-panel-10" role="region" aria-labelledby="faq-button-10" hidden>
+              <p>Você conecta sua conta Google uma vez e a Pulso consulta os horários livres da agenda. Enquanto a verificação do Google não termina, o Google mostra o aviso “O Google não verificou este app”. Isso é esperado e não muda o que a Pulso acessa: e-mail, eventos e horários livres. Você pode desconectar no painel ou revogar o acesso no Google.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="final" class="final" aria-labelledby="final-title">
+      <div class="wrap">
+        <div class="final-in" data-reveal>
+          <h2 id="final-title">Seu próximo cliente vai chamar hoje. <span>Quem vai responder?</span></h2>
+          <p>Configure conversando, teste e ligue. Em poucos minutos a Pulso já está atendendo.</p>
+          <a class="cta cta-light" href="https://pulsoadm.dashblock.fun/cadastro">Testar grátis</a>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="container-page footer-main">
-      <div><a class="brand footer-brand" href="#top" aria-label="Pulso, início"><span class="brand-copy"><span class="brand-wordmark" aria-hidden="true"></span><small>atendimento inteligente</small></span></a></div>
-      <div class="footer-links"><strong>Produto</strong><a href="#produto">O que faz</a><a href="#como-funciona">Como funciona</a><a href="#na-pratica">Exemplo</a><a href="#como-comecar">Como começar</a><a href="#duvidas">Dúvidas</a></div>
-      <div class="footer-cta"><h2>Quer ver como isso funcionaria na sua empresa?</h2><p>Conte um pouco sobre seu atendimento e a gente mostra por onde a Pulso poderia começar.</p><a class="button" href="https://wa.me/5513991597588" data-whatsapp-cta target="_blank" rel="noopener">Quero ver funcionando no meu negócio <span>›</span></a></div>
+  <footer class="foot">
+    <div class="wrap">
+      <div class="foot-in">
+        <div class="foot-brand">
+          <a href="#topo" aria-label="Pulso, início"><img src="assets/pulso-wordmark-light.svg" alt="Pulso" width="92" height="15"></a>
+          <p>Vendedor virtual no WhatsApp para pequenas e médias empresas.</p>
+          <a class="foot-wa" href="https://wa.me/5513991597588" data-whatsapp-cta target="_blank" rel="noopener">Falar no WhatsApp</a>
+        </div>
+        <div>
+          <h4>Produto</h4>
+          <a href="#produto">O que faz</a>
+          <a href="#como-funciona">Como funciona</a>
+          <a href="#na-pratica">Exemplo</a>
+          <a href="#funil">Funil de vendas</a>
+          <a href="#integracoes">Google Agenda</a>
+        </div>
+        <div>
+          <h4>Começar</h4>
+          <a href="https://pulsoadm.dashblock.fun/cadastro">Testar grátis</a>
+          <a href="https://pulsoadm.dashblock.fun/">Entrar</a>
+          <a href="#como-comecar">Como começar</a>
+          <a href="#duvidas">Dúvidas</a>
+        </div>
+      </div>
+      <p class="foot-copy">© 2026 Pulso · atendimento inteligente</p>
     </div>
-    <div class="container-page footer-bottom"><span class="footer-copyright">© 2026 <span class="copyright-wordmark" aria-hidden="true"></span><span class="brand-accessible">Pulso</span></span><span>atendimento inteligente</span></div>
   </footer>
 </body>
 </html>
