@@ -55,7 +55,7 @@ type PendingRun = { force: boolean; waiters: ((ok: boolean) => void)[] };
 /**
  * One resource per declared key: publishes only the run whose key is still current,
  * aborts on `stop()`, coalesces concurrent requests into one re-run and refreshes
- * 15 minutes after the previous run finished while the page is visible.
+ * on the auto-refresh interval while the page is visible.
  */
 export function createPanelResource<T>(options: PanelResourceOptions<T>): PanelResource {
   const visibility = options.visibility ?? browserVisibility;
@@ -139,7 +139,13 @@ export function createPanelResource<T>(options: PanelResourceOptions<T>): PanelR
     start() {
       if (started || currentKey() === null) return;
       started = true;
-      timer = startAutoRefresh(() => void request(false));
+      timer = startAutoRefresh(
+        () => void request(false),
+        undefined,
+        options.visibility ?? browserVisibility,
+        // O `wake` logo abaixo já busca ao voltar a ficar visível.
+        false,
+      );
       const wake = () => {
         if (!visibility.isVisible()) return;
         timer?.restart();
