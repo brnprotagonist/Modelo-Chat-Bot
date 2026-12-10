@@ -25,11 +25,13 @@ export function withoutApprovedQuoteConditions(text: string, context: ContextPac
   const conditions = usableApprovedQuote(context)?.conditions?.trim();
   if (!conditions) return text;
   const escaped = conditions.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // Só remove a condição quando ela fecha a oração. Uma condição extra logo
-  // depois ("5% de desconto no Pix e no cartão") fica no texto para a política
-  // comercial ver o acréscimo, em vez de pegar carona na condição aprovada.
+  // Só remove a condição quando ela não é estendida logo depois: uma condição
+  // extra ("5% de desconto no Pix e no cartão") fica no texto para a política
+  // comercial ver o acréscimo, em vez de pegar carona na condição aprovada. A
+  // condição aprovada pode aparecer no meio da resposta, seguida de outra frase
+  // ("Quer seguir?") ou de uma nova bolha.
   const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}.,])${escaped}(?![\\p{L}\\p{N}])(?=\\s*(?:$|[.!?;:\\n)]))`,
+    `(?<![\\p{L}\\p{N}.,])${escaped}(?![\\p{L}\\p{N}])(?!\\s*(?:e|ou|mas|tamb[eé]m)\\b)`,
     'giu',
   );
   return text.replace(pattern, ' ');
@@ -533,6 +535,47 @@ const genericSubjectWords = new Set([
   'ela',
 ]);
 
+/**
+ * Moldura de quem repete o orçamento ("o orçamento que te enviamos ficou em",
+ * "consegui confirmar pra você: o valor final fica em"): fala da conversa, não
+ * o item orçado. Outro item nomeado ("o laudo") continua restringindo o valor.
+ */
+const quoteFrameWords = new Set([
+  'te',
+  'lhe',
+  'vos',
+  'eu',
+  'voce',
+  'voces',
+  'vc',
+  'vcs',
+  'enviamos',
+  'enviei',
+  'enviado',
+  'enviada',
+  'mandamos',
+  'mandei',
+  'passamos',
+  'passei',
+  'consegui',
+  'consigo',
+  'conseguimos',
+  'confirmar',
+  'confirmo',
+  'confirmei',
+  'confirmamos',
+  'verifiquei',
+  'vi',
+  'final',
+  'combinado',
+  'combinamos',
+  'acordado',
+  'aprovado',
+  'aprovada',
+  'mesmo',
+  'mesma',
+]);
+
 const subjectStopwords = new Set([
   'a',
   'o',
@@ -598,6 +641,7 @@ function namedSubjectWords(head: string): string[] | null {
         word !== '' &&
         !subjectStopwords.has(word) &&
         !genericSubjectWords.has(word) &&
+        !quoteFrameWords.has(word) &&
         !subjectQuantityUnit.test(word) &&
         !/^\d/u.test(word) &&
         !/^\d+[-/.]/u.test(word),
