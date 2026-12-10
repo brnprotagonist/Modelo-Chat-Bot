@@ -1,18 +1,37 @@
-/* O que o WhatsApp faria além da conversa: fala com o dono, não com o cliente. */
+/* O que o WhatsApp faria além da conversa: fala com o dono, não com o cliente.
+ * Fica no histórico como um aviso de sistema, entre as mensagens simuladas.
+ */
 .assistant-simulator-notice {
-  align-self: stretch;
-  margin: 0 !important;
-  padding: var(--ui-space-2) var(--ui-space-3);
-  border-left: 3px solid var(--ui-warning);
+  position: relative;
+  align-self: center;
+  max-width: 94%;
+  margin: 10px 0 4px !important;
+  padding: 7px 12px;
   border-radius: var(--ui-radius-xs);
   background: var(--ui-warning-soft);
   color: var(--ui-warning-ink);
   font-size: var(--ui-text-xs);
+  font-weight: 600;
   line-height: 1.4;
+  text-align: center;
+  box-shadow: var(--ui-shadow-sm);
+  animation: assistant-phone-notice var(--ui-duration-enter) var(--ui-ease-out);
 }
 
 .assistant-simulator-notice.payment {
-  border-left-color: var(--ui-info);
   background: var(--ui-info-soft);
   color: var(--ui-info-ink);
+}
+
+@keyframes assistant-phone-notice {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-simulator-notice {
+    animation: none;
+  }
 }

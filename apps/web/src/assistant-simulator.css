@@ -1,5 +1,6 @@
 /* Prévia ao vivo (simulador) — extraído de assistant.css.
- * Conversa com cara de WhatsApp, sem ativos da Meta.
+ * Conversa com cara de WhatsApp, sem ativos da Meta e sempre rotulada
+ * como simulação. Cores só pelos tokens --ui-* de ui.css.
  */
 
 .assistant-simulator {
@@ -20,7 +21,7 @@
 .assistant-simulator-header h3 {
   margin: 0;
   font-size: var(--ui-title-3);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
 }
 
 .assistant-simulator-header p {
@@ -29,45 +30,75 @@
   font-size: var(--ui-text-xs);
 }
 
+/* Estado honesto do teste: rascunho salvo ou resposta em andamento. */
+.assistant-preview-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  color: var(--ui-muted-strong);
+  box-shadow:
+    inset 0 0 0 1px var(--ui-line),
+    var(--ui-shadow-sm);
+  font-size: var(--ui-text-2xs);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.assistant-preview-live i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-success);
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-out);
+}
+
 .assistant-simulator-caption {
   margin: 0 !important;
   color: var(--ui-muted);
   font-size: var(--ui-text-xs);
 }
 
+/* Telefone: uma superfície só, sem cartão dentro de cartão. */
 .assistant-phone {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border-radius: var(--ui-radius);
-  background: var(--ui-surface-soft);
-  box-shadow: var(--ui-shadow-sm);
   min-width: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--ui-surface-soft);
+  box-shadow:
+    0 0 0 1px rgb(23 33 43 / 8%),
+    var(--ui-shadow-card);
 }
 
 .assistant-phone-contact {
   display: flex;
   align-items: center;
   gap: var(--ui-space-2);
-  padding: var(--ui-space-3) var(--ui-space-4);
+  padding: 10px var(--ui-space-4) 10px var(--ui-space-3);
   background: var(--ui-success-strong);
   color: var(--ui-surface);
 }
 
 .assistant-phone-back {
-  font-size: 1.4rem;
+  font-size: 1.5rem;
   line-height: 1;
+  opacity: 0.85;
 }
 
 .assistant-phone-avatar {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
   flex-shrink: 0;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: var(--ui-success);
-  color: var(--ui-surface);
+  background: var(--ui-surface);
+  color: var(--ui-success-strong);
   font-weight: 750;
 }
 
@@ -77,27 +108,28 @@
 }
 
 .assistant-phone-identity strong {
-  font-size: 0.88rem;
+  font-size: 0.92rem;
+  font-weight: 650;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .assistant-phone-identity small {
-  color: color-mix(in srgb, var(--ui-surface) 78%, transparent);
+  color: color-mix(in srgb, var(--ui-surface) 80%, transparent);
   font-size: var(--ui-text-2xs);
 }
 
 .assistant-simulator-log {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-2);
+  gap: 2px;
   flex: 1;
   min-height: 340px;
   max-height: min(56vh, 540px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--ui-space-4) var(--ui-space-3);
+  padding: var(--ui-space-3) var(--ui-space-3) var(--ui-space-4);
   background-color: var(--ui-surface-soft);
   background-image: radial-gradient(var(--ui-line) 0.75px, transparent 0.75px);
   background-size: 22px 22px;
@@ -106,43 +138,93 @@
 
 .assistant-phone-date {
   align-self: center;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--ui-radius-xs);
   background: var(--ui-surface);
-  color: var(--ui-muted);
+  color: var(--ui-muted-strong);
   font-size: var(--ui-text-2xs);
+  font-weight: 700;
+  box-shadow: var(--ui-shadow-sm);
+}
+
+/* Aviso fixo: isto é uma simulação, não a conversa real. */
+.assistant-phone-note {
+  align-self: center;
+  max-width: 92%;
+  margin: 6px 0 8px !important;
+  padding: 6px 12px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+  font-size: var(--ui-text-2xs);
+  line-height: 1.4;
+  text-align: center;
   box-shadow: var(--ui-shadow-sm);
 }
 
 .assistant-phone-empty {
   align-self: center;
   max-width: 260px;
-  margin-top: 56px !important;
+  margin-top: 40px !important;
   padding: var(--ui-space-2) var(--ui-space-3);
   border-radius: var(--ui-radius-xs);
-  background: var(--ui-warning-soft);
-  color: var(--ui-warning-ink) !important;
+  background: var(--ui-surface);
+  color: var(--ui-muted) !important;
   font-size: var(--ui-text-xs);
   text-align: center;
+  box-shadow: var(--ui-shadow-sm);
 }
 
 .assistant-simulator-message {
   position: relative;
   align-self: flex-start;
-  max-width: 88%;
+  max-width: 86%;
+  margin-top: 8px;
   padding: 7px 10px 18px;
-  border-radius: 8px 12px 12px 12px;
+  border-radius: 8px;
   background: var(--ui-surface);
   color: var(--ui-text);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.45;
   box-shadow: var(--ui-shadow-sm);
   overflow-wrap: anywhere;
+  animation: assistant-phone-enter var(--ui-duration-enter) var(--ui-ease-out);
+}
+
+.assistant-simulator-message.is-tail {
+  margin-top: var(--ui-space-3);
+}
+
+.assistant-simulator-message.is-tail[data-dir='in'] {
+  border-top-left-radius: 0;
+}
+
+.assistant-simulator-message.is-tail[data-dir='out'] {
+  border-top-right-radius: 0;
+}
+
+.assistant-simulator-message.is-tail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 13px;
+}
+
+.assistant-simulator-message.is-tail[data-dir='in']::before {
+  left: -8px;
+  background: var(--ui-surface);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.assistant-simulator-message.is-tail[data-dir='out']::before {
+  right: -8px;
+  background: var(--ui-success-soft);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
 }
 
 .assistant-simulator-message.user {
   align-self: flex-end;
-  border-radius: 12px 8px 12px 12px;
   background: var(--ui-success-soft);
 }
 
@@ -154,10 +236,11 @@
 
 .assistant-simulator-message time {
   position: absolute;
-  right: 9px;
+  right: 8px;
   bottom: 4px;
   color: var(--ui-muted);
   font-size: var(--ui-text-2xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .assistant-simulator-message.user time::after {
@@ -170,8 +253,8 @@
   align-items: center;
   gap: var(--ui-space-2);
   align-self: flex-start;
-  margin: 0 !important;
-  padding: 8px 11px;
+  margin: var(--ui-space-3) 0 0 !important;
+  padding: 9px 12px;
   border-radius: 8px 12px 12px 12px;
   background: var(--ui-surface);
   color: var(--ui-muted-strong);
@@ -180,16 +263,25 @@
 }
 
 .assistant-phone-pending i {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--ui-muted);
   animation: assistant-typing 1s ease-in-out infinite;
 }
 
+.assistant-phone-pending i:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.assistant-phone-pending i:nth-child(3) {
+  animation-delay: 300ms;
+}
+
 .assistant-phone form {
   padding: var(--ui-space-2);
   background: var(--ui-surface);
+  box-shadow: inset 0 1px 0 var(--ui-line-soft);
 }
 
 .assistant-simulator-input-label {
@@ -214,27 +306,44 @@
   min-width: 0;
   min-height: 40px;
   max-height: 100px;
-  padding: 10px 13px;
+  padding: 10px 14px;
   border: 1px solid var(--ui-line);
   border-radius: 21px;
   background: var(--ui-surface);
   color: var(--ui-text);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   resize: none;
+  transition: box-shadow var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.assistant-phone-compose textarea:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ui-success);
 }
 
 .assistant-phone-compose button {
   display: grid;
   place-items: center;
+  flex-shrink: 0;
   width: 40px;
   height: 40px;
-  flex-shrink: 0;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: var(--ui-success);
   color: var(--ui-surface);
+  transition:
+    opacity var(--ui-duration-fast) var(--ui-ease-out),
+    transform 120ms var(--ui-ease-out);
+}
+
+.assistant-phone-compose button:disabled {
+  opacity: 0.45;
+}
+
+.assistant-phone-compose button:not(:disabled):active {
+  transform: scale(0.94);
 }
 
 .assistant-phone-compose button svg {
@@ -253,7 +362,37 @@
 }
 
 .assistant-simulator-actions button {
-  min-height: 30px;
-  padding: 4px 10px;
+  min-height: 32px;
+  padding: 4px 12px;
   font-size: var(--ui-text-xs);
+}
+
+@keyframes assistant-phone-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@media (max-width: 600px) {
+  .assistant-phone {
+    border-radius: var(--ui-radius);
+  }
+
+  .assistant-simulator-message {
+    max-width: 90%;
+  }
+
+  .assistant-simulator-log {
+    min-height: 260px;
+    max-height: 52vh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-simulator,
+  .assistant-simulator * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

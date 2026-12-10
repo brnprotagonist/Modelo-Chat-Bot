@@ -549,8 +549,15 @@ export function AssistantConfigurator(props: {
       aria-busy={busy}
     >
       <header className="assistant-chat-heading">
-        <h3>Configurar assistente</h3>
-        <span className="assistant-chat-saved">
+        <span className="assistant-chat-heading-avatar" aria-hidden="true">
+          <AssistantIcon name="bot" />
+          <i />
+        </span>
+        <div className="assistant-chat-heading-copy">
+          <h3>Configurar assistente</h3>
+          <small>A conversa vira rascunho a cada resposta.</small>
+        </div>
+        <span className="assistant-chat-saved" data-state={busy ? 'busy' : 'saved'}>
           <i aria-hidden="true" />
           {!state ? 'Recuperando conversa' : busy ? 'Em andamento' : 'Conversa salva'}
         </span>
@@ -606,7 +613,11 @@ export function AssistantConfigurator(props: {
         aria-live="polite"
       >
         {(state?.messages ?? [{ id: 'welcome', role: 'assistant', content: '' }]).map((m) => (
-          <div className={'assistant-chat-row ' + (m.role === 'user' ? 'is-user' : '')} key={m.id}>
+          <div
+            className={'assistant-chat-row ' + (m.role === 'user' ? 'is-user' : '')}
+            data-role={m.role}
+            key={m.id}
+          >
             {m.role === 'assistant' ? (
               <span className="assistant-chat-avatar">
                 <AssistantIcon name="bot" />
@@ -664,7 +675,7 @@ export function AssistantConfigurator(props: {
             {Object.entries(tones).map(([key, label]) => (
               <button
                 key={key}
-                className="secondary"
+                className="secondary assistant-tone-chip"
                 type="button"
                 onClick={() => void sendText('Prefiro um tom ' + label.toLowerCase() + '.')}
               >
@@ -707,7 +718,7 @@ export function AssistantConfigurator(props: {
           ) : null}
           <small>
             Preços e prazos do site não valem como preço da empresa. A IA só usa o que estiver
-            publicado no Playbook.
+            publicado no catálogo.
           </small>
         </section>
       ) : null}
@@ -855,6 +866,7 @@ export function AssistantConfigurator(props: {
           <AssistantIcon name="send" />
         </button>
       </form>
+      <p className="assistant-composer-hint">Enter envia · Shift + Enter quebra a linha</p>
       <footer className="assistant-chat-footer">
         <small>
           {recording
@@ -940,7 +952,7 @@ export function AssistantConfigurationSummary({
           </ul>
           <p>
             Preços e prazos do site são só um aviso para você confirmar. A IA continua usando apenas
-            o Playbook ou o catálogo publicado.
+            o catálogo publicado.
           </p>
         </div>
       ) : null}
