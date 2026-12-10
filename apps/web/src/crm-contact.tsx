@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   activity,
   controlStateText,
@@ -12,8 +12,39 @@ import {
   type ContactPage,
   type Field,
 } from './crm-api.js';
-import { Button, Icon, Popup, PopupSection, Skeleton, SkeletonText } from './ui/index.js';
+import type { StageTone } from './ui/badge.js';
+import { Badge, Button, Icon, Popup, Skeleton, SkeletonText } from './ui/index.js';
 import { useAiGate } from './subscription-panel.js';
+import './crm-contact.css';
+
+/**
+ * Nome da Etapa → token de cor `[data-stage]` (ui.css). A cor acompanha o nome
+ * escrito, nunca substitui.
+ */
+const STAGE_TONES: Record<string, StageTone> = {
+  Novo: 'novo',
+  'Em atendimento': 'atendimento',
+  'Aguardando orçamento': 'aguard-orcamento',
+  'Orçamento enviado': 'orcamento-enviado',
+  'Aguardando pagamento': 'aguard-pagamento',
+  'Comprovante enviado': 'comprovante',
+  Comprou: 'comprou',
+  'Sem interesse': 'sem-interesse',
+};
+
+const stageTone = (stage: string): StageTone => STAGE_TONES[stage] ?? 'atendimento';
+
+/** Iniciais do contato para o selo do design; nomes sem letra caem no telefone. */
+function initials(name: string): string {
+  const letters = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0))
+    .join('')
+    .slice(0, 2)
+    .toLocaleUpperCase('pt-BR');
+  return letters || name.slice(0, 2).toLocaleUpperCase('pt-BR');
+}
 
 /** Etiquetas e campos personalizados de um contato, iguais na lista e no card. */
 export function ContactFields({
@@ -114,6 +145,27 @@ async function findContact(contactId: string, phone: string): Promise<Contact | 
   return null;
 }
 
+/** Bloco do pop-up: faixa plana com divisória, sem cartão dentro de cartão. */
+function ContactBlock({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon?: 'person' | 'briefcase' | 'sparkles' | 'tag';
+  children: ReactNode;
+}) {
+  return (
+    <section className="crm-contact-block" aria-label={title}>
+      <h3 className="crm-contact-block-title">
+        {icon ? <Icon name={icon} /> : null}
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
 /** Card do cliente no funil: dados do atendimento e edição do contato. */
 export function CrmContactPopup({
   card,
@@ -210,71 +262,93 @@ export function CrmContactPopup({
         </>
       }
     >
-      <form id="crm-contact-form" noValidate onSubmit={(event) => void save(event)}>
-        <PopupSection title="Cliente" icon="person">
-          {contact ? (
-            <label>
-              Nome do contato
-              <input
-                required
-                maxLength={120}
-                value={contact.name}
-                disabled={!canEdit || saving}
-                onChange={(e) => setContact({ ...contact, name: e.target.value })}
-              />
-            </label>
+      <form
+        id="crm-contact-form"
+        className="crm-contact-form"
+        noValidate
+        onSubmit={(event) => void save(event)}
+      >
+        <div className="crm-contact-identity">
+          <span className="crm-contact-avatar" aria-hidden="true">
+            {initials(name)}
+          </span>
+          <div className="crm-contact-id">
+            <strong>{name}</strong>
+            <span>{card.phone}</span>
+          </div>
+        </div>
+        <dl className="crm-contact-facts">
+          <div>
+            <dt>Etapa</dt>
+            <dd>
+              <Badge stage={stageTone(card.stage)}>{card.stage}</Badge>
+            </dd>
+          </div>
+          <div>
+            <dt>Atendimento</dt>
+            <dd>
+              <span className="crm-contact-chip" data-tone="quiet">
+                {controlStateText(card.controlState, gate)}
+              </span>
+            </dd>
+          </div>
+          {temperature ? (
+            <div>
+              <dt>Temperatura</dt>
+              <dd>
+                <span className="crm-contact-chip" data-temp={card.temperature?.toLowerCase()}>
+                  {temperature}
+                </span>
+              </dd>
+            </div>
           ) : null}
-          <dl className="crm-contact-facts">
+          <div>
+            <dt>Telefone</dt>
+            <dd>{card.phone}</dd>
+          </div>
+          <div>
+            <dt>Última atividade</dt>
+            <dd>{activity(card.lastActivityAt)}</dd>
+          </div>
+          {card.lastQuoteCents !== null ? (
             <div>
-              <dt>Telefone</dt>
-              <dd>{card.phone}</dd>
+              <dt>Último valor</dt>
+              <dd className="crm-contact-cents">{money(card.lastQuoteCents)}</dd>
             </div>
+          ) : null}
+          {card.pending ? (
             <div>
-              <dt>Etapa</dt>
-              <dd>{card.stage}</dd>
+              <dt>Pendência</dt>
+              <dd>Aberta: a IA espera você no atendimento.</dd>
             </div>
-            <div>
-              <dt>Atendimento</dt>
-              <dd>{controlStateText(card.controlState, gate)}</dd>
-            </div>
-            {temperature ? (
-              <div>
-                <dt>Temperatura</dt>
-                <dd>{temperature}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>Última atividade</dt>
-              <dd>{activity(card.lastActivityAt)}</dd>
-            </div>
-            {card.lastQuoteCents !== null ? (
-              <div>
-                <dt>Último valor</dt>
-                <dd>{money(card.lastQuoteCents)}</dd>
-              </div>
-            ) : null}
-            {card.pending ? (
-              <div>
-                <dt>Pendência</dt>
-                <dd>Aberta: a IA espera você no atendimento.</dd>
-              </div>
-            ) : null}
-          </dl>
-        </PopupSection>
-        <PopupSection title="Resumo" icon="briefcase">
+          ) : null}
+        </dl>
+        {contact ? (
+          <label className="crm-contact-field">
+            Nome do contato
+            <input
+              required
+              maxLength={120}
+              value={contact.name}
+              disabled={!canEdit || saving}
+              onChange={(e) => setContact({ ...contact, name: e.target.value })}
+            />
+          </label>
+        ) : null}
+        <ContactBlock title="Resumo" icon="briefcase">
           <p className="crm-contact-summary">
             {card.ownerSummary?.trim() || 'Sem resumo comercial suficiente.'}
           </p>
-        </PopupSection>
-        <PopupSection title="Próxima ação" icon="sparkles">
+        </ContactBlock>
+        <ContactBlock title="Próximo passo" icon="sparkles">
           <p className="crm-contact-next">{card.nextBestAction || 'Acompanhar atendimento.'}</p>
-        </PopupSection>
+        </ContactBlock>
         <details className="crm-contact-reason">
           <summary>Por que esta classificação</summary>
           <p>{card.classificationReason || 'Sem classificação ainda.'}</p>
         </details>
         {hasExtras ? (
-          <PopupSection title="Etiquetas e campos" icon="tag">
+          <ContactBlock title="Etiquetas e campos" icon="tag">
             {contact ? (
               <ContactFields
                 contact={contact}
@@ -283,7 +357,7 @@ export function CrmContactPopup({
                 onChange={setContact}
               />
             ) : null}
-          </PopupSection>
+          </ContactBlock>
         ) : null}
         {!contact && !loadFailed ? (
           <div role="status" aria-label="Carregando contato">
@@ -390,6 +464,7 @@ export function CrmContactByPhone({
       title="Contato no CRM"
       icon="person"
       description="Dados do cliente e do atendimento."
+      className="crm-contact-popup"
       onClose={onClose}
       footer={
         failed ? (

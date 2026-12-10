@@ -1,4 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
+import { Button } from './ui/index.js';
+import './crm-contact.css';
 
 export type QuoteScopeItem = { key: string; value: string };
 
@@ -92,6 +94,7 @@ export function CrmQuoteCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
+  const inputId = useId();
   const { service, details } = quoteRequestedService(quote.scope);
   const amountCents = parseAmountCents(amount);
 
@@ -118,8 +121,14 @@ export function CrmQuoteCard({
 
   return (
     <form className="crm-quote-card" onSubmit={submit} aria-label="Orçamento aguardando valor">
-      <p className="crm-quote-heading">Aguardando orçamento</p>
-      <p className="crm-quote-service">{service ?? 'Serviço pedido na conversa'}</p>
+      <p className="crm-quote-heading">
+        <span className="crm-quote-dot" aria-hidden="true" />
+        Aguardando orçamento
+      </p>
+      <p className="crm-quote-said">
+        <span className="crm-quote-said-label">O cliente pediu</span>
+        {service ?? 'Serviço pedido na conversa'}
+      </p>
       {details.length > 0 && (
         <ul className="crm-quote-scope">
           {details.map((item) => (
@@ -129,31 +138,42 @@ export function CrmQuoteCard({
           ))}
         </ul>
       )}
-      <label className="crm-quote-amount">
-        Valor (R$)
-        <input
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          placeholder="0,00"
-          value={amount}
-          disabled={disabled || busy}
-          aria-invalid={amount.length > 0 && amountCents === null}
-          onChange={(event) => setAmount(event.target.value)}
-        />
-      </label>
+      <div className="crm-quote-amount">
+        <label className="crm-quote-label" htmlFor={inputId}>
+          Valor (R$)
+        </label>
+        <span className="crm-quote-affix">
+          <span aria-hidden="true">R$</span>
+          <input
+            id={inputId}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0,00"
+            value={amount}
+            disabled={disabled || busy}
+            aria-invalid={amount.length > 0 && amountCents === null}
+            onChange={(event) => setAmount(event.target.value)}
+          />
+        </span>
+      </div>
       {error && (
         <p className="crm-quote-error" role="alert">
           {error}
         </p>
       )}
-      <button
+      <p className="crm-quote-hint">
+        A IA envia o valor ao cliente no WhatsApp e move o card para Orçamento enviado.
+      </p>
+      <Button
         type="submit"
-        className="crm-primary"
+        className="crm-quote-submit"
+        variant="primary"
+        size="sm"
         disabled={disabled || busy || amountCents === null}
       >
         {busy ? 'Enviando...' : 'Enviar orçamento'}
-      </button>
+      </Button>
     </form>
   );
 }
