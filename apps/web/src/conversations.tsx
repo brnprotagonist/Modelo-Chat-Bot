@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   useConversationHistory,
   type ConversationMedia,
@@ -7,6 +15,8 @@ import {
 import { apiFetch, fetchProtectedMedia, getSessionGeneration } from './api.js';
 import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
+import { formatDate } from './format-date.js';
+import type { StageTone } from './ui/badge.js';
 import { ReturnToAiNotice, returnToAiNotice, type ReturnToAiResponse } from './return-to-ai.js';
 import { aiGateHint, aiGateText, useAiGate, type AiGate } from './subscription-panel.js';
 import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
@@ -108,6 +118,63 @@ function temperatureTone(temperature: Temperature | undefined) {
   if (temperature === 'QUENTE') return 'warning' as const;
   if (temperature === 'MORNO') return 'info' as const;
   return 'neutral' as const;
+}
+
+/** Etapas do funil (CONTEXT.md) para a cor de `[data-stage]`; rótulo desconhecido fica neutro. */
+const stageToneByLabel: Record<string, StageTone> = {
+  Novo: 'novo',
+  'Em atendimento': 'atendimento',
+  'Aguardando orçamento': 'aguard-orcamento',
+  'Orçamento enviado': 'orcamento-enviado',
+  'Aguardando pagamento': 'aguard-pagamento',
+  'Comprovante enviado': 'comprovante',
+  Comprovante: 'comprovante',
+  Comprou: 'comprou',
+  'Sem interesse': 'sem-interesse',
+};
+
+function stageTone(stage: string | undefined) {
+  return stage ? stageToneByLabel[stage] : undefined;
+}
+
+/** Ícones de traço só desta tela; decorativos, o texto ao lado dá o sentido. */
+const glyphs = {
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4.5 4.5',
+  left: 'm14.5 5.5-7 6.5 7 6.5',
+  right: 'm9.5 5.5 7 6.5-7 6.5',
+  panelLeft: 'M4 5h16v14H4zM10 5v14',
+  panelRight: 'M4 5h16v14H4zM14 5v14',
+  whatsapp:
+    'M12 3a9 9 0 0 0-7.7 13.6L3 21l4.5-1.2A9 9 0 1 0 12 3ZM9.2 9.4c.4 2.2 1.8 3.6 4 4l1-1.2 1.7.9v1.4c0 .7-.6 1.2-1.3 1.1-3.5-.5-6.1-3.1-6.6-6.6-.1-.7.4-1.3 1.1-1.3h1.5l.9 1.7-1.3 1Z',
+} as const;
+
+function Glyph({ name }: { name: keyof typeof glyphs }) {
+  return (
+    <svg
+      className="conv-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={glyphs[name]} />
+    </svg>
+  );
+}
+
+/** Separa o histórico por dia com a data real da mensagem, nunca uma inventada. */
+function daySeparator(sentAt: string, now: number) {
+  const date = new Date(sentAt);
+  const startOf = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  const days = Math.round(
+    (startOf(new Date(now)).getTime() - startOf(date).getTime()) / 86_400_000,
+  );
+  if (days === 0) return 'Hoje';
+  if (days === 1) return 'Ontem';
+  return formatDate(sentAt);
 }
 
 function interestFromOpportunity(opportunity: OpportunitySummary | null) {
@@ -373,7 +440,7 @@ function ConversationList({
   onOpen: (id: string) => void;
   onCollapse: () => void;
 }) {
-  const [filter, setFilter] = useState<'all' | 'hot' | 'admin' | 'human' | 'ai'>('all');
+  const [filter, setFilter] = useState<'all' | 'pending' | 'ai' | 'human' | 'hot'>('all');
   const [query, setQuery] = useState('');
   const stateFor = (conversation: Conversation) =>
     conversationStateView(
@@ -381,13 +448,29 @@ function ConversationList({
       conversation.controlState,
       now,
     );
+  const isPending = (conversation: Conversation) => pendingConversationIds.has(conversation.id);
+  const filters: Array<[typeof filter, string, number]> = [
+    ['all', 'Todos', conversations.length],
+    ['pending', 'Pendência', conversations.filter(isPending).length],
+    ['ai', 'IA atendendo', conversations.filter((item) => stateFor(item).kind === 'ia').length],
+    [
+      'human',
+      'Você atendendo',
+      conversations.filter((item) => stateFor(item).kind === 'humano').length,
+    ],
+    [
+      'hot',
+      'Quentes',
+      conversations.filter((item) => item.opportunity?.temperature === 'QUENTE').length,
+    ],
+  ];
   const visible = conversations.filter((conversation) => {
     const state = stateFor(conversation);
     const matchesFilter =
       filter === 'all' ||
       (filter === 'hot' && conversation.opportunity?.temperature === 'QUENTE') ||
-      (filter === 'admin' && pendingConversationIds.has(conversation.id)) ||
-      (filter === 'human' && state.kind !== 'ia') ||
+      (filter === 'pending' && isPending(conversation)) ||
+      (filter === 'human' && state.kind === 'humano') ||
       (filter === 'ai' && state.kind === 'ia');
     const haystack = `${contactLabel(conversation.contact)} ${
       conversation.lastMessage?.body ?? ''
@@ -401,49 +484,48 @@ function ConversationList({
       aria-label="Lista de conversas"
       data-tour="conversations-list"
     >
-      <div className="conv-pane-head">
+      <div className="conv-list-tools">
+        <div className="conv-list-tools-head">
+          <span className="conv-pane-title">Conversas</span>
+          <button
+            className="conv-icon-button conv-collapse-left"
+            type="button"
+            aria-label="Recolher painel de conversas ( [ )"
+            title="Recolher lista ( [ )"
+            onClick={onCollapse}
+          >
+            <Glyph name="left" />
+          </button>
+        </div>
+        <label className="conv-search">
+          <Glyph name="search" />
+          <span className="sr-only">Buscar conversas</span>
+          <input
+            aria-label="Buscar conversas"
+            type="search"
+            placeholder="Buscar conversa"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
         <div className="conversation-filters" role="group" aria-label="Filtros de conversas">
-          {[
-            ['all', 'Todos'],
-            ['hot', 'Quentes'],
-            ['admin', 'Aguardando ADM'],
-            ['human', 'Humano'],
-            ['ai', 'IA'],
-          ].map(([value, label]) => (
+          {filters.map(([value, label, count]) => (
             <button
-              className={filter === value ? 'conv-filter is-active' : 'conv-filter'}
+              className="conv-chip"
               key={value}
               type="button"
               aria-pressed={filter === value}
-              onClick={() => setFilter(value as typeof filter)}
+              onClick={() => setFilter(value)}
             >
               {label}
+              <span className="conv-chip-count">{count}</span>
             </button>
           ))}
         </div>
-        <button
-          className="conv-icon-button conv-collapse-left"
-          type="button"
-          aria-label="Recolher painel de conversas ( [ )"
-          title="Recolher lista ( [ )"
-          onClick={onCollapse}
-        >
-          <span aria-hidden="true">‹</span>
-        </button>
       </div>
-      <label className="conv-search">
-        <span className="sr-only">Buscar conversas</span>
-        <input
-          aria-label="Buscar conversas"
-          type="search"
-          placeholder="Buscar conversa"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
       <div className="conv-list">
         {visible.length === 0 ? (
-          <div className="conv-list-foot">
+          <div className="conv-list-empty">
             <span>
               {conversations.length === 0
                 ? 'Nenhuma conversa ainda.'
@@ -466,13 +548,14 @@ function ConversationList({
           visible.map((conversation) => {
             const state = stateFor(conversation);
             const opportunity = conversation.opportunity;
+            const active = selectedId === conversation.id;
             return (
               <button
-                className={`conv-item conversation-card ${
-                  selectedId === conversation.id ? 'is-active' : ''
-                }`}
+                className={`conv-item conversation-card${active ? ' is-active' : ''}`}
                 key={conversation.id}
                 type="button"
+                aria-current={active}
+                data-attn={isPending(conversation) ? '' : undefined}
                 onClick={() => onOpen(conversation.id)}
               >
                 <span className="conv-avatar" aria-hidden="true">
@@ -495,7 +578,9 @@ function ConversationList({
                   </span>
                   <span className="conv-tags">
                     {conversation.contact.stage ? (
-                      <Badge tone="brand">{conversation.contact.stage}</Badge>
+                      <Badge stage={stageTone(conversation.contact.stage)}>
+                        {conversation.contact.stage}
+                      </Badge>
                     ) : null}
                     {stateBadge(state, gate)}
                     {opportunity ? (
@@ -551,6 +636,16 @@ export function ConversationChat({
   const history = useConversationHistory(detail, tenantId, historyRef);
   const conversationId = detail?.id ?? null;
   const copy = stateCopy(state, gate);
+  // A data só separa mensagens quando o dia muda; é a data real de cada envio.
+  const historyRows = useMemo(() => {
+    let previousDay = '';
+    return history.messages.map((message) => {
+      const day = daySeparator(message.sentAt, Date.now());
+      const showDay = day !== previousDay;
+      previousDay = day;
+      return { message, day: showDay ? day : null };
+    });
+  }, [history.messages]);
   const [returning, setReturning] = useState(false);
   const [returnError, setReturnError] = useState('');
   const [returnNotice, setReturnNotice] = useState('');
@@ -609,34 +704,22 @@ export function ConversationChat({
           aria-label="Voltar para lista"
           onClick={onBackToList}
         >
-          <span aria-hidden="true">‹</span>
+          <Glyph name="left" />
         </button>
         {detail ? (
           <>
-            <div className="conv-chat-contact">
-              <span className="conv-avatar" aria-hidden="true">
-                {contactLabel(detail.contact).slice(0, 2).toUpperCase()}
+            <span className="conv-avatar" aria-hidden="true">
+              {contactLabel(detail.contact).slice(0, 2).toUpperCase()}
+            </span>
+            <div className="conv-chat-id">
+              <strong role="heading" aria-level={2}>
+                {contactLabel(detail.contact)}
+              </strong>
+              <span>
+                {detail.contact.whatsappUserId} · <span className="conv-wa">WhatsApp</span>
               </span>
-              <div>
-                <strong role="heading" aria-level={2}>
-                  {contactLabel(detail.contact)}
-                </strong>
-                <span className="conv-chat-sub">
-                  {detail.contact.whatsappUserId} · <span className="conv-wa">WhatsApp</span>
-                </span>
-              </div>
             </div>
             <div className="conv-chat-tools">
-              {state.kind !== 'ia' || hasOpenPendency ? (
-                <Button
-                  size="sm"
-                  variant="soft"
-                  disabled={returning}
-                  onClick={() => void returnToAi()}
-                >
-                  {returning ? 'Devolvendo…' : 'Devolver para a IA'}
-                </Button>
-              ) : null}
               <button
                 className="conv-text-button conv-contact-toggle"
                 type="button"
@@ -651,7 +734,7 @@ export function ConversationChat({
                 title="Recolher painel de detalhes ( ] )"
                 onClick={onCollapseDetails}
               >
-                <span aria-hidden="true">›</span>
+                <Glyph name="panelRight" />
               </button>
             </div>
           </>
@@ -661,14 +744,46 @@ export function ConversationChat({
       </header>
       {detail ? (
         <div className="conv-state-banner" data-state={state.kind} role="status" aria-live="polite">
-          <span className="conv-state-pulse" aria-hidden="true" />
+          {state.kind === 'humano' ? (
+            <span className="conv-countdown" aria-hidden="true">
+              <svg viewBox="0 0 34 34">
+                <circle className="conv-countdown-track" cx="17" cy="17" r="15" />
+                <circle
+                  className="conv-countdown-bar"
+                  cx="17"
+                  cy="17"
+                  r="15"
+                  strokeDasharray={2 * Math.PI * 15}
+                  strokeDashoffset={
+                    2 *
+                    Math.PI *
+                    15 *
+                    (1 - Math.min(1, Math.max(0, state.remainingMs / HANDOFF_WINDOW_MS)))
+                  }
+                />
+              </svg>
+            </span>
+          ) : (
+            <span className="conv-state-mark" aria-hidden="true" />
+          )}
           <div className="conv-state-copy">
             <strong data-testid="conversation-state-title">{copy.title}</strong>
+            <span className="conv-state-side" data-testid="conversation-state-side">
+              {copy.side}
+            </span>
             <span>{copy.text}</span>
           </div>
-          <span className="conv-state-side" data-testid="conversation-state-side">
-            {copy.side}
-          </span>
+          {state.kind !== 'ia' || hasOpenPendency ? (
+            <Button
+              className="conv-return-action"
+              size="sm"
+              variant="soft"
+              disabled={returning}
+              onClick={() => void returnToAi()}
+            >
+              {returning ? 'Devolvendo…' : 'Devolver para a IA'}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {returnError ? (
@@ -687,7 +802,7 @@ export function ConversationChat({
         ) : (
           <div className="conv-feedback">
             <EmptyState
-              symbol="✉"
+              icon="chat"
               title="Selecione uma conversa"
               description="Escolha uma conversa na lista para ler o histórico e o contexto comercial."
               action={
@@ -753,48 +868,50 @@ export function ConversationChat({
             {history.messages.length === 0 ? (
               <p className="conv-list-foot">Nenhuma mensagem ainda.</p>
             ) : (
-              history.messages.map((message) => (
-                <article
-                  className={`conv-message ${message.direction === 'OUTBOUND' ? 'outbound' : 'inbound'}`}
-                  key={message.id}
-                  data-message-id={message.id}
-                >
-                  {message.media && !message.media.contentExpired ? (
-                    <div className="conv-media">
-                      <strong>
-                        {message.media.kind === 'IMAGE'
-                          ? 'Foto'
-                          : message.media.kind === 'AUDIO'
-                            ? 'Áudio'
-                            : 'Documento'}
-                      </strong>
-                      <ProtectedMediaPreview conversationId={detail.id} media={message.media} />
-                      {message.media.kind !== 'DOCUMENT' ? (
-                        <span>{message.media.filename ?? 'Arquivo recebido'}</span>
-                      ) : null}
-                      {message.media.transcript ? <p>{message.media.transcript}</p> : null}
-                    </div>
-                  ) : null}
-                  {message.body ? (
-                    <p>{message.body}</p>
-                  ) : !message.media ? (
-                    <p className="conv-message-kind">{messageTypeLabel(message.type)}</p>
-                  ) : message.media.contentExpired ? (
-                    <p className="conv-message-unavailable">
-                      {messageTypeLabel(message.type)} · conteúdo indisponível.
-                    </p>
-                  ) : null}
-                  {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
-                    <span
-                      className={`conv-delivery ${
-                        message.deliveryStatus === 'FAILED' ? 'failed' : ''
-                      }`}
-                    >
-                      {deliveryStatusLabel(message.deliveryStatus, message.deliveryErrorCodes)}
-                    </span>
-                  ) : null}
-                  <time>{shortTime.format(new Date(message.sentAt))}</time>
-                </article>
+              historyRows.map(({ message, day }) => (
+                <Fragment key={message.id}>
+                  {day ? <span className="conv-day-sep">{day}</span> : null}
+                  <article
+                    className={`conv-message ${message.direction === 'OUTBOUND' ? 'outbound' : 'inbound'}`}
+                    data-message-id={message.id}
+                  >
+                    {message.media && !message.media.contentExpired ? (
+                      <div className="conv-media">
+                        <strong>
+                          {message.media.kind === 'IMAGE'
+                            ? 'Foto'
+                            : message.media.kind === 'AUDIO'
+                              ? 'Áudio'
+                              : 'Documento'}
+                        </strong>
+                        <ProtectedMediaPreview conversationId={detail.id} media={message.media} />
+                        {message.media.kind !== 'DOCUMENT' ? (
+                          <span>{message.media.filename ?? 'Arquivo recebido'}</span>
+                        ) : null}
+                        {message.media.transcript ? <p>{message.media.transcript}</p> : null}
+                      </div>
+                    ) : null}
+                    {message.body ? (
+                      <p>{message.body}</p>
+                    ) : !message.media ? (
+                      <p className="conv-message-kind">{messageTypeLabel(message.type)}</p>
+                    ) : message.media.contentExpired ? (
+                      <p className="conv-message-unavailable">
+                        {messageTypeLabel(message.type)} · conteúdo indisponível.
+                      </p>
+                    ) : null}
+                    {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
+                      <span
+                        className={`conv-delivery ${
+                          message.deliveryStatus === 'FAILED' ? 'failed' : ''
+                        }`}
+                      >
+                        {deliveryStatusLabel(message.deliveryStatus, message.deliveryErrorCodes)}
+                      </span>
+                    ) : null}
+                    <time>{shortTime.format(new Date(message.sentAt))}</time>
+                  </article>
+                </Fragment>
               ))
             )}
           </div>
@@ -806,6 +923,7 @@ export function ConversationChat({
         </>
       )}
       <footer className="conv-chat-foot">
+        <Glyph name="whatsapp" />
         <p>
           Você responde pelo WhatsApp Business. A IA volta sozinha 15 min depois da sua última
           mensagem.
@@ -840,8 +958,8 @@ function CustomerDetails({
   const pausedHint = state.kind === 'ia' ? aiGateHint(gate) : null;
   return (
     <aside className="conv-pane conv-pane-details" aria-label="Contexto comercial">
-      <div className="conv-pane-head conv-details-head">
-        <span className="conv-pane-title">Cliente</span>
+      <div className="conv-pane-head">
+        <h2 className="conv-pane-title">Cliente</h2>
         <button
           className="conv-icon-button conv-collapse-details"
           type="button"
@@ -849,7 +967,7 @@ function CustomerDetails({
           title="Recolher painel de detalhes ( ] )"
           onClick={onClose}
         >
-          <span aria-hidden="true">›</span>
+          <Glyph name="right" />
         </button>
       </div>
       {!conversation ? (
@@ -862,11 +980,46 @@ function CustomerDetails({
             <span className="conv-avatar conv-avatar-lg" aria-hidden="true">
               {contactLabel(conversation.contact).slice(0, 2).toUpperCase()}
             </span>
-            <strong>{contactLabel(conversation.contact)}</strong>
-            <span className="conv-details-phone">{conversation.contact.whatsappUserId}</span>
-            <Badge tone={temperatureTone(opportunity?.temperature)}>
-              {temperatureLabel(opportunity?.temperature)}
-            </Badge>
+            <div className="conv-details-id">
+              <strong>{contactLabel(conversation.contact)}</strong>
+              <span className="conv-details-phone">{conversation.contact.whatsappUserId}</span>
+            </div>
+          </div>
+          <div className="conv-detail-block">
+            <span className="conv-detail-label">Etapa</span>
+            <div className="conv-detail-tags">
+              <Badge stage={stageTone(conversation.contact.stage)}>
+                {conversation.contact.stage ?? 'Novo'}
+              </Badge>
+            </div>
+          </div>
+          <div className="conv-detail-block">
+            <span className="conv-detail-label">Temperatura</span>
+            <div className="conv-detail-tags">
+              <Badge tone={temperatureTone(opportunity?.temperature)}>
+                {temperatureLabel(opportunity?.temperature)}
+              </Badge>
+            </div>
+          </div>
+          <div className="conv-detail-block">
+            <span className="conv-detail-label">Atendimento</span>
+            <div className="conv-state-line">
+              <span className="conv-state-mark" aria-hidden="true" />
+              <span>{stateLine}</span>
+            </div>
+            {state.kind === 'pendencia' ? (
+              <p className="conv-detail-hint">
+                A IA fica silenciosa enquanto a pendência está aberta. Cada mensagem sua no app
+                reinicia os 15 min.
+              </p>
+            ) : state.kind === 'humano' ? (
+              <p className="conv-detail-hint">
+                Você está atendendo esta conversa. A IA volta 15 minutos depois da sua última
+                resposta.
+              </p>
+            ) : pausedHint ? (
+              <p className="conv-detail-hint">{pausedHint}</p>
+            ) : null}
           </div>
           {interest ? (
             <div className="conv-detail-block">
@@ -889,32 +1042,6 @@ function CustomerDetails({
           <div className="conv-detail-block conv-next-action">
             <span className="conv-detail-label">Próxima ação</span>
             <p>{opportunity?.nextBestAction || 'Nenhuma ação pendente.'}</p>
-          </div>
-          <div className="conv-detail-block">
-            <span className="conv-detail-label">Etapa</span>
-            <div className="conv-detail-tags">
-              <Badge tone="brand">{conversation.contact.stage ?? 'Novo'}</Badge>
-            </div>
-          </div>
-          <div className="conv-detail-block">
-            <span className="conv-detail-label">Estado da conversa</span>
-            <div className="conv-state-line">
-              <span className="conv-state-pulse" aria-hidden="true" />
-              <span>{stateLine}</span>
-            </div>
-            {state.kind === 'pendencia' ? (
-              <p className="conv-detail-hint">
-                A IA fica silenciosa enquanto a pendência está aberta. Cada mensagem sua no app
-                reinicia os 15 min.
-              </p>
-            ) : state.kind === 'humano' ? (
-              <p className="conv-detail-hint">
-                Você está atendendo esta conversa. A IA volta 15 minutos depois da sua última
-                resposta.
-              </p>
-            ) : pausedHint ? (
-              <p className="conv-detail-hint">{pausedHint}</p>
-            ) : null}
           </div>
           {crmEnabled && state.kind !== 'ia' ? (
             <button
@@ -1021,7 +1148,7 @@ export function ConversationsPage({
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [narrow, setNarrow] = useState(() =>
-    typeof window === 'undefined' ? false : window.matchMedia('(max-width: 900px)').matches,
+    typeof window === 'undefined' ? false : window.matchMedia('(max-width: 1200px)').matches,
   );
   const [controlByConversation, setControlByConversation] = useState<
     Map<string, ConversationControl>
@@ -1203,7 +1330,7 @@ export function ConversationsPage({
   if (loading && conversations.length === 0) {
     return (
       <div className="conversations-screen">
-        <Page title="Conversas" description={description}>
+        <Page title="Atendimento" description={description}>
           <WorkspaceSkeleton />
         </Page>
       </div>
@@ -1213,7 +1340,7 @@ export function ConversationsPage({
   if (panelError && conversations.length === 0) {
     return (
       <div className="conversations-screen">
-        <Page title="Conversas">
+        <Page title="Atendimento">
           <ErrorState
             title="Não foi possível carregar as conversas"
             description="Tente de novo. Se continuar, recarregue a página."
@@ -1227,9 +1354,9 @@ export function ConversationsPage({
   if (!loading && conversations.length === 0) {
     return (
       <div className="conversations-screen">
-        <Page title="Conversas" description="As conversas do WhatsApp aparecem aqui.">
+        <Page title="Atendimento" description="As conversas do WhatsApp aparecem aqui.">
           <EmptyState
-            symbol="✉"
+            icon="chat"
             title="Nenhuma conversa ainda"
             description="Quando um cliente escrever para o WhatsApp da empresa, a conversa aparece aqui com o histórico e o contexto comercial."
             action={
@@ -1246,14 +1373,16 @@ export function ConversationsPage({
   return (
     <div className="conversations-screen">
       <Page
-        title="Conversas"
+        title="Atendimento"
         description={description}
         actions={
           <>
             <Button variant="ghost" onClick={toggleLeft} aria-pressed={leftOpen}>
+              <Glyph name="panelLeft" />
               Lista
             </Button>
             <Button variant="ghost" onClick={toggleRight} aria-pressed={rightOpen}>
+              <Glyph name="panelRight" />
               Detalhes
             </Button>
           </>
@@ -1308,7 +1437,7 @@ export function ConversationsPage({
             hidden={leftOpen}
             onClick={() => setLeftOpen(true)}
           >
-            <span aria-hidden="true">›</span>
+            <Glyph name="panelLeft" />
             <span>Conversas</span>
           </button>
           <ConversationChat
@@ -1332,7 +1461,7 @@ export function ConversationsPage({
             hidden={rightOpen}
             onClick={() => setRightOpen(true)}
           >
-            <span aria-hidden="true">‹</span>
+            <Glyph name="panelRight" />
             <span>Detalhes</span>
           </button>
           <CustomerDetails
