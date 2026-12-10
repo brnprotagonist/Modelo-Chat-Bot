@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration, loadSetupProgress, type SetupProgress } from './api.js';
-import { EmptyState, useConfirm } from './ui/index.js';
+import { Button, EmptyState, Icon, useConfirm } from './ui/index.js';
 
 export type SubscriptionStatus = 'active' | 'pending' | 'paused' | 'canceled';
 
@@ -28,20 +28,6 @@ const subscriptionEndpoint = '/api/billing/subscription';
 export const subscriptionUpdatedEvent = 'pulso:subscription-updated';
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-
-const statusLabels: Record<SubscriptionStatus, string> = {
-  active: 'Ativa',
-  pending: 'Pagamento pendente',
-  paused: 'Pausada',
-  canceled: 'Cancelada',
-};
-
-const statusTones: Record<SubscriptionStatus, string> = {
-  active: 'success',
-  pending: 'warning',
-  paused: 'danger',
-  canceled: 'danger',
-};
 
 const emptyCustomer: BillingCustomer = { name: '', email: '', phone: '', document: '' };
 
@@ -517,40 +503,95 @@ export function SubscriptionPanel(props: {
     !trialMode &&
     (!subscription || subscription.status === 'canceled');
   const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
+  const methodLabel = subscription?.method === 'pix' ? 'Pix' : 'cartão';
+
+  /** Estado principal da assinatura, no desenho `status-big` do Perfil. */
+  const statusView = !subscription
+    ? null
+    : subscription.cancelAtPeriodEnd
+      ? {
+          tone: 'success' as const,
+          icon: 'check' as const,
+          title: periodEnd ? `Assinatura ativa até ${periodEnd}.` : 'Cancelamento solicitado.',
+          hint: periodEnd
+            ? 'Depois disso, a IA para de atender.'
+            : 'O plano segue ativo até o fim do período pago.',
+        }
+      : subscription.status === 'active'
+        ? {
+            tone: 'success' as const,
+            icon: 'check' as const,
+            title: 'Assinatura ativa',
+            hint: periodEnd
+              ? `Próxima cobrança em ${periodEnd}, por ${methodLabel}.`
+              : `Paga por ${methodLabel}.`,
+          }
+        : subscription.status === 'pending'
+          ? {
+              tone: 'warning' as const,
+              icon: 'alert' as const,
+              title: 'Pagamento pendente',
+              hint: subscription.pix
+                ? 'Pague o Pix abaixo para liberar o próximo ciclo.'
+                : 'O pagamento do ciclo está em aberto.',
+            }
+          : subscription.status === 'paused'
+            ? {
+                tone: 'danger' as const,
+                icon: 'alert' as const,
+                title: 'Assinatura pausada',
+                hint: 'A IA volta a responder quando o pagamento estiver em dia.',
+              }
+            : {
+                tone: 'off' as const,
+                icon: 'close' as const,
+                title: 'Assinatura cancelada',
+                hint: periodEnd
+                  ? `Acesso até ${periodEnd}. Depois, a IA para de atender.`
+                  : 'A IA para de atender.',
+              };
 
   return (
-    <section className="settings-card subscription-panel" aria-labelledby="subscription-title">
-      <div className="settings-section-heading">
+    <section className="subscription-panel" aria-labelledby="subscription-title">
+      <header className="subscription-head">
         <div>
-          <span className="eyebrow">Plano mensal</span>
           <h2 id="subscription-title">Assinatura</h2>
-          <p>Plano mensal que mantém a IA e o WhatsApp funcionando.</p>
+          <p>
+            {cardCheckoutAvailable
+              ? 'Pagamento mensal por Pix ou cartão.'
+              : 'Pagamento mensal por Pix.'}
+          </p>
         </div>
-        {subscription ? (
-          <span className={`status-chip ${statusTones[subscription.status]}`}>
-            {statusLabels[subscription.status]}
-          </span>
-        ) : null}
-      </div>
+      </header>
 
       {error ? (
-        <p className="error" role="alert">
+        <p className="subscription-error" role="alert">
           {error}
         </p>
       ) : null}
-      {notice ? <p role="status">{notice}</p> : null}
+      {notice ? (
+        <p className="subscription-note" role="status">
+          {notice}
+        </p>
+      ) : null}
 
       {loading ? (
-        <p className="empty-state compact-empty">Carregando assinatura…</p>
+        <p className="subscription-loading">Carregando assinatura…</p>
       ) : loadFailed ? (
-        <div className="subscription-unavailable">
-          <p className="empty-state compact-empty">Não foi possível carregar a assinatura.</p>
-          <div className="subscription-actions">
-            <button className="secondary" type="button" onClick={() => setAttempt((n) => n + 1)}>
-              Tentar de novo
-            </button>
+        <>
+          <div className="subscription-status" data-tone="danger">
+            <span className="subscription-status-icon" data-tone="danger" aria-hidden="true">
+              <Icon name="alert" />
+            </span>
+            <div>
+              <strong>Não foi possível carregar a assinatura.</strong>
+              <span>Confira sua conexão e tente de novo.</span>
+            </div>
           </div>
-        </div>
+          <div className="subscription-actions">
+            <Button onClick={() => setAttempt((n) => n + 1)}>Tentar de novo</Button>
+          </div>
+        </>
       ) : (
         <>
           {!billingEnabled && !trialMode ? (
@@ -561,84 +602,124 @@ export function SubscriptionPanel(props: {
           ) : null}
           {trialNotice ? (
             <div className="subscription-trial" data-testid="trial-status">
-              <p>{trialNotice.text}</p>
+              <div
+                className="subscription-status"
+                data-tone={trialNotice.ended ? 'warning' : 'brand'}
+              >
+                <span
+                  className="subscription-status-icon"
+                  data-tone={trialNotice.ended ? 'warning' : 'brand'}
+                  aria-hidden="true"
+                >
+                  <Icon name={trialNotice.ended ? 'alert' : 'sparkles'} />
+                </span>
+                <div>
+                  <strong>
+                    {trialInfo.exempt
+                      ? 'Sem cobrança'
+                      : trialNotice.ended
+                        ? 'Teste grátis encerrado'
+                        : 'Teste grátis'}
+                  </strong>
+                  <span>{trialNotice.text}</span>
+                </div>
+              </div>
               {trialNotice.ended ? (
                 <div className="subscription-actions">
-                  <button className="secondary" type="button" disabled>
+                  <Button variant="soft" disabled>
                     {trialCta.label}
-                  </button>
+                  </Button>
                   <small>{trialCta.hint}</small>
                 </div>
               ) : null}
             </div>
           ) : null}
 
-          {subscription ? (
-            <div className="subscription-current">
-              <dl className="subscription-facts">
+          {statusView && subscription ? (
+            <>
+              <div className="subscription-status" data-tone={statusView.tone}>
+                <span
+                  className="subscription-status-icon"
+                  data-tone={statusView.tone}
+                  aria-hidden="true"
+                >
+                  <Icon name={statusView.icon} />
+                </span>
                 <div>
-                  <dt>Valor mensal</dt>
-                  <dd>{money.format(subscription.amountCents / 100)}</dd>
+                  <strong>{statusView.title}</strong>
+                  <span>{statusView.hint}</span>
+                </div>
+              </div>
+              <div className="subscription-rows">
+                <div className="subscription-row">
+                  <div>
+                    <strong>Plano Pulso</strong>
+                    <br />
+                    <span>WhatsApp com IA, CRM e painel</span>
+                  </div>
+                  <span className="subscription-row-value">
+                    {money.format(subscription.amountCents / 100)} por mês
+                  </span>
                 </div>
                 {periodEnd ? (
-                  <div>
-                    <dt>{subscription.cancelAtPeriodEnd ? 'Ativa até' : 'Próxima cobrança'}</dt>
-                    <dd>{periodEnd}</dd>
+                  <div className="subscription-row">
+                    <div>
+                      <strong>
+                        {subscription.cancelAtPeriodEnd ? 'Ativa até' : 'Próxima cobrança'}
+                      </strong>
+                    </div>
+                    <span className="subscription-row-value">{periodEnd}</span>
                   </div>
                 ) : null}
-                <div>
-                  <dt>Forma de pagamento</dt>
-                  <dd>{subscription.method === 'pix' ? 'Pix' : 'Cartão de crédito'}</dd>
+                <div className="subscription-row">
+                  <div>
+                    <strong>Forma de pagamento</strong>
+                  </div>
+                  <span className="subscription-row-value">
+                    {subscription.method === 'pix' ? 'Pix' : 'Cartão de crédito'}
+                  </span>
                 </div>
-              </dl>
-              {subscription.cancelAtPeriodEnd ? (
-                <p>
-                  {periodEnd
-                    ? `Assinatura ativa até ${periodEnd}.`
-                    : 'Cancelamento solicitado para o fim do período pago.'}
-                </p>
-              ) : null}
-              {subscription.status === 'pending' ? (
-                <p>
-                  {subscription.pix
-                    ? 'Pague o Pix para liberar o próximo ciclo.'
-                    : 'O pagamento do ciclo está em aberto.'}
-                </p>
-              ) : null}
-            </div>
+              </div>
+            </>
           ) : trialMode || !billingEnabled ? null : (
-            <p className="empty-state compact-empty">Nenhuma assinatura ativa nesta empresa.</p>
+            <p className="subscription-note">Nenhuma assinatura ativa nesta empresa.</p>
           )}
 
           {!trialMode && subscription?.pix ? (
             <div className="subscription-pix">
-              <h3>Pix para pagar</h3>
               {pixSource ? (
-                <img src={pixSource} alt="QR code do Pix da assinatura" />
-              ) : (
-                <p>Use o código copia e cola abaixo para pagar.</p>
-              )}
-              <label>
-                Código copia e cola
-                <textarea
-                  className="subscription-pix-code"
-                  readOnly
-                  rows={3}
-                  value={subscription.pix.code}
+                <img
+                  className="subscription-pix-qr"
+                  src={pixSource}
+                  alt="QR code do Pix da assinatura"
                 />
-              </label>
-              <button
-                className="secondary"
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(subscription.pix!.code).then(() => {
-                    setNotice('Código Pix copiado.');
-                  });
-                }}
-              >
-                Copiar
-              </button>
-              <small>{renewLine}</small>
+              ) : null}
+              <div className="subscription-pix-copy">
+                <span className="eyebrow">Pix copia e cola</span>
+                {pixSource ? null : <p>Use o código copia e cola abaixo para pagar.</p>}
+                <label>
+                  Código copia e cola
+                  <textarea
+                    className="subscription-pix-code"
+                    readOnly
+                    rows={3}
+                    value={subscription.pix.code}
+                  />
+                </label>
+                <div className="subscription-pix-actions">
+                  <Button
+                    variant="soft"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(subscription.pix!.code).then(() => {
+                        setNotice('Código Pix copiado.');
+                      });
+                    }}
+                  >
+                    Copiar
+                  </Button>
+                </div>
+                <small>{renewLine}</small>
+              </div>
             </div>
           ) : null}
 
@@ -647,14 +728,13 @@ export function SubscriptionPanel(props: {
           !subscription.cancelAtPeriodEnd &&
           subscription.status !== 'canceled' ? (
             <div className="subscription-actions">
-              <button
-                className="secondary danger"
-                type="button"
+              <Button
+                variant="danger-ghost"
                 disabled={!canSubmit}
                 onClick={() => void cancelSubscription()}
               >
                 Cancelar assinatura
-              </button>
+              </Button>
             </div>
           ) : null}
 
@@ -709,27 +789,27 @@ export function SubscriptionPanel(props: {
                 />
               </label>
               <div className="subscription-checkout-actions">
-                <button type="submit" disabled={!canSubmit}>
+                <Button type="submit" variant="primary" disabled={!canSubmit}>
                   {busy === 'pix' ? 'Gerando Pix…' : 'Gerar Pix'}
-                </button>
+                </Button>
                 {cardEnabled ? (
-                  <button
-                    className="secondary"
-                    type="button"
+                  <Button
+                    variant="soft"
                     disabled={!canSubmit}
                     onClick={() => void startCardCheckout()}
                   >
                     {busy === 'card' ? 'Abrindo…' : 'Pagar com cartão de crédito'}
-                  </button>
+                  </Button>
                 ) : (
-                  <button className="secondary" type="button" disabled>
+                  <Button variant="soft" disabled>
                     Cartão em breve
-                  </button>
+                  </Button>
                 )}
               </div>
               {!cardEnabled ? (
                 <small>O pagamento com cartão de crédito ainda não está disponível.</small>
               ) : null}
+              <small>O valor do plano aparece no Pix, antes de pagar.</small>
               <small>{renewLine}</small>
             </form>
           ) : null}

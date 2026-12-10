@@ -37,15 +37,21 @@
 .assistant-catalog-card {
   display: grid;
   gap: var(--ui-space-3);
-  padding: var(--ui-space-4);
-  border: 1px solid var(--ui-line);
-  border-radius: 14px;
-  background: var(--ui-surface);
+  padding: 0 0 var(--ui-space-4);
+  border: 0;
+  border-bottom: 1px solid var(--ui-line-soft);
+  border-radius: 0;
+  background: none;
+}
+
+.assistant-catalog-card:last-of-type {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .assistant-catalog-card.is-pending {
-  border-color: color-mix(in srgb, var(--ui-brand) 45%, var(--ui-line));
-  background: color-mix(in srgb, var(--ui-brand) 5%, var(--ui-surface));
+  padding-left: var(--ui-space-4);
+  border-left: 3px solid var(--ui-brand);
 }
 
 .assistant-catalog-card > strong {

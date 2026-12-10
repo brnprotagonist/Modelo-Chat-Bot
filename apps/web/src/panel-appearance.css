@@ -10,7 +10,7 @@
   box-shadow: none;
 }
 .conversation-card.selected {
-  background: var(--green-soft);
+  background: var(--ui-brand-soft);
 }
 .conversation-filters button {
   border-radius: 6px;
@@ -52,9 +52,7 @@ input,
 textarea,
 select,
 summary,
-.conversation-card,
-.crm .card,
-.crm .column {
+.conversation-card {
   transition:
     background-color var(--motion-fast) var(--motion-ease),
     color var(--motion-fast) var(--motion-ease),
@@ -65,11 +63,10 @@ summary,
 input:focus,
 textarea:focus,
 select:focus {
-  border-color: var(--green);
+  border-color: var(--ui-brand);
 }
 @media (hover: hover) {
-  .pending-card:hover,
-  .crm .card:not(.crm-dragging):hover {
+  .pending-card:hover {
     box-shadow: 0 3px 12px rgb(24 44 61 / 7%);
     border-color: var(--border-strong);
   }
@@ -171,9 +168,6 @@ details[open] > :not(summary) {
 /* Approved clean workspace: keep domain colors on commercial statuses. */
 :root,
 :root[data-theme='light'] {
-  --green: #6263df;
-  --green-strong: #4e50bd;
-  --green-soft: #efefff;
   --page-bg: #f7f8fb;
   --surface-soft: #f8f9fc;
   --surface-strong: #f0f1f8;
@@ -194,8 +188,8 @@ button {
   min-height: 44px;
 }
 .attendance-tabs button.active {
-  background: var(--green-soft);
-  color: var(--green-strong);
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
 }
 .attendance-tab-count {
   display: inline-flex;

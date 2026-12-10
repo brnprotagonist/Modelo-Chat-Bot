@@ -110,9 +110,12 @@ export function SideMenu({
             src="/pulso-wordmark-light.svg"
             alt="Pulso"
           />
-          <span className="app-sidebar-brand-mark" aria-hidden="true">
-            P
-          </span>
+          <img
+            className="brand-mark app-sidebar-mark"
+            src="/pulso-mark.svg"
+            alt=""
+            aria-hidden="true"
+          />
         </a>
         <button
           className="app-sidebar-collapse"
@@ -214,6 +217,7 @@ export function AppHeader({
   return (
     <header className="app-header">
       <div className="company-heading">
+        <img className="brand-mark company-mark" src="/pulso-mark.svg" alt="" aria-hidden="true" />
         <h1 title={companyName}>{companyName}</h1>
         <button
           className="icon-button secondary company-settings"
@@ -334,10 +338,17 @@ export function MobileNavigation({
         ))}
         <button
           ref={moreButtonRef}
-          className={moreOpen ? 'mobile-nav-item active' : 'mobile-nav-item'}
+          className={
+            moreOpen || !barItems.some((item) => isPageActive(page, item.page))
+              ? 'mobile-nav-item active'
+              : 'mobile-nav-item'
+          }
           type="button"
           aria-expanded={moreOpen}
           aria-controls={sheetLabelId}
+          aria-current={
+            !barItems.some((item) => isPageActive(page, item.page)) ? 'page' : undefined
+          }
           onClick={() => setMoreOpen((current) => !current)}
         >
           <svg
@@ -350,7 +361,7 @@ export function MobileNavigation({
             strokeLinecap="round"
             aria-hidden="true"
           >
-            <path d="M4 7h16M4 12h16M4 17h16" />
+            <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
           </svg>
           <span>Mais</span>
         </button>
@@ -442,7 +453,7 @@ export function AppShell({
       />
       <main className="app-main" id={page} tabIndex={-1}>
         <div className="app-main-inner">
-          {banners}
+          <div className="app-banners">{banners}</div>
           <AppHeader
             companyName={companyName}
             page={page}

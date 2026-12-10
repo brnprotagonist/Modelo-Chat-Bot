@@ -1,0 +1,119 @@
+/* Estado da integração: o mesmo desenho do "status-big" do design, sem cartão. */
+.google-agenda-status {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+  margin: 0 0 var(--ui-space-3);
+}
+
+.google-agenda-status-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+.google-agenda-status-icon[data-tone='off'] {
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.google-agenda-status-icon .ui-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.google-agenda-status-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.google-agenda-status-copy span {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+/* Aviso pré-conexão do Google Agenda (D10).
+ *
+ * É um destaque dentro da seção, não um cartão: fundo suave, sem sombra e um
+ * único raio. A borda à esquerda marca o aviso como "leia antes de agir". */
+.google-agenda-guidance {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-width: 0;
+  margin: 0 0 var(--ui-space-4);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-left: 3px solid var(--ui-info);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-info-soft);
+  color: var(--ui-info-ink);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.google-agenda-guidance-title {
+  margin: 0;
+  font-size: var(--ui-text-base);
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.google-agenda-guidance p {
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.google-agenda-guidance strong {
+  font-weight: 700;
+}
+
+.google-agenda-guidance a,
+.google-agenda-revoke a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.google-agenda-guidance a:hover,
+.google-agenda-revoke a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.google-agenda-guidance a:focus-visible,
+.google-agenda-revoke a:focus-visible {
+  outline: 2px solid var(--ui-brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.google-agenda-guidance-note {
+  color: var(--ui-info-ink);
+  font-size: var(--ui-text-xs);
+}
+
+.google-agenda-revoke {
+  margin: var(--ui-space-3) 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  overflow-wrap: anywhere;
+}
+
+.google-agenda-revoke a {
+  color: var(--ui-brand-ink);
+}
+
+@media (max-width: 480px) {
+  .google-agenda-guidance {
+    padding: var(--ui-space-3);
+  }
+}

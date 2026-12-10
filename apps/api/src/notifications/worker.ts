@@ -9,6 +9,12 @@ import { createIdleWorkerScheduler, untilNextRecoverySlot } from '../idle-worker
 
 type Database = ReturnType<typeof createDatabase>;
 
+/**
+ * Janela quente depois de um wake(): 2 s entre consultas. Um dispatch espera no
+ * máximo isso, e a janela curta evita manter o Neon acordado com polling de 250 ms.
+ */
+export const NOTIFICATION_WARM_POLL_MS = 2_000;
+
 export type NotificationExternalAdapter = {
   send(input: Omit<NotificationDispatch, 'attemptId' | 'reasonCode'>): Promise<void>;
 };
@@ -154,8 +160,13 @@ export function startNotificationWorker(database: Database, channels: Notificati
         includePush: Boolean(channels.push),
         includeWhatsapp: Boolean(channels.whatsapp),
       });
-      const dueIn = next ? Math.max(250, next.getTime() - Date.now() + 50) : Infinity;
-      return Math.min(dueIn, Date.now() < warmUntil ? 250 : untilNextRecoverySlot());
+      const dueIn = next
+        ? Math.max(NOTIFICATION_WARM_POLL_MS, next.getTime() - Date.now() + 50)
+        : Infinity;
+      return Math.min(
+        dueIn,
+        Date.now() < warmUntil ? NOTIFICATION_WARM_POLL_MS : untilNextRecoverySlot(),
+      );
     },
     (error) => {
       console.error(

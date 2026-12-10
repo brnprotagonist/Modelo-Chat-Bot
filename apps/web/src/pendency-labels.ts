@@ -22,6 +22,28 @@ const REASON_LABELS: Record<string, string> = {
 const GENERIC_REASON = 'Uma pessoa precisa assumir esta conversa';
 const INTERNAL_CODE = /^[A-Z][A-Z0-9_]*$/;
 
+/** Assunto da Pendência, como a aba Atendimento agrupa e anuncia cada item. */
+export type PendencyKind = 'quote' | 'payment' | 'human';
+
+const KIND_LABELS: Record<PendencyKind, string> = {
+  quote: 'Orçamento',
+  payment: 'Pagamento',
+  human: 'Atendimento humano',
+};
+
+/** Nome curto do assunto: nunca mostra o código interno ao dono. */
+export function pendencyKindLabel(kind: PendencyKind): string {
+  return KIND_LABELS[kind];
+}
+
+/** A partir de meia hora a espera deixa de ser recente e ganha destaque. */
+export const PENDENCY_LATE_MINUTES = 30;
+
+/** Faixa de espera que agrupa a aba Pendências, do mais antigo para o mais novo. */
+export function pendencyWaitGroup(late: boolean): string {
+  return late ? 'Esperando há mais de 30 minutos' : 'Esperando há menos de 30 minutos';
+}
+
 export function isInternalReasonCode(reasonCode: string): boolean {
   return INTERNAL_CODE.test(reasonCode);
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { apiFetch } from './api.js';
 import { formatResponseTime } from './duration.js';
 import { FirstSteps } from './first-steps.js';
@@ -24,21 +24,28 @@ export type TodaySummary = {
   openPendencies: number;
 };
 
-type TodayViewProps = {
-  period: TodayPeriod;
-  onPeriodChange: (period: TodayPeriod) => void;
-  summary: TodaySummary | null;
-  summaryLoading: boolean;
-  summaryError: string;
-  onRetrySummary: () => void;
-  actionCenter: ActionCenterView | null;
-  conversations: ConversationView[];
-  actionLoading: boolean;
-  actionError: string;
-  onRetryActions: () => void;
-  onOpenConversation: (conversationId: string) => void;
-  onOpenConversations: () => void;
-};
+const PERIODS: ReadonlyArray<readonly [TodayPeriod, string]> = [
+  ['hoje', 'Hoje'],
+  ['7', '7 dias'],
+  ['30', '30 dias'],
+];
+
+/** Título da seção de números: "Como foi hoje" / "Como foram os últimos 7 dias". */
+function metricsTitle(period: TodayPeriod): string {
+  return period === 'hoje' ? 'Como foi hoje' : `Como foram os últimos ${period} dias`;
+}
+
+const dateFormat = new Intl.DateTimeFormat('pt-BR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+
+/** Data real de hoje, como o dono a lê: "Quinta-feira, 10 de dezembro". */
+function todayLabel(now: Date): string {
+  const label = dateFormat.format(now);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
 
 function PeriodFilter({
   period,
@@ -48,20 +55,19 @@ function PeriodFilter({
   onChange: (period: TodayPeriod) => void;
 }) {
   return (
-    <div className="today-period" role="group" aria-label="Período" data-tour="today-period">
-      {(
-        [
-          ['hoje', 'Hoje'],
-          ['7', '7 dias'],
-          ['30', '30 dias'],
-        ] as const
-      ).map(([value, label]) => (
+    <div
+      className="today-period ui-tablist"
+      role="group"
+      aria-label="Período"
+      data-tour="today-period"
+    >
+      {PERIODS.map(([value, label]) => (
         <button
           key={value}
-          className="today-period-button"
+          className="today-period-button ui-tab"
           type="button"
-          aria-pressed={period === value}
           onClick={() => onChange(value)}
+          aria-pressed={period === value}
         >
           {label}
         </button>
@@ -82,18 +88,19 @@ function Metric({
   label: string;
   value: string | null;
   note: string;
-  adornment?: string;
-  tone?: 'alert';
+  adornment?: ReactNode;
+  tone?: 'attention';
 }) {
   return (
     <article
-      className={tone === 'alert' ? 'today-metric today-metric-alert' : 'today-metric'}
+      className="today-metric"
+      data-tone={tone}
       data-testid="today-metric"
       data-metric={metric}
     >
       <span className="today-metric-label">
         {label}
-        {adornment ? <Badge tone="success">{adornment}</Badge> : null}
+        {adornment}
       </span>
       <strong className="today-metric-value" data-empty={value === null ? 'true' : undefined}>
         {value ?? 'Sem dado'}
@@ -102,6 +109,67 @@ function Metric({
     </article>
   );
 }
+
+/**
+ * Faixa de abertura: data real e o estado honesto do dia. O título grande do
+ * design traz o nome do dono e a contagem de conversas com a IA, dado que a API
+ * do painel ainda não entrega à Hoje: aqui fica só o que a tela sabe de fato.
+ */
+function TodayHero({
+  pendencies,
+  conversations,
+  onOpenConversations,
+}: {
+  pendencies: number;
+  conversations: number | null;
+  onOpenConversations: () => void;
+}) {
+  const waiting = pendencies > 0;
+  return (
+    <div className="today-hero">
+      <span className="today-hero-date">{todayLabel(new Date())}</span>
+      <div className="today-hero-row">
+        <div className="today-hero-copy">
+          <p className="today-hero-lede">
+            <strong>
+              {waiting
+                ? `${pendencies} ${pendencies === 1 ? 'cliente está esperando' : 'clientes estão esperando'} você.`
+                : 'Tudo em dia.'}
+            </strong>
+          </p>
+          <p className="today-hero-sub">
+            {waiting
+              ? 'A IA continua atendendo o resto enquanto você decide.'
+              : conversations === 0
+                ? 'Sem conversas no período. O dia começa a aparecer aqui com a primeira mensagem.'
+                : 'Sem decisões pendentes. Os números do período estão logo abaixo.'}
+          </p>
+        </div>
+        {waiting ? (
+          <Button variant="primary" size="lg" onClick={onOpenConversations}>
+            Abrir conversas
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+type TodayViewProps = {
+  period: TodayPeriod;
+  onPeriodChange: (period: TodayPeriod) => void;
+  summary: TodaySummary | null;
+  summaryLoading: boolean;
+  summaryError: string;
+  onRetrySummary: () => void;
+  actionCenter: ActionCenterView | null;
+  conversations: ConversationView[];
+  actionLoading: boolean;
+  actionError: string;
+  onRetryActions: () => void;
+  onOpenConversation: (conversationId: string) => void;
+  onOpenConversations: () => void;
+};
 
 export function TodayView({
   period,
@@ -120,13 +188,20 @@ export function TodayView({
 }: TodayViewProps) {
   const totalPendencies = pendencyCount(actionCenter);
   const metricsLoading = summaryLoading && !summary;
+  const noConversations = summary !== null && summary.conversations === 0;
+  const metricsError = (
+    <div className="today-metrics-error">
+      <ErrorState
+        title="Não foi possível carregar as métricas"
+        description="Os números do período não chegaram. Tente de novo."
+        onRetry={onRetrySummary}
+        flat
+      />
+    </div>
+  );
 
   return (
-    <Page
-      title="Hoje"
-      description="O que aconteceu e o que precisa de você agora."
-      actions={<PeriodFilter period={period} onChange={onPeriodChange} />}
-    >
+    <Page title="Hoje">
       <div
         className="today"
         role="region"
@@ -134,109 +209,17 @@ export function TodayView({
         aria-busy={metricsLoading || actionLoading}
         data-testid="today-page"
       >
+        <TodayHero
+          pendencies={totalPendencies}
+          conversations={summary ? summary.conversations : null}
+          onOpenConversations={onOpenConversations}
+        />
+
         <div className="first-steps-slot">
           <FirstSteps variant="card" />
         </div>
-        <section
-          className="today-metrics"
-          aria-label="Métricas do período"
-          data-tour="today-metrics"
-        >
-          {metricsLoading ? (
-            Array.from({ length: 6 }, (_, index) => (
-              <div className="today-metric" data-testid="today-metric" key={index}>
-                <Skeleton width="70%" height="12px" label="Carregando métrica" />
-                <Skeleton width="46%" height="28px" radius="6px" label="Carregando valor" />
-                <Skeleton width="88%" height="10px" label="Carregando legenda" />
-              </div>
-            ))
-          ) : summaryError && !summary ? (
-            <div className="today-metrics-error">
-              <ErrorState
-                title="Não foi possível carregar as métricas"
-                description="Os números do período não chegaram. Tente de novo."
-                onRetry={onRetrySummary}
-              />
-            </div>
-          ) : summary ? (
-            <>
-              <Metric
-                metric="conversas"
-                label="Conversas"
-                value={String(summary.conversations)}
-                note="Conversas com mensagem no período"
-              />
-              <Metric
-                metric="vendas"
-                label="Vendas"
-                adornment="Comprou"
-                value={String(summary.sales)}
-                note="Pagamento confirmado no período"
-              />
-              <Metric
-                metric="conversao"
-                label="Conversão"
-                value={
-                  summary.conversionRate === null
-                    ? null
-                    : summary.conversionRate.toLocaleString('pt-BR', {
-                        style: 'percent',
-                        minimumFractionDigits: 1,
-                        maximumFractionDigits: 1,
-                      })
-                }
-                note="Comprou ÷ conversas do período"
-              />
-              <Metric
-                metric="ia"
-                label="Resposta da IA"
-                value={
-                  summary.aiResponseSeconds === null
-                    ? null
-                    : formatResponseTime(summary.aiResponseSeconds)
-                }
-                note="Média entre a mensagem e a resposta"
-              />
-              <Metric
-                metric="humano"
-                label="Resposta humana"
-                value={
-                  summary.humanResponseSeconds === null
-                    ? null
-                    : formatResponseTime(summary.humanResponseSeconds)
-                }
-                note="Média das pendências resolvidas"
-              />
-              <Metric
-                metric="pendencias"
-                label="Pendências abertas"
-                // O mesmo número da aba Pendências e do menu: sai da lista
-                // acionável já carregada, não de uma segunda consulta.
-                value={actionCenter === null ? null : String(totalPendencies)}
-                note="Esperando você agora"
-                tone="alert"
-              />
-            </>
-          ) : (
-            <div className="today-metrics-error">
-              <ErrorState
-                title="Não foi possível carregar as métricas"
-                description="Os números do período não chegaram. Tente de novo."
-                onRetry={onRetrySummary}
-              />
-            </div>
-          )}
-        </section>
 
-        <Section
-          title="O que precisa de você agora"
-          meta={pendencyMeta(totalPendencies)}
-          action={
-            <Button variant="ghost" onClick={onOpenConversations}>
-              Abrir conversas
-            </Button>
-          }
-        >
+        <Section title="O que precisa de você agora" meta={pendencyMeta(totalPendencies)}>
           <PendencyList
             actionCenter={actionCenter}
             conversations={conversations}
@@ -246,14 +229,10 @@ export function TodayView({
             onOpenConversation={onOpenConversation}
             emptyState={
               <EmptyState
-                icon={summary && summary.conversations === 0 ? 'chat' : 'check'}
-                title={
-                  summary && summary.conversations === 0
-                    ? 'Ainda sem conversas'
-                    : 'Nada esperando por você agora'
-                }
+                icon={noConversations ? 'chat' : 'check'}
+                title={noConversations ? 'Ainda sem conversas' : 'Nada esperando por você agora'}
                 description={
-                  summary && summary.conversations === 0
+                  noConversations
                     ? 'Quando a IA responder ao primeiro cliente, os números e as pendências aparecem aqui.'
                     : 'Orçamentos, pagamentos e pedidos de atendimento humano aparecem aqui quando precisam de uma decisão sua.'
                 }
@@ -266,6 +245,94 @@ export function TodayView({
             }
           />
         </Section>
+
+        {/* O título "Como foi hoje" não vira nome de região: os e2e (e os
+            leitores de tela) chamam de `Hoje` só a região da página. */}
+        <section
+          className="ui-section"
+          aria-label="Métricas do período"
+          aria-busy={metricsLoading}
+          data-tour="today-metrics"
+        >
+          <div className="ui-section-head">
+            <h2 className="ui-section-title">{metricsTitle(period)}</h2>
+            <PeriodFilter period={period} onChange={onPeriodChange} />
+          </div>
+          <div className="today-metrics">
+            {metricsLoading ? (
+              Array.from({ length: 6 }, (_, index) => (
+                <div className="today-metric" data-testid="today-metric" key={index}>
+                  <Skeleton width="70%" height="12px" label="Carregando métrica" />
+                  <Skeleton width="46%" height="28px" radius="6px" label="Carregando valor" />
+                  <Skeleton width="88%" height="10px" label="Carregando legenda" />
+                </div>
+              ))
+            ) : summaryError && !summary ? (
+              metricsError
+            ) : summary ? (
+              <>
+                <Metric
+                  metric="conversas"
+                  label="Conversas"
+                  value={String(summary.conversations)}
+                  note="Com mensagem no período"
+                />
+                <Metric
+                  metric="vendas"
+                  label="Vendas"
+                  adornment={<Badge stage="comprou">Comprou</Badge>}
+                  value={String(summary.sales)}
+                  note="Pagamento confirmado no período"
+                />
+                <Metric
+                  metric="conversao"
+                  label="Conversão"
+                  value={
+                    summary.conversionRate === null
+                      ? null
+                      : summary.conversionRate.toLocaleString('pt-BR', {
+                          style: 'percent',
+                          minimumFractionDigits: 1,
+                          maximumFractionDigits: 1,
+                        })
+                  }
+                  note="Comprou ÷ conversas do período"
+                />
+                <Metric
+                  metric="ia"
+                  label="Resposta da IA"
+                  value={
+                    summary.aiResponseSeconds === null
+                      ? null
+                      : formatResponseTime(summary.aiResponseSeconds)
+                  }
+                  note="Média entre a mensagem e a resposta"
+                />
+                <Metric
+                  metric="humano"
+                  label="Resposta humana"
+                  value={
+                    summary.humanResponseSeconds === null
+                      ? null
+                      : formatResponseTime(summary.humanResponseSeconds)
+                  }
+                  note="Média das pendências resolvidas"
+                />
+                <Metric
+                  metric="pendencias"
+                  label="Pendências abertas"
+                  // O mesmo número da aba Pendências e do menu: sai da lista
+                  // acionável já carregada, não de uma segunda consulta.
+                  value={actionCenter === null ? null : String(totalPendencies)}
+                  note="Esperando você agora"
+                  tone={totalPendencies > 0 ? 'attention' : undefined}
+                />
+              </>
+            ) : (
+              metricsError
+            )}
+          </div>
+        </section>
       </div>
     </Page>
   );

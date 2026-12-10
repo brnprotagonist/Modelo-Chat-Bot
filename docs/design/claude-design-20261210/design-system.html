@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Design system · Pulso</title>
+  <link rel="icon" href="assets/pulso-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="pulso.css">
+  <style>
+    .ds { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100dvh; }
+    .ds-nav { position: sticky; top: 0; height: 100dvh; overflow-y: auto; padding: 22px 16px; background: var(--ui-sidebar); box-shadow: inset -1px 0 0 var(--ui-line-soft); display: grid; align-content: start; gap: 18px; }
+    .ds-nav nav { display: grid; gap: 2px; }
+    .ds-nav a { padding: 7px 10px; border-radius: 8px; color: var(--ui-muted-strong); text-decoration: none; font-size: 13px; font-weight: 600; }
+    .ds-nav a:hover { background: var(--ui-surface-soft); color: var(--ui-text); }
+    .ds-main { min-width: 0; padding: 40px clamp(18px, 4vw, 56px) 80px; container: painel / inline-size; }
+    .ds-hero { display: grid; gap: 10px; margin-bottom: 44px; max-width: 760px; }
+    .ds-hero h1 { font-size: 36px; letter-spacing: -0.045em; line-height: 1.05; }
+    .ds-hero p { color: var(--ui-muted-strong); font-size: 15px; }
+    .ds-sec { margin-bottom: 56px; scroll-margin-top: 20px; }
+    .ds-sec > h2 { font-size: 22px; letter-spacing: -0.035em; margin-bottom: 6px; }
+    .ds-sec > p.lead { color: var(--ui-muted); font-size: 14px; margin-bottom: 20px; max-width: 720px; }
+    .ds-sub { font-size: 13px; font-weight: 750; color: var(--ui-muted-strong); margin: 22px 0 10px; }
+    .sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+    .sw { display: grid; gap: 0; background: var(--ui-surface); border-radius: 12px; overflow: hidden; box-shadow: var(--ui-shadow-card); }
+    .sw-chip { height: 64px; }
+    .sw-body { padding: 10px 12px 12px; display: grid; gap: 2px; }
+    .sw-body strong { font-size: 13px; }
+    .sw-body code, .ds code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; color: var(--ui-muted-strong); }
+    .sw-body span { font-size: 12px; color: var(--ui-muted); }
+    .tone-row { display: grid; grid-template-columns: 110px repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+    .tone-row + .tone-row { margin-top: 8px; }
+    .tone-row > b { align-self: center; font-size: 13px; }
+    .tone-cell { border-radius: 10px; padding: 12px; font-size: 12px; font-weight: 650; display: grid; gap: 2px; }
+    .tone-cell code { color: inherit !important; opacity: 0.85; }
+    .type-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; align-items: baseline; padding: 12px 0; box-shadow: inset 0 -1px 0 var(--ui-line-soft); }
+    .type-row code { font-size: 11.5px; }
+    .tok-table { width: 100%; border-collapse: collapse; background: var(--ui-surface); border-radius: 12px; overflow: hidden; box-shadow: var(--ui-shadow-card); font-size: 13px; }
+    .tok-table th, .tok-table td { text-align: left; padding: 11px 14px; vertical-align: top; }
+    .tok-table th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ui-muted); background: var(--ui-surface-tint); font-weight: 750; }
+    .tok-table tr + tr td { box-shadow: inset 0 1px 0 var(--ui-line-soft); }
+    .table-wrap { overflow-x: auto; border-radius: 12px; }
+    .demo-box { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 22px; background: var(--ui-surface); border-radius: 14px; box-shadow: var(--ui-shadow-card); }
+    .demo-box[data-col] { flex-direction: column; align-items: stretch; }
+    .demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
+    .demo-label { font-size: 12px; font-weight: 700; color: var(--ui-muted); margin-bottom: 8px; display: block; }
+    .scale-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+    .scale-row div { display: grid; gap: 6px; justify-items: center; font-size: 11.5px; color: var(--ui-muted); }
+    .uau { display: grid; gap: 14px; counter-reset: u; }
+    .uau article { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; padding: 20px; background: var(--ui-surface); border-radius: 14px; box-shadow: var(--ui-shadow-card); counter-increment: u; }
+    .uau article::before { content: counter(u); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--ui-brand); color: #fff; font-weight: 800; font-size: 17px; }
+    .uau h3 { font-size: 16px; letter-spacing: -0.02em; margin-bottom: 4px; }
+    .uau p { font-size: 14px; color: var(--ui-muted-strong); }
+    .script { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; background: var(--ui-surface); border-radius: 14px; box-shadow: var(--ui-shadow-card); overflow: hidden; }
+    .script li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 14px; padding: 13px 18px; font-size: 14px; }
+    .script li + li { box-shadow: inset 0 1px 0 var(--ui-line-soft); }
+    .script time { font-variant-numeric: tabular-nums; font-weight: 750; color: var(--ui-brand-ink); }
+    .script span { color: var(--ui-muted-strong); }
+    .move-demo { display: flex; gap: 12px; }
+    .move-demo .crm-col { flex: 1 1 0; min-height: 190px; }
+    @media (max-width: 860px) { .ds { grid-template-columns: 1fr; } .ds-nav { position: static; height: auto; } .ds-nav nav { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } .type-row { grid-template-columns: 1fr; gap: 4px; } .tone-row { grid-template-columns: 1fr 1fr 1fr; } .tone-row > b { grid-column: 1 / -1; } }
+  </style>
+</head>
+<body>
+<div class="ds">
+  <aside class="ds-nav">
+    <img src="assets/pulso-wordmark-light.svg" alt="Pulso" width="96" height="16">
+    <nav aria-label="Seções">
+      <a href="#principios">Princípios</a><a href="#cores">Cores</a><a href="#tipografia">Tipografia</a><a href="#ambiente">Ambiente e textura</a><a href="#espaco">Espaço, raio, sombra</a>
+      <a href="#componentes">Componentes</a><a href="#movimento">Movimento</a><a href="#demo">História de demonstração</a><a href="#uau">3 ideias de uau</a><a href="#codigo">Levando para o React</a>
+    </nav>
+    <a class="ui-button" data-variant="soft" href="index.html">Abrir o protótipo</a>
+  </aside>
+
+  <main class="ds-main">
+    <header class="ds-hero">
+      <span class="eyebrow">Pulso · design system do painel · v3</span>
+      <h1>Claro, calmo e vivo onde importa.</h1>
+      <p>Tudo aqui está em <code>pulso.css</code>. Os tokens mantêm os nomes <code>--ui-*</code> de <code>ui.css</code> e <code>shell.css</code>; as classes <code>.ui-*</code>, <code>.app-*</code> e <code>.mobile-*</code> são as mesmas do app, com variações novas. Sem biblioteca de UI.</p>
+    </header>
+
+    <section class="ds-sec" id="principios">
+      <h2>Princípios</h2>
+      <p class="lead">Quatro regras que decidem as dúvidas de layout.</p>
+      <div class="demo-grid">
+        <div class="demo-box" data-col><strong>Moldura só uma vez</strong><span class="muted" style="font-size:13px">Uma superfície branca por bloco. Dentro dela, hierarquia por tipografia, espaço e linhas finas. Nada de cartão dentro de cartão.</span></div>
+        <div class="demo-box" data-col><strong>A decisão do dono aparece primeiro</strong><span class="muted" style="font-size:13px">Amarelo é "precisa de você". Verde é "a IA está cuidando". Roxo é a marca e a ação principal.</span></div>
+        <div class="demo-box" data-col><strong>Movimento conta uma história</strong><span class="muted" style="font-size:13px">Só anima o que mudou de estado: chegou, saiu, andou, terminou. Entre 140 e 220 ms. Comemoração só em conquista.</span></div>
+        <div class="demo-box" data-col><strong>Um pop-up para tudo</strong><span class="muted" style="font-size:13px">Editar, adicionar, conectar, confirmar e resolver abrem no mesmo pop-up: ícone colorido pelo assunto, rodapé fixo com a ação principal. No celular ele sobe de baixo.</span></div>
+        <div class="demo-box" data-col><strong>Cor nunca sozinha</strong><span class="muted" style="font-size:13px">Todo estado tem texto. Etapas têm nome e ponto colorido. Contraste AA em todos os pares.</span></div>
+      </div>
+    </section>
+
+    <section class="ds-sec" id="cores">
+      <h2>Cores</h2>
+      <p class="lead">Base clara neutra, roxo da marca e o verde do símbolo para o "pulso vivo". Tema exclusivamente claro.</p>
+      <div class="sw-grid">
+        <div class="sw"><div class="sw-chip" style="background:#f6f7f9"></div><div class="sw-body"><strong>Fundo</strong><code>--ui-page-bg #f6f7f9</code><span>Fundo de toda página</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#fff;box-shadow:inset 0 -1px 0 var(--ui-line)"></div><div class="sw-body"><strong>Superfície</strong><code>--ui-surface #ffffff</code><span>Blocos, listas, camadas</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#f1f3f6"></div><div class="sw-body"><strong>Superfície suave</strong><code>--ui-surface-soft #f1f3f6</code><span>Campos de busca, chips, esqueleto</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#17212b"></div><div class="sw-body"><strong>Texto</strong><code>--ui-text #17212b</code><span>16,3:1 sobre branco</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#626f7c"></div><div class="sw-body"><strong>Texto apagado</strong><code>--ui-muted #626f7c</code><span>5,1:1 sobre branco</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#e7ebef"></div><div class="sw-body"><strong>Linha</strong><code>--ui-line #e7ebef</code><span>Só divisória, nunca moldura</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#6e58a8"></div><div class="sw-body"><strong>Marca</strong><code>--ui-brand #6e58a8</code><span>Ação principal, seleção. Branco 5,8:1</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#5b4794"></div><div class="sw-body"><strong>Marca forte</strong><code>--ui-brand-strong #5b4794</code><span>Hover, tinta sobre suave</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#efeafb"></div><div class="sw-body"><strong>Marca suave</strong><code>--ui-brand-soft #efeafb</code><span>Item ativo, balão da IA</span></div></div>
+        <div class="sw"><div class="sw-chip" style="background:#62efa7"></div><div class="sw-body"><strong>Pulso (novo)</strong><code>--ui-pulse #62efa7</code><span>Verde do símbolo. Só decoração</span></div></div>
+      </div>
+      <h3 class="ds-sub">Estados: base · suave · tinta</h3>
+      <div>
+        <div class="tone-row"><b>Sucesso</b><div class="tone-cell" style="background:#147d64;color:#fff">Base<code>#147d64</code></div><div class="tone-cell" style="background:#e5f4ec;color:#176b47">Suave<code>#e5f4ec</code></div><div class="tone-cell" style="background:#e5f4ec;color:#176b47">Tinta 5,7:1<code>#176b47</code></div></div>
+        <div class="tone-row"><b>Informação</b><div class="tone-cell" style="background:#3478c7;color:#fff">Base<code>#3478c7</code></div><div class="tone-cell" style="background:#e9f2fc;color:#2a63a8">Suave<code>#e9f2fc</code></div><div class="tone-cell" style="background:#e9f2fc;color:#2a63a8">Tinta 5,4:1<code>#2a63a8</code></div></div>
+        <div class="tone-row"><b>Alerta</b><div class="tone-cell" style="background:#a86a1c;color:#fff">Base<code>#a86a1c</code></div><div class="tone-cell" style="background:#fff2dc;color:#8a5413">Suave<code>#fff2dc</code></div><div class="tone-cell" style="background:#fff2dc;color:#8a5413">Tinta 5,6:1<code>#8a5413</code></div></div>
+        <div class="tone-row"><b>Perigo</b><div class="tone-cell" style="background:#b34444;color:#fff">Base<code>#b34444</code></div><div class="tone-cell" style="background:#fdeaea;color:#a83c3c">Suave<code>#fdeaea</code></div><div class="tone-cell" style="background:#fdeaea;color:#a83c3c">Tinta 5,2:1<code>#a83c3c</code></div></div>
+      </div>
+      <p class="ui-field-hint" style="margin-top:10px">A tinta de perigo escureceu de #b34444 para #a83c3c: o valor antigo dava 4,7:1 sobre o suave, no limite.</p>
+      <h3 class="ds-sub">Etapas do funil (<code>[data-stage]</code>)</h3>
+      <div class="demo-box">
+        <span class="ui-badge ui-stage" data-stage="novo">Novo</span><span class="ui-badge ui-stage" data-stage="atendimento">Em atendimento</span><span class="ui-badge ui-stage" data-stage="aguard-orcamento">Aguardando orçamento</span><span class="ui-badge ui-stage" data-stage="orcamento-enviado">Orçamento enviado</span><span class="ui-badge ui-stage" data-stage="aguard-pagamento">Aguardando pagamento</span><span class="ui-badge ui-stage" data-stage="comprovante">Comprovante enviado</span><span class="ui-badge ui-stage" data-stage="comprou">Comprou</span><span class="ui-badge ui-stage" data-stage="sem-interesse">Sem interesse</span>
+      </div>
+    </section>
+
+    <section class="ds-sec" id="tipografia">
+      <h2>Tipografia</h2>
+      <p class="lead"><strong>Plus Jakarta Sans</strong>, com Inter de reserva. Tem personalidade nas letras redondas, abre bem em tela pequena, cobre acentos do português e tem números tabulares (<code>font-variant-numeric: tabular-nums</code>, classe <code>.tnum</code>) para as métricas não "dançarem" na contagem.</p>
+      <div>
+        <div class="type-row"><code>--ui-title-display 30px / 750</code><span style="font-size:30px;font-weight:750;letter-spacing:-.04em">Boa tarde. 2 clientes esperando.</span></div>
+        <div class="type-row"><code>--ui-title-1 26px / 750</code><span style="font-size:26px;font-weight:750;letter-spacing:-.035em">Atendimento</span></div>
+        <div class="type-row"><code>--ui-metric 30px / 750 tnum</code><span class="tnum" style="font-size:30px;font-weight:750">R$ 4.560,00 · 11,1%</span></div>
+        <div class="type-row"><code>--ui-title-2 19px / 750</code><span style="font-size:19px;font-weight:750">Nada esperando por você agora</span></div>
+        <div class="type-row"><code>--ui-title-3 15px / 750</code><span style="font-size:15px;font-weight:750">O que precisa de você agora</span></div>
+        <div class="type-row"><code>--ui-text-base 14px / 400</code><span>A IA atende o cliente, entende o que ele precisa e chama você só quando precisa.</span></div>
+        <div class="type-row"><code>--ui-text-sm 13px / 650</code><span style="font-size:13px;font-weight:650">Enviar orçamento</span></div>
+        <div class="type-row"><code>--ui-text-xs 12px</code><span style="font-size:12px;color:var(--ui-muted)">Com mensagem no período</span></div>
+        <div class="type-row"><code>--ui-text-2xs 11px (mínimo)</code><span style="font-size:11px;color:var(--ui-muted)">Hora da mensagem · 14:12</span></div>
+      </div>
+      <p class="ui-field-hint" style="margin-top:10px">No celular, campos usam 16 px para o iPhone não dar zoom ao tocar.</p>
+    </section>
+
+    <section class="ds-sec" id="ambiente">
+      <h2>Ambiente e textura</h2>
+      <p class="lead">O fundo deixa de ser papel branco: uma base lilás quase branca, duas auroras no roxo da marca e um grão fino. As superfícies continuam lisas, então a leitura não muda. O menu e o cabeçalho são de vidro, a textura aparece por trás. Escolha com <code>html[data-bg]</code>; no protótipo, pelo menu Protótipo › Fundo do painel.</p>
+      <div class="demo-grid">
+        <div><span class="demo-label">grao (padrão)</span><div style="height:150px;border-radius:14px;box-shadow:var(--ui-shadow-card);background:var(--ui-grain),var(--ui-aurora),linear-gradient(180deg,#f7f6fb,#f3f4f8);display:grid;place-items:center"><span class="ui-surface" style="padding:12px 18px;font-size:13px;font-weight:650">Superfície branca por cima</span></div></div>
+        <div><span class="demo-label">pontos</span><div style="height:150px;border-radius:14px;box-shadow:var(--ui-shadow-card);background:radial-gradient(circle at 1px 1px, rgb(91 71 148 / 14%) 1px, transparent 0) 0 0 / 22px 22px, var(--ui-aurora), #f6f5fa;display:grid;place-items:center"><span class="ui-surface" style="padding:12px 18px;font-size:13px;font-weight:650">Superfície branca por cima</span></div></div>
+        <div><span class="demo-label">liso</span><div style="height:150px;border-radius:14px;box-shadow:var(--ui-shadow-card);background:#f6f7f9;display:grid;place-items:center"><span class="ui-surface" style="padding:12px 18px;font-size:13px;font-weight:650">Superfície branca por cima</span></div></div>
+      </div>
+      <h3 class="ds-sub">Detalhes que tiram a cara de template</h3>
+      <div class="table-wrap"><table class="tok-table"><thead><tr><th>Detalhe</th><th>Onde</th><th>Por quê</th></tr></thead><tbody>
+        <tr><td><strong>Saudação pela hora do dia</strong></td><td>Hoje</td><td>Bom dia, boa tarde ou boa noite, com um brilho de céu atrás e a cor do destaque mudando: âmbar de manhã, roxo à tarde, índigo com estrelas à noite.</td></tr>
+        <tr><td><strong>Ilustrações próprias</strong></td><td>Estados vazios, erro e sem permissão</td><td>Feitas com o balão em "P" e os pontos verdes do símbolo. Flutuam devagar; brilhos piscam.</td></tr>
+        <tr><td><strong>Papel de parede da marca</strong></td><td>Conversas do Atendimento</td><td>Balões, brilhos e pontos da Pulso em roxo bem claro, no lugar de pontos genéricos.</td></tr>
+        <tr><td><strong>Teste com cara de WhatsApp</strong></td><td>Meu Assistente</td><td>Cabeçalho verde, papel de parede, bolhas com rabicho, hora e tiques azuis, "digitando…" no topo. O dono vê exatamente o que o cliente vai ver.</td></tr>
+        <tr><td><strong>Cartão de conquista</strong></td><td>Hoje</td><td>Primeira venda do dia e maior venda do dia, calculadas das vendas confirmadas. Fundo limpo; aparece com confete quando muda.</td></tr>
+        <tr><td><strong>Tour na prática</strong></td><td>Conta nova</td><td>Véu com recorte que segue o alvo, anel verde que respira, cartão guia com "Feito!" a cada passo e cadeados que se abrem no menu.</td></tr>
+        <tr><td><strong>Prévia ao passar o mouse</strong></td><td>Lista de conversas</td><td>Etapa, temperatura, última mensagem do cliente e valor, sem abrir a conversa.</td></tr>
+        <tr><td><strong>Vidro no menu e no cabeçalho</strong></td><td>Menu lateral, cabeçalho, barra do celular</td><td>Profundidade sem moldura; a aurora aparece por trás.</td></tr>
+        <tr><td><strong>Borda de luz</strong></td><td>Toda superfície branca</td><td>Uma linha de 1 px quase invisível e sombra roxa difusa no lugar de bordas cinza.</td></tr>
+        <tr><td><strong>Placas coloridas</strong></td><td>Grupos do Hoje, ícone dos pop-ups</td><td>A cor diz o assunto (orçamento, pagamento, pendência) antes da leitura.</td></tr>
+        <tr><td><strong>Colunas tingidas</strong></td><td>CRM</td><td>Cada Etapa pinta o topo da sua coluna com a própria cor.</td></tr>
+        <tr><td><strong>Gradiente com luz</strong></td><td>Botão principal, avatares, bolhas do dono</td><td>Um brilho em cima dá volume sem parecer efeito.</td></tr>
+        <tr><td><strong>Minigráfico</strong></td><td>Métrica de conversas</td><td>Os 7 dias que somam o total da semana, para o número ter contexto.</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section class="ds-sec" id="espaco">
+      <h2>Espaço, raio e sombra</h2>
+      <h3 class="ds-sub">Espaço (<code>--ui-space-1…7</code>)</h3>
+      <div class="scale-row">
+        <div><span style="width:4px;height:24px;background:var(--ui-brand);border-radius:2px"></span>4</div><div><span style="width:8px;height:24px;background:var(--ui-brand);border-radius:2px"></span>8</div><div><span style="width:12px;height:24px;background:var(--ui-brand);border-radius:2px"></span>12</div><div><span style="width:16px;height:24px;background:var(--ui-brand);border-radius:2px"></span>16</div><div><span style="width:22px;height:24px;background:var(--ui-brand);border-radius:2px"></span>22</div><div><span style="width:28px;height:24px;background:var(--ui-brand);border-radius:2px"></span>28</div><div><span style="width:40px;height:24px;background:var(--ui-brand);border-radius:2px"></span>40</div>
+      </div>
+      <h3 class="ds-sub">Raio</h3>
+      <div class="scale-row">
+        <div><span style="width:64px;height:48px;background:#fff;box-shadow:var(--ui-shadow-card);border-radius:8px"></span>xs 8 · botão pequeno</div>
+        <div><span style="width:64px;height:48px;background:#fff;box-shadow:var(--ui-shadow-card);border-radius:10px"></span>sm 10 · campo, botão</div>
+        <div><span style="width:64px;height:48px;background:#fff;box-shadow:var(--ui-shadow-card);border-radius:14px"></span>14 · bloco, coluna</div>
+        <div><span style="width:64px;height:48px;background:#fff;box-shadow:var(--ui-shadow-card);border-radius:18px"></span>lg 18 · camada</div>
+      </div>
+      <h3 class="ds-sub">Sombra</h3>
+      <div class="scale-row">
+        <div><span style="width:110px;height:64px;background:#fff;border-radius:12px;box-shadow:var(--ui-shadow-card)"></span>card · repouso</div>
+        <div><span style="width:110px;height:64px;background:#fff;border-radius:12px;box-shadow:var(--ui-shadow-hover)"></span>hover</div>
+        <div><span style="width:110px;height:64px;background:#fff;border-radius:12px;box-shadow:var(--ui-shadow-lift)"></span>lift · card viajando</div>
+        <div><span style="width:110px;height:64px;background:#fff;border-radius:12px;box-shadow:var(--ui-shadow-pop)"></span>pop · camadas</div>
+      </div>
+    </section>
+
+    <section class="ds-sec" id="componentes">
+      <h2>Componentes</h2>
+      <p class="lead">Exemplos vivos. A marcação é a mesma do protótipo.</p>
+
+      <div class="demo-grid">
+        <div><span class="demo-label">Page + Section</span><div class="demo-box" data-col>
+          <div class="ui-page-head" style="margin:0"><div class="ui-page-copy"><h3 class="ui-page-title">CRM</h3><p class="ui-page-description">O funil inteiro, uma coluna por Etapa.</p></div><div class="ui-page-actions"><button class="ui-button" data-variant="primary">Ação</button></div></div>
+          <div class="ui-section-head" style="margin:0"><h4 class="ui-section-title">Seção</h4><span class="ui-section-meta">Meta da seção</span></div>
+        </div></div>
+        <div><span class="demo-label">Botões</span><div class="demo-box">
+          <button class="ui-button" data-variant="primary">Primário</button><button class="ui-button">Secundário</button><button class="ui-button" data-variant="ghost">Fantasma</button><button class="ui-button" data-variant="danger">Perigo</button><button class="ui-button" data-variant="danger-ghost">Perigo leve</button><button class="ui-button" data-variant="success">Decisão</button><button class="ui-button" data-variant="soft">Suave</button><button class="ui-button" data-variant="primary" aria-busy="true">Ocupado</button><button class="ui-button" disabled>Desativado</button>
+        </div></div>
+        <div><span class="demo-label">Field: input, select, toggle, erro, exemplo</span><div class="demo-box" data-col>
+          <div class="ui-field"><label class="ui-field-label" for="d1">Valor</label><div class="input-affix"><span class="affix">R$</span><input class="ui-input tnum" id="d1" placeholder="0,00"></div><span class="ui-field-hint">A IA envia ao cliente.</span></div>
+          <div class="ui-field"><label class="ui-field-label" for="d2">Parcelamento</label><select class="ui-select" id="d2"><option>Até 3x sem juros</option><option>Até 6x sem juros</option></select></div>
+          <div class="ui-field" data-invalid="true"><label class="ui-field-label" for="d3">Sua resposta</label><input class="ui-input" id="d3"><span class="ui-field-error">Escreva a resposta.</span></div>
+          <div class="toggle-row"><div class="toggle-row-copy"><strong id="dtl">IA atendendo no WhatsApp</strong><span>Responde todo cliente que escrever.</span></div><button class="ui-toggle" role="switch" aria-checked="true" aria-labelledby="dtl" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')!=='true')"></button></div>
+          <div class="ui-example"><div class="ui-example-head"><span class="ui-example-label">Exemplo de outra empresa</span><button class="ui-button" data-variant="soft" data-size="sm">Usar como base</button></div><p class="ui-example-text">Exemplo só aparece onde o dono decide: preço, condição e quando chamar.</p></div>
+        </div></div>
+        <div><span class="demo-label">Badge de estado, estado do atendimento, abas</span><div class="demo-box" data-col>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="ui-badge" data-tone="warning">Orçamento</span><span class="ui-badge" data-tone="brand">Condição</span><span class="ui-badge" data-tone="success">Comprovante</span><span class="ui-badge" data-tone="info">Pergunta</span><span class="ui-badge" data-tone="danger">Erro</span></div>
+          <div style="display:flex;gap:16px;flex-wrap:wrap"><span class="ai-chip" data-state="ia"><span class="live-pulse" style="width:8px;height:8px"></span>IA atendendo</span><span class="ai-chip" data-state="pendencia"><span class="attn-dot"></span>Pendência aberta</span><span class="ai-chip" data-state="humano"><span class="state-dot"></span>Você atendendo</span></div>
+          <div class="ui-tablist" role="tablist" aria-label="Exemplo"><button class="ui-tab" role="tab" aria-selected="true">Hoje</button><button class="ui-tab" role="tab" aria-selected="false">7 dias</button><button class="ui-tab" role="tab" aria-selected="false">30 dias</button></div>
+          <span class="temp" data-temp="quente"><i><b></b><b></b><b></b></i>Quente</span>
+        </div></div>
+        <div><span class="demo-label">Card do kanban</span><div class="demo-box" style="background:#eef1f4">
+          <article class="crm-card" data-pending style="width:100%;max-width:280px">
+            <div class="crm-card-pending"><span class="attn-dot"></span>Comprovante para conferir<span>há 9 min</span></div>
+            <div class="crm-card-top"><span class="avatar" data-size="sm" data-tone="5">PR</span><div class="crm-card-id"><strong>Paulo Ribeiro</strong><span>Ribeiro Instalações</span></div></div>
+            <p class="crm-card-interest">NR-35 para 4 pessoas · turma de 17/12</p><p class="crm-card-value">R$ 570,00</p>
+            <div class="crm-card-actions"><button class="ui-button" data-variant="success" data-size="sm" style="flex-basis:100%">Confirmar pagamento</button><button class="ui-button" data-variant="danger-ghost" data-size="sm">Pagamento não identificado</button></div>
+          </article>
+        </div></div>
+        <div><span class="demo-label">Item de pendência</span><div class="demo-box" style="background:var(--ui-page-bg);padding:14px">
+          <article class="ui-pending" id="demo-pend" style="width:100%">
+            <div class="ui-pending-head"><span class="avatar" data-tone="4">JF</span><div class="ui-pending-id"><strong>Juliana Ferreira</strong><span>JF Facilities · Em atendimento</span></div><div class="ui-pending-since"><span class="ui-badge" data-tone="brand">Condição</span><b>há 21 min</b></div></div>
+            <p class="ui-pending-expects">Parcelar o NR-35 de 8 pessoas em 6x</p>
+            <div class="policy-compare"><div><span>Pedido do cliente</span><strong>6x</strong></div><div><span>Sua política</span><strong>até 3x</strong></div></div>
+            <div class="ui-pending-foot"><span></span><span style="display:flex;gap:8px"><button class="ui-button" data-variant="danger-ghost">Recusar</button><button class="ui-button" data-variant="primary" data-play="pend">Aceitar 6x</button></span></div>
+          </article>
+        </div></div>
+        <div><span class="demo-label">Balões de conversa</span><div class="demo-box" data-col style="padding:0;overflow:hidden">
+          <div class="chat-scroll" style="margin:0;min-height:0">
+            <div class="bubble" data-from="cliente">Consigo parcelar em 6x no cartão?<span class="bubble-meta">13:57</span></div>
+            <div class="bubble" data-from="ia"><span class="bubble-who">IA</span>Hoje parcelamos em até 3x sem juros. Vou ver com a equipe.<span class="bubble-meta">13:58</span></div>
+            <span class="chat-event" data-tone="warning">A IA chamou você · condição fora da política · 13:59</span>
+            <div class="bubble" data-from="voce"><span class="bubble-who">Você · pelo WhatsApp</span>Pode fazer em 6x, Juliana.<span class="bubble-meta">14:02</span></div>
+          </div>
+        </div></div>
+        <div><span class="demo-label">Entrevista do Meu Assistente</span><div class="demo-box" data-col style="padding:0;overflow:hidden">
+          <div class="iv-scroll" style="flex:none">
+            <div class="iv-row" data-from="joy"><span class="joy" data-size="sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/></svg></span><div class="iv-bubble"><span class="iv-q-tag"><b>7</b>Pergunta 7 de 7 · obrigatória</span><p class="iv-q-text">Tem desconto no Pix? Parcela em quantas vezes?</p></div></div>
+            <div class="iv-row" data-from="voce"><div class="iv-bubble"><p>5% no Pix e até 3x sem juros.</p></div></div>
+            <div class="iv-row" data-from="joy"><span class="joy" data-size="sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/></svg></span><div class="iv-bubble"><div class="iv-card"><div class="iv-card-head"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Entendi assim</div><dl class="iv-kv"><div><dt>Desconto no Pix</dt><dd>5%</dd></div><div><dt>Parcelamento</dt><dd><del>Só à vista</del><ins>Até 3x sem juros</ins></dd></div></dl></div></div></div>
+          </div>
+          <div class="composer"><div class="composer-chips"><button class="qchip" aria-pressed="true">Nome</button><button class="qchip">Empresa</button><button class="qchip" data-kind="ghost">Não sei</button></div></div>
+        </div></div>
+        <div><span class="demo-label">Esqueleto, estado vazio, erro</span><div class="demo-box" data-col>
+          <div style="display:grid;gap:8px"><span class="ui-skeleton" style="width:55%;height:14px"></span><span class="ui-skeleton" style="width:85%;height:12px"></span><span class="ui-skeleton" style="width:35%;height:10px"></span></div>
+          <div class="ui-state-card" data-flat><div class="ui-state-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg></div><h4 class="ui-state-title" style="font-size:16px">Ainda sem conversas</h4><p class="ui-state-description">O estado vazio ensina. Veja como a IA responde:</p><div class="ui-state-actions"><button class="ui-button" data-variant="soft">Testar</button></div></div>
+          <div class="ui-state-card" data-flat data-tone="error"><h4 class="ui-state-title" style="font-size:16px">Não conseguimos carregar</h4><div class="ui-state-actions"><button class="ui-button" data-variant="primary">Tentar de novo</button></div></div>
+        </div></div>
+        <div><span class="demo-label">Pop-up, confirmação e retorno</span><div class="demo-box">
+          <button class="ui-button" data-play="toast">Toast</button><button class="ui-button" data-variant="primary" data-play="sheet">Pop-up de edição</button><button class="ui-button" data-play="dialog">Confirmação</button><button class="ui-button" data-play="confetti">Confete</button>
+          <a class="ui-button" data-variant="ghost" href="index.html#/hoje">Tour no protótipo (menu Protótipo)</a>
+        </div></div>
+        <div><span class="demo-label">Métrica com contador</span><div class="metrics">
+          <div class="ui-metric"><span class="ui-metric-label">Conversas</span><span class="ui-metric-value"><span data-count-demo="9" data-fmt="int">9</span></span><span class="ui-metric-hint">Com mensagem no período</span></div>
+          <div class="ui-metric"><span class="ui-metric-label">Conversão</span><span class="ui-metric-value"><span data-count-demo="11.1" data-fmt="pct">11,1%</span></span><span class="ui-metric-hint">Comprou ÷ conversas</span></div>
+        </div><button class="ui-button" data-variant="ghost" data-size="sm" data-play="count" style="margin-top:8px">Tocar contagem</button></div>
+      </div>
+    </section>
+
+    <section class="ds-sec" id="movimento">
+      <h2>Catálogo de movimento</h2>
+      <p class="lead">Curva padrão <code>--ui-ease-out: cubic-bezier(0.22, 1, 0.36, 1)</code>. Com <code>prefers-reduced-motion</code>, tudo aparece no estado final, sem deslocamento: a informação continua inteira.</p>
+      <div class="table-wrap"><table class="tok-table">
+        <thead><tr><th>Animação</th><th>O que comunica</th><th>Duração</th><th>Curva</th><th>Movimento reduzido</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><strong>Entrada de página</strong><br><code>@keyframes page-in</code></td><td>Você chegou a outra tela</td><td>200 ms</td><td>ease-out</td><td>Aparece sem subir 6 px</td><td></td></tr>
+          <tr><td><strong>Pop-up abrindo</strong><br><code>@keyframes modal-in</code></td><td>Algo pede sua atenção por cima da tela</td><td>300 ms; ícone 460 ms com atraso de 90 ms; conteúdo escalonado 45 ms</td><td>ease-out; mola só no ícone</td><td>Aparece no lugar, sem subir nem crescer</td><td><button class="ui-button" data-size="sm" data-play="sheet">Tocar</button></td></tr>
+          <tr><td><strong>Troca de passo no pop-up</strong><br><code>swapModal()</code></td><td>Você avançou: QR → conectando → conectado</td><td>280 ms + barra de passos 420 ms</td><td>ease-out</td><td>O conteúdo troca direto</td><td></td></tr>
+          <tr><td><strong>Mensagem da entrevista</strong><br><code>.iv-row.is-new</code></td><td>A assistente respondeu ou entendeu algo</td><td>320 ms, digitando 950 ms antes</td><td>ease-out</td><td>A mensagem aparece pronta</td><td></td></tr>
+          <tr><td><strong>Lista escalonada</strong><br><code>.stagger &gt; *</code></td><td>Estes itens são novos para você</td><td>220 ms + 40 ms por item</td><td>ease-out</td><td>Todos de uma vez</td><td></td></tr>
+          <tr><td><strong>Hover dos cards</strong><br><code>.crm-card:hover</code></td><td>Dá para mexer aqui</td><td>140 ms</td><td>ease-out</td><td>Só a sombra muda</td><td></td></tr>
+          <tr><td><strong>Card mudando de Etapa</strong><br><code>flip()</code> + <code>.is-moved</code></td><td>A IA moveu o cliente no funil</td><td>560 ms de viagem + selo "A IA moveu" por 2,6 s</td><td>ease-out, arco com lift</td><td>O card aparece na coluna nova, com o selo parado</td><td><button class="ui-button" data-size="sm" data-play="move">Tocar</button></td></tr>
+          <tr><td><strong>Pendência resolvida</strong><br><code>.done-veil</code> + recolher</td><td>Feito, saiu da sua lista</td><td>✓ 220 ms, traço 260 ms, recolhe 220 ms</td><td>spring no ✓, ease-out no resto</td><td>✓ já desenhado, sai sem recolher</td><td><button class="ui-button" data-size="sm" data-play="pend">Tocar</button></td></tr>
+          <tr><td><strong>Pulso da "IA atendendo"</strong><br><code>.live-pulse</code></td><td>A IA está viva nesta conversa</td><td>2,2 s em loop, dois anéis defasados</td><td>ease-out</td><td>Anel parado em volta do ponto</td><td><span class="live-pulse" style="display:inline-block"></span></td></tr>
+          <tr><td><strong>Contagem regressiva</strong><br><code>.countdown</code></td><td>Quanto falta para a IA voltar</td><td>Passo de 1 s; ao zerar, troca em 180 ms</td><td>linear no anel</td><td>Número muda, anel sem transição</td><td><button class="ui-button" data-size="sm" data-play="countdown">Tocar</button></td></tr>
+          <tr><td><strong>Contador de métrica</strong><br><code>runCounters()</code></td><td>Este número acabou de chegar ou mudar</td><td>900 ms na entrada, 650 ms na mudança</td><td>ease-out cúbica</td><td>Valor final direto</td><td></td></tr>
+          <tr><td><strong>Comemoração</strong><br><code>confetti()</code></td><td>Conquista: venda, publicação, IA ligada, primeira conversa</td><td>1,2 a 1,7 s, 34 peças</td><td>ease-out</td><td>Sem confete; o toast e o ✓ continuam</td><td><button class="ui-button" data-size="sm" data-play="confetti">Tocar</button></td></tr>
+        </tbody>
+      </table></div>
+      <div class="move-demo" style="margin-top:16px" id="move-demo">
+        <section class="crm-col" data-stage="aguard-orcamento"><div class="crm-col-head"><h3>Aguardando orçamento</h3></div><div class="crm-col-body" id="mc-a"><article class="crm-card" id="mc-card"><div class="crm-card-top"><span class="avatar" data-size="sm" data-tone="2">MA</span><div class="crm-card-id"><strong>Marcos Andrade</strong><span>Construtora Andrade</span></div></div><p class="crm-card-value">R$ 4.800,00</p></article></div></section>
+        <section class="crm-col" data-stage="orcamento-enviado"><div class="crm-col-head"><h3>Orçamento enviado</h3></div><div class="crm-col-body" id="mc-b"></div></section>
+      </div>
+      <div style="margin-top:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+        <div class="convo-state" data-state="humano" id="cd-demo" style="margin:0;flex:1 1 360px"><span class="countdown"><svg viewBox="0 0 34 34"><circle class="track" cx="17" cy="17" r="15"/><circle class="bar" cx="17" cy="17" r="15" stroke-dasharray="94.25" stroke-dashoffset="0" id="cd-ring"/></svg></span><div class="convo-state-copy"><strong>Você está atendendo · a IA volta em <span class="countdown-time" id="cd-time">0:06</span></strong><span>Exemplo de 6 segundos</span></div></div>
+      </div>
+    </section>
+
+    <section class="ds-sec" id="demo">
+      <h2>História de demonstração · 60 segundos</h2>
+      <p class="lead">Roda sozinha, com legenda e um toque visível em cada ação. O apresentador pode pausar ou avançar. Também abre pelo menu Protótipo, no canto da tela.</p>
+      <ol class="script">
+        <li><time>0:00</time><span><strong>Hoje.</strong> A IA já atendeu 7 conversas sozinha. 2 clientes esperam você. Os números contam até o valor.</span></li>
+        <li><time>0:06</time><span>Toque em <strong>"2 clientes esperando"</strong>. Abre o pop-up, do mais antigo para o mais novo.</span></li>
+        <li><time>0:11</time><span>No Marcos, digite <strong>R$ 4.800,00</strong> e a observação. <strong>Enviar orçamento</strong>: ✓ desenhado, o item sai, o contador do menu desce para 1.</span></li>
+        <li><time>0:18</time><span><strong>CRM.</strong> O card viaja de Aguardando orçamento para Orçamento enviado, com o selo "A IA moveu".</span></li>
+        <li><time>0:24</time><span>O Marcos responde "Fechado!". A IA manda o Pix com desconto e move o card para Aguardando pagamento.</span></li>
+        <li><time>0:30</time><span>Chega o comprovante. O card vai para Comprovante enviado com a faixa amarela de pendência; o contador volta a 2.</span></li>
+        <li><time>0:36</time><span>Toque em <strong>Confirmar pagamento</strong>. A confirmação mostra o valor e o caminho Comprovante enviado → Comprou.</span></li>
+        <li><time>0:41</time><span><strong>Sim, confirmar pagamento.</strong> O card vai para Comprou com brilho verde, confete e "Venda confirmada · R$ 4.560,00".</span></li>
+        <li><time>0:48</time><span>De volta ao <strong>Hoje</strong>: Vendas sobe de 1 para 2 e a conversão recalcula, com destaque verde.</span></li>
+        <li><time>0:55</time><span>Fim: "do pedido de orçamento à venda confirmada, sem sair do painel".</span></li>
+      </ol>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><a class="ui-button" data-variant="primary" href="index.html#/demo">Rodar a demonstração</a><a class="ui-button" href="telas.html">Ver em 390 e 1440 lado a lado</a></div>
+    </section>
+
+    <section class="ds-sec" id="uau">
+      <h2>3 ideias de "uau"</h2>
+      <div class="uau">
+        <article><div><h3>A IA visivelmente trabalhando no funil</h3><p>Quando a IA muda a Etapa, o card levanta, faz um arco até a coluna nova e chega com o selo "A IA moveu". É a prova, na frente do cliente, de que o vendedor virtual faz o trabalho chato sozinho. É a cena que vende o produto.</p></div></article>
+        <article><div><h3>Resolver sem sair do lugar</h3><p>O pop-up "Clientes esperando você" traz a ação dentro de cada item: valor do orçamento, Aceitar 6x contra o limite de 3x, Confirmar pagamento. Cada resolução desenha um ✓, o item recolhe e o contador do menu desce. O dono entre dois atendimentos resolve tudo em segundos, sem abrir o WhatsApp.</p></div></article>
+        <article><div><h3>Um pulso vivo e uma contagem que devolve a conversa</h3><p>O verde do símbolo da Pulso vira o "IA atendendo": um ponto que respira, discreto. Quando o dono responde pelo WhatsApp, vira um anel azul com "a IA volta em 14:42" contando de verdade; ao zerar, transforma-se de volta no pulso. O dono entende quem está no controle sem ler nada.</p></div></article>
+      </div>
+      <p class="ui-field-hint" style="margin-top:12px">Também no protótipo: o simulador de Meu Assistente responde com o que você acabou de digitar. Mude o desconto do Pix para 8% e pergunte "tem desconto no Pix?".</p>
+    </section>
+
+    <section class="ds-sec" id="codigo">
+      <h2>Levando para o React</h2>
+      <p class="lead">Um arquivo de estilo, nomes que o app já usa, nenhuma dependência.</p>
+      <div class="table-wrap"><table class="tok-table">
+        <thead><tr><th>No protótipo</th><th>No app</th><th>Observação</th></tr></thead>
+        <tbody>
+          <tr><td><code>:root</code> de pulso.css</td><td>substitui ui.css</td><td>Mesmos nomes. Novos: <code>--ui-pulse</code>, <code>--ui-shadow-card/lift</code>, <code>--ui-duration-travel</code>, <code>--ui-ease-spring</code>, <code>--ui-metric</code>, tipos 14/13/12/11.</td></tr>
+          <tr><td><code>.app-shell</code>, <code>.app-sidebar</code>, <code>.mobile-navigation</code></td><td>substitui shell.css</td><td>Menu de 236/76 px, estado salvo em <code>localStorage</code> (<code>pulso:menu</code>). A faixa vermelha vira a pílula <code>.waiting-pill</code>.</td></tr>
+          <tr><td><code>.ui-button[data-variant]</code></td><td><code>&lt;Button variant&gt;</code></td><td>primary, (padrão = secundário), ghost, danger, danger-ghost, success, soft. <code>aria-busy="true"</code> = ação em andamento.</td></tr>
+          <tr><td><code>.ui-field</code>, <code>.ui-input</code>, <code>.ui-select</code>, <code>.ui-toggle</code></td><td><code>&lt;Field&gt;</code>, <code>&lt;Toggle&gt;</code></td><td>Toggle é <code>button role="switch"</code>. Erro com <code>data-invalid</code>.</td></tr>
+          <tr><td><code>.ui-pending</code></td><td><code>&lt;PendingItem type&gt;</code></td><td>orcamento, condicao, comprovante, pergunta. O mesmo componente no pop-up e na página.</td></tr>
+          <tr><td><code>.crm-card</code> + <code>flip()</code></td><td><code>&lt;KanbanCard&gt;</code> + hook <code>useFlip</code></td><td>Arrastar com Pointer Events; no toque, segurar 250 ms. Alternativa por teclado: menu "Mover para".</td></tr>
+          <tr><td><code>.modal[data-size][data-tone]</code> + <code>openModal()</code>, <code>swapModal()</code></td><td><code>&lt;Modal size tone icon steps&gt;</code>, <code>&lt;ConfirmDialog&gt;</code></td><td>Um componente só para edição, passos, confirmação e "Clientes esperando você". Foco preso, Esc fecha, foco volta para quem abriu. No celular sobe de baixo.</td></tr>
+          <tr><td><code>.interview</code>, <code>.iv-*</code>, <code>.composer</code></td><td><code>&lt;Interview&gt;</code>, <code>&lt;Composer&gt;</code></td><td>Cada resposta vira o cartão "Entendi assim". No app, o cartão vem da IA que extrai os campos; o protótipo simula com regras simples.</td></tr>
+          <tr><td><code>conversasComIA()</code></td><td>seletor no estado ou resposta da API</td><td>Número real da frase "A IA está cuidando de N conversas agora": conversas abertas (Etapa diferente de Comprou e Sem interesse) com estado "IA atendendo". Pendência aberta e "Você está atendendo" não entram. Atualiza ao vivo.</td></tr>
+          <tr><td><code>PRACTICE</code>, <code>pageAllowed()</code>, <code>.tour-spot</code>, <code>.coach</code></td><td><code>&lt;PracticeTour&gt;</code> + guarda de rota</td><td>Tour na prática: cada passo tem alvo, condição de feito e o que libera. O menu mostra cadeado até liberar; a rota bloqueada volta com aviso. Passos: abrir Meu Assistente, contar sobre a empresa, testar 3 perguntas, publicar, conectar o WhatsApp, ligar a IA, ver a primeira conversa.</td></tr>
+          <tr><td><code>entrar.html</code></td><td>rotas <code>/entrar</code> e <code>/criar-conta</code></td><td>Mesmos tokens, campos, pop-up e confete. O cadastro leva direto ao painel com o tour na prática.</td></tr>
+          <tr><td><code>html[data-bg]</code>, <code>--ui-grain</code>, <code>--ui-aurora</code></td><td>igual, no <code>index.html</code></td><td>Textura em <code>body::before</code> fixo: não pesa a rolagem e funciona no iPhone.</td></tr>
+          <tr><td><code>@container painel</code></td><td>igual</td><td>A área principal mede o espaço real: 3 painéis em Conversas a partir de 1180 px, empilhado abaixo de 860 px; CRM uma Etapa por vez abaixo de 720 px.</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+  </main>
+</div>
+<div class="ui-toast-region" id="toasts" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  var reduced = function () { return matchMedia('(prefers-reduced-motion: reduce)').matches; };
+  var $ = function (s) { return document.querySelector(s); };
+  function toast(msg) { var r = $('#toasts'), t = document.createElement('div'); t.className = 'ui-toast'; t.textContent = msg; r.appendChild(t); setTimeout(function () { t.classList.add('is-leaving'); setTimeout(function () { t.remove(); }, 220); }, 2600); }
+  function confetti() {
+    if (reduced()) { toast('Com movimento reduzido, não há confete.'); return; }
+    var box = document.createElement('div'); box.className = 'confetti'; var colors = ['#6e58a8', '#8b74cb', '#5b4794', '#c9bfe6', '#efeafb', '#e3a744'];
+    for (var i = 0; i < 34; i++) { var p = document.createElement('i'); p.style.left = innerWidth / 2 + 'px'; p.style.top = innerHeight * .35 + 'px'; p.style.background = colors[i % 6]; box.appendChild(p);
+      var a = Math.random() * Math.PI + Math.PI, v = 120 + Math.random() * 180, dx = Math.cos(a) * v, dy = Math.sin(a) * v;
+      p.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: 'translate(' + dx + 'px,' + dy + 'px) rotate(200deg)', opacity: 1, offset: .45 }, { transform: 'translate(' + dx * 1.3 + 'px,' + (dy + 260) + 'px) rotate(600deg)', opacity: 0 }], { duration: 1200 + Math.random() * 500, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' }); }
+    document.body.appendChild(box); setTimeout(function () { box.remove(); }, 1900);
+  }
+  function layer(html) {
+    var el = document.createElement('div'); el.className = 'layer'; el.innerHTML = '<div class="layer-backdrop" data-close></div>' + html; document.body.appendChild(el);
+    var prev = document.activeElement, box = el.querySelector('.modal'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.querySelector('button').focus();
+    function close() { el.classList.add('is-leaving'); setTimeout(function () { el.remove(); }, 190); document.removeEventListener('keydown', key); prev && prev.focus(); }
+    function key(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', key);
+    el.addEventListener('click', function (e) { if (e.target.hasAttribute('data-close') || e.target.closest('[data-x]')) close(); });
+  }
+  function count() {
+    document.querySelectorAll('[data-count-demo]').forEach(function (el) {
+      var to = +el.dataset.countDemo, f = el.dataset.fmt, fmt = function (n) { return f === 'pct' ? n.toFixed(1).replace('.', ',') + '%' : String(Math.round(n)); };
+      if (reduced()) { el.textContent = fmt(to); return; }
+      var t0 = performance.now(); (function step(t) { var k = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(to * e); if (k < 1) requestAnimationFrame(step); })(t0);
+    });
+  }
+  var where = 'a';
+  function move() {
+    var card = $('#mc-card'), b = card.getBoundingClientRect(), dest = $(where === 'a' ? '#mc-b' : '#mc-a');
+    dest.appendChild(card); where = where === 'a' ? 'b' : 'a';
+    var a = card.getBoundingClientRect(); card.classList.remove('is-moved'); void card.offsetWidth;
+    if (!reduced()) card.animate([{ transform: 'translate(' + (b.left - a.left) + 'px,' + (b.top - a.top) + 'px)' }, { transform: 'translate(' + (b.left - a.left) / 2 + 'px,' + ((b.top - a.top) / 2 - 22) + 'px) scale(1.04) rotate(-1.5deg)', boxShadow: '0 22px 44px rgba(61,44,110,.22)', offset: .5 }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.22,1,.36,1)' });
+    setTimeout(function () { card.classList.add('is-moved'); }, reduced() ? 0 : 560);
+  }
+  function pend() {
+    var el = $('#demo-pend'); if (el.querySelector('.done-veil')) return;
+    el.insertAdjacentHTML('beforeend', '<div class="done-veil"><svg class="done-check" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22"/><path d="m14.5 24.5 6.5 6.5 12.5-13"/></svg><span>Condição aceita</span></div>');
+    setTimeout(function () { var v = el.querySelector('.done-veil'); v && v.remove(); }, 1800);
+  }
+  var cdTimer = null;
+  function countdown() {
+    clearInterval(cdTimer); var left = 6, C = 94.25, box = $('#cd-demo');
+    box.dataset.state = 'humano'; box.innerHTML = '<span class="countdown"><svg viewBox="0 0 34 34"><circle class="track" cx="17" cy="17" r="15"/><circle class="bar" cx="17" cy="17" r="15" stroke-dasharray="94.25" stroke-dashoffset="0" id="cd-ring"/></svg></span><div class="convo-state-copy"><strong>Você está atendendo · a IA volta em <span class="countdown-time" id="cd-time">0:06</span></strong><span>Exemplo de 6 segundos</span></div>';
+    cdTimer = setInterval(function () {
+      left -= 1; $('#cd-time').textContent = '0:0' + Math.max(0, left); $('#cd-ring').setAttribute('stroke-dashoffset', C * (1 - left / 6));
+      if (left <= 0) { clearInterval(cdTimer); box.dataset.state = 'ia'; box.style.animation = 'none'; void box.offsetWidth; box.style.animation = ''; box.innerHTML = '<span class="live-pulse"></span><div class="convo-state-copy"><strong>IA atendendo</strong><span>A IA voltou e responde sozinha.</span></div>'; }
+    }, 1000);
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-play]'); if (!b) return;
+    var k = b.dataset.play;
+    if (k === 'toast') toast('Orçamento enviado ao Marcos pela IA.');
+    if (k === 'confetti') confetti();
+    if (k === 'count') count();
+    if (k === 'move') move();
+    if (k === 'pend') pend();
+    if (k === 'countdown') countdown();
+    if (k === 'sheet') layer('<div class="modal" data-tone="warning"><div class="modal-glow"></div><div class="modal-head"><span class="modal-icon" data-tone="warning"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12V4h8l10 10-8 8Z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><div class="modal-titles"><h2>Enviar orçamento</h2><p>Marcos Andrade · Construtora Andrade</p></div><button class="icon-button modal-close" data-x aria-label="Fechar">✕</button></div><div class="modal-body"><div class="modal-section" style="--i:0"><h3>O que o cliente pediu</h3><div class="ui-pending-quote">Somos 40 no total, divididos em 2 canteiros aqui em Santos.</div></div><div class="ui-field" style="--i:1"><label class="ui-field-label" for="sx">Valor</label><div class="input-affix"><span class="affix">R$</span><input class="ui-input" id="sx" placeholder="0,00"></div></div></div><div class="modal-foot"><button class="ui-button" data-variant="ghost" data-x>Cancelar</button><button class="ui-button" data-variant="primary" data-x>Enviar orçamento</button></div></div>');
+    if (k === 'dialog') layer('<div class="modal" data-size="sm" data-tone="success"><div class="modal-glow"></div><div class="modal-head"><span class="modal-icon" data-tone="success"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg></span><div class="modal-titles"><h2>Confirmar o pagamento de Paulo?</h2><p>Só você confirma uma venda.</p></div><button class="icon-button modal-close" data-x aria-label="Fechar">✕</button></div><div class="modal-body"><div class="dialog-amount" style="--i:0"><span>Valor do comprovante</span><strong>R$ 570,00</strong></div><p class="lead" style="--i:1">Depois de confirmar, o card vai para Comprou.</p></div><div class="modal-foot"><button class="ui-button" data-variant="ghost" data-x>Cancelar</button><button class="ui-button" data-variant="success" data-x>Sim, confirmar pagamento</button></div></div>');
+  });
+  countdown();
+})();
+</script>
+</body>
+</html>

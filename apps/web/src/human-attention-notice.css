@@ -1,21 +1,120 @@
+/* "Clientes esperando você" no design de 10/12: pílula de aviso no topo do
+ * painel e, no pop-up, um item por cliente com a ação na própria linha.
+ * Só tokens `--ui-*`; movimento entre 140 e 220 ms e nada em reduced motion.
+ */
+
+/* ---------- pílula no topo ---------- */
+
 .human-attention-banner {
-  font-size: 0.86rem;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  max-width: 100%;
+  padding: 6px 6px 6px var(--ui-space-4);
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 24%, var(--ui-line));
+  border-radius: 999px;
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  animation: human-attention-banner-in var(--ui-duration-enter) var(--ui-ease-out);
 }
 
-.human-attention-banner button {
+.human-attention-banner-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.human-attention-dot {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-warning);
+}
+
+.human-attention-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--ui-warning);
+  opacity: 0;
+  animation: human-attention-ring 1.8s var(--ui-ease-out) infinite;
+}
+
+.human-attention-cta {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 14px;
   border: 0;
-  border-radius: 8px;
-  padding: 6px 12px;
-  background: var(--red);
+  border-radius: 999px;
+  background: var(--ui-warning-ink);
   color: #fff;
   font: inherit;
-  font-weight: 800;
+  font-size: var(--ui-text-xs);
+  font-weight: 750;
   cursor: pointer;
+  transition:
+    filter var(--ui-duration-fast) var(--ui-ease),
+    transform var(--ui-duration-fast) var(--ui-ease);
+}
+
+.human-attention-cta:hover {
+  filter: brightness(1.12);
+}
+
+.human-attention-cta:active {
+  transform: scale(0.98);
+}
+
+.human-attention-cta:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 40%, transparent);
+  outline-offset: 2px;
+}
+
+@keyframes human-attention-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes human-attention-ring {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+/* ---------- lista dentro do pop-up ---------- */
+
+.human-attention-popup .ui-popup-content {
+  gap: 0;
+  padding: 0;
+}
+
+.human-attention-popup .ui-popup-content > .human-attention-error,
+.human-attention-popup .ui-popup-content > .human-attention-notice,
+.human-attention-popup .ui-popup-content > .human-attention-hint {
+  margin: var(--ui-space-4) var(--ui-space-5) 0;
+}
+
+.human-attention-popup .ui-popup-content > .human-attention-hint {
+  margin-bottom: var(--ui-space-4);
 }
 
 .human-attention-list {
   display: grid;
-  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -23,118 +122,269 @@
 
 .human-attention-item {
   display: grid;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--border));
-  border-radius: 12px;
-  background: var(--red-soft);
+  gap: var(--ui-space-3);
+  min-width: 0;
+  padding: var(--ui-space-4) var(--ui-space-5);
+  transition:
+    background-color var(--ui-duration-enter) var(--ui-ease),
+    opacity var(--ui-duration-enter) var(--ui-ease);
+}
+
+.human-attention-item + .human-attention-item {
+  box-shadow: inset 0 1px 0 var(--ui-line-soft);
 }
 
 .human-attention-item.is-highlighted {
-  border-color: var(--red);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 35%, transparent);
+  background: var(--ui-brand-tint);
+  box-shadow: inset 3px 0 0 var(--ui-brand);
 }
 
-.human-attention-who {
+/* O cabeçalho destaca a conversa que abriu o pop-up: o anel de foco não some. */
+.human-attention-item:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: -3px;
+}
+
+.human-attention-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.human-attention-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.human-attention-id {
+  flex: 1;
   display: grid;
   gap: 2px;
   min-width: 0;
+}
+
+.human-attention-id strong {
+  font-size: 14.5px;
   overflow-wrap: anywhere;
 }
 
-.human-attention-who span {
-  color: var(--muted);
-  font-size: 0.85rem;
+.human-attention-since {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.human-attention-since b {
+  font-weight: 600;
+}
+
+.human-attention-since b[data-late='true'] {
+  color: var(--ui-warning-ink);
+}
+
+.human-attention-expects {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 .human-attention-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: var(--ui-space-2);
   min-width: 0;
 }
 
+.human-attention-actions > .text-button {
+  padding: 4px 2px;
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+.human-attention-actions > .text-button:hover {
+  text-decoration: underline;
+}
+
+.human-attention-actions > .text-button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .human-attention-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
+  display: grid;
+  gap: 10px;
   flex: 1 1 100%;
   min-width: 0;
 }
 
-.human-attention-form label {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--muted);
+.human-attention-form textarea.ui-field-control {
+  min-height: 72px;
 }
 
-.human-attention-form input[type='text'],
-.human-attention-form textarea {
-  width: 100%;
+.human-attention-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+.human-attention-row > .ui-field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.human-attention-row .ui-field-control {
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
 }
 
-.human-attention-form label:not(.human-attention-check) {
-  flex: 1 1 150px;
+.human-attention-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
 }
 
 .human-attention-check {
-  display: flex !important;
-  flex: 1 1 100%;
-  flex-direction: row;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  font-weight: 600 !important;
+  gap: 10px;
+  min-height: 36px;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
 }
 
 .human-attention-check input {
-  width: auto;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ui-brand);
 }
 
 .human-attention-error {
-  margin: 0 0 12px;
-  color: var(--red);
+  color: var(--ui-danger-ink);
   font-weight: 700;
 }
 
 .human-attention-notice {
-  margin: 0 0 12px;
-  color: var(--green-dark, var(--text));
+  color: var(--ui-success-ink);
   font-weight: 700;
 }
 
 .human-attention-hint {
-  margin: 12px 0 0;
-  color: var(--muted);
-  font-size: 0.82rem;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
 }
 
-@media (max-width: 480px) {
-  .human-attention-actions {
-    align-items: stretch;
-    flex-direction: column;
+.human-attention-popup .ui-popup-content > .human-attention-error,
+.human-attention-popup .ui-popup-content > .human-attention-notice {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
+}
+
+/* ---------- progresso no rodapé ---------- */
+
+.human-attention-progress {
+  flex: 1;
+  display: grid;
+  gap: 5px;
+  max-width: 240px;
+  margin-right: auto;
+  align-self: center;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+}
+
+.human-attention-progress-track {
+  display: block;
+  height: 6px;
+  border-radius: 6px;
+  background: var(--ui-surface-soft);
+  overflow: hidden;
+}
+
+.human-attention-progress-track > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ui-success);
+  transition: width var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+/* ---------- celular ---------- */
+
+@media (max-width: 560px) {
+  .human-attention-banner {
+    border-radius: var(--ui-radius-lg);
   }
 
-  .human-attention-actions > button,
-  .human-attention-actions > .button {
-    width: 100%;
+  .human-attention-item {
+    padding: var(--ui-space-4);
   }
 
-  .human-attention-form {
-    flex: 0 0 auto;
-    width: 100%;
-    flex-direction: column;
-    align-items: stretch;
+  .human-attention-head {
+    flex-wrap: wrap;
   }
 
-  .human-attention-form label:not(.human-attention-check) {
+  .human-attention-since {
+    justify-items: start;
+  }
+
+  .human-attention-actions > .ui-button,
+  .human-attention-actions > .text-button {
     flex: 1 1 auto;
+  }
+
+  .human-attention-form .human-attention-foot .ui-button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .human-attention-progress {
+    max-width: none;
+    flex: none;
+  }
+
+  .human-attention-popup .ui-popup-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .human-attention-banner,
+  .human-attention-dot::after {
+    animation: none;
+  }
+
+  .human-attention-cta:active {
+    transform: none;
+  }
+
+  .human-attention-progress-track > i {
+    transition: none;
   }
 }

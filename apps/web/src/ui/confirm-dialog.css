@@ -9,7 +9,7 @@
   margin: auto;
   padding: 0;
   border: 0;
-  border-radius: var(--ui-radius);
+  border-radius: var(--ui-radius-lg);
   background: transparent;
   color: var(--ui-text);
   overflow: visible;
@@ -19,18 +19,33 @@
   animation: ui-confirm-in var(--ui-duration-pop) var(--ui-ease-out);
 }
 
+.ui-confirm-dialog[data-closing] {
+  animation: ui-confirm-out 170ms var(--ui-ease) forwards;
+}
+
 .ui-confirm-dialog::backdrop {
   background: var(--ui-backdrop);
   animation: ui-confirm-veil var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.ui-confirm-dialog[data-closing]::backdrop {
+  animation: ui-confirm-veil-out 170ms var(--ui-ease) forwards;
+}
+
+/* O diálogo aberto trava o fundo, como o pop-up. */
+body:has(.ui-confirm-dialog[open]) {
+  overflow: hidden;
 }
 
 .ui-confirm-box {
   display: grid;
   gap: var(--ui-space-2);
   padding: var(--ui-space-5);
-  border-radius: var(--ui-radius);
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-pop);
+  box-shadow:
+    0 0 0 1px rgb(23 33 43 / 6%),
+    var(--ui-shadow-pop);
   text-align: center;
 }
 
@@ -165,6 +180,13 @@
   }
 }
 
+@keyframes ui-confirm-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
 @keyframes ui-confirm-spin {
   to {
     transform: rotate(360deg);
@@ -180,9 +202,17 @@
   }
 }
 
+@keyframes ui-confirm-veil-out {
+  to {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-confirm-dialog[open],
-  .ui-confirm-dialog::backdrop {
+  .ui-confirm-dialog[data-closing],
+  .ui-confirm-dialog::backdrop,
+  .ui-confirm-dialog[data-closing]::backdrop {
     animation: none;
   }
 

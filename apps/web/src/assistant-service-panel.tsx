@@ -159,7 +159,7 @@ export function AssistantServicePanel({
           maxLength={500}
           data-autofocus
           value={text}
-          placeholder="Agora faço depilação a laser por R$ 150"
+          placeholder="Ex.: faço depilação a laser"
           onChange={(event) => {
             onTextChange(event.target.value);
             setFailed(false);
@@ -225,18 +225,10 @@ export function AssistantServicePanel({
           id="assistant-service-price"
           inputMode="decimal"
           value={price}
-          placeholder="150,00"
+          placeholder="Valor em reais"
           onChange={(event) => setPrice(event.target.value)}
         />
         <small>A IA só repete o valor que estiver aqui. Deixe vazio para orçamento.</small>
-        <div className="assistant-service-examples" aria-label="Exemplos de preço">
-          <button type="button" onClick={() => setPrice('150,00')}>
-            R$ 150
-          </button>
-          <button type="button" onClick={() => setPrice('120,00')}>
-            a partir de R$ 120
-          </button>
-        </div>
         <label htmlFor="assistant-service-unit">Base do preço</label>
         <select
           id="assistant-service-unit"

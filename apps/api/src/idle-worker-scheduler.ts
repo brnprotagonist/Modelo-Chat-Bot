@@ -2,12 +2,26 @@
  * Idle recovery sweeps of every worker share one wall-clock slot. Neon suspends
  * the compute after 5 minutes without queries; sweeps on independent clocks
  * keep it awake all day and use up the Free compute quota (PM-20261110-981d91ea).
+ *
+ * The slot is three hours: a sweep only has to recover work missed by a restart
+ * or a lost in-process signal, so three daily wakeups per worker are enough.
  */
-export const IDLE_RECOVERY_SLOT_MS = 60 * 60_000;
+export const IDLE_RECOVERY_SLOT_MS = 3 * 60 * 60_000;
 
-/** Milliseconds until the next shared recovery slot (top of the hour). */
+/** Milliseconds until the next shared recovery slot (top of the 3-hour block). */
 export function untilNextRecoverySlot(now = Date.now()) {
   return IDLE_RECOVERY_SLOT_MS - (now % IDLE_RECOVERY_SLOT_MS);
+}
+
+/**
+ * Older timeline kept to one write per hour (connection state, 24h reminder).
+ * Those are not idle sweeps: they must not follow the 3-hour idle slot.
+ */
+export const HOURLY_SLOT_MS = 60 * 60_000;
+
+/** Milliseconds until the next top of the hour. */
+export function untilNextHourSlot(now = Date.now()) {
+  return HOURLY_SLOT_MS - (now % HOURLY_SLOT_MS);
 }
 
 /**

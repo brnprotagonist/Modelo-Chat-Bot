@@ -21,6 +21,9 @@ export const popupFocusableSelector = [
 
 type Focusable = { focus: () => void };
 
+/** Duração da saída do pop-up; fica dentro da faixa de 140–220 ms do design. */
+export const popupExitMs = 170;
+
 /**
  * Próximo elemento do ciclo de Tab. Sem elemento ativo, entra pela borda; nas
  * pontas, volta para o outro lado. Devolve `null` quando não há o que focar.
@@ -116,24 +119,43 @@ export function Popup({
 
   useEffect(() => {
     const element = dialog.current;
-    if (!element) return;
-    if (!open) {
-      if (element.open) element.close();
-      return;
+    if (!element || !open) return;
+    delete element.dataset.closing;
+    if (!element.open) {
+      returnTo.current = document.activeElement as HTMLElement | null;
+      element.showModal();
     }
-    returnTo.current = document.activeElement as HTMLElement | null;
-    element.showModal();
     const frame = requestAnimationFrame(() => {
       if (element.open) focusFirst(element);
     });
-    return () => {
-      cancelAnimationFrame(frame);
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  // A saída também anima: fecha só depois de tocar o keyframe de saída.
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element || open || !element.open) return;
+    element.dataset.closing = 'true';
+    const timer = window.setTimeout(() => {
+      delete element.dataset.closing;
       if (element.open) element.close();
       const previous = returnTo.current;
       returnTo.current = null;
       restoreFocus(previous);
-    };
+    }, popupExitMs);
+    return () => window.clearTimeout(timer);
   }, [open]);
+
+  // Desmontar sem passar por `open=false` ainda fecha o diálogo e devolve o foco.
+  useEffect(() => {
+    const element = dialog.current;
+    return () => {
+      if (element?.open) element.close();
+      const previous = returnTo.current;
+      returnTo.current = null;
+      restoreFocus(previous);
+    };
+  }, []);
 
   function keepFocusInside(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.key !== 'Tab') return;
@@ -150,6 +172,8 @@ export function Popup({
       className={['ui-popup', size === 'wide' ? 'ui-popup-wide' : '', className ?? '']
         .filter(Boolean)
         .join(' ')}
+      role="dialog"
+      aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {

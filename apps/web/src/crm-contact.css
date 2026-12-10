@@ -1,0 +1,699 @@
+/* Pulso · CRM: contato, orçamento e comprovante (design 20261210)
+ *
+ * O pop-up do contato é o registro do cliente: identidade, Etapa e os fatos do
+ * atendimento em faixas planas, separadas por divisória — nada de cartão dentro
+ * de cartão. O orçamento é um bloco de fala dentro do card e o comprovante é o
+ * único cartão da página. Confirmar pagamento continua sendo o único caminho
+ * para Comprou, e o backend continua sendo a autoridade.
+ *
+ * Especificidade: `dialog.crm-contact-popup` e `.crm ... .crm-*` vencem de
+ * propósito as regras antigas de crm.css, que seguem valendo no quadro.
+ */
+
+/* ---------- selo do contato ---------- */
+
+.crm-contact-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-xs);
+  font-weight: 750;
+  letter-spacing: 0.01em;
+}
+
+.crm-contact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-2xs);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.crm-contact-chip[data-temp='quente'] {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+}
+
+.crm-contact-chip[data-temp='morno'] {
+  background: var(--ui-info-soft);
+  color: var(--ui-info-ink);
+}
+
+/* ---------- pop-up do contato ---------- */
+
+dialog.crm-contact-popup .crm-contact-form {
+  display: grid;
+  gap: var(--ui-space-4);
+  min-width: 0;
+}
+
+dialog.crm-contact-popup .crm-contact-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+dialog.crm-contact-popup .crm-contact-id {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+dialog.crm-contact-popup .crm-contact-id > strong {
+  overflow: hidden;
+  color: var(--ui-text);
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+dialog.crm-contact-popup .crm-contact-id > span {
+  overflow-wrap: anywhere;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fatos do atendimento: uma faixa plana, com o nome do fato em cima. */
+dialog.crm-contact-popup .crm-contact-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--ui-space-3) var(--ui-space-4);
+  margin: 0;
+  padding: var(--ui-space-4) 0;
+  border-top: 1px solid var(--ui-line-soft);
+  border-bottom: 1px solid var(--ui-line-soft);
+}
+
+dialog.crm-contact-popup .crm-contact-facts > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+dialog.crm-contact-popup .crm-contact-facts dt {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+dialog.crm-contact-popup .crm-contact-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ui-text);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+dialog.crm-contact-popup .crm-contact-cents {
+  font-variant-numeric: tabular-nums;
+}
+
+dialog.crm-contact-popup .crm-contact-field {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+dialog.crm-contact-popup .crm-contact-form input:not([type='checkbox']),
+dialog.crm-contact-popup .crm-contact-form select {
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  box-shadow: none;
+}
+
+dialog.crm-contact-popup .crm-contact-form input:not([type='checkbox']):focus,
+dialog.crm-contact-popup .crm-contact-form select:focus {
+  border-color: var(--ui-brand);
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 34%, transparent);
+  outline-offset: 1px;
+}
+
+dialog.crm-contact-popup .crm-contact-form fieldset {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+dialog.crm-contact-popup .crm-contact-form legend {
+  margin-bottom: 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Blocos do pop-up: título curto e conteúdo, sem superfície própria. */
+dialog.crm-contact-popup .crm-contact-block {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+dialog.crm-contact-popup .crm-contact-block + .crm-contact-block {
+  padding-top: var(--ui-space-4);
+  border-top: 1px solid var(--ui-line-soft);
+}
+
+dialog.crm-contact-popup .crm-contact-block-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin: 0;
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+dialog.crm-contact-popup .crm-contact-block-title .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+
+dialog.crm-contact-popup .crm-contact-summary,
+dialog.crm-contact-popup .crm-contact-next {
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+dialog.crm-contact-popup .crm-contact-next {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+dialog.crm-contact-popup .crm-contact-reason {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+dialog.crm-contact-popup .crm-contact-reason > summary {
+  padding: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+dialog.crm-contact-popup .crm-contact-reason > summary:hover {
+  color: var(--ui-muted-strong);
+}
+
+dialog.crm-contact-popup .crm-contact-reason[open] > summary {
+  margin-bottom: 6px;
+}
+
+dialog.crm-contact-popup .crm-contact-reason p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+dialog.crm-contact-popup .crm-contact-form > [role='status'] {
+  display: grid;
+  gap: var(--ui-space-2);
+}
+
+/* ---------- orçamento: bloco de fala dentro do card ---------- */
+
+.crm .crm-card .crm-quote-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--ui-line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.crm .crm-card .crm-quote-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--ui-warning-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.crm-quote-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-warning) 20%, transparent);
+}
+
+/* O que o cliente pediu, do jeito que ele disse na conversa. */
+.crm .crm-card .crm-quote-said {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 4px 12px 12px 12px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.crm .crm-card .crm-quote-said-label {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.crm .crm-card .crm-quote-scope {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 14px;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-2xs);
+  line-height: 1.45;
+}
+
+.crm .crm-card .crm-quote-scope span {
+  color: var(--ui-muted);
+}
+
+.crm .crm-card .crm-quote-amount {
+  display: grid;
+  gap: 5px;
+  margin: 2px 0 0;
+}
+
+.crm .crm-card .crm-quote-label {
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-2xs);
+  font-weight: 650;
+}
+
+.crm .crm-card .crm-quote-affix {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  transition: border-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.crm .crm-card .crm-quote-affix > span {
+  flex: none;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+.crm .crm-card .crm-quote-affix:focus-within {
+  border-color: var(--ui-brand);
+}
+
+.crm .crm-card .crm-quote-amount input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-variant-numeric: tabular-nums;
+  box-shadow: none;
+}
+
+.crm .crm-card .crm-quote-amount input:focus {
+  outline: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.crm .crm-card .crm-quote-amount input[aria-invalid='true'] {
+  color: var(--ui-danger-ink);
+}
+
+.crm .crm-card .crm-quote-error {
+  margin: 0;
+  color: var(--ui-danger-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 650;
+}
+
+.crm .crm-card .crm-quote-hint {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  line-height: 1.45;
+}
+
+.crm .crm-card .crm-quote-submit {
+  justify-self: start;
+  min-height: 34px;
+}
+
+/* ---------- comprovantes ---------- */
+
+.crm .crm-receipts {
+  margin: 0 0 var(--ui-space-5);
+}
+
+.crm .crm-receipts .crm-receipts-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  margin: 0 0 var(--ui-space-3);
+  min-width: 0;
+}
+
+.crm .crm-receipts .crm-receipts-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+.crm .crm-receipts .crm-receipts-badge .ui-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.crm .crm-receipts .crm-receipts-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.crm .crm-receipts .crm-receipts-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+
+.crm .crm-receipts .crm-receipts-head h2 {
+  margin: 0;
+  font-size: var(--ui-title-3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.crm .crm-receipts .crm-receipts-head p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.crm .crm-receipts .crm-receipts-count {
+  flex: none;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.crm .crm-receipts .crm-receipt-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.crm .crm-receipts .crm-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 210px);
+  grid-template-areas:
+    'head amount'
+    'actions actions';
+  align-items: start;
+  gap: 10px var(--ui-space-4);
+  min-width: 0;
+  padding: 14px var(--ui-space-4);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-card);
+}
+
+.crm .crm-receipts .crm-receipt-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.crm .crm-receipts .crm-receipt-id {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.crm .crm-receipts .crm-receipt-id strong {
+  overflow: hidden;
+  color: var(--ui-text);
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crm .crm-receipts .crm-receipt-id span {
+  overflow-wrap: anywhere;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.crm .crm-receipts .crm-receipt-id .crm-receipt-copy {
+  color: var(--ui-muted-strong);
+  font-weight: 600;
+}
+
+.crm .crm-receipts .crm-receipt-head .ui-badge {
+  flex: none;
+  margin-left: auto;
+}
+
+/* O valor é o dado que decide a conferência: fica grande e tabular. */
+.crm .crm-receipts .crm-receipt-amount {
+  grid-area: amount;
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ui-success-soft);
+}
+
+.crm .crm-receipts .crm-receipt-amount > span {
+  color: var(--ui-success-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 650;
+}
+
+.crm .crm-receipts .crm-receipt-amount > strong {
+  color: var(--ui-success-ink);
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.crm .crm-receipts .crm-receipt-amount .crm-receipt-received {
+  color: var(--ui-success-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.crm .crm-receipts .crm-receipt-copy {
+  min-width: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.crm .crm-receipts .crm-receipt-copy span {
+  overflow-wrap: anywhere;
+}
+
+.crm .crm-receipts .crm-receipt-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-line-soft);
+}
+
+.crm .crm-receipts .crm-receipt-actions .ui-button {
+  min-height: 40px;
+}
+
+.crm .crm-receipts .crm-receipt-form {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--ui-space-3);
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-line-soft);
+}
+
+.crm .crm-receipts .crm-receipt-form label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+.crm .crm-receipts .crm-receipt-form input,
+.crm .crm-receipts .crm-receipt-form textarea {
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  box-shadow: none;
+}
+
+.crm .crm-receipts .crm-receipt-form textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
+.crm .crm-receipts .crm-receipt-form input:focus,
+.crm .crm-receipts .crm-receipt-form textarea:focus {
+  border-color: var(--ui-brand);
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 34%, transparent);
+  outline-offset: 1px;
+}
+
+.crm .crm-receipts .crm-receipt-form .ui-button {
+  justify-self: start;
+}
+
+.crm .crm-receipts .crm-receipt-hint {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  line-height: 1.45;
+}
+
+/* ---------- larguras menores ---------- */
+
+@container crm (max-width: 720px) {
+  .crm .crm-receipts .crm-receipt-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .crm .crm-receipts .crm-receipt {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'head'
+      'amount'
+      'actions';
+  }
+
+  .crm .crm-receipts .crm-receipt-amount > strong {
+    font-size: 20px;
+  }
+
+  .crm .crm-receipts .crm-receipt-actions .ui-button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    white-space: normal;
+  }
+
+  .crm .crm-receipts .crm-receipt-actions .ui-button[data-variant='success'] {
+    flex-basis: 100%;
+    white-space: nowrap;
+  }
+
+  .crm .crm-card .crm-quote-submit {
+    min-height: 44px;
+  }
+}
+
+/* O pop-up mede a própria largura: no celular, fatos em uma coluna. */
+@container (max-width: 420px) {
+  dialog.crm-contact-popup .crm-contact-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  dialog.crm-contact-popup .crm-contact-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crm .crm-card .crm-quote-affix {
+    transition: none;
+  }
+}

@@ -116,7 +116,7 @@ async function signIn(page: Page) {
 async function openCrm(page: Page) {
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'CRM', exact: true })).toBeVisible();
-  await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.crm .crm-col').first()).toBeVisible({ timeout: 15_000 });
 }
 
 function overflow(page: Page) {
@@ -128,7 +128,7 @@ function overflow(page: Page) {
 /** A coluna é faixa de fundo: sem borda, sem sombra e sem branco de cartão. */
 async function expectFlatColumn(page: Page) {
   const style = await page
-    .locator('.crm .column')
+    .locator('.crm .crm-col')
     .first()
     .evaluate((element) => {
       const computed = getComputedStyle(element);
@@ -143,8 +143,8 @@ async function expectFlatColumn(page: Page) {
   expect(style.background).not.toBe('rgb(255, 255, 255)');
   const nested = await page.evaluate(
     () =>
-      Array.from(document.querySelectorAll('.crm .card')).filter(
-        (card) => card.parentElement?.closest('.card, .crm-panel, .crm-receipts') != null,
+      Array.from(document.querySelectorAll('.crm-card')).filter(
+        (card) => card.parentElement?.closest('.crm-card, .crm-panel, .crm-receipts') != null,
       ).length,
   );
   expect(nested).toBe(0);
@@ -172,7 +172,7 @@ test('o funil fica numa linha, rola só para o lado e não corta Etapa em 1440 p
 
   // Uma única linha na ordem do funil: todas as colunas começam no mesmo topo.
   const tops = await board
-    .locator('.column')
+    .locator('.crm-col')
     .evaluateAll((columns) => columns.map((column) => column.getBoundingClientRect().top));
   expect(tops).toHaveLength(8);
   expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
@@ -265,7 +265,7 @@ test('o card do cliente abre em pop-up e salva o nome do contato', async ({ page
     await expect(card).toBeVisible({ timeout: 15_000 });
 
     // Clicar no corpo do card abre o card do cliente, não só a conversa.
-    await card.locator('.crm-next-step').click();
+    await card.locator('.crm-card-interest').click();
     const popup = page.getByRole('dialog');
     await expect(popup).toContainText('Próximo passo');
     await expect(popup).toContainText('Etapa');
@@ -316,7 +316,7 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
   // A coluna ocupa a largura do quadro: uma Etapa por tela, com as abas por cima.
   const board = page.getByRole('region', { name: 'Quadro de contatos por Etapa', exact: true });
   const boardBox = await board.boundingBox();
-  const columnBox = await page.locator('.crm .column').first().boundingBox();
+  const columnBox = await page.locator('.crm .crm-col').first().boundingBox();
   expect(boardBox).not.toBeNull();
   expect(columnBox).not.toBeNull();
   expect(Math.abs(columnBox!.width - boardBox!.width)).toBeLessThan(20);
@@ -358,7 +358,7 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
 
   // 320 px: o cartão continua legível e o documento não cresce.
   await page.setViewportSize({ width: 320, height: 812 });
-  await expect(page.locator('.crm .card').first()).toBeVisible();
+  await expect(page.locator('.crm-card').first()).toBeVisible();
   expect(await overflow(page)).toBe(false);
 });
 
@@ -380,12 +380,12 @@ test('o funil mostra esqueleto, erro com Tentar de novo e vazio que ensina', asy
   );
   fail = false;
   await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
-  await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.crm .crm-col').first()).toBeVisible({ timeout: 15_000 });
 
   // Vazio que ensina: a busca sem resultado explica o que fazer.
   await page.getByLabel('Buscar no quadro').fill('busca-sem-resultado');
   await expect(page.getByTestId('ui-empty-state')).toContainText('Nenhum contato com essa busca');
   await page.getByRole('button', { name: 'Limpar busca', exact: true }).click();
-  await expect(page.locator('.crm .column').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.crm .crm-col').first()).toBeVisible({ timeout: 15_000 });
   await page.unrouteAll({ behavior: 'wait' });
 });

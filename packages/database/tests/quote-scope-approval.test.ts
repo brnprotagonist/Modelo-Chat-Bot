@@ -482,6 +482,45 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
     expect(result.status).toBe('stale');
   });
 
+  it('não usa um orçamento APPROVED de outro assunto para suprimir o retorno prometido', async () => {
+    // O fingerprint olha fatos e atualizações, não o resumo: dois assuntos com
+    // os mesmos fatos compartilham o fingerprint. O pedido aprovado do PGR não
+    // cobre o retorno prometido do laudo (achado 9 de 09/12/2026).
+    const shared: OpportunitySummary = {
+      facts: [{ key: 'pedido', value: 'orcamento' }],
+      updates: [],
+      objection: null,
+    };
+    await seedOpportunity(shared);
+    const approvedId = randomUUID();
+    await seedQuoteRequest({
+      id: approvedId,
+      status: 'APPROVED',
+      sourceExternalMessageId: 'wamid.quote-scope.approved-pgr',
+      snapshot: { facts: shared.facts, updates: [], summary: 'PGR · quantidade 1' },
+    });
+    await seedMessage('wamid.quote-scope.approved-laudo');
+
+    const other = await database.ensureQuoteRequest(
+      jobFor('wamid.quote-scope.approved-laudo'),
+      opportunityId,
+      'UNCATALOGUED_QUOTE',
+      'laudo',
+    );
+    // O turno do laudo abre o próprio pedido, em vez de devolver a aprovação
+    // do PGR como se ela cobrisse o retorno prometido.
+    expect(other).not.toBeNull();
+    expect(other?.id).not.toBe(approvedId);
+    expect(other?.item).toBe('laudo');
+
+    const pendency = await admin.query<{ target_id: string }>(
+      `SELECT target_id FROM actionable_pendencies
+       WHERE tenant_id = $1 AND kind = 'QUOTE_REQUEST' AND status = 'OPEN'`,
+      [tenantId],
+    );
+    expect(pendency.rows.map((row) => row.target_id)).toEqual([other?.id]);
+  });
+
   it('mantém um único pedido e uma única Pendência quando o item é desconhecido', async () => {
     const laudo: OpportunitySummary = {
       facts: [{ key: 'servico', value: 'laudo' }],

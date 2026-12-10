@@ -1,5 +1,7 @@
-/* Minha conta (#375) — nome e senha no visual novo do painel.
- * Somente tokens `--ui-*` (apps/web/src/ui.css); nenhuma cor literal.
+/* Minha conta (#375) — visual do design de 10/12 (D13).
+ *
+ * Dois blocos lado a lado, cada um a única superfície: sem cartão dentro de
+ * cartão. Somente tokens `--ui-*` (apps/web/src/ui.css); nenhuma cor literal.
  */
 
 .my-account-grid {
@@ -9,13 +11,28 @@
   max-width: 980px;
 }
 
-.my-account-card {
+.my-account-block {
   min-width: 0;
   padding: var(--ui-space-5);
-  border: 1px solid var(--ui-line);
   border-radius: var(--ui-radius);
   background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-sm);
+  box-shadow: var(--ui-shadow-card);
+}
+
+.my-account-block .ui-section {
+  margin-bottom: 0;
+}
+
+.my-account-block .ui-section-title {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.my-account-hint {
+  margin: var(--ui-space-1) 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
 }
 
 .my-account-form {
@@ -24,7 +41,7 @@
   margin-top: var(--ui-space-4);
 }
 
-/* Mesmo padrão dos formulários de acesso (#374), agora dentro do cartão. */
+/* Mesmo padrão dos formulários de acesso (#374), agora dentro do bloco. */
 .my-account-form .ui-field-control {
   min-height: 44px;
   border-color: var(--ui-line);
@@ -44,11 +61,12 @@
 @media (min-width: 900px) {
   .my-account-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ui-space-5);
   }
 }
 
 @media (max-width: 520px) {
-  .my-account-card {
+  .my-account-block {
     padding: var(--ui-space-4);
   }
 

@@ -1,0 +1,117 @@
+/* Perfil › Pagamento — chaves Pix e texto de Pagamento não identificado.
+ *
+ * Só tokens `--ui-*` e nenhum cartão dentro de cartão: o formulário de nova
+ * chave é uma faixa em `surface-soft` e a lista de chaves usa divisórias, como
+ * o resto do Perfil (company-profile.css). O desenho segue o bloco "Como seus
+ * clientes pagam" do Claude Design de 10/12.
+ */
+
+.profile-page .pagamento-form {
+  margin-top: var(--ui-space-4);
+  padding: var(--ui-space-4);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+}
+
+.pagamento-form-title {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.pagamento-keys {
+  margin-top: var(--ui-space-5);
+}
+
+/* Rótulo, tipo e favorecido empilhados; a chave em destaque legível. */
+.profile-page .pagamento-key {
+  padding: var(--ui-space-3) 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.pagamento-key-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.pagamento-key-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+  overflow-wrap: anywhere;
+  color: var(--ui-text);
+  font-size: var(--ui-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.pagamento-key-type {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+}
+
+/* Regra do produto, dita sem toggle falso: comprovante não confirma sozinho. */
+.pagamento-proof {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  margin-top: var(--ui-space-5);
+  padding-top: var(--ui-space-4);
+  border-top: 1px solid var(--ui-line-soft);
+}
+
+.pagamento-proof-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.pagamento-proof-icon .ui-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.pagamento-proof-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pagamento-proof-copy strong {
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+}
+
+.pagamento-proof-copy span {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  line-height: 1.5;
+}
+
+/* O texto do comprovante não identificado é uma mensagem, não uma grade. */
+.profile-page .pagamento-message-form .ui-field {
+  max-width: none;
+}
+
+@media (max-width: 560px) {
+  .profile-page .pagamento-form {
+    padding: var(--ui-space-3);
+  }
+}

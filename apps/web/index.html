@@ -7,7 +7,18 @@
     <link rel="icon" href="/pulso-mark.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/pulso-mark.svg" />
-    <meta name="theme-color" content="#17212b" />
+    <!-- Plus Jakarta Sans (design aprovado 10/12/2026) servida pela própria
+         origem: `public/fonts/` + @font-face em ui.css. A CSP é font-src
+         'self', então nada de CDN externo de fontes. display=swap e reserva
+         Inter/sistema: a fonte nunca bloqueia a primeira pintura. -->
+    <link
+      rel="preload"
+      href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <meta name="theme-color" content="#f6f7f9" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Pulso" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />

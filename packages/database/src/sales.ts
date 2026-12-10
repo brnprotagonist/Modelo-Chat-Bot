@@ -21,6 +21,28 @@ export const ASSISTANT_BASE_PLAYBOOK = {
 const CLAIM_LEASE_SECONDS = 120;
 const MAX_SALES_RETRY_COUNT = 3;
 
+/** Postgres cancelou a transação por deadlock: repetir uma vez é seguro. */
+export function isPostgresDeadlock(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '40P01'
+  );
+}
+
+/**
+ * O pedido de orçamento trava a oportunidade e depois a conversa; a automação
+ * de CRM faz o caminho inverso. Quando as duas transações se cruzam, o
+ * Postgres cancela uma com 40P01 e o job inteiro voltava para a fila. Uma nova
+ * tentativa imediata resolve a corrida sem custo e sem segunda inferência.
+ */
+export async function retryOnDeadlockOnce<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!isPostgresDeadlock(error)) throw error;
+    return run();
+  }
+}
+
 const paymentEvidencePattern =
   /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
 
@@ -1397,27 +1419,28 @@ export function createSalesStore(pool: Pool) {
       reasonCode?: string,
       summary?: string,
     ): Promise<{ id: string; item: string | null } | null> {
-      return transactions.asWorker('sales', job.tenantId, async (client) => {
-        const opportunity = await client.query<{
-          contact_id: string;
-          summary: OpportunitySummary;
-        }>(
-          `SELECT contact_id, summary
+      return retryOnDeadlockOnce(() =>
+        transactions.asWorker('sales', job.tenantId, async (client) => {
+          const opportunity = await client.query<{
+            contact_id: string;
+            summary: OpportunitySummary;
+          }>(
+            `SELECT contact_id, summary
            FROM opportunities
            WHERE tenant_id = $1 AND id = $2
            FOR UPDATE`,
-          [job.tenantId, opportunityId],
-        );
-        const row = opportunity.rows[0];
-        if (!row) return null;
-        const scope = {
-          ...quoteScopeSnapshot(row.summary),
-          ...(summary ? { summary } : {}),
-        };
-        const fingerprint = quoteScopeFingerprint(row.summary);
+            [job.tenantId, opportunityId],
+          );
+          const row = opportunity.rows[0];
+          if (!row) return null;
+          const scope = {
+            ...quoteScopeSnapshot(row.summary),
+            ...(summary ? { summary } : {}),
+          };
+          const fingerprint = quoteScopeFingerprint(row.summary);
 
-        const expired = await client.query<{ id: string }>(
-          `UPDATE quote_requests AS requests
+          const expired = await client.query<{ id: string }>(
+            `UPDATE quote_requests AS requests
            SET status = 'REVALIDATION_REQUIRED', updated_at = now()
            WHERE requests.tenant_id = $1
              AND requests.opportunity_id = $2
@@ -1437,61 +1460,61 @@ export function createSalesStore(pool: Pool) {
                  AND versions.expires_at <= now()
              )
            RETURNING requests.id`,
-          [job.tenantId, opportunityId],
-        );
-        const stale = await client.query<{
-          id: string;
-          status: 'PENDING' | 'APPROVED' | 'SENT';
-          scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
-        }>(
-          `SELECT id, status, scope_snapshot
+            [job.tenantId, opportunityId],
+          );
+          const stale = await client.query<{
+            id: string;
+            status: 'PENDING' | 'APPROVED' | 'SENT';
+            scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
+          }>(
+            `SELECT id, status, scope_snapshot
            FROM quote_requests
            WHERE tenant_id = $1
              AND opportunity_id = $2
              AND status IN ('PENDING', 'APPROVED', 'SENT')
              AND scope_fingerprint <> $3
            FOR UPDATE`,
-          [job.tenantId, opportunityId, fingerprint],
-        );
-        // Aprovar um pedido PENDENTE atualiza o fingerprint dele, então um
-        // orçamento já autorizado segue o escopo aprovado. O que ainda não tem
-        // valor também não é invalidado por fatos novos: o dono aprova pelo
-        // resumo do próprio pedido. O pedido PENDENTE do mesmo item é
-        // substituído pelo turno novo; outro item conhecido mantém a própria
-        // Pendência. Sem item conhecido de um dos lados não há como separar os
-        // assuntos: o pedido é substituído, para nunca acumular duas Pendências
-        // do mesmo orçamento.
-        const currentItem = quoteScopeItem(scope);
-        const staleIds = stale.rows
-          .filter((request) => {
-            if (request.status !== 'PENDING') return true;
-            const requestItem = quoteScopeItem(request.scope_snapshot);
-            return requestItem === null || currentItem === null || requestItem === currentItem;
-          })
-          .map((request) => request.id);
-        if (staleIds.length > 0) {
-          await client.query(
-            `UPDATE quote_requests
+            [job.tenantId, opportunityId, fingerprint],
+          );
+          // Aprovar um pedido PENDENTE atualiza o fingerprint dele, então um
+          // orçamento já autorizado segue o escopo aprovado. O que ainda não tem
+          // valor também não é invalidado por fatos novos: o dono aprova pelo
+          // resumo do próprio pedido. O pedido PENDENTE do mesmo item é
+          // substituído pelo turno novo; outro item conhecido mantém a própria
+          // Pendência. Sem item conhecido de um dos lados não há como separar os
+          // assuntos: o pedido é substituído, para nunca acumular duas Pendências
+          // do mesmo orçamento.
+          const currentItem = quoteScopeItem(scope);
+          const staleIds = stale.rows
+            .filter((request) => {
+              if (request.status !== 'PENDING') return true;
+              const requestItem = quoteScopeItem(request.scope_snapshot);
+              return requestItem === null || currentItem === null || requestItem === currentItem;
+            })
+            .map((request) => request.id);
+          if (staleIds.length > 0) {
+            await client.query(
+              `UPDATE quote_requests
              SET status = 'REVALIDATION_REQUIRED', updated_at = now()
              WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
-            [job.tenantId, staleIds],
-          );
-        }
-        for (const targetId of [...expired.rows.map((request) => request.id), ...staleIds]) {
-          await closeActionablePendencies(client, {
-            tenantId: job.tenantId,
-            status: 'REPLACED',
-            kind: 'QUOTE_REQUEST',
-            targetId,
-          });
-        }
+              [job.tenantId, staleIds],
+            );
+          }
+          for (const targetId of [...expired.rows.map((request) => request.id), ...staleIds]) {
+            await closeActionablePendencies(client, {
+              tenantId: job.tenantId,
+              status: 'REPLACED',
+              kind: 'QUOTE_REQUEST',
+              targetId,
+            });
+          }
 
-        const existing = await client.query<{
-          id: string;
-          status: string;
-          scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
-        }>(
-          `SELECT id, status, scope_snapshot
+          const existing = await client.query<{
+            id: string;
+            status: string;
+            scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
+          }>(
+            `SELECT id, status, scope_snapshot
            FROM quote_requests
            WHERE tenant_id = $1
              AND opportunity_id = $2
@@ -1499,95 +1522,105 @@ export function createSalesStore(pool: Pool) {
              AND status IN ('PENDING', 'APPROVED', 'SENT')
            ORDER BY created_at DESC
            LIMIT 1`,
-          [job.tenantId, opportunityId, fingerprint],
-        );
-        if (existing.rows[0]?.status === 'PENDING') {
-          const existingItem = quoteScopeItem(existing.rows[0].scope_snapshot);
-          const incomingItem = quoteScopeItem(scope);
-          const coversTurn = existingItem === null || existingItem === incomingItem;
-          // O resumo e a Pendência do pedido em espera são do assunto que o
-          // dono já tem. Um turno de outro item não pode reescrevê-los, ou o
-          // painel passaria a mostrar o item novo no pedido antigo.
-          if (summary && coversTurn) {
-            await client.query(
-              `UPDATE quote_requests
+            [job.tenantId, opportunityId, fingerprint],
+          );
+          if (existing.rows[0]?.status === 'PENDING') {
+            const existingItem = quoteScopeItem(existing.rows[0].scope_snapshot);
+            const incomingItem = quoteScopeItem(scope);
+            const coversTurn = existingItem === null || existingItem === incomingItem;
+            // O resumo e a Pendência do pedido em espera são do assunto que o
+            // dono já tem. Um turno de outro item não pode reescrevê-los, ou o
+            // painel passaria a mostrar o item novo no pedido antigo.
+            if (summary && coversTurn) {
+              await client.query(
+                `UPDATE quote_requests
                SET scope_snapshot = scope_snapshot || jsonb_build_object('summary', $3::text),
                    updated_at = now()
                WHERE tenant_id = $1 AND id = $2`,
-              [job.tenantId, existing.rows[0].id, summary],
-            );
+                [job.tenantId, existing.rows[0].id, summary],
+              );
+            }
+            if (coversTurn) {
+              await ensureActionablePendency(client, {
+                tenantId: job.tenantId,
+                kind: 'QUOTE_REQUEST',
+                dedupeKey: existing.rows[0].id,
+                targetType: 'QUOTE_REQUEST',
+                targetId: existing.rows[0].id,
+                conversationId: job.conversationId,
+                requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+                reasonCode: reasonCode ?? null,
+                requestDetail: summary ?? null,
+              });
+            }
+            // O item devolvido é o do pedido que o dono já tem. Um turno de outro
+            // item não pode usar este pedido para suprimir a Pendência nova.
+            return { id: existing.rows[0].id, item: existingItem };
           }
-          if (coversTurn) {
-            await ensureActionablePendency(client, {
-              tenantId: job.tenantId,
-              kind: 'QUOTE_REQUEST',
-              dedupeKey: existing.rows[0].id,
-              targetType: 'QUOTE_REQUEST',
-              targetId: existing.rows[0].id,
-              conversationId: job.conversationId,
-              requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
-              reasonCode: reasonCode ?? null,
-              requestDetail: summary ?? null,
-            });
+          if (existing.rows[0]?.status === 'APPROVED') {
+            const approvedItem = quoteScopeItem(existing.rows[0].scope_snapshot);
+            const incomingItem = quoteScopeItem(scope);
+            // Um orçamento aprovado de OUTRO assunto não cobre o retorno
+            // prometido deste turno: o turno segue para abrir o pedido do item
+            // novo, em vez de reutilizar a aprovação antiga e suprimir a
+            // Pendência (achado 9 de 09/12/2026). Sem item de um dos lados não há
+            // como separar os assuntos e a aprovação existente continua valendo.
+            if (approvedItem === null || incomingItem === null || approvedItem === incomingItem) {
+              return { id: existing.rows[0].id, item: approvedItem };
+            }
           }
-          // O item devolvido é o do pedido que o dono já tem. Um turno de outro
-          // item não pode usar este pedido para suprimir a Pendência nova.
-          return { id: existing.rows[0].id, item: existingItem };
-        }
-        if (existing.rows[0]?.status === 'APPROVED') {
-          return { id: existing.rows[0].id, item: quoteScopeItem(existing.rows[0].scope_snapshot) };
-        }
-        if (existing.rows[0]?.status === 'SENT') return null;
+          if (existing.rows[0]?.status === 'SENT') return null;
 
-        const inserted = await client.query<{ id: string }>(
-          `INSERT INTO quote_requests (
+          const inserted = await client.query<{ id: string }>(
+            `INSERT INTO quote_requests (
              tenant_id, contact_id, conversation_id, opportunity_id,
              source_external_message_id, scope_snapshot, scope_fingerprint
            ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
            ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
            RETURNING id`,
-          [
-            job.tenantId,
-            row.contact_id,
-            job.conversationId,
-            opportunityId,
-            job.latestExternalMessageId,
-            JSON.stringify(scope),
-            fingerprint,
-          ],
-        );
-        let requestId = inserted.rows[0]?.id ?? null;
-        if (!requestId) {
-          const duplicate = await client.query<{
-            id: string;
-            status: string;
-            scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
-          }>(
-            `SELECT id, status, scope_snapshot FROM quote_requests
-             WHERE tenant_id = $1 AND source_external_message_id = $2`,
-            [job.tenantId, job.latestExternalMessageId],
+            [
+              job.tenantId,
+              row.contact_id,
+              job.conversationId,
+              opportunityId,
+              job.latestExternalMessageId,
+              JSON.stringify(scope),
+              fingerprint,
+            ],
           );
-          if (duplicate.rows[0]?.status !== 'PENDING') {
-            const previous = duplicate.rows[0];
-            return previous
-              ? { id: previous.id, item: quoteScopeItem(previous.scope_snapshot) }
-              : null;
+          let requestId = inserted.rows[0]?.id ?? null;
+          if (!requestId) {
+            const duplicate = await client.query<{
+              id: string;
+              status: string;
+              scope_snapshot: { facts?: KeyValue[]; summary?: string } | null;
+            }>(
+              `SELECT id, status, scope_snapshot FROM quote_requests
+             WHERE tenant_id = $1 AND source_external_message_id = $2`,
+              [job.tenantId, job.latestExternalMessageId],
+            );
+            if (duplicate.rows[0]?.status !== 'PENDING') {
+              const previous = duplicate.rows[0];
+              return previous
+                ? { id: previous.id, item: quoteScopeItem(previous.scope_snapshot) }
+                : null;
+            }
+            requestId = duplicate.rows[0].id;
           }
-          requestId = duplicate.rows[0].id;
-        }
-        await ensureActionablePendency(client, {
-          tenantId: job.tenantId,
-          kind: 'QUOTE_REQUEST',
-          dedupeKey: requestId,
-          targetType: 'QUOTE_REQUEST',
-          targetId: requestId,
-          conversationId: job.conversationId,
-          requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
-          reasonCode: reasonCode ?? null,
-          requestDetail: summary ?? null,
-        });
-        return { id: requestId, item: quoteScopeItem(scope) };
-      });
+          await ensureActionablePendency(client, {
+            tenantId: job.tenantId,
+            kind: 'QUOTE_REQUEST',
+            dedupeKey: requestId,
+            targetType: 'QUOTE_REQUEST',
+            targetId: requestId,
+            conversationId: job.conversationId,
+            requiredPermission: 'APROVAR_REJEITAR_ORCAMENTOS',
+            reasonCode: reasonCode ?? null,
+            requestDetail: summary ?? null,
+          });
+          return { id: requestId, item: quoteScopeItem(scope) };
+        }),
+      );
     },
 
     async saveSalesDecision(

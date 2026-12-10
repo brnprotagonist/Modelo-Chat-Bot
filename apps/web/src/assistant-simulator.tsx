@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
+import './assistant-simulator.css';
 import './assistant-simulator-notice.css';
 
 type Message = { role: 'user' | 'assistant'; content: string; at?: string };
@@ -205,7 +206,7 @@ export function AssistantSimulator(props: {
       <div className="assistant-simulator-header">
         <div>
           <h3>Teste com IA</h3>
-          <p>Conversa isolada • não envia mensagens a clientes</p>
+          <p>Simulação isolada · não envia mensagens a clientes</p>
         </div>
         <span className="assistant-preview-live">
           <i aria-hidden="true" />
@@ -256,13 +257,24 @@ export function AssistantSimulator(props: {
           aria-live="polite"
         >
           <span className="assistant-phone-date">Hoje</span>
+          <p className="assistant-phone-note">
+            Simulação da conversa com {props.assistantName}. Nada aqui chega aos seus clientes.
+          </p>
           {messages.length === 0 ? (
             <p className="assistant-phone-empty">
               Envie uma mensagem para conversar com a IA usando o rascunho salvo.
             </p>
           ) : (
             messages.map((message, index) => (
-              <div key={index} className={'assistant-simulator-message ' + message.role}>
+              <div
+                key={index}
+                className={
+                  'assistant-simulator-message ' +
+                  message.role +
+                  (index === 0 || messages[index - 1]!.role !== message.role ? ' is-tail' : '')
+                }
+                data-dir={message.role === 'user' ? 'out' : 'in'}
+              >
                 <p>{message.content}</p>
                 {message.at ? <time>{message.at}</time> : null}
               </div>

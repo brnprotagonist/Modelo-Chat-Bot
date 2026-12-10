@@ -1,11 +1,27 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { apiFetch } from './api.js';
 import { notifyConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
-import { pendencyDetail, pendencyTitle } from './pendency-labels.js';
+import {
+  PENDENCY_LATE_MINUTES,
+  pendencyDetail,
+  pendencyKindLabel,
+  pendencyTitle,
+  pendencyWaitGroup,
+  type PendencyKind,
+} from './pendency-labels.js';
 import { useNow } from './relative-time.js';
 import { ReturnToAiNotice, returnToAiNotice, type ReturnToAiResponse } from './return-to-ai.js';
-import { Badge, Button, EmptyState, ErrorState, Page, Section, Skeleton } from './ui/index.js';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  Icon,
+  Page,
+  Skeleton,
+  type IconName,
+} from './ui/index.js';
 import './today.css';
 import './pendencies.css';
 
@@ -52,6 +68,13 @@ export type ConversationView = {
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
+/** Ícone e cor do assunto: decoração que acompanha o título escrito, nunca o substitui. */
+const KIND_LOOK: Record<PendencyKind, { icon: IconName; tone: 'brand' | 'success' | 'warning' }> = {
+  quote: { icon: 'tag', tone: 'warning' },
+  payment: { icon: 'check', tone: 'success' },
+  human: { icon: 'person', tone: 'brand' },
+};
+
 function formatAge(iso: string, now: number): string {
   return formatElapsedMinutes((now - new Date(iso).getTime()) / 60_000);
 }
@@ -96,17 +119,37 @@ function isAiSideBlock(item: HumanItem): boolean {
 
 type QueueItem = {
   key: string;
-  kind: 'quote' | 'payment' | 'human';
+  kind: PendencyKind;
   title: string;
   badge: string;
   contact: string;
   detail: string;
+  /** Início da espera em ms; ordena "do mais antigo para o mais novo". */
+  since: number;
   age: string;
+  /** Espera em minutos, para separar o que passou de meia hora. */
+  ageMinutes: number;
+  late: boolean;
   action: string;
   conversationId: string;
   /** `return` chama a rota de devolver para a IA sem sair da lista. */
   actionKind: 'open' | 'return';
 };
+
+type QueueSeed = Omit<QueueItem, 'since' | 'age' | 'ageMinutes' | 'late'> & { at: string };
+
+function finish(seed: QueueSeed, now: number): QueueItem {
+  const { at, ...rest } = seed;
+  const since = new Date(at).getTime();
+  const ageMinutes = Math.max(0, Math.round((now - since) / 60_000));
+  return {
+    ...rest,
+    since,
+    age: formatAge(at, now),
+    ageMinutes,
+    late: ageMinutes >= PENDENCY_LATE_MINUTES,
+  };
+}
 
 function buildQueue(
   actionCenter: ActionCenterView | null,
@@ -116,7 +159,7 @@ function buildQueue(
   if (!actionCenter) return [];
   const nameFor = (conversationId: string) =>
     contactName(conversations.find((item) => item.id === conversationId)?.contact);
-  return [
+  const seeds: QueueSeed[] = [
     ...actionCenter.quotesAwaitingValue.items.map((quote) => ({
       key: `quote:${quote.id}`,
       kind: 'quote' as const,
@@ -124,7 +167,7 @@ function buildQueue(
       badge: 'Aguardando orçamento',
       contact: contactName(quote.contact),
       detail: quoteDetail(quote),
-      age: formatAge(quote.createdAt, now),
+      at: quote.createdAt,
       action: 'Definir valor',
       conversationId: quote.conversationId,
       actionKind: 'open' as const,
@@ -138,7 +181,7 @@ function buildQueue(
       detail: `Comprovante recebido · ${money.format(
         (payment.expectedAmountCents ?? payment.quoteAmountCents) / 100,
       )}`,
-      age: formatAge(payment.receiptReceivedAt, now),
+      at: payment.receiptReceivedAt,
       action: 'Confirmar pagamento',
       conversationId: payment.conversationId,
       actionKind: 'open' as const,
@@ -155,12 +198,14 @@ function buildQueue(
         contact: nameFor(item.conversationId),
         // Código interno (KNOWLEDGE_GAP) vira rótulo; motivo já escrito para o dono fica como está.
         detail: humanDetail(item),
-        age: formatAge(item.openedAt, now),
+        at: item.openedAt,
         action: isAiSideBlock(item) ? 'Devolver para a IA' : 'Responder pelo WhatsApp',
         conversationId: item.conversationId,
         actionKind: isAiSideBlock(item) ? ('return' as const) : ('open' as const),
       })),
   ];
+  // A espera mais antiga primeiro: é a que mais pesa para o cliente.
+  return seeds.map((seed) => finish(seed, now));
 }
 
 /** Soma das pendências abertas, usada no título do bloco e no aviso da Hoje. */
@@ -176,23 +221,18 @@ export function pendencyMeta(count: number): string | undefined {
   return count ? `${count} ${count === 1 ? 'pendência' : 'pendências'}` : undefined;
 }
 
-function QueueRow({
-  item,
-  onOpen,
-  onRetry,
-  onReturnNotice,
-}: {
-  item: QueueItem;
-  onOpen: (id: string) => void;
-  onRetry: () => void;
-  /** Avisa a lista quando a devolução não pediu resposta à IA (janela de 24 h). */
-  onReturnNotice: (text: string) => void;
-}) {
+/**
+ * Devolve a conversa para a IA sem sair da lista. A Pendência some no próximo
+ * carregamento e as demais conversas continuam com a IA.
+ */
+function useReturnToAi(
+  item: QueueItem,
+  onRetry: () => void,
+  onReturnNotice: (text: string) => void,
+) {
   const [returning, setReturning] = useState(false);
   const [returnError, setReturnError] = useState('');
-  const symbol = item.kind === 'quote' ? 'OR' : item.kind === 'payment' ? 'PG' : '!';
 
-  /** Devolve a conversa para a IA sem sair da lista: a pendência some ao recarregar. */
   async function returnToAi() {
     if (returning) return;
     setReturning(true);
@@ -221,6 +261,19 @@ function QueueRow({
       setReturning(false);
     }
   }
+
+  return { returning, returnError, returnToAi };
+}
+
+type RowActions = {
+  onOpen: (id: string) => void;
+  onRetry: () => void;
+  onReturnNotice: (text: string) => void;
+};
+
+function QueueRow({ item, onOpen, onRetry, onReturnNotice }: { item: QueueItem } & RowActions) {
+  const { returning, returnError, returnToAi } = useReturnToAi(item, onRetry, onReturnNotice);
+  const symbol = item.kind === 'quote' ? 'OR' : item.kind === 'payment' ? 'PG' : '!';
 
   return (
     <li className="today-queue-row" data-testid="today-queue-item" data-kind={item.kind}>
@@ -262,6 +315,71 @@ function QueueRow({
   );
 }
 
+/**
+ * Cartão da aba Pendências: mesma informação da linha do Hoje, com espaço para
+ * o dono decidir. Um cartão por Pendência, sobre a página — nada de card em card.
+ */
+function PendencyCard({
+  item,
+  index,
+  onOpen,
+  onRetry,
+  onReturnNotice,
+}: { item: QueueItem; index: number } & RowActions) {
+  const { returning, returnError, returnToAi } = useReturnToAi(item, onRetry, onReturnNotice);
+  const look = KIND_LOOK[item.kind];
+
+  return (
+    <article
+      className="pend-card"
+      data-testid="today-queue-item"
+      data-kind={item.kind}
+      data-late={item.late ? 'true' : undefined}
+      style={{ '--i': index } as CSSProperties}
+      aria-label={`${pendencyKindLabel(item.kind)} de ${item.contact}`}
+    >
+      <div className="pend-card-head">
+        <span className="pend-card-tile" data-tone={look.tone} aria-hidden="true">
+          <Icon name={look.icon} />
+        </span>
+        <div className="pend-card-id">
+          <h3 className="pend-card-title">{item.title}</h3>
+          <p className="pend-card-text">
+            <strong>{item.contact}</strong>
+            {item.detail ? <span> · {item.detail}</span> : null}
+          </p>
+        </div>
+        <div className="pend-card-since" data-late={item.late ? 'true' : undefined}>
+          <Badge tone={look.tone}>{item.badge}</Badge>
+          <span className="pend-card-age">{item.age}</span>
+        </div>
+      </div>
+      {returnError ? (
+        <p className="pend-card-error" role="alert">
+          {returnError}
+        </p>
+      ) : null}
+      <div className="pend-card-foot">
+        {item.actionKind === 'return' ? (
+          <Button variant="ghost" size="sm" onClick={() => onOpen(item.conversationId)}>
+            Ver conversa
+          </Button>
+        ) : null}
+        <Button
+          variant={item.kind === 'human' ? 'soft' : 'primary'}
+          aria-label={`${item.action} · ${item.contact}`}
+          disabled={returning}
+          onClick={() =>
+            item.actionKind === 'return' ? void returnToAi() : onOpen(item.conversationId)
+          }
+        >
+          {returning ? 'Devolvendo…' : item.action}
+        </Button>
+      </div>
+    </article>
+  );
+}
+
 type PendencyListProps = {
   actionCenter: ActionCenterView | null;
   conversations: ConversationView[];
@@ -271,11 +389,16 @@ type PendencyListProps = {
   onOpenConversation: (conversationId: string) => void;
   /** Vazio que ensina; cada tela passa o texto que faz sentido no seu contexto. */
   emptyState: ReactNode;
+  /**
+   * `list` é a fila compacta da Hoje; `cards` é a aba Pendências, com o cartão
+   * do design aprovado e o agrupamento por tempo de espera.
+   */
+  layout?: 'list' | 'cards';
 };
 
 /**
  * Lista acionável de pendências. A Hoje e a aba Pendências do Atendimento usam a
- * mesma lista; cada linha abre a conversa do card que a originou.
+ * mesma lista; cada item abre a conversa do card que a originou.
  */
 export function PendencyList({
   actionCenter,
@@ -285,10 +408,23 @@ export function PendencyList({
   onRetry,
   onOpenConversation,
   emptyState,
+  layout = 'list',
 }: PendencyListProps) {
   const now = useNow(60_000);
   const queue = buildQueue(actionCenter, conversations, now);
   const [returnNotice, setReturnNotice] = useState('');
+  const cards = layout === 'cards';
+  // A aba Pendências promete "do mais antigo para o mais novo"; a fila da Hoje
+  // mantém a ordem que já existia para não mexer no que foi aprovado no D3.
+  const cardQueue = cards ? [...queue].sort((a, b) => a.since - b.since) : queue;
+  // Só assuntos com cliente esperando entram: nada de item de exemplo.
+  const groups = cards
+    ? [
+        { late: true, items: cardQueue.filter((item) => item.late) },
+        { late: false, items: cardQueue.filter((item) => !item.late) },
+      ].filter((group) => group.items.length > 0)
+    : [];
+
   return (
     <>
       {error && actionCenter ? (
@@ -303,14 +439,29 @@ export function PendencyList({
       ) : null}
       <ReturnToAiNotice className="today-queue-notice" text={returnNotice} />
       {loading && !actionCenter ? (
-        <div className="today-queue today-queue-skeleton" aria-label="Carregando pendências">
-          {Array.from({ length: 3 }, (_, index) => (
-            <div className="today-queue-row" key={index}>
-              <Skeleton width="30px" height="30px" radius="9px" label="Carregando pendência" />
-              <Skeleton width="100%" height="14px" label="Carregando pendência" />
-            </div>
-          ))}
-        </div>
+        cards ? (
+          <div
+            className="pend-grid pend-grid-skeleton today-queue-skeleton"
+            aria-label="Carregando pendências"
+          >
+            {Array.from({ length: 4 }, (_, index) => (
+              <div className="pend-card pend-card-skeleton" key={index}>
+                <Skeleton width="34px" height="34px" radius="10px" label="Carregando pendência" />
+                <Skeleton width="70%" height="15px" label="Carregando pendência" />
+                <Skeleton width="90%" height="12px" label="Carregando pendência" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="today-queue today-queue-skeleton" aria-label="Carregando pendências">
+            {Array.from({ length: 3 }, (_, index) => (
+              <div className="today-queue-row" key={index}>
+                <Skeleton width="30px" height="30px" radius="9px" label="Carregando pendência" />
+                <Skeleton width="100%" height="14px" label="Carregando pendência" />
+              </div>
+            ))}
+          </div>
+        )
       ) : error && !actionCenter ? (
         <div className="today-actions-error">
           <ErrorState
@@ -320,17 +471,51 @@ export function PendencyList({
           />
         </div>
       ) : queue.length ? (
-        <ul className="today-queue" aria-label="Pendências abertas" data-tour="today-queue">
-          {queue.map((item) => (
-            <QueueRow
-              key={item.key}
-              item={item}
-              onOpen={onOpenConversation}
-              onRetry={onRetry}
-              onReturnNotice={setReturnNotice}
-            />
-          ))}
-        </ul>
+        cards ? (
+          <div className="pend-groups">
+            {groups.map((group) => {
+              const title = pendencyWaitGroup(group.late);
+              return (
+                <section
+                  className="pend-group"
+                  key={group.late ? 'late' : 'recent'}
+                  aria-label={title}
+                >
+                  <h2 className="pend-group-title">
+                    {title}
+                    <span className="pend-group-count" aria-hidden="true">
+                      {group.items.length}
+                    </span>
+                  </h2>
+                  <div className="pend-grid">
+                    {group.items.map((item, index) => (
+                      <PendencyCard
+                        key={item.key}
+                        item={item}
+                        index={index}
+                        onOpen={onOpenConversation}
+                        onRetry={onRetry}
+                        onReturnNotice={setReturnNotice}
+                      />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          <ul className="today-queue" aria-label="Pendências abertas" data-tour="today-queue">
+            {queue.map((item) => (
+              <QueueRow
+                key={item.key}
+                item={item}
+                onOpen={onOpenConversation}
+                onRetry={onRetry}
+                onReturnNotice={setReturnNotice}
+              />
+            ))}
+          </ul>
+        )
       ) : actionCenter ? (
         emptyState
       ) : null}
@@ -360,11 +545,13 @@ export function PendenciesView({
 }: PendenciesViewProps) {
   const total = pendencyCount(actionCenter);
   const noConversations = conversations.length === 0;
+  const waiting =
+    total === 0
+      ? 'Ninguém esperando por você. A IA continua atendendo o resto.'
+      : 'Do mais antigo para o mais novo. A IA continua atendendo o resto enquanto você decide.';
+
   return (
-    <Page
-      title="Pendências"
-      description="Orçamentos, pagamentos e pedidos de atendimento humano esperando uma decisão sua."
-    >
+    <Page title="Pendências" description={waiting}>
       <div
         className="pendencias"
         role="region"
@@ -372,40 +559,44 @@ export function PendenciesView({
         aria-busy={loading}
         data-testid="pendencias-page"
       >
-        <Section
-          title="O que precisa de você agora"
-          meta={pendencyMeta(total)}
-          action={
-            <Button variant="ghost" onClick={onOpenConversations}>
+        {total > 0 ? (
+          <div className="pendencias-summary">
+            <span className="pendencias-count">{pendencyMeta(total)}</span>
+            <Button
+              className="pendencias-open"
+              variant="ghost"
+              size="sm"
+              onClick={onOpenConversations}
+            >
               Abrir conversas
             </Button>
+          </div>
+        ) : null}
+        <PendencyList
+          layout="cards"
+          actionCenter={actionCenter}
+          conversations={conversations}
+          loading={loading}
+          error={error}
+          onRetry={onRetry}
+          onOpenConversation={onOpenConversation}
+          emptyState={
+            <EmptyState
+              icon={noConversations ? 'chat' : 'check'}
+              title={noConversations ? 'Ainda sem conversas' : 'Nada esperando por você agora'}
+              description={
+                noConversations
+                  ? 'Quando a IA responder ao primeiro cliente, as pendências que precisarem de você aparecem aqui.'
+                  : 'Orçamentos, pagamentos e pedidos de atendimento humano aparecem aqui quando precisam de uma decisão sua.'
+              }
+              action={
+                <Button variant="soft" onClick={onOpenConversations}>
+                  Abrir conversas
+                </Button>
+              }
+            />
           }
-        >
-          <PendencyList
-            actionCenter={actionCenter}
-            conversations={conversations}
-            loading={loading}
-            error={error}
-            onRetry={onRetry}
-            onOpenConversation={onOpenConversation}
-            emptyState={
-              <EmptyState
-                icon={noConversations ? 'chat' : 'check'}
-                title={noConversations ? 'Ainda sem conversas' : 'Nada esperando por você agora'}
-                description={
-                  noConversations
-                    ? 'Quando a IA responder ao primeiro cliente, as pendências que precisarem de você aparecem aqui.'
-                    : 'Orçamentos, pagamentos e pedidos de atendimento humano aparecem aqui quando precisam de uma decisão sua.'
-                }
-                action={
-                  <Button variant="soft" onClick={onOpenConversations}>
-                    Abrir conversas
-                  </Button>
-                }
-              />
-            }
-          />
-        </Section>
+        />
       </div>
     </Page>
   );
