@@ -1,12 +1,13 @@
 import { type FormEvent } from 'react';
 import { apiFetch } from '../api.js';
-import { Badge, Button, EmptyState, Field, Section } from '../ui/index.js';
+import { Badge, Button, EmptyState, Field, Icon, Section } from '../ui/index.js';
 import {
   type PaymentMethod,
   type PixKeyType,
   type ProfileFeedback,
   type SettingsView,
 } from './shared.js';
+import './pagamento.css';
 
 const pixKeyTypeLabels: Record<PixKeyType, string> = {
   CPF: 'CPF',
@@ -141,7 +142,8 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
         </p>
         {view.canManagePaymentMethods ? (
           <>
-            <form className="team-invite-form profile-form" onSubmit={addPaymentMethod}>
+            <form className="profile-form pagamento-form" onSubmit={addPaymentMethod}>
+              <p className="pagamento-form-title">Nova chave</p>
               <div className="profile-form-grid">
                 <Field
                   label="Rótulo"
@@ -207,7 +209,7 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
               </Button>
             </form>
 
-            <div className="team-list profile-list">
+            <div className="team-list profile-list pagamento-keys">
               {view.paymentMethods.length === 0 ? (
                 <EmptyState
                   title="Nenhuma chave Pix cadastrada"
@@ -215,14 +217,17 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
                 />
               ) : (
                 view.paymentMethods.map((method) => (
-                  <article className="team-member profile-list-item" key={method.id}>
-                    <div className="profile-list-copy">
-                      <strong>
-                        {method.label}{' '}
+                  <article className="team-member profile-list-item pagamento-key" key={method.id}>
+                    <div className="profile-list-copy pagamento-key-copy">
+                      <strong className="pagamento-key-label">
+                        {method.label}
                         {method.isDefault ? <Badge tone="success">Padrão</Badge> : null}
                       </strong>
-                      <span>
-                        {pixKeyTypeLabels[method.pixKeyType]}: {method.pixKey}
+                      <span className="pagamento-key-value">
+                        <span className="pagamento-key-type">
+                          {pixKeyTypeLabels[method.pixKeyType]}
+                        </span>
+                        {method.pixKey}
                       </span>
                       <span>Favorecido: {method.recipientName}</span>
                     </div>
@@ -254,6 +259,16 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
             Somente o proprietário pode alterar as chaves de pagamento.
           </p>
         )}
+
+        <div className="pagamento-proof">
+          <span className="pagamento-proof-icon" aria-hidden="true">
+            <Icon name="shield" />
+          </span>
+          <div className="pagamento-proof-copy">
+            <strong>Comprovantes passam por você</strong>
+            <span>A IA pede o comprovante e abre uma pendência. Só você confirma uma venda.</span>
+          </div>
+        </div>
       </Section>
 
       <Section title="Texto de Pagamento não identificado">
@@ -262,7 +277,10 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
           comprovante não foi identificado.
         </p>
         {view.canEditPaymentNotIdentifiedText ? (
-          <form className="team-invite-form profile-form" onSubmit={savePaymentNotIdentifiedText}>
+          <form
+            className="profile-form pagamento-message-form"
+            onSubmit={savePaymentNotIdentifiedText}
+          >
             <Field
               label="Mensagem padrão"
               id="payment-not-identified-text"

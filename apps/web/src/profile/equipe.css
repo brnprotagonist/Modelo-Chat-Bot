@@ -1,0 +1,125 @@
+/* Perfil › Equipe — convite, convites pendentes e integrantes.
+ *
+ * Segue o bloco "Equipe" do Claude Design de 10/12: avatar com iniciais, nome,
+ * e-mail e papel ao lado, sem cartão em volta. Os nomes legados que os e2e usam
+ * (`team-invite-form`, `team-list`, `team-member`, `pending-invite`,
+ * `profile-subsection`) continuam no DOM; aqui só mudam densidade e alinhamento.
+ */
+
+.profile-page .equipe-invite {
+  margin-top: var(--ui-space-4);
+  padding: var(--ui-space-4);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+}
+
+.equipe-invite-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.equipe-invite-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.equipe-invite-icon .ui-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.equipe-invite-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.equipe-invite-copy strong {
+  font-size: var(--ui-text-base);
+  font-weight: 700;
+}
+
+.equipe-invite-copy span {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+/* Integrante em linha: avatar, identidade e papel na primeira faixa; as
+ * permissões e as ações ocupam a largura toda logo abaixo. */
+.profile-page .equipe-member {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  align-items: center;
+}
+
+.profile-page .equipe-member .equipe-permissions,
+.profile-page .equipe-member .profile-actions {
+  grid-column: 1 / -1;
+}
+
+.profile-page .equipe-member .profile-actions {
+  justify-self: end;
+}
+
+.equipe-avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+.equipe-avatar[data-role='owner'] {
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.equipe-member-id {
+  gap: 2px;
+}
+
+.equipe-member-id strong {
+  overflow-wrap: anywhere;
+}
+
+.profile-page .equipe-member > .owner-badge,
+.profile-page .equipe-member > .ui-badge {
+  justify-self: end;
+}
+
+@media (max-width: 560px) {
+  .profile-page .equipe-invite {
+    padding: var(--ui-space-3);
+  }
+
+  /* No celular o papel desce para a coluna da identidade, sem apertar o
+   * nome nem estourar a largura de 320px. */
+  .profile-page .equipe-member {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .profile-page .equipe-member > .owner-badge,
+  .profile-page .equipe-member > .ui-badge {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .profile-page .equipe-member .profile-actions {
+    justify-self: stretch;
+  }
+}
