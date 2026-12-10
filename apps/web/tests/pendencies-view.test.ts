@@ -69,7 +69,10 @@ describe('PendenciesView', () => {
     const markup = render();
     expect(markup).toContain('role="region"');
     expect(markup).toContain('aria-label="Pendências"');
-    expect(markup).toContain('O que precisa de você agora');
+    // Agrupamento por tempo de espera, do mais antigo para o mais novo.
+    expect(markup).toContain('Esperando há mais de 30 minutos');
+    expect(markup).toContain('Esperando há menos de 30 minutos');
+    expect(markup).toContain('Do mais antigo para o mais novo');
     expect(markup).toContain('3 pendências');
     expect(markup).toContain('Orçamento aguardando valor');
     expect(markup).toContain('Carla Menezes');
