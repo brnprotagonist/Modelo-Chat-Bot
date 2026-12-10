@@ -110,6 +110,6 @@ test('com a cobrança desligada a assinatura não oferece um Assinar ativo', asy
 
   const assinar = panel.getByRole('button', { name: 'Assinar', exact: true });
   await expect(assinar).toBeDisabled();
-  await expect(assinar).toHaveClass(/secondary/);
+  await expect(assinar).toHaveAttribute('data-variant', 'soft');
   await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
 });

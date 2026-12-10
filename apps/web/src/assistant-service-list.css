@@ -23,7 +23,7 @@
     border-color var(--ui-duration-fast) var(--ui-ease),
     box-shadow var(--ui-duration-fast) var(--ui-ease),
     transform var(--ui-duration-fast) var(--ui-ease);
-  animation: service-list-in 360ms var(--ui-ease-out) both;
+  animation: service-list-in var(--ui-duration-enter) var(--ui-ease-out) both;
 }
 
 .service-list > li:hover {

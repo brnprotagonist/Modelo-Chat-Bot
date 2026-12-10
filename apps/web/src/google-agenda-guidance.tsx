@@ -31,7 +31,6 @@ export function GoogleAgendaStatus({ connected }: { connected: boolean }) {
         <CalendarIcon />
       </span>
       <div className="google-agenda-status-copy">
-        <strong>{connected ? 'Conectado' : 'Desconectado'}</strong>
         <span>
           {connected
             ? 'A IA consulta horários livres e cria reservas na sua agenda principal; você recebe as notificações no celular pelo app do Google Agenda.'

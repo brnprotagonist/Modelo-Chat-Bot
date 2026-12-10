@@ -167,10 +167,9 @@ test('a data do comprovante e do card do CRM usa o formato único do painel', as
 
   await openCrm(page);
   const receipt = page.locator('[aria-label="Comprovante de Cliente Comprovante"]');
-  const received = receipt.getByText(/recebido em/);
-  await expect(received).toHaveText(
-    /^Valor previsto: .+ · recebido em \d{2}\/\d{2} às \d{2}:\d{2}$/,
-  );
+  const received = receipt.getByText(/Recebido em/);
+  await expect(received).toHaveText(/^Recebido em \d{2}\/\d{2} às \d{2}:\d{2}$/);
+  await expect(receipt).toContainText('Valor previsto');
   await expect(receipt).not.toContainText(/\d{2}:\d{2}:\d{2}/);
 
   const cardTime = page.locator('.crm-card-footer > span').first();
@@ -223,12 +222,12 @@ test('o tempo decorrido usa um único formato em toda a lista', async ({ page })
     'false',
   );
 
-  const times = page.locator('.today-queue-time');
+  const times = page.locator('.pend-card-age');
   await expect(times).toHaveCount(3);
   await expect(times.nth(0)).toHaveText('agora');
   await expect(times.nth(1)).toHaveText('45 min');
   await expect(times.nth(2)).toHaveText(/^2 h \d+ min$/);
-  await expect(page.locator('.today-queue')).not.toContainText(/\d+h\d{2}/);
+  await expect(page.getByRole('region', { name: 'Pendências' })).not.toContainText(/\d+h\d{2}/);
   await page.unroute('**/api/action-center');
 });
 

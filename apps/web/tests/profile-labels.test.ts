@@ -89,7 +89,7 @@ describe('rodapé do estado do WhatsApp', () => {
   });
 });
 
-describe('rótulos das fontes do Playbook', () => {
+describe('rótulos das fontes publicadas', () => {
   it('troca os códigos conhecidos por português', () => {
     expect(playbookSourceLabel('catalogo-aprovado')).toBe('Catálogo aprovado');
     expect(playbookSourceLabel('validacao-proprietario')).toBe('Validado pelo dono');
@@ -99,7 +99,7 @@ describe('rótulos das fontes do Playbook', () => {
 
   it('lê o nome do arquivo publicado', () => {
     expect(playbookSourceLabel('docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md')).toBe(
-      'Playbook da empresa',
+      'Informações da empresa',
     );
     expect(
       playbookSourceLabel('docs/clients/tapecaria-robinson-robinson/CATALOG-REFERENCE-SET.md'),
@@ -109,6 +109,6 @@ describe('rótulos das fontes do Playbook', () => {
   it('código desconhecido vira rótulo legível, sem hífen', () => {
     expect(playbookSourceLabel('politica-troca')).toBe('Politica troca');
     expect(playbookSourceLabel('resumo_semanal')).toBe('Resumo semanal');
-    expect(playbookSourceLabel('')).toBe('Fonte do Playbook');
+    expect(playbookSourceLabel('')).toBe('Fonte das informações');
   });
 });

@@ -404,7 +404,7 @@ export function PlatformPage({
                           </dd>
                         </div>
                         <div>
-                          <dt>Playbook</dt>
+                          <dt>Informações da empresa</dt>
                           <dd>{tenant.activePlaybookVersion ?? 'Não publicado'}</dd>
                         </div>
                         <div>

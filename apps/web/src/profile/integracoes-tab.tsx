@@ -131,7 +131,10 @@ export function IntegrationsTab() {
 
   return (
     <>
-      <Section title="Google Agenda">
+      <Section
+        title="Google Agenda"
+        meta={google.available ? (google.connected ? 'Conectado' : 'Desconectado') : undefined}
+      >
         {google.available ? <GoogleAgendaStatus connected={google.connected} /> : null}
         {!google.available ? (
           <p className="profile-hint">
