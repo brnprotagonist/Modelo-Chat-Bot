@@ -348,8 +348,12 @@ test('conversation pane fills the collapsed details column at intermediate deskt
   await expect
     .poll(async () => (await chat.boundingBox())!.width)
     .toBeGreaterThan(before!.width + 200);
-  const collapsed = await chat.boundingBox();
-  expect(collapsed!.x + collapsed!.width).toBeGreaterThan(workspace!.x + workspace!.width - 5);
+  await expect
+    .poll(async () => {
+      const collapsed = (await chat.boundingBox())!;
+      return collapsed.x + collapsed.width;
+    })
+    .toBeGreaterThan(workspace!.x + workspace!.width - 5);
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(details).toBeVisible();
 });
