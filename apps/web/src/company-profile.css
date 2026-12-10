@@ -17,18 +17,82 @@
   display: block;
 }
 
-.ui-page .ui-tablist {
-  flex-wrap: wrap;
+/* Casca do design: abas sublinhadas, com rolagem própria quando não couberem.
+ * O `role="tab"` do componente continua igual; só o desenho muda. */
+.profile-page .ui-tabs {
+  gap: 0;
+}
+
+.profile-page .ui-tablist {
+  display: flex;
+  gap: 4px;
   align-self: stretch;
   max-width: 100%;
+  margin-bottom: var(--ui-space-5);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--ui-line);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
 }
 
-.ui-page .ui-tab {
-  min-height: 40px;
-  font-size: 13px;
+.profile-page .ui-tablist::-webkit-scrollbar {
+  display: none;
 }
 
-.ui-page .ui-tabpanel {
+.profile-page .ui-tab {
+  position: relative;
+  flex: none;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.profile-page .ui-tab:hover {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-text);
+}
+
+.profile-page .ui-tab[aria-selected='true'] {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-brand-ink);
+}
+
+.profile-page .ui-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ui-brand);
+  animation: profile-tab-line var(--ui-duration-enter) var(--ui-ease-out) both;
+}
+
+@keyframes profile-tab-line {
+  from {
+    transform: scaleX(0.3);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-page .ui-tab[aria-selected='true']::after {
+    animation: none;
+  }
+}
+
+.profile-page .ui-tabpanel {
   min-width: 0;
 }
 
@@ -195,12 +259,11 @@
 }
 
 .company-data-form .business-hours li {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  min-height: 44px;
+  gap: var(--ui-space-1) var(--ui-space-3);
+  min-height: 52px;
   padding: var(--ui-space-1) 0;
   border-bottom: 1px solid var(--ui-line-soft);
 }
@@ -221,10 +284,12 @@
 
 .company-data-form .business-hours-range {
   display: flex;
+  flex-wrap: wrap;
+  justify-self: end;
   align-items: center;
   gap: var(--ui-space-1);
-  font-size: var(--ui-text-sm);
   color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
 }
 
 .company-data-form .business-hours-range input {
@@ -242,34 +307,57 @@
   font-size: var(--ui-text-sm);
 }
 
-/* Fatos em linha: número, status, datas. */
-.profile-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: var(--ui-space-3);
-  margin: var(--ui-space-3) 0 0;
+/* WhatsApp: o estado em destaque, com número e última verificação juntos. */
+.whatsapp-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  padding-bottom: var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-line-soft);
 }
 
-.profile-facts > div {
+.whatsapp-status-icon {
   display: grid;
-  gap: var(--ui-space-1);
-  padding: var(--ui-space-3);
-  border-radius: var(--ui-radius-sm);
+  flex: 0 0 auto;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+.whatsapp-status-icon[data-tone='warning'] {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+}
+
+.whatsapp-status-icon[data-tone='danger'] {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.whatsapp-status-icon[data-tone='neutral'] {
   background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
 }
 
-.profile-facts dt {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-xs);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.whatsapp-status-copy {
+  display: grid;
+  flex: 1 1 200px;
+  gap: 2px;
+  min-width: 0;
 }
 
-.profile-facts dd {
-  margin: 0;
-  font-weight: 650;
+.whatsapp-status-copy strong {
   overflow-wrap: anywhere;
+  font-size: var(--ui-text-base);
+}
+
+.whatsapp-status-copy > span {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
 }
 
 .whatsapp-connection-reason {
@@ -609,21 +697,16 @@
   font-size: var(--ui-text-sm);
 }
 
-@media (max-width: 760px) {
-  .ui-page .ui-tablist {
-    display: flex;
+@media (max-width: 900px) {
+  /* Sem largura para rolar sem arrastar: as abas quebram em linhas, com o
+   * sublinhado da aba ativa preservado. */
+  .profile-page .ui-tablist {
+    flex-wrap: wrap;
     overflow-x: visible;
-    gap: var(--ui-space-1);
-    padding: var(--ui-space-1);
   }
+}
 
-  .ui-page .ui-tab {
-    flex: 1 1 auto;
-    min-height: 44px;
-    text-align: center;
-    white-space: normal;
-  }
-
+@media (max-width: 760px) {
   .ui-page .ui-section-head {
     align-items: flex-start;
   }
@@ -656,6 +739,19 @@
   }
 
   .company-data-form .business-hours li {
-    align-items: flex-start;
+    align-items: start;
+  }
+}
+
+/* Em telas estreitas o horário cai para a linha de baixo, como no design. */
+@media (max-width: 480px) {
+  .company-data-form .business-hours li {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--ui-space-2);
+  }
+
+  .company-data-form .business-hours-range {
+    justify-self: start;
+    padding-left: calc(18px + var(--ui-space-2));
   }
 }
