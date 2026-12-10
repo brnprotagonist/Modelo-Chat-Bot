@@ -1,7 +1,7 @@
 import { type FormEvent } from 'react';
 import { apiFetch } from '../api.js';
 import { formatDate } from '../format-date.js';
-import { Badge, Button, EmptyState, Field, Section } from '../ui/index.js';
+import { Badge, Button, EmptyState, Field, Icon, Section } from '../ui/index.js';
 import {
   type InvitationDelivery,
   type PendingInvitation,
@@ -10,6 +10,7 @@ import {
   type TeamMember,
   type TeamPermission,
 } from './shared.js';
+import './equipe.css';
 
 const permissionLabels: Record<TeamPermission, string> = {
   ASSUMIR_CHAT: 'Assumir chat',
@@ -20,6 +21,21 @@ const permissionLabels: Record<TeamPermission, string> = {
 };
 
 const permissions = Object.keys(permissionLabels) as TeamPermission[];
+
+/** Nome que a pessoa vê primeiro; sem nome, o e-mail é a identidade honesta. */
+function memberName(member: TeamMember) {
+  return member.displayName ?? member.email;
+}
+
+/** Iniciais do avatar: primeira e última palavra do nome, ou do e-mail. */
+function memberInitials(member: TeamMember) {
+  const source = member.displayName?.trim() || member.email.split('@')[0] || '?';
+  const words = source.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  const first = words[0]?.[0] ?? '';
+  const last = words.length > 1 ? (words[words.length - 1]?.[0] ?? '') : (words[0]?.[1] ?? '');
+  return `${first}${last}`.toUpperCase();
+}
 
 /** Aba Equipe: convites, acessos e permissões de quem atende. */
 export function EquipeTab(props: {
@@ -176,46 +192,42 @@ export function EquipeTab(props: {
       title="Acessos e permissões"
       meta={`${view.team.length} ${view.team.length === 1 ? 'integrante' : 'integrantes'}`}
     >
-      {view.canManageTeam ? (
-        <form className="team-invite-form profile-form" onSubmit={inviteMember}>
-          <Field
-            label="E-mail do integrante"
-            id="invite-email"
-            control={(fieldProps) => (
-              <input {...fieldProps} name="email" type="email" autoComplete="email" required />
-            )}
-          />
-          <fieldset className="profile-fieldset profile-permissions">
-            <legend>Permissões ao aceitar</legend>
-            {permissions.map((permission) => (
-              <label key={permission}>
-                <input name={permission} type="checkbox" />
-                {permissionLabels[permission]}
-              </label>
-            ))}
-          </fieldset>
-          <Button variant="primary" type="submit">
-            Gerar convite
-          </Button>
-        </form>
-      ) : (
-        <EmptyState
-          title="Você não tem permissão para gerenciar a equipe."
-          description="Peça ao proprietário para conceder a permissão Gerenciar equipe."
-          action={
-            <a
-              className="ui-button"
-              data-variant="soft"
-              href={`mailto:${props.ownerEmail}?subject=${encodeURIComponent('Permissão de equipe no Pulso')}`}
-            >
-              Falar com o proprietário
-            </a>
-          }
-        />
-      )}
-
+      <p className="profile-hint">
+        Quem pode ver e resolver pelo painel. O proprietário tem acesso total.
+      </p>
       {view.canManageTeam ? (
         <>
+          <form className="team-invite-form profile-form equipe-invite" onSubmit={inviteMember}>
+            <div className="equipe-invite-head">
+              <span className="equipe-invite-icon" aria-hidden="true">
+                <Icon name="plus" />
+              </span>
+              <div className="equipe-invite-copy">
+                <strong>Convidar pessoa</strong>
+                <span>Ela recebe um link para entrar no painel.</span>
+              </div>
+            </div>
+            <Field
+              label="E-mail do integrante"
+              id="invite-email"
+              control={(fieldProps) => (
+                <input {...fieldProps} name="email" type="email" autoComplete="email" required />
+              )}
+            />
+            <fieldset className="profile-fieldset profile-permissions">
+              <legend>O que ela pode fazer</legend>
+              {permissions.map((permission) => (
+                <label key={permission}>
+                  <input name={permission} type="checkbox" />
+                  {permissionLabels[permission]}
+                </label>
+              ))}
+            </fieldset>
+            <Button variant="primary" type="submit">
+              Gerar convite
+            </Button>
+          </form>
+
           {manualInviteUrl ? (
             <div className="manual-invite-link profile-invite-link">
               <label>
@@ -231,7 +243,7 @@ export function EquipeTab(props: {
             </div>
           ) : null}
 
-          <div className="profile-subsection">
+          <div className="profile-subsection equipe-invites">
             <h3 className="profile-subtitle">Convites pendentes</h3>
             {view.pendingInvites.length ? (
               <div className="pending-invites">
@@ -290,32 +302,42 @@ export function EquipeTab(props: {
             )}
           </div>
 
-          <div className="profile-subsection">
+          <div className="profile-subsection equipe-team">
             <h3 className="profile-subtitle">Equipe</h3>
             <div className="team-list profile-list">
               {view.team.map((member) =>
                 member.role === 'OWNER' ? (
-                  <article className="team-member profile-list-item" key={member.authSubject}>
-                    <div className="profile-list-copy">
-                      <strong>{member.displayName ?? member.email}</strong>
+                  <article
+                    className="team-member profile-list-item equipe-member"
+                    key={member.authSubject}
+                  >
+                    <span className="equipe-avatar" data-role="owner" aria-hidden="true">
+                      {memberInitials(member)}
+                    </span>
+                    <div className="profile-list-copy equipe-member-id">
+                      <strong>{memberName(member)}</strong>
                       <span>{member.email}</span>
                     </div>
                     <span className="owner-badge">Proprietário · acesso total</span>
                   </article>
                 ) : (
                   <form
-                    className="team-member permission-form profile-list-item"
+                    className="team-member permission-form profile-list-item equipe-member"
                     key={member.authSubject}
                     onSubmit={(event) => {
                       event.preventDefault();
                       void savePermissions(member, event.currentTarget);
                     }}
                   >
-                    <div className="team-member-identity profile-list-copy">
-                      <strong>{member.displayName ?? member.email}</strong>
+                    <span className="equipe-avatar" aria-hidden="true">
+                      {memberInitials(member)}
+                    </span>
+                    <div className="team-member-identity profile-list-copy equipe-member-id">
+                      <strong>{memberName(member)}</strong>
                       <span>{member.email}</span>
                     </div>
-                    <fieldset className="profile-fieldset profile-permissions">
+                    <Badge tone="neutral">Integrante</Badge>
+                    <fieldset className="profile-fieldset profile-permissions equipe-permissions">
                       <legend>Permissões</legend>
                       {permissions.map((permission) => (
                         <label key={permission}>
@@ -342,7 +364,21 @@ export function EquipeTab(props: {
             </div>
           </div>
         </>
-      ) : null}
+      ) : (
+        <EmptyState
+          title="Você não tem permissão para gerenciar a equipe."
+          description="Peça ao proprietário para conceder a permissão Gerenciar equipe."
+          action={
+            <a
+              className="ui-button"
+              data-variant="soft"
+              href={`mailto:${props.ownerEmail}?subject=${encodeURIComponent('Permissão de equipe no Pulso')}`}
+            >
+              Falar com o proprietário
+            </a>
+          }
+        />
+      )}
     </Section>
   );
 }
