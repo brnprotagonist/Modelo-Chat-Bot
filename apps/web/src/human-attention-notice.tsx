@@ -3,7 +3,9 @@ import { apiFetch, getSessionGeneration } from './api.js';
 import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { parseAmountCents } from './crm-quote-card.js';
 import { formatElapsedMinutes } from './duration.js';
+import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
+import { Field } from './ui/field.js';
 import { Popup } from './ui/popup.js';
 import './human-attention-notice.css';
 
@@ -55,29 +57,69 @@ function complaint(item: WaitingItem): boolean {
   return reason.includes('reclama') || reason.includes('reembolso');
 }
 
-/** Linha do item, no texto curto aprovado para o pop-up (#463). */
-export function waitingCustomerLine(item: WaitingItem): string {
-  const name = waitingName(item);
+type KindMeta = {
+  badge: string;
+  tone: 'neutral' | 'brand' | 'success' | 'info' | 'warning' | 'danger';
+  label: string;
+};
+
+const KIND: Record<WaitingKind, KindMeta> = {
+  QUOTE_REQUEST: { badge: 'Orçamento', tone: 'warning', label: 'Esperando orçamento' },
+  POLICY_EXCEPTION: { badge: 'Condição', tone: 'brand', label: 'Pediu condição fora da política' },
+  PAYMENT_VERIFICATION: {
+    badge: 'Comprovante',
+    tone: 'success',
+    label: 'Comprovante para conferir',
+  },
+  UNANSWERED_QUESTION: { badge: 'Pergunta', tone: 'info', label: 'Pergunta sem resposta' },
+  HUMAN_REQUEST: { badge: 'Atendimento', tone: 'danger', label: 'Pediu para falar com você' },
+};
+
+/** Etiqueta curta e linha de apoio do tipo do item, como no design. */
+function kindOf(item: WaitingItem): KindMeta {
+  if (item.kind === 'HUMAN_REQUEST' && complaint(item)) {
+    return { badge: 'Reclamação', tone: 'danger', label: 'Reclamação para você' };
+  }
+  return KIND[item.kind];
+}
+
+/** Duas letras do nome, para o avatar do item; sem nome, o símbolo genérico. */
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.[0] ?? '';
+  const last = parts.length > 1 ? parts[parts.length - 1]![0] : '';
+  return `${first}${last}`.toLocaleUpperCase('pt-BR') || '?';
+}
+
+/**
+ * O que o cliente espera, sem o nome e sem o tempo — os dois já aparecem no
+ * cabeçalho do item. `waitingCustomerLine` completa a frase para quem lê o
+ * aviso fora do pop-up.
+ */
+export function waitingCustomerDetail(item: WaitingItem): string {
   switch (item.kind) {
     case 'QUOTE_REQUEST':
       return item.requestText
-        ? `${name} pediu: “${item.requestText}” · aguarda o valor de ${item.quote?.summary ?? 'um orçamento'} · ${waitingFor(item.openedAt)}`
-        : `${name} aguarda o valor de ${item.quote?.summary ?? 'um orçamento'} · ${waitingFor(item.openedAt)}`;
+        ? `pediu: “${item.requestText}” · aguarda o valor de ${item.quote?.summary ?? 'um orçamento'}`
+        : `aguarda o valor de ${item.quote?.summary ?? 'um orçamento'}`;
     case 'POLICY_EXCEPTION':
       return item.requestText && item.policyLimit
-        ? `${name} pediu ${item.requestText} · seu máximo é ${item.policyLimit} · ${waitingFor(item.openedAt)}`
-        : `${name} pediu uma condição fora da sua política · ${waitingFor(item.openedAt)}`;
+        ? `pediu ${item.requestText} · seu máximo é ${item.policyLimit}`
+        : 'pediu uma condição fora da sua política';
     case 'PAYMENT_VERIFICATION':
       return item.payment
-        ? `${name} enviou comprovante de ${money.format(item.payment.amountCents / 100)} · ${waitingFor(item.openedAt)}`
-        : `${name} enviou um comprovante para conferir · ${waitingFor(item.openedAt)}`;
+        ? `enviou comprovante de ${money.format(item.payment.amountCents / 100)}`
+        : 'enviou um comprovante para conferir';
     case 'UNANSWERED_QUESTION':
-      return `${name} perguntou: “${item.requestText ?? 'uma pergunta'}” · ${waitingFor(item.openedAt)}`;
+      return `perguntou: “${item.requestText ?? 'uma pergunta'}”`;
     default:
-      return complaint(item)
-        ? `${name} fez uma reclamação · ${waitingFor(item.openedAt)}`
-        : `${name} quer falar com você · ${waitingFor(item.openedAt)}`;
+      return complaint(item) ? 'fez uma reclamação' : 'quer falar com você';
   }
+}
+
+/** Linha do item, no texto curto aprovado para o pop-up (#463). */
+export function waitingCustomerLine(item: WaitingItem): string {
+  return `${waitingName(item)} ${waitingCustomerDetail(item)} · ${waitingFor(item.openedAt)}`;
 }
 
 function errorForStatus(status: number, action: 'quote' | 'condition' | 'answer' | 'payment') {
@@ -112,6 +154,7 @@ export function HumanAttentionNotice({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [total, setTotal] = useState(0);
   const [quoteValues, setQuoteValues] = useState<Record<string, { amount: string; note: string }>>(
     {},
   );
@@ -131,6 +174,7 @@ export function HumanAttentionNotice({
     if (signal?.aborted || generation !== getSessionGeneration()) return;
     const waiting = body.items ?? [];
     setItems(waiting);
+    setTotal((current) => Math.max(current, waiting.length));
     if (!openedOnce.current && waiting.length > 0) {
       openedOnce.current = true;
       setPopupOpen(true);
@@ -167,6 +211,11 @@ export function HumanAttentionNotice({
   function open(conversationId: string) {
     setPopupOpen(false);
     onOpenConversation(conversationId);
+  }
+
+  function openPopup() {
+    setTotal(items.length);
+    setPopupOpen(true);
   }
 
   async function afterResolved(conversationId: string, message: string) {
@@ -360,16 +409,14 @@ export function HumanAttentionNotice({
     items.length === 1
       ? `${waitingName(first)} está esperando você.`
       : `${items.length} clientes estão esperando você.`;
+  const resolved = Math.max(0, total - items.length);
 
   return (
     <>
-      <div
-        className="subscription-alert danger human-attention-banner"
-        role="alert"
-        data-testid="human-attention-banner"
-      >
-        <span>{headline}</span>
-        <button type="button" onClick={() => setPopupOpen(true)}>
+      <div className="human-attention-banner" role="alert" data-testid="human-attention-banner">
+        <span className="human-attention-dot" aria-hidden="true" />
+        <span className="human-attention-banner-copy">{headline}</span>
+        <button type="button" className="human-attention-cta" onClick={openPopup}>
           {items.length === 1 ? 'Atender agora' : 'Ver clientes'}
         </button>
       </div>
@@ -382,9 +429,24 @@ export function HumanAttentionNotice({
         description="Responda aqui mesmo. A IA continua o resto do atendimento e retoma a venda assim que este assunto for resolvido."
         className="human-attention-popup"
         footer={
-          <Button variant="ghost" onClick={() => setPopupOpen(false)}>
-            Ver depois
-          </Button>
+          <>
+            <span className="human-attention-progress">
+              <span>
+                {resolved} de {Math.max(total, items.length)}{' '}
+                {Math.max(total, items.length) === 1 ? 'resolvido' : 'resolvidos'}
+              </span>
+              <span className="human-attention-progress-track" aria-hidden="true">
+                <i
+                  style={{
+                    width: `${Math.round((resolved / Math.max(total, items.length)) * 100)}%`,
+                  }}
+                />
+              </span>
+            </span>
+            <Button variant="ghost" onClick={() => setPopupOpen(false)}>
+              Ver depois
+            </Button>
+          </>
         }
       >
         {error ? (
@@ -402,6 +464,8 @@ export function HumanAttentionNotice({
             const highlighted = pushedConversationId === item.conversationId;
             const quoteDraft = quoteValues[item.id] ?? { amount: '', note: '' };
             const answerDraft = answers[item.id] ?? { message: '', save: false };
+            const kind = kindOf(item);
+            const late = Date.now() - new Date(item.openedAt).getTime() >= 30 * 60_000;
             return (
               <li
                 key={item.id}
@@ -411,10 +475,20 @@ export function HumanAttentionNotice({
                 data-kind={item.kind}
                 aria-current={highlighted ? 'true' : undefined}
               >
-                <div className="human-attention-who">
-                  <strong>{waitingName(item)}</strong>
-                  <span>{waitingCustomerLine(item)}</span>
+                <div className="human-attention-head">
+                  <span className="human-attention-avatar" aria-hidden="true">
+                    {initials(waitingName(item))}
+                  </span>
+                  <div className="human-attention-id">
+                    <strong>{waitingName(item)}</strong>
+                    <span>{kind.label}</span>
+                  </div>
+                  <div className="human-attention-since">
+                    <Badge tone={kind.tone}>{kind.badge}</Badge>
+                    <b data-late={late ? 'true' : undefined}>{waitingFor(item.openedAt)}</b>
+                  </div>
                 </div>
+                <p className="human-attention-expects">{waitingCustomerDetail(item)}</p>
                 <div className="human-attention-actions">
                   {item.kind === 'QUOTE_REQUEST' && item.quote ? (
                     <form
@@ -424,45 +498,58 @@ export function HumanAttentionNotice({
                         void sendQuote(item);
                       }}
                     >
-                      <label>
-                        Valor (R$)
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          autoComplete="off"
-                          placeholder="0,00"
-                          value={quoteDraft.amount}
-                          disabled={busyId === item.id}
-                          onChange={(event) =>
-                            setQuoteValues((current) => ({
-                              ...current,
-                              [item.id]: { ...quoteDraft, amount: event.target.value },
-                            }))
-                          }
+                      <div className="human-attention-row">
+                        <Field
+                          label="Valor (R$)"
+                          control={(props) => (
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              autoComplete="off"
+                              placeholder="0,00"
+                              value={quoteDraft.amount}
+                              disabled={busyId === item.id}
+                              onChange={(event) =>
+                                setQuoteValues((current) => ({
+                                  ...current,
+                                  [item.id]: { ...quoteDraft, amount: event.target.value },
+                                }))
+                              }
+                              {...props}
+                            />
+                          )}
                         />
-                      </label>
-                      <label>
-                        Observação
-                        <input
-                          type="text"
-                          autoComplete="off"
-                          value={quoteDraft.note}
-                          disabled={busyId === item.id}
-                          onChange={(event) =>
-                            setQuoteValues((current) => ({
-                              ...current,
-                              [item.id]: { ...quoteDraft, note: event.target.value },
-                            }))
-                          }
+                        <Field
+                          label="Observação"
+                          control={(props) => (
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              value={quoteDraft.note}
+                              disabled={busyId === item.id}
+                              onChange={(event) =>
+                                setQuoteValues((current) => ({
+                                  ...current,
+                                  [item.id]: { ...quoteDraft, note: event.target.value },
+                                }))
+                              }
+                              {...props}
+                            />
+                          )}
                         />
-                      </label>
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={busyId !== null || parseAmountCents(quoteDraft.amount) === null}
-                      >
-                        {busyId === item.id ? 'Enviando…' : 'Enviar valor'}
-                      </Button>
+                      </div>
+                      <div className="human-attention-foot">
+                        <span className="human-attention-hint">
+                          A IA envia o valor ao cliente no WhatsApp.
+                        </span>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          disabled={busyId !== null || parseAmountCents(quoteDraft.amount) === null}
+                        >
+                          {busyId === item.id ? 'Enviando…' : 'Enviar valor'}
+                        </Button>
+                      </div>
                     </form>
                   ) : null}
                   {item.kind === 'POLICY_EXCEPTION' ? (
@@ -486,14 +573,14 @@ export function HumanAttentionNotice({
                   {item.kind === 'PAYMENT_VERIFICATION' && item.payment ? (
                     <>
                       <Button
-                        variant="primary"
+                        variant="success"
                         disabled={busyId !== null}
                         onClick={() => void confirmPayment(item)}
                       >
                         {busyId === `${item.id}:CONFIRMED` ? 'Confirmando…' : 'Confirmar pagamento'}
                       </Button>
                       <Button
-                        variant="soft"
+                        variant="danger-ghost"
                         disabled={busyId !== null}
                         onClick={() => void notIdentified(item)}
                       >
@@ -512,21 +599,25 @@ export function HumanAttentionNotice({
                         void answerQuestion(item);
                       }}
                     >
-                      <label>
-                        Resposta
-                        <textarea
-                          rows={2}
-                          maxLength={2_000}
-                          value={answerDraft.message}
-                          disabled={busyId === item.id}
-                          onChange={(event) =>
-                            setAnswers((current) => ({
-                              ...current,
-                              [item.id]: { ...answerDraft, message: event.target.value },
-                            }))
-                          }
-                        />
-                      </label>
+                      <Field
+                        label="Resposta"
+                        control={(props) => (
+                          <textarea
+                            rows={2}
+                            maxLength={2_000}
+                            placeholder="Ex.: Sim, o certificado sai no fim do treinamento."
+                            value={answerDraft.message}
+                            disabled={busyId === item.id}
+                            onChange={(event) =>
+                              setAnswers((current) => ({
+                                ...current,
+                                [item.id]: { ...answerDraft, message: event.target.value },
+                              }))
+                            }
+                            {...props}
+                          />
+                        )}
+                      />
                       {item.kind === 'UNANSWERED_QUESTION' ? (
                         <label className="human-attention-check">
                           <input
@@ -543,13 +634,18 @@ export function HumanAttentionNotice({
                           Salvar no Meu Assistente
                         </label>
                       ) : null}
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        disabled={busyId !== null || !answerDraft.message.trim()}
-                      >
-                        {busyId === item.id ? 'Enviando…' : 'Enviar resposta'}
-                      </Button>
+                      <div className="human-attention-foot">
+                        <span className="human-attention-hint">
+                          A IA repassa a resposta no WhatsApp.
+                        </span>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          disabled={busyId !== null || !answerDraft.message.trim()}
+                        >
+                          {busyId === item.id ? 'Enviando…' : 'Enviar resposta'}
+                        </Button>
+                      </div>
                     </form>
                   ) : null}
                   {item.kind === 'HUMAN_REQUEST' ? (
