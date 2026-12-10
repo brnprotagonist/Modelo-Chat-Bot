@@ -697,15 +697,16 @@
   font-size: var(--ui-text-sm);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
+  /* Sem largura para rolar sem arrastar: as abas quebram em linhas, com o
+   * sublinhado da aba ativa preservado. */
   .profile-page .ui-tablist {
-    scroll-snap-type: x proximity;
+    flex-wrap: wrap;
+    overflow-x: visible;
   }
+}
 
-  .profile-page .ui-tab {
-    scroll-snap-align: start;
-  }
-
+@media (max-width: 760px) {
   .ui-page .ui-section-head {
     align-items: flex-start;
   }
