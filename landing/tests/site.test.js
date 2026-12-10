@@ -54,7 +54,10 @@ test('landing page follows the approved section order of the new site', () => {
     'diagnostico',
     'seguranca',
     'como-comecar',
+    'funil',
+    'integracoes',
     'duvidas',
+    'final',
   ]);
 });
 
@@ -160,7 +163,7 @@ test('WhatsApp demo is labeled as an example and uses illustrative data', () => 
 
 test('three steps section explains the start without inventing plans or numbers', () => {
   const html = readIndex();
-  const start = section(html, 'como-comecar', 'duvidas');
+  const start = section(html, 'como-comecar', 'funil');
 
   assert.match(start, /Sua vendedora atendendo ainda hoje, em 3 passos/);
   assert.match(start, /Se você sabe explicar a empresa para uma funcionária nova, você sabe configurar a Pulso\./);
@@ -246,12 +249,9 @@ test('diagnostic sends the contextual WhatsApp handoff to the official Pulso num
   assert.match(decodeURIComponent(url), /Fiz o diagnóstico da Pulso/);
 });
 
-test('security, FAQ and footer stay working while waiting for the next task', () => {
+test('security section stays in the light theme with the approved copy', () => {
   const html = readIndex();
-  const app = read('app.js');
   const security = section(html, 'seguranca', 'como-comecar');
-  const faq = section(html, 'duvidas');
-  const footer = html.slice(html.indexOf('<footer'));
 
   assert.equal((security.match(/class="security-card/g) || []).length, 4);
   for (const copy of [
@@ -266,9 +266,74 @@ test('security, FAQ and footer stay working while waiting for the next task', ()
     assert.match(security, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
   assert.doesNotMatch(security, /R\$|tenant|handoff|IA_ACTIVE|auditoria/i);
+});
 
-  const faqButtons = [...faq.matchAll(/<button[^>]*class="faq-question"[^>]*>/g)].map((match) => match[0]);
-  assert.equal(faqButtons.length, 9, 'expected exactly nine approved FAQ controls');
+test('sales funnel shows every stage without invented names or prices', () => {
+  const html = readIndex();
+  const funnel = section(html, 'funil', 'integracoes');
+
+  assert.match(funnel, /class="sect" aria-labelledby="funil-title"/);
+  assert.match(funnel, /Cada conversa vira um cartão\./);
+  assert.match(funnel, /A IA move/);
+  assert.equal((funnel.match(/class="funil-col"/g) || []).length, 5);
+  for (const stage of ['Novo', 'Em atendimento', 'Orçamento enviado', 'Comprovante', 'Comprou']) {
+    assert.match(funnel, new RegExp(`<h4>${stage}</h4>`));
+  }
+
+  assert.match(
+    funnel,
+    /<p class="vis-note"><strong>Exemplo ilustrativo\.<\/strong> Sem nomes, valores ou conversas reais\.<\/p>/,
+  );
+  assert.equal((funnel.match(/class="cta" href="https:\/\/pulsoadm\.dashblock\.fun\/cadastro"/g) || []).length, 1);
+  assert.doesNotMatch(funnel, /R\$/);
+  for (const name of ['Ana Beatriz', 'Thiago Nunes', 'Fernanda Rocha', 'Camila Duarte', 'Luciana Prado']) {
+    assert.equal(funnel.includes(name), false, `invented customer name: ${name}`);
+  }
+});
+
+test('Google Agenda section explains the unverified app warning honestly', () => {
+  const html = readIndex();
+  const agenda = section(html, 'integracoes', 'duvidas');
+
+  assert.match(agenda, /class="sect sect-alt" aria-labelledby="integracoes-title"/);
+  assert.match(agenda, /Integração com o <span class="hl">Google Agenda<\/span>|Ela consulta a agenda e <span class="hl">marca sozinha<\/span>/);
+  assert.equal((agenda.match(/class="icard"/g) || []).length, 4);
+  for (const copy of [
+    'Só oferece horário livre',
+    'Evento completo',
+    'Você fica sabendo',
+    'Serve para qualquer agenda',
+    'O Google não verificou este app',
+    'Isso é esperado enquanto o acesso está em validação',
+    'Avançado',
+    'Acessar Pulso (não seguro)',
+    'Não pede acesso a e-mails, Drive ou contatos.',
+    'Imagens ilustrativas.',
+  ]) {
+    assert.match(agenda, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+  assert.match(agenda, /href="https:\/\/myaccount\.google\.com\/permissions"/);
+  assert.doesNotMatch(agenda, /certificad[oa]|selo de verifica|Google verificado|verificad[oa] pelo Google/i);
+  assert.doesNotMatch(agenda, /R\$/);
+});
+
+test('FAQ is an accessible disclosure driven by buttons and aria-expanded', () => {
+  const html = readIndex();
+  const app = read('app.js');
+  const faq = section(html, 'duvidas', 'final');
+  const toggles = [...faq.matchAll(/<button[^>]*class="faq-toggle"[^>]*>/g)].map((match) => match[0]);
+
+  assert.equal(toggles.length, 10, 'expected ten FAQ disclosures');
+  for (const toggle of toggles) {
+    const id = /id="([^"]+)"/.exec(toggle)?.[1];
+    const controls = /aria-controls="([^"]+)"/.exec(toggle)?.[1];
+    assert.ok(id, 'FAQ button needs an id');
+    assert.ok(controls, 'FAQ button needs aria-controls');
+    assert.match(toggle, /type="button"/);
+    assert.match(toggle, /aria-expanded="false"/);
+    assert.match(faq, new RegExp(`<div class="faq-answer" id="${controls}" role="region" aria-labelledby="${id}" hidden>`));
+  }
+
   for (const question of [
     'A Pulso funciona no meu próprio WhatsApp?',
     'Ela consegue falar do jeito da minha empresa?',
@@ -279,17 +344,69 @@ test('security, FAQ and footer stay working while waiting for the next task', ()
     'Posso adicionar pessoas da minha equipe?',
     'O que acontece fora do horário de atendimento?',
     'A Pulso substitui minha equipe?',
+    'Como funciona a conexão com o Google Agenda?',
   ]) {
     assert.match(faq, new RegExp(question.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
+
   assert.match(faq, /Não\. A Pulso pode enviar a cobrança, receber o comprovante e organizar o pedido/);
   assert.match(app, /function initFaq\(\)/);
+  assert.match(app, /querySelectorAll\('\.faq-toggle'\)/);
+  assert.match(app, /button\.addEventListener\('keydown'/);
+  assert.match(app, /event\.key === 'Escape'/);
   assert.match(app, /function initDiagnosis\(\)/);
+});
 
-  assert.match(footer, /Quer ver como isso funcionaria na sua empresa\?/);
+test('final call to action and footer point only to real routes and sections', () => {
+  const html = readIndex();
+  const app = read('app.js');
+  const finalCta = html.slice(html.indexOf('<section id="final"'), html.indexOf('<footer'));
+  const footer = html.slice(html.indexOf('<footer'));
+
+  assert.match(finalCta, /Seu próximo cliente vai chamar hoje\./);
+  assert.match(finalCta, /Quem vai responder\?/);
+  assert.match(finalCta, /href="https:\/\/pulsoadm\.dashblock\.fun\/cadastro">Testar grátis<\/a>/);
+  assert.match(finalCta, /class="cta cta-light"/);
+
+  for (const link of [
+    'https://pulsoadm.dashblock.fun/',
+    'https://pulsoadm.dashblock.fun/cadastro',
+    'https://wa.me/5513991597588',
+    'href="#produto"',
+    'href="#como-funciona"',
+    'href="#funil"',
+    'href="#integracoes"',
+    'href="#duvidas"',
+  ]) {
+    assert.match(footer, new RegExp(link.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
   assert.match(footer, /data-whatsapp-cta/);
-  assert.match(footer, /href="https:\/\/wa\.me\/5513991597588"/);
+  assert.match(footer, /src="assets\/pulso-wordmark-light\.svg" alt="Pulso"/);
   assert.match(app, /function initWhatsAppCtas\(\)/);
+  assert.doesNotMatch(html, /data-theme="dark"|theme-switcher|site-loader/);
+});
+
+test('D16 sections move between 140 and 220 ms and honour reduced motion', () => {
+  const css = read('styles.css').toLowerCase();
+
+  for (const pattern of [
+    '.faq-icon::before',
+    '.pills span',
+    '.foot-in a',
+    '.faq-item',
+  ]) {
+    assert.ok(css.includes(pattern), `${pattern} must be styled`);
+  }
+
+  const d16 = css.slice(css.indexOf('d16 · funil, google agenda'));
+  assert.ok(d16.length > 0);
+  assert.match(d16, /transition:[^;]*var\(--ui-duration-(fast|enter|pop)\)/);
+  const durations = [...d16.matchAll(/(?:transition|animation)[^;]*?(\d{2,4})ms/g)].map((match) => Number(match[1]));
+  for (const duration of durations) {
+    assert.ok(duration >= 140 && duration <= 220, `D16 motion outside 140-220ms: ${duration}ms`);
+  }
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?transition-duration:\s*\.01ms!important/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation-duration:\s*\.01ms!important/);
 });
 
 test('in-page navigation and footer links only point to sections that exist', () => {
@@ -346,7 +463,6 @@ test('scroll reveals replay after elements leave the viewport', () => {
 
 test('Pulso brand follows the approved master wordmark and transparent robot P mark', () => {
   const html = readIndex();
-  const css = read('styles.css');
   const assets = [
     'assets/pulso-mark.svg',
     'assets/pulso-mark-online.svg',
@@ -378,7 +494,7 @@ test('Pulso brand follows the approved master wordmark and transparent robot P m
   assert.match(html, /class="nav-brand" href="#topo"/);
   assert.match(html, /src="assets\/pulso-wordmark-light\.svg" alt="Pulso"/);
   assert.doesNotMatch(html, /Modelo Chat Bot|class="brand-mark-image"/);
-  assert.match(css, /pulso-wordmark-light\.svg/);
+  assert.equal((html.match(/src="assets\/pulso-wordmark-light\.svg"/g) || []).length, 2);
 });
 
 test('preview has no external font dependency or missing favicon request', () => {
