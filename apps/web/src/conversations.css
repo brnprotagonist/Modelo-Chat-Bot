@@ -94,6 +94,7 @@
 }
 
 .conv-pane-title {
+  margin: 0;
   font-size: var(--ui-text-sm);
   font-weight: 750;
   letter-spacing: -0.01em;
@@ -587,15 +588,16 @@
 }
 
 .conv-state-side {
-  flex: none;
-  font-size: var(--ui-text-xs);
+  font-size: var(--ui-text-2xs);
   font-weight: 700;
-  white-space: nowrap;
+  letter-spacing: 0.01em;
+  opacity: 0.9;
   font-variant-numeric: tabular-nums;
 }
 
 .conv-return-action {
   flex: none;
+  margin-left: auto;
   background: var(--ui-surface);
   color: inherit;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent);
@@ -1097,7 +1099,7 @@
   }
 
   .conv-chip {
-    min-height: 40px;
+    min-height: 44px;
   }
 
   .conv-search input {

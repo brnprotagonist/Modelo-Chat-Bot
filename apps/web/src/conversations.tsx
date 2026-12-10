@@ -768,11 +768,11 @@ export function ConversationChat({
           )}
           <div className="conv-state-copy">
             <strong data-testid="conversation-state-title">{copy.title}</strong>
+            <span className="conv-state-side" data-testid="conversation-state-side">
+              {copy.side}
+            </span>
             <span>{copy.text}</span>
           </div>
-          <span className="conv-state-side" data-testid="conversation-state-side">
-            {copy.side}
-          </span>
           {state.kind !== 'ia' || hasOpenPendency ? (
             <Button
               className="conv-return-action"
