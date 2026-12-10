@@ -195,6 +195,9 @@ test('conecta e desconecta o Google Agenda pela aba Integrações', async ({ pag
   await expect(card).toContainText(
     'A IA consulta horários livres e cria reservas na sua agenda principal',
   );
+  // O aviso vem antes do CTA: sem ele, o "app não verificado" do Google
+  // pareceria uma conexão quebrada ou insegura.
+  await expect(card.getByTestId('google-agenda-guidance')).toBeVisible();
   await card.getByRole('button', { name: 'Conectar', exact: true }).click();
 
   await page.waitForURL(/google=connected/);
@@ -205,6 +208,10 @@ test('conecta e desconecta o Google Agenda pela aba Integrações', async ({ pag
   await expect(card.getByText('Google Agenda conectado.')).toBeVisible();
   await expect(card).toContainText('dono.e2e@example.test');
   await expect(card).toContainText('Conectado');
+  await expect(card.getByTestId('google-agenda-guidance')).toHaveCount(0);
+  await expect(
+    card.getByRole('link', { name: 'myaccount.google.com/permissions' }),
+  ).toHaveAttribute('href', 'https://myaccount.google.com/permissions');
 
   const connected = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   try {
@@ -286,6 +293,38 @@ test('sem o Google conectado, a configuração da agenda não aparece', async ({
   await expect(page.getByText('Serviços com horário')).toHaveCount(0);
   await expect(page.getByText('Horário de funcionamento')).toHaveCount(0);
   await expect(page.getByText('Prazo para o Pix')).toHaveCount(0);
+});
+
+test('explica o aviso do Google antes de conectar', async ({ page }) => {
+  await signIn(page);
+  const card = await openIntegrations(page);
+
+  const guidance = card.getByTestId('google-agenda-guidance');
+  await expect(guidance).toBeVisible();
+  await expect(guidance.getByRole('heading', { name: 'Antes de conectar' })).toBeVisible();
+  await expect(guidance).toContainText('O Google não verificou este app');
+  await expect(guidance).toContainText('Avançado');
+  await expect(guidance).toContainText('Acessar Pulso (não seguro)');
+  await expect(guidance).toContainText('Não pede acesso a e-mails, Drive ou contatos.');
+  await expect(
+    guidance.getByRole('link', { name: 'myaccount.google.com/permissions' }),
+  ).toHaveAttribute('href', 'https://myaccount.google.com/permissions');
+
+  // O aviso termina antes do botão: quem conecta lê o caminho primeiro.
+  const connect = card.getByRole('button', { name: 'Conectar', exact: true });
+  const guidanceBox = await guidance.boundingBox();
+  const connectBox = await connect.boundingBox();
+  expect(guidanceBox!.y + guidanceBox!.height).toBeLessThanOrEqual(connectBox!.y);
+
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect(guidance).toBeVisible();
+  const sizes = await page.evaluate(() => ({
+    document: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+    viewport: window.innerWidth,
+  }));
+  expect(sizes.document).toBeLessThanOrEqual(sizes.viewport + 1);
+  expect(sizes.body).toBeLessThanOrEqual(sizes.viewport + 1);
 });
 
 test('edita e salva a agenda com o Google conectado', async ({ page }) => {

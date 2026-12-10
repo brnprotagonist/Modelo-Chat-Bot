@@ -5,6 +5,11 @@ import {
   startGoogleCalendarConnection,
   type IntegrationsView,
 } from '../api.js';
+import {
+  GoogleAgendaGuidance,
+  GoogleAgendaRevokeHint,
+  GoogleAgendaStatus,
+} from '../google-agenda-guidance.js';
 import { AgendaSettingsSection } from '../integrations-agenda.js';
 import { Button, ConfirmDialog, EmptyState, ErrorState, Section } from '../ui/index.js';
 import { Feedback, ProfileTabSkeleton } from './shared.js';
@@ -126,11 +131,13 @@ export function IntegrationsTab() {
 
   return (
     <>
-      <Section title="Google Agenda" meta={google.connected ? 'Conectado' : 'Desconectado'}>
-        <p className="profile-hint">
-          A IA consulta horários livres e cria reservas na sua agenda principal; você recebe as
-          notificações no celular pelo app do Google Agenda.
-        </p>
+      <Section title="Google Agenda">
+        {google.available ? <GoogleAgendaStatus connected={google.connected} /> : null}
+        {!google.available ? (
+          <p className="profile-hint">
+            A integração com o Google Agenda está indisponível no momento.
+          </p>
+        ) : null}
         {notice === 'connected' ? (
           <Feedback tone="success">Google Agenda conectado.</Feedback>
         ) : null}
@@ -162,18 +169,18 @@ export function IntegrationsTab() {
             <div className="profile-form-actions">
               <Button onClick={() => setConfirming(true)}>Desconectar</Button>
             </div>
+            <GoogleAgendaRevokeHint />
           </>
         ) : google.available ? (
-          <div className="profile-form-actions">
-            <Button variant="primary" onClick={() => void connect()} disabled={connecting}>
-              {connecting ? 'Abrindo o Google…' : 'Conectar'}
-            </Button>
-          </div>
-        ) : (
-          <p className="profile-hint">
-            A integração com o Google Agenda está indisponível no momento.
-          </p>
-        )}
+          <>
+            <GoogleAgendaGuidance />
+            <div className="profile-form-actions">
+              <Button variant="primary" onClick={() => void connect()} disabled={connecting}>
+                {connecting ? 'Abrindo o Google…' : 'Conectar'}
+              </Button>
+            </div>
+          </>
+        ) : null}
 
         {confirming ? (
           <ConfirmDialog
