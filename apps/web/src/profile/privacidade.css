@@ -1,0 +1,32 @@
+/* Aba Privacidade — desenho do Perfil aprovado em 10/12/2026.
+ *
+ * Só tokens `--ui-*`. A lista de retenção (`retention-grid`) continua com o
+ * desenho e o texto aprovados no contrato de privacidade; aqui entram apenas o
+ * título da aba, a explicação e o subtítulo da política.
+ */
+
+.privacidade-tab .ui-section {
+  margin-bottom: 0;
+  max-width: 980px;
+}
+
+.privacidade-tab .ui-section-title {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.privacidade-intro {
+  margin: var(--ui-space-1) 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.privacidade-policy {
+  margin: var(--ui-space-5) 0 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

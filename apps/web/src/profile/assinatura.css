@@ -1,0 +1,325 @@
+/* Aba Assinatura — desenho do Perfil aprovado em 10/12/2026.
+ *
+ * Só tokens `--ui-*`: cabeçalho, estado em destaque, linhas de dado do plano e
+ * o Pix. O valor e as datas vêm sempre da API; sem assinatura não existe preço
+ * na tela. Nada de cartão em volta: o bloco ocupa a largura do Perfil.
+ */
+
+.assinatura-tab,
+.subscription-panel {
+  max-width: 980px;
+  min-width: 0;
+}
+
+.subscription-panel {
+  display: grid;
+  gap: var(--ui-space-4);
+  overflow-wrap: anywhere;
+}
+
+.assinatura-head,
+.subscription-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  flex-wrap: wrap;
+}
+
+.assinatura-head h2,
+.subscription-head h2 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.assinatura-head p,
+.subscription-head p {
+  margin: 3px 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+/* Estado principal: ícone suave, título curto e a frase que explica o agora. */
+.assinatura-status,
+.subscription-status {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.assinatura-status-icon,
+.subscription-status-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+.assinatura-status-icon[data-tone='brand'],
+.subscription-status-icon[data-tone='brand'] {
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.assinatura-status-icon[data-tone='warning'],
+.subscription-status-icon[data-tone='warning'] {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+}
+
+.assinatura-status-icon[data-tone='danger'],
+.subscription-status-icon[data-tone='danger'] {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.assinatura-status-icon[data-tone='off'],
+.subscription-status-icon[data-tone='off'] {
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.assinatura-status-icon .ui-icon,
+.subscription-status-icon .ui-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.assinatura-status > div,
+.subscription-status > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.assinatura-status strong,
+.subscription-status strong {
+  font-size: var(--ui-title-3);
+  font-weight: 700;
+}
+
+.assinatura-status > div > span,
+.subscription-status > div > span {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.45;
+}
+
+/* Linhas de dado do plano: mesmo desenho das linhas do Perfil. */
+.subscription-rows {
+  display: grid;
+}
+
+.subscription-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px var(--ui-space-3);
+  align-items: center;
+  padding: var(--ui-space-3) 0;
+}
+
+.subscription-row + .subscription-row {
+  box-shadow: inset 0 1px 0 var(--ui-line-soft);
+}
+
+.subscription-row strong {
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+}
+
+.subscription-row span {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.subscription-row .subscription-row-value {
+  text-align: right;
+  color: var(--ui-text);
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pix: QR e código lado a lado; no celular, um embaixo do outro. */
+.subscription-panel .subscription-pix {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--ui-space-5);
+  min-width: 0;
+}
+
+.subscription-pix-qr {
+  display: block;
+  width: 168px;
+  height: 168px;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+}
+
+.subscription-pix-copy {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+.subscription-panel .subscription-pix label {
+  display: grid;
+  gap: 6px;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+}
+
+.subscription-pix-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.subscription-pix-copy small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+}
+
+/* Ações e avisos do painel. */
+.assinatura-actions,
+.subscription-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.subscription-actions small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.subscription-panel .subscription-trial {
+  display: grid;
+  gap: var(--ui-space-3);
+}
+
+.subscription-panel .subscription-actions {
+  display: flex;
+}
+
+.subscription-panel .ui-button {
+  min-height: 40px;
+}
+
+/* Formulário do Pix: campos do responsável, sem moldura de cartão. */
+.subscription-panel .subscription-checkout {
+  display: grid;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-4) 0 0;
+  border-top: 1px solid var(--ui-line-soft);
+  min-width: 0;
+}
+
+.subscription-panel .subscription-checkout h3 {
+  margin: 0;
+  font-size: var(--ui-title-3);
+  letter-spacing: -0.02em;
+}
+
+.subscription-panel .subscription-checkout > p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.subscription-panel .subscription-checkout label {
+  display: grid;
+  gap: 6px;
+  max-width: 420px;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+}
+
+.subscription-panel .subscription-checkout input {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-weight: 500;
+}
+
+.subscription-panel .subscription-checkout input:focus-visible {
+  border-color: var(--ui-brand);
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+
+.subscription-panel .subscription-checkout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.subscription-checkout small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  line-height: 1.45;
+}
+
+/* Texto de apoio e carregamento no mesmo tom do Perfil. */
+.subscription-panel .subscription-note,
+.subscription-panel .subscription-loading {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.subscription-panel .subscription-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+  font-size: var(--ui-text-sm);
+}
+
+.subscription-panel > .ui-state-card {
+  margin: var(--ui-space-4) 0 0;
+}
+
+@media (max-width: 560px) {
+  .subscription-panel .subscription-pix {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .subscription-pix-qr {
+    width: min(168px, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .subscription-panel .subscription-checkout label {
+    max-width: none;
+  }
+
+  .subscription-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .subscription-row .subscription-row-value {
+    text-align: left;
+  }
+}
