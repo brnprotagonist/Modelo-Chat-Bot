@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { apiFetch } from './api.js';
-import { Button, Field } from './ui/index.js';
+import { Button, Field, Icon } from './ui/index.js';
 import './access-form.css';
 
 export const PASSWORD_MIN_LENGTH = 8;
@@ -88,7 +88,12 @@ export async function sendVerificationCode(
   return response.ok;
 }
 
-/** Moldura de todas as telas de acesso: marca, título e um único cartão. */
+/**
+ * Moldura de todas as telas de acesso: a marca solta no fundo, do lado do
+ * formulário. Um único cartão — nada de card dentro de card. O lado da marca
+ * esconde pontos e parágrafo no celular para o formulário caber sem rolagem
+ * horizontal.
+ */
 export function AccessShell({
   titleId,
   eyebrow,
@@ -100,11 +105,60 @@ export function AccessShell({
 }) {
   return (
     <main className="access-page">
-      <section className="access-card" aria-labelledby={titleId}>
-        <span className="brand-wordmark" role="img" aria-label="Pulso" />
-        {eyebrow ? <span className="eyebrow">{eyebrow}</span> : null}
-        {children}
-      </section>
+      <div className="access-ornament" aria-hidden="true">
+        <span className="access-ornament-dots" />
+        <span className="access-ring access-ring-3" />
+        <span className="access-ring access-ring-2" />
+        <span className="access-ring access-ring-1" />
+        <svg className="access-ornament-mark" viewBox="0 0 160 160" focusable="false">
+          <g fill="none" strokeWidth="10" strokeLinecap="square" strokeLinejoin="round">
+            <path d="M30 25h63c27 0 41 14 41 38s-14 38-41 38H30V25Z" />
+            <path d="M30 66h55" />
+            <path d="M30 101v31l31-31" />
+          </g>
+        </svg>
+      </div>
+      <div className="access-layout">
+        <section className="access-brand" aria-label="Sobre a Pulso">
+          <span className="brand-wordmark access-wordmark" role="img" aria-label="Pulso" />
+          <div className="access-pitch">
+            <span className="eyebrow access-eyebrow">Vendedor virtual no WhatsApp</span>
+            <p className="access-pitch-title">
+              Sua vendedora atende no WhatsApp <em>enquanto você trabalha.</em>
+            </p>
+            <p className="access-pitch-text">
+              Ela responde, conduz a venda com o seu catálogo e as suas regras, e chama você só
+              quando a decisão é sua.
+            </p>
+          </div>
+          <ul className="access-points">
+            <li>
+              <span className="access-point-tile" aria-hidden="true">
+                <Icon name="chat" />
+              </span>
+              Responde todo cliente que escrever, na hora
+            </li>
+            <li>
+              <span className="access-point-tile" aria-hidden="true">
+                <Icon name="shield" />
+              </span>
+              Orçamento, condição e pagamento passam por você
+            </li>
+            <li>
+              <span className="access-point-tile" aria-hidden="true">
+                <Icon name="sparkles" />
+              </span>
+              Você configura conversando, testa e só depois liga
+            </li>
+          </ul>
+        </section>
+        <section className="access-side">
+          <div className="access-card" aria-labelledby={titleId}>
+            {eyebrow ? <span className="eyebrow access-card-eyebrow">{eyebrow}</span> : null}
+            {children}
+          </div>
+        </section>
+      </div>
     </main>
   );
 }
@@ -261,11 +315,25 @@ export function AccessPasswordField({
             <button
               className="access-password-toggle"
               type="button"
+              aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
               aria-pressed={visible}
               aria-controls={fieldId}
               onClick={() => setVisible((current) => !current)}
             >
-              {visible ? 'Ocultar senha' : 'Mostrar senha'}
+              <svg
+                className="ui-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="3" />
+                {visible ? <path d="m4 19 15-15" /> : null}
+              </svg>
             </button>
           </div>
           {showStrength ? (

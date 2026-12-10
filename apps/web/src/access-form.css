@@ -1,63 +1,268 @@
 /*
  * Formulários de acesso (login, cadastro, convite, código e redefinir senha).
- * Um só padrão visual para as cinco telas; só tokens `--ui-*` de ui.css aqui.
+ * Uma tela só: a marca solta no fundo, do lado de um cartão de vidro com o
+ * formulário. Só tokens `--ui-*` de ui.css aqui.
  */
 
 .access-page {
-  min-height: 100vh;
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
   display: grid;
-  place-items: center;
-  padding: var(--ui-space-4);
-  background: var(--ui-page-bg);
+  align-content: center;
+  background: var(--ui-brand-tint);
   color: var(--ui-text);
   font-family: var(--ui-font);
 }
 
-.access-card {
-  width: min(100%, 430px);
+/* ---------- fundo: anéis, pontos e o símbolo em traço ---------- */
+
+.access-ornament {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 620px at 18% 12%, rgb(110 88 168 / 16%), transparent 62%),
+    radial-gradient(800px 640px at 72% 92%, rgb(139 116 203 / 14%), transparent 60%),
+    linear-gradient(165deg, #f8f6fe 0%, #f2edfb 55%, #ece6f9 100%);
+}
+
+.access-ornament-dots {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 1px 1px, rgb(91 71 148 / 14%) 1px, transparent 0) 0 0 / 26px
+    26px;
+  -webkit-mask-image: radial-gradient(70% 60% at 30% 40%, #000, transparent 75%);
+  mask-image: radial-gradient(70% 60% at 30% 40%, #000, transparent 75%);
+}
+
+.access-ring {
+  position: absolute;
+  left: 56%;
+  top: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  border: 1px solid rgb(110 88 168 / 14%);
+}
+
+.access-ring-1 {
+  width: 560px;
+  height: 560px;
+  background: radial-gradient(circle, rgb(255 255 255 / 50%), transparent 70%);
+}
+
+.access-ring-2 {
+  width: 820px;
+  height: 820px;
+  border-color: rgb(110 88 168 / 10%);
+}
+
+.access-ring-3 {
+  width: 1100px;
+  height: 1100px;
+  border: 1.5px dashed rgb(110 88 168 / 10%);
+}
+
+.access-ornament-mark {
+  position: absolute;
+  left: -120px;
+  bottom: -150px;
+  width: 560px;
+  height: 560px;
+  rotate: -12deg;
+  opacity: 0.07;
+}
+
+.access-ornament-mark g {
+  stroke: #5b4794;
+}
+
+/* ---------- colunas: marca e formulário ---------- */
+
+.access-layout {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 64px);
+  padding: clamp(28px, 4vw, 56px) clamp(20px, 5vw, 80px);
+}
+
+.access-brand {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-3);
-  padding: var(--ui-space-6);
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ui-radius);
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-sm);
+  gap: 26px;
+  min-width: 0;
 }
 
-.access-card h1 {
-  margin: var(--ui-space-4) 0 0;
-  font-size: var(--ui-title-1);
-  line-height: 1.18;
-  letter-spacing: -0.02em;
+.access-wordmark {
+  width: 116px;
+  height: 24px;
 }
 
-.access-card p {
+.access-pitch {
+  display: grid;
+  gap: 14px;
+  max-width: 540px;
+}
+
+.access-page .eyebrow {
+  color: var(--ui-brand-ink);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+
+.access-pitch-title {
   margin: 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-sm);
+  font-size: clamp(28px, 3.2vw, 44px);
+  line-height: 1.06;
+  letter-spacing: -0.045em;
+  font-weight: 800;
+}
+
+.access-pitch-title em {
+  font-style: normal;
+  color: var(--ui-brand-strong);
+}
+
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .access-pitch-title em {
+    background: linear-gradient(100deg, #8b74cb, var(--ui-brand) 45%, var(--ui-brand-strong));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+.access-pitch-text {
+  margin: 0;
+  max-width: 470px;
+  color: var(--ui-muted-strong);
+  font-size: 15px;
   line-height: 1.55;
 }
 
-.access-card p strong {
+.access-points {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.access-points li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ui-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.access-point-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: rgb(255 255 255 / 72%);
+  color: var(--ui-brand);
+  box-shadow:
+    inset 0 0 0 1px rgb(110 88 168 / 14%),
+    0 6px 14px -10px rgb(91 71 148 / 60%);
+}
+
+.access-point-tile .ui-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.access-side {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+}
+
+/* ---------- o cartão ---------- */
+
+.access-card {
+  width: min(100%, 450px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  padding: 30px;
+  border-radius: 26px;
+  background: rgb(255 255 255 / 90%);
+  box-shadow:
+    0 0 0 1px rgb(110 88 168 / 12%),
+    0 34px 70px -34px rgb(45 30 100 / 42%);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  animation: access-card-in var(--ui-duration-enter) var(--ui-ease-out) both;
+}
+
+@keyframes access-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.access-card h1 {
+  margin: 2px 0 0;
+  font-size: clamp(22px, 2.2vw, 26px);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  font-weight: 800;
+}
+
+/* Só o texto de apoio do topo do cartão; erro, aviso e dica têm estilo próprio. */
+.access-card > p:not([class]) {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.access-card > p strong {
   color: var(--ui-text);
 }
+
+.access-card-eyebrow {
+  display: block;
+}
+
+/* ---------- formulário ---------- */
 
 .access-form {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-3);
-  margin-top: var(--ui-space-4);
+  gap: 14px;
+  margin-top: 6px;
 }
 
 .access-form .ui-field {
   max-width: none;
+  gap: 7px;
   font-size: var(--ui-text-sm);
 }
 
 .access-form .ui-field-control {
-  min-height: 44px;
-  border-color: var(--ui-line);
+  min-height: 46px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 92%);
   font-size: 14px;
 }
 
@@ -68,25 +273,43 @@
 
 .access-form .ui-button[data-variant='primary'] {
   width: 100%;
-  min-height: 44px;
-  font-size: 14px;
+  min-height: 46px;
+  margin-top: 2px;
+  border-radius: 12px;
+  font-size: 14.5px;
   font-weight: 700;
 }
 
 .access-hint {
+  margin: 0;
   color: var(--ui-muted);
   font-size: var(--ui-text-xs);
   line-height: 1.5;
 }
 
+/* ---------- erro, aviso e identidade ---------- */
+
 .access-error,
 .access-notice {
   margin: 0;
-  padding: var(--ui-space-3);
-  border-radius: var(--ui-radius-sm);
-  font-size: var(--ui-text-xs);
+  padding: 11px 13px;
+  border-radius: 12px;
+  font-size: var(--ui-text-sm);
   font-weight: 600;
   line-height: 1.5;
+  animation: access-alert-in var(--ui-duration-fast) var(--ui-ease-out) both;
+}
+
+@keyframes access-alert-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .access-error {
@@ -104,10 +327,20 @@
   outline-offset: 2px;
 }
 
+.access-identity {
+  margin: 2px 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .access-legal {
   margin: 0;
-  padding-top: var(--ui-space-3);
-  border-top: 1px solid var(--ui-line);
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-line-soft);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
   text-align: center;
 }
 
@@ -115,11 +348,11 @@
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: var(--ui-brand-strong);
+  color: var(--ui-brand-ink);
   font-size: var(--ui-text-xs);
   font-weight: 650;
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
 }
 
 .access-legal a:focus-visible {
@@ -128,24 +361,37 @@
   border-radius: var(--ui-radius-xs);
 }
 
+/* ---------- ações secundárias ---------- */
+
 .access-link {
+  align-self: stretch;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
   padding: 0 var(--ui-space-2);
   border: 0;
   border-radius: var(--ui-radius-xs);
   background: transparent;
-  color: var(--ui-brand-strong);
+  color: var(--ui-brand-ink);
+  font: inherit;
   font-size: var(--ui-text-sm);
   font-weight: 650;
-  text-align: left;
+  line-height: 1.4;
+  text-align: center;
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
   cursor: pointer;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease);
 }
 
 .access-link:hover:not(:disabled) {
   background: var(--ui-brand-tint);
-  text-decoration: underline;
+}
+
+.access-link:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 1px;
 }
 
 .access-link:disabled {
@@ -159,6 +405,7 @@
   padding: 0;
   font-size: inherit;
   font-weight: 700;
+  text-align: inherit;
   text-decoration: underline;
   background: transparent;
 }
@@ -167,6 +414,8 @@
   background: transparent;
 }
 
+/* ---------- senha ---------- */
+
 .access-password {
   position: relative;
   display: flex;
@@ -174,41 +423,49 @@
 }
 
 .access-password .ui-field-control {
-  padding-right: 136px;
+  padding-right: 50px;
 }
 
 .access-password-toggle {
   position: absolute;
-  right: 3px;
-  top: 2px;
-  bottom: 2px;
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 var(--ui-space-2);
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
   border: 0;
-  border-radius: var(--ui-radius-xs);
+  border-radius: 10px;
   background: transparent;
-  color: var(--ui-brand-strong);
-  font-size: var(--ui-text-2xs);
-  font-weight: 650;
-  white-space: nowrap;
+  color: var(--ui-muted-strong);
   cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    color var(--ui-duration-fast) var(--ui-ease);
 }
 
 .access-password-toggle:hover {
   background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
 }
 
 .access-password-toggle:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline: 2px solid var(--ui-brand);
   outline-offset: 1px;
 }
 
+.access-password-toggle .ui-icon {
+  width: 19px;
+  height: 19px;
+}
+
 .access-strength {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--ui-space-2);
+  gap: 10px;
   margin: 0;
   color: var(--ui-muted);
   font-size: var(--ui-text-2xs);
@@ -219,15 +476,16 @@
 }
 
 .access-strength-bars {
-  display: flex;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .access-strength-bar {
-  width: 26px;
-  height: 4px;
+  height: 5px;
   border-radius: 999px;
-  background: var(--ui-line);
+  background: var(--ui-line-soft);
+  transition: background-color var(--ui-duration-enter) var(--ui-ease-out);
 }
 
 .access-strength[data-strength='1'] .access-strength-bar:nth-child(1) {
@@ -243,34 +501,59 @@
 }
 
 .access-code {
+  min-height: 52px;
   font-size: 20px;
+  font-weight: 700;
   letter-spacing: 0.32em;
+  text-indent: 0.32em;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  min-height: 48px;
 }
 
-.access-identity {
-  margin-top: var(--ui-space-1);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-xs);
-  overflow-wrap: anywhere;
-}
+/* ---------- celular e tablet ---------- */
 
-@media (max-width: 430px) {
+@media (max-width: 960px) {
   .access-page {
-    padding: var(--ui-space-2);
-    place-items: start center;
+    align-content: start;
+  }
+
+  .access-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding: 22px 14px 32px;
+  }
+
+  .access-brand {
+    gap: 10px;
+  }
+
+  .access-wordmark {
+    width: 104px;
+    height: 22px;
+  }
+
+  .access-pitch-title {
+    font-size: 25px;
+    max-width: 30ch;
+  }
+
+  .access-pitch {
+    gap: 10px;
+  }
+
+  /* No celular o formulário vem primeiro: some o texto longo e os pontos. */
+  .access-pitch-text,
+  .access-points {
+    display: none;
   }
 
   .access-card {
-    margin-top: var(--ui-space-2);
-    padding: var(--ui-space-4);
-    gap: var(--ui-space-2);
+    padding: 22px 18px;
+    border-radius: 22px;
+    gap: 10px;
   }
 
   .access-card h1 {
-    margin-top: var(--ui-space-3);
     font-size: 22px;
   }
 
@@ -279,7 +562,49 @@
     font-size: 16px;
   }
 
+  .access-form .ui-button[data-variant='primary'] {
+    min-height: 48px;
+  }
+
+  .access-ring {
+    left: 50%;
+    top: 62%;
+  }
+
+  .access-ornament-mark {
+    left: auto;
+    right: -140px;
+    bottom: -110px;
+    width: 360px;
+    height: 360px;
+  }
+}
+
+@media (max-width: 430px) {
+  .access-layout {
+    padding: 16px 10px 24px;
+  }
+
+  .access-card {
+    padding: 20px 16px;
+  }
+
   .access-form .access-code {
     font-size: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .access-card,
+  .access-error,
+  .access-notice {
+    animation: none;
+  }
+
+  .access-password-toggle,
+  .access-strength-bar,
+  .access-link,
+  .access-ornament-mark {
+    transition: none;
   }
 }
