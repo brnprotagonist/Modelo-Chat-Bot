@@ -42,9 +42,9 @@
         <img src="assets/pulso-wordmark-light.svg" alt="Pulso" width="92" height="15">
       </a>
       <nav class="nav-links" id="nav-links" aria-label="Seções">
-        <a href="#produto">Recursos</a>
-        <a href="#como-comecar">Como funciona</a>
-        <a href="#na-pratica">Na prática</a>
+        <a href="#produto">O que faz</a>
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#na-pratica">Exemplo</a>
         <a href="#duvidas">Dúvidas</a>
       </nav>
       <div class="nav-cta">
@@ -128,222 +128,143 @@
       </div>
     </section>
 
-    <section id="produto" class="section-space" aria-labelledby="produto-title">
-      <div class="container-page product-wrap">
-        <header class="section-heading centered" data-reveal>
-          <p class="eyebrow"><span></span> Produto</p>
-          <h2 id="produto-title" data-word-reveal>Muito mais do que responder mensagem.</h2>
-          <p>Seu cliente fala do jeito de sempre. A Pulso entende o que ele quer, ajuda a conversa a avançar e chama você quando realmente precisa.</p>
-          <small class="section-support-note">Configurada com os serviços, regras e jeito de atender da sua empresa.</small>
+    <section id="produto" class="sect" aria-labelledby="produto-title">
+      <div class="wrap">
+        <header class="sect-head" data-reveal>
+          <p class="eyebrow"><span></span> O que a Pulso faz</p>
+          <h2 id="produto-title">Uma vendedora inteira dentro do seu WhatsApp</h2>
+          <p>Você ensina conversando, conecta sua agenda e acompanha cada venda no painel. Sem contratar ninguém e sem programar nada.</p>
         </header>
 
-        <div class="product-grid">
-          <article class="product-card" data-reveal data-delay="100">
-            <div><h3>Pode falar do jeito de sempre.</h3><p>Texto, áudio, foto ou documento. A Pulso entende o que o cliente mandou e continua a conversa sem transformar o atendimento em formulário.</p></div>
-            <div class="product-chat">
-              <div class="mini-bubble sent">quanto fica para reformar esse sofá?</div>
-              <div class="mini-bubble received">Me manda uma foto dele e, se souber, a medida aproximada 😊</div>
-              <div class="mini-bubble sent">vou mandar agora</div>
+        <div class="bento">
+          <article class="tile t-build" data-reveal>
+            <div class="tile-copy">
+              <h3>Você explica, ela aprende</h3>
+              <p>Conte como funciona o seu negócio, por texto ou áudio. Quer mudar uma regra? É só pedir, e você testa na hora como o cliente vai ver.</p>
             </div>
-          </article>
-          <article class="product-card" data-reveal data-delay="300">
-            <div><h3>A conversa não fica parada.</h3><p>Quando percebe interesse, ela ajuda o cliente a avançar. Tira dúvidas, recomenda, pede o que falta e conduz até orçamento ou pagamento, sem ficar insistindo.</p></div>
-            <div class="lead-panel">
-              <div class="lead-panel-top"><span>Esse cliente está perto de fechar</span><b>QUENTE</b></div>
-              <dl><div><dt>Sinal</dt><dd>Pediu orçamento</dd></div><div><dt>Sinal</dt><dd>Perguntou prazo</dd></div><div><dt>Prazo</dt><dd>Quer resolver esta semana</dd></div><div><dt>Próximo passo</dt><dd>Preparar orçamento</dd></div></dl>
-            </div>
-          </article>
-          <article class="product-card accent-card" data-reveal data-delay="500">
-            <div><h3>Quando precisa de você, ela chama.</h3><p>Se faltar um valor, uma confirmação ou o cliente quiser falar com alguém, você recebe o aviso com o contexto pronto. Quando puder, a Pulso continua dali.</p></div>
-            <div class="notification-stack">
-              <div class="notification"><img class="notification-app-icon" src="assets/pulso-mark-active.svg" alt=""><p><strong>Orçamento aguardando valor</strong><small>Cliente já enviou fotos e medidas.</small></p></div>
-              <div class="notification"><img class="notification-app-icon" src="assets/pulso-mark-success.svg" alt=""><p><strong>Comprovante recebido para conferir</strong><small>Pedido e valor já estão organizados.</small></p></div>
-              <div class="notification"><img class="notification-app-icon" src="assets/pulso-mark-online.svg" alt=""><p><strong>Cliente quer falar com uma pessoa</strong><small>A Pulso parou de responder.</small></p></div>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section id="painel" class="owner-panel-section section-space" aria-labelledby="painel-title">
-      <div class="container-page owner-panel-layout">
-        <div class="owner-panel-copy" data-reveal>
-          <div class="owner-panel-copy-main">
-            <p class="eyebrow accent-eyebrow"><span></span> Painel do Proprietário</p>
-            <h2 id="painel-title" data-word-reveal>Você não acompanha tudo. Só entra quando precisa.</h2>
-            <p>A Pulso continua atendendo seus clientes. Quando falta um valor, uma confirmação ou alguém pede atendimento humano, o painel mostra o que precisa de você e já deixa o contexto pronto.</p>
-          </div>
-          <ul class="owner-panel-benefits">
-            <li><span>✓</span> Veja o que precisa de você agora</li>
-            <li><span>✓</span> Aprove sem precisar reler toda a conversa</li>
-            <li><span>✓</span> Saiba quem está mais perto de fechar</li>
-            <li><span>✓</span> Assuma o atendimento quando quiser</li>
-          </ul>
-        </div>
-
-        <div class="owner-panel-stage" data-panel-sequence data-reveal role="region" aria-label="Mockup animado do painel do proprietário">
-          <div class="owner-panel-glow" aria-hidden="true"></div>
-          <div class="owner-panel-shell">
-            <div class="panel-scale-viewport" data-panel-viewport>
-              <div class="owner-panel-mockup" data-panel-canvas>
-                <div class="panel-browser-bar" data-panel-step style="--panel-delay:80ms">
-                  <span class="panel-browser-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                  <span class="panel-browser-address">Pulso · Painel ADM · Hoje</span>
+            <div class="build" aria-hidden="true">
+              <div class="build-chat">
+                <div class="build-head">
+                  <img src="assets/pulso-mark.svg" alt="">
+                  <span><i></i> Ensinando a sua empresa</span>
                 </div>
-
-                <div class="panel-app">
-                  <aside class="panel-sidebar" data-panel-step style="--panel-delay:140ms">
-                    <div class="panel-brand"><div><span class="panel-brand-wordmark" aria-hidden="true"></span><small>atendimento inteligente</small></div></div>
-                    <nav aria-label="Navegação demonstrativa do painel">
-                      <span class="is-active"><i></i><b>Hoje</b></span>
-                      <span><i></i><b>Conversas</b></span>
-                      <span><i></i><b>Oportunidades</b></span>
-                      <span><i></i><b>Clientes</b></span>
-                      <span><i></i><b>Métricas</b></span>
-                      <span><i></i><b>Configurações</b></span>
-                    </nav>
-                    <div class="panel-whatsapp"><span><i></i> Conectado ao WhatsApp</span><strong>+55 13 99732-4724</strong></div>
-                    <button class="panel-pause" type="button"><b>||</b><span>Pausar atendimento inteligente<small>A Pulso para até você reativar.</small></span></button>
-                  </aside>
-
-                  <div class="panel-workspace">
-                    <header class="panel-heading-row" data-panel-step style="--panel-delay:220ms">
-                      <div><h3>Painel ADM</h3><p class="panel-heading-brand" role="img" aria-label="Pulso"><span class="panel-heading-wordmark" aria-hidden="true"></span></p></div>
-                      <div class="panel-heading-actions"><i></i><i data-count="3"></i><div class="panel-owner"><span>DP</span><div><strong>Daniel Prado</strong><small>Proprietário</small></div></div></div>
-                    </header>
-
-                    <h4 class="panel-priority-title" data-panel-step style="--panel-delay:270ms">Precisa de você agora</h4>
-                    <div class="panel-alert-grid">
-                      <article class="panel-alert panel-alert-mint" data-panel-step style="--panel-delay:300ms" data-panel-card="orc"><div><span>$</span><small>Orçamentos<br>Aguardando valor</small></div><strong data-panel-kpi="orc">2</strong></article>
-                      <article class="panel-alert panel-alert-blue" data-panel-step style="--panel-delay:380ms" data-panel-card="pag"><div><span>✓</span><small>Pagamento<br>Aguardando conferência</small></div><strong data-panel-kpi="pag">1</strong></article>
-                      <article class="panel-alert panel-alert-neutral" data-panel-step style="--panel-delay:460ms" data-panel-card="hum"><div><span>◎</span><small>Atendimento<br>Cliente pediu uma pessoa</small></div><strong data-panel-kpi="hum">1</strong></article>
-                      <article class="panel-alert panel-alert-hot" data-panel-step style="--panel-delay:540ms"><div><span>▲</span><small>Oportunidades<br>Clientes perto de fechar</small></div><strong data-panel-kpi="quentes">3</strong></article>
-                    </div>
-
-                    <div class="panel-summary" data-panel-step style="--panel-delay:620ms">
-                      <span><i></i><b>18</b><small>Conversas</small></span>
-                      <span><i></i><b>7</b><small>Oportunidades</small></span>
-                      <span><i></i><b data-panel-summary-orc>2</b><small>Orçamentos</small></span>
-                      <span><i></i><b data-panel-summary-vendas>2</b><small>Vendas</small></span>
-                    </div>
-
-                    <div class="panel-main-grid">
-                      <div class="panel-conversations" data-panel-step style="--panel-delay:720ms">
-                        <div class="panel-tabs"><b>Todos</b><span>Quentes</span><span>Precisa da equipe</span><span>Equipe</span><span>Pulso</span></div>
-                        <div class="panel-search">Buscar conversas...</div>
-                        <div class="conversation-row selected" data-panel-conversation="0"><span class="person-avatar hot-avatar">JS</span><div><strong>João Silva</strong><small>Aguardando seu valor</small></div><b class="lead-pill hot">Quente</b><time>11:32</time></div>
-                        <div class="conversation-row" data-panel-conversation="1"><span class="person-avatar warm-avatar">MS</span><div><strong>Maria Souza</strong><small data-panel-human-sub>Pulso atendendo</small></div><b class="lead-pill warm" data-panel-human-tag>Morno</b><time>11:28</time></div>
-                        <div class="conversation-row"><span class="person-avatar blue-avatar">CL</span><div><strong>Carlos Lima</strong><small>Equipe atendendo</small></div><b class="lead-pill cold">Cliente</b><time>11:15</time></div>
-                        <div class="conversation-row"><span class="person-avatar sand-avatar">FA</span><div><strong>Fernanda Alves</strong><small>Pulso atendendo</small></div><b class="lead-pill warm">Morno</b><time>10:41</time></div>
-                        <div class="conversation-row"><span class="person-avatar blue-avatar">JR</span><div><strong>Juliana Rocha</strong><small>Precisa da equipe</small></div><b class="lead-pill cold">Cliente</b><time>10:22</time></div>
-                      </div>
-
-                      <div class="panel-chat-window" data-panel-step style="--panel-delay:820ms">
-                        <header><span class="person-avatar hot-avatar" data-panel-active-initials>JS</span><div><strong data-panel-active-name>João Silva</strong><small>última atividade há 2 min</small></div><span>WhatsApp</span></header>
-                        <div class="panel-chat-body">
-                          <div class="panel-msg incoming">Oi, queria saber quanto fica pra reformar meu sofá.</div>
-                          <div class="panel-msg outgoing">Claro! Você consegue me enviar algumas fotos dele?</div>
-                          <div class="panel-msg incoming">Enviei 3 fotos e queria em suede cinza.</div>
-                          <div class="panel-photo-row"><i></i><i></i><i></i></div>
-                        </div>
-                        <div class="panel-suggestions"><span>Enviar orçamento</span><span>Perguntar medida</span><span>Prazo de entrega</span></div>
-                        <footer><span>Digite sua mensagem...</span><b>›</b></footer>
-                      </div>
-
-                      <aside class="panel-lead-card" data-panel-step style="--panel-delay:920ms">
-                        <header><strong data-panel-detail-heading>João está perto de fechar</strong><span class="lead-pill hot">Quente</span></header>
-                        <dl>
-                          <div><dt><i aria-hidden="true"></i><span>Interesse</span></dt><dd>Reforma sofá 3 lugares</dd></div>
-                          <div><dt><i aria-hidden="true"></i><span>O que já sabemos</span></dt><dd>Quer trocar tecido e espuma. Enviou fotos, prefere suede cinza.</dd></div>
-                          <div><dt><i aria-hidden="true"></i><span>Por que está perto</span></dt><dd>Pediu orçamento, enviou fotos e perguntou forma de pagamento</dd></div>
-                          <div><dt><i aria-hidden="true"></i><span>Próximo passo</span></dt><dd class="mint-text" data-panel-next-action>Informar o valor</dd></div>
-                          <div><dt><i aria-hidden="true"></i><span>Atendimento</span></dt><dd><span class="state-pill" data-panel-state>Pulso atendendo</span></dd></div>
-                        </dl>
-                        <div class="panel-actions"><button class="panel-primary-action" type="button" data-panel-action="assumir">Assumir conversa</button><button type="button">Devolver para a Pulso</button></div>
-                      </aside>
-                    </div>
-
-                    <div class="panel-bottom-grid">
-                      <article class="panel-bottom-card" data-panel-step style="--panel-delay:1020ms">
-                        <header><i></i><strong>Só falta o valor</strong></header>
-                        <div class="panel-detail-grid"><span><small>Serviço</small><b>Reforma sofá 3 lugares</b></span><span><small>Material</small><b>Suede cinza</b></span><span><small>Medida</small><b>2,50 m</b></span><span><small>Fotos</small><b>Recebidas</b></span><span><small>Prazo desejado</small><b>Esta semana</b></span><span class="panel-value-field"><small>Qual o valor?</small><b>R$ 1.200</b></span></div>
-                        <div class="panel-card-actions"><button type="button" data-panel-action="orc">Enviar valor e deixar a Pulso continuar</button><span>Assumir conversa</span></div>
-                      </article>
-
-                      <article class="panel-bottom-card" data-panel-step style="--panel-delay:1120ms">
-                        <header><i class="blue"></i><strong>Comprovante recebido</strong></header>
-                        <div class="panel-detail-grid"><span><small>Cliente</small><b>João Silva</b></span><span><small>Valor</small><b data-panel-payment-value>R$ 600</b></span><span><small>Pedido</small><b>Reforma sofá</b></span><span><small>Status</small><b data-panel-payment-status>Aguardando</b></span></div>
-                        <div class="panel-card-actions"><button type="button" data-panel-action="pag" data-panel-payment-button>Confirmar pagamento</button><span class="warning">Valor diferente</span><span>Não encontrei o pagamento</span><span>Assumir conversa</span></div>
-                      </article>
-
-                      <article class="panel-bottom-card funnel-card" data-panel-step style="--panel-delay:1220ms">
-                        <header><i class="violet"></i><strong>Funil de oportunidades</strong></header>
-                        <div class="mini-funnel">
-                          <div><header><b>Em conversa</b><strong>4</strong></header><span>Maria Souza<small>Reforma poltrona · R$ 480</small></span><span>Carlos Lima<small>Sofá 2 lug. · R$ 990</small></span></div>
-                          <div><header><b>Orçamento</b><strong>3</strong></header><span>João Silva<small>Reforma sofá · R$ 1.200</small></span><span>Fernanda A.<small>Cabeceira · R$ 620</small></span></div>
-                          <div data-panel-funnel-decision><header><b>Decisão</b><strong data-panel-decision-count>2</strong></header><span>Juliana Rocha<small>Cadeiras · R$ 540</small></span><span data-panel-moving-card>André Santos<small>Reforma puff · R$ 300</small></span></div>
-                          <div class="won" data-panel-funnel-won><header><b>Fechadas</b><strong data-panel-won-count>2</strong></header><span>Patrícia Lima<small>Reforma sofá · Pago</small></span><span class="incoming-won" data-panel-won-card>André Santos<small>Reforma puff · Pago</small></span></div>
-                        </div>
-                      </article>
-                    </div>
-                  </div>
+                <div class="build-msgs">
+                  <p class="bmsg me">Reforma de sofá: o valor depende do tamanho e do tecido.</p>
+                  <p class="bmsg ai"><b>Anotado.</b> Peço foto e medida antes de falar de valor.</p>
+                  <p class="bmsg me">Fora a regra de desconto, qualquer condição eu confirmo com você.</p>
+                  <p class="bmsg ai"><b>Anotado.</b> Condição fora da regra só com a sua confirmação.</p>
                 </div>
-
-                <div class="panel-toast" data-panel-toast hidden><i></i><span></span></div>
-                <div class="panel-cursor" data-panel-cursor aria-hidden="true"><i></i><span></span></div>
+                <div class="build-input"><span class="tx">Escreva ou grave um áudio…</span><span class="send" aria-hidden="true">›</span></div>
+              </div>
+              <div class="build-preview">
+                <p class="bmsg me">Quanto fica pra reformar meu sofá?</p>
+                <p class="bmsg ai">Me manda uma foto e a medida aproximada que eu já preparo seu orçamento.</p>
+                <span class="build-preview-note">O cliente vê assim</span>
               </div>
             </div>
+          </article>
+
+          <article class="tile" data-reveal data-delay="80">
+            <h3>A conversa não fica parada</h3>
+            <p>Ela entende texto, áudio, foto e documento e conduz o atendimento até o próximo passo.</p>
+            <ul class="facts">
+              <li><b>Texto e áudio</b><span>Entende o pedido do jeito que o cliente escreve ou fala.</span></li>
+              <li><b>Foto e documento</b><span>Usa o que o cliente enviou para continuar o atendimento.</span></li>
+              <li><b>Próximo passo</b><span>Pede o que falta e leva até orçamento ou pagamento.</span></li>
+            </ul>
+          </article>
+
+          <article class="tile t-flow" data-reveal data-delay="160">
+            <div class="flow" aria-hidden="true">
+              <span class="node on">Cliente chama no WhatsApp</span>
+              <span class="flow-link"><i></i></span>
+              <span class="node on">Ela entende e responde</span>
+              <span class="flow-link"><i></i></span>
+              <span class="node on">Marca ou orça</span>
+              <span class="flow-link"><i></i></span>
+              <span class="node on">Chama você para fechar</span>
+            </div>
+            <div class="tile-copy">
+              <h3>Do "oi" à venda, no automático</h3>
+              <p>Ela faz as perguntas certas, separa quem está pronto para comprar e deixa para você só o que precisa da sua decisão.</p>
+            </div>
+          </article>
+
+          <article class="tile" data-reveal data-delay="120">
+            <h3>Você continua no controle</h3>
+            <p>Dá para assumir a conversa, pausar o atendimento inteligente e voltar quando quiser.</p>
+            <div class="controls" aria-hidden="true">
+              <span class="control-row">Assumir conversa <b>Você atende</b></span>
+              <span class="control-row">Pausar atendimento inteligente <b class="is-off">Pausado</b></span>
+              <span class="control-row">Devolver para a Pulso <b>A Pulso atende</b></span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="como-funciona" class="sect sect-alt" aria-labelledby="como-funciona-title">
+      <div class="wrap">
+        <header class="sect-head" data-reveal>
+          <p class="eyebrow"><span></span> Como funciona</p>
+          <h2 id="como-funciona-title">Do primeiro "oi" à venda confirmada, e você só entra para decidir</h2>
+          <p>À esquerda, os passos. No meio, o que o cliente vê no WhatsApp. À direita, o que aparece no seu painel.</p>
+        </header>
+
+        <div class="how">
+          <div class="steps" role="tablist" aria-label="Passos do atendimento" id="how-steps">
+            <button class="step" type="button" role="tab" aria-selected="true" aria-controls="how-phone-wrap" data-i="0">
+              <span class="n">1</span>
+              <span class="step-text"><strong>O cliente chama no WhatsApp</strong><span class="d">A qualquer hora, até de madrugada. A Pulso responde na hora, no seu número.</span></span>
+            </button>
+            <button class="step" type="button" role="tab" aria-selected="false" aria-controls="how-phone-wrap" data-i="1">
+              <span class="n">2</span>
+              <span class="step-text"><strong>Ela responde com o que você ensinou</strong><span class="d">Preço, desconto e condição saem do catálogo e das regras da sua empresa. Nada inventado.</span></span>
+            </button>
+            <button class="step" type="button" role="tab" aria-selected="false" aria-controls="how-phone-wrap" data-i="2">
+              <span class="n">3</span>
+              <span class="step-text"><strong>Chama você quando a decisão é sua</strong><span class="d">O pedido fora da regra chega no painel com o contexto pronto. A Pulso espera a sua decisão e continua dali.</span></span>
+            </button>
+            <button class="step" type="button" role="tab" aria-selected="false" aria-controls="how-phone-wrap" data-i="3">
+              <span class="n">4</span>
+              <span class="step-text"><strong>Você confirma o pagamento</strong><span class="d">A Pulso recebe o comprovante e organiza o pedido. Quem confirma o pagamento é uma pessoa autorizada.</span></span>
+            </button>
           </div>
-          <p class="panel-external-note" data-reveal><strong>Você não precisa ficar com o painel aberto.</strong> Quando algo importante precisar de você, sua equipe recebe um aviso.</p>
+
+          <div class="how-phone" id="how-phone-wrap" aria-hidden="true" tabindex="-1">
+            <div class="iphone sm" id="how-phone"></div>
+            <span class="example-label">Exemplo de conversa</span>
+          </div>
+
+          <div class="how-side">
+            <span class="lbl">No seu painel</span>
+            <div id="how-card" aria-live="polite"></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="na-pratica" class="stories-section" aria-labelledby="stories-title">
-      <div class="stories-heading" data-reveal>
-        <h2 id="stories-title" data-word-reveal>Na prática, o que muda</h2>
-        <p>A Pulso cuida das conversas que normalmente ficam esperando, se perdem no movimento ou acabam sobrando para você resolver depois.</p>
-      </div>
-      <div class="stories-stack">
-        <div class="story-row">
-          <article class="story-card" data-reveal>
-            <div class="story-top"><span class="story-avatar">23H</span><small>Fora do horário</small></div>
-            <p class="story-name">Resposta na hora, mesmo fora do expediente</p>
-            <h3>Chamaram depois do horário? A conversa não fica para amanhã.</h3>
-            <p>O cliente manda mensagem às 23h. A Pulso responde na hora, avisa que a equipe está fora do expediente e continua o atendimento até onde sua empresa permitir.</p>
-            <div class="story-dialogue"><span>Oi, vocês fazem esse serviço?</span><b>Fazemos sim 😊 Nossa equipe já encerrou o atendimento de hoje, mas posso adiantar algumas informações com você agora.</b></div>
-          </article>
-          <article class="story-card stagger" data-reveal>
-            <div class="story-top"><span class="story-avatar">R$</span><small>Orçamento</small></div>
-            <p class="story-name">Você decide, não coleta</p>
-            <h3>O orçamento chega para você quase pronto.</h3>
-            <p>Em vez de você perguntar foto, tamanho, material e preferência um por um, a Pulso coleta essas informações durante a conversa e chama você só quando falta uma decisão.</p>
-            <div class="story-facts"><span>Foto recebida</span><span>Medida: 2,50 m</span><span>Material: suede cinza</span><span>Cliente quer fazer nesta semana</span></div>
-            <strong class="story-highlight">Só falta o valor</strong>
-          </article>
-        </div>
-        <div class="story-row">
-          <article class="story-card" data-reveal>
-            <div class="story-top"><span class="story-avatar">↑</span><small>Oportunidade</small></div>
-            <p class="story-name">Sinais de compra ficam visíveis</p>
-            <h3>Quem está perto de comprar não passa despercebido.</h3>
-            <p>Quando um cliente começa a demonstrar intenção de fechar, a Pulso percebe os sinais, continua conduzindo a conversa e avisa sua equipe.</p>
-            <div class="chips"><span>Pediu orçamento</span><span>Perguntou prazo</span><span>Perguntou forma de pagamento</span></div>
-            <strong class="story-highlight">Esse cliente está perto de fechar <em>Quente</em></strong>
-          </article>
-          <article class="story-card stagger" data-reveal>
-            <div class="story-top"><span class="story-avatar">PIX</span><small>Pagamento</small></div>
-            <p class="story-name">Conferência humana antes de fechar</p>
-            <h3>Chegou o comprovante? Você só precisa conferir.</h3>
-            <p>A Pulso recebe o comprovante, organiza cliente, pedido e valor e chama uma pessoa autorizada para confirmar o pagamento.</p>
-            <strong class="story-highlight">Pagamento confirmado</strong>
-            <div class="story-dialogue"><b>Pagamento confirmado ✅ A partir daqui uma pessoa da nossa equipe continua com você para combinar os próximos detalhes.</b></div>
-          </article>
+    <section id="na-pratica" class="sect" aria-labelledby="na-pratica-title">
+      <div class="wrap">
+        <header class="sect-head" data-reveal>
+          <p class="eyebrow"><span></span> Exemplo de conversa</p>
+          <h2 id="na-pratica-title">Se o seu cliente pergunta, a Pulso responde</h2>
+          <p>Conversa de exemplo, com nome e horários ilustrativos, só para você ver o formato do atendimento. Não é uma conversa real.</p>
+        </header>
+        <div class="wa-example">
+          <div class="wa-example-phone">
+            <div class="iphone" id="example-phone" aria-hidden="true"></div>
+            <p class="example-label"><strong>Exemplo ilustrativo.</strong> Nome, serviço e horários são fictícios.</p>
+          </div>
+          <ul class="example-points">
+            <li><strong>Responde na hora</strong><span>Mesmo fora do horário comercial, no número da sua empresa.</span></li>
+            <li><strong>Consulta a agenda antes de oferecer horário</strong><span>Só sugere o que está livre na sua agenda.</span></li>
+            <li><strong>Não inventa preço nem condição</strong><span>O que ela diz vem do catálogo e das regras que você ensinou.</span></li>
+            <li><strong>Chama uma pessoa quando a decisão é sua</strong><span>Pedido fora da regra vira uma pendência no painel, com o contexto pronto.</span></li>
+          </ul>
         </div>
       </div>
-      <p class="stories-trust-note" data-reveal><strong>E se o cliente pedir uma pessoa?</strong> A Pulso chama sua equipe e para de responder.</p>
     </section>
-
     <section id="diagnostico" class="diagnosis-section" aria-labelledby="diagnostico-title">
       <div class="diagnosis-glow" aria-hidden="true"></div>
       <div class="container-page diagnosis-layout">
@@ -368,7 +289,7 @@
         <div class="security-grid">
           <article class="security-card" data-reveal>
             <div><span class="security-icon">✓</span><h3>Não promete qualquer coisa.</h3><p>Preço, prazo, desconto e condições seguem o que sua empresa definiu. Se a informação não estiver clara ou depender de uma decisão, a Pulso pergunta em vez de inventar.</p></div>
-            <div class="security-state-stack"><span><small>Preço aprovado</small><b>R$ 1.480</b></span><span><small>Prazo confirmado</small><b>12 dias</b></span><span><small>Desconto solicitado</small><b>Precisa de você</b></span></div>
+            <div class="security-state-stack"><span><small>Preço do catálogo</small><b>Aprovado</b></span><span><small>Prazo combinado</small><b>Confirmado</b></span><span><small>Desconto fora da regra</small><b>Precisa de você</b></span></div>
           </article>
           <article class="security-card" data-reveal>
             <div><span class="security-icon">◉</span><h3>Você continua no controle.</h3><p>Quer entrar na conversa? É só assumir. Também dá para pausar todo o atendimento inteligente e reativar quando quiser.</p></div>
@@ -388,39 +309,68 @@
       </div>
     </section>
 
-    <section id="como-comecar" class="section-space onboarding-section" aria-labelledby="como-comecar-title">
-      <div class="container-page onboarding-wrap">
-        <header class="section-heading centered" data-reveal>
+    <section id="como-comecar" class="sect" aria-labelledby="como-comecar-title">
+      <div class="wrap">
+        <header class="sect-head" data-reveal>
           <p class="eyebrow"><span></span> Como começar</p>
-          <h2 id="como-comecar-title" data-word-reveal>Não é só ligar um bot. Primeiro a Pulso aprende como sua empresa trabalha.</h2>
-          <p>A gente entende seu atendimento, prepara as regras, testa com você e só depois coloca a Pulso para falar com clientes reais.</p>
+          <h2 id="como-comecar-title">Sua vendedora atendendo ainda hoje, em 3 passos</h2>
+          <p>Se você sabe explicar a empresa para uma funcionária nova, você sabe configurar a Pulso.</p>
         </header>
-        <div class="onboarding-grid">
-          <article class="onboarding-card" data-reveal>
-            <span class="onboarding-number">01</span><h3>A gente entende seu negócio</h3><strong>Primeiro, entendemos como vocês atendem hoje.</strong><p>Serviços, preços, dúvidas comuns, horários, formas de pagamento, jeito de conversar e situações que precisam de uma pessoa.</p>
-            <div class="onboarding-checks"><span>Serviços ✓</span><span>Horários ✓</span><span>Preços e orçamentos ✓</span><span>Forma de atendimento ✓</span><span>Regras importantes ✓</span></div>
+
+        <div class="three">
+          <article class="three-item" data-reveal>
+            <div class="shot" aria-hidden="true">
+              <div class="mini">
+                <span class="mini-title"><img src="assets/pulso-mark.svg" alt=""> Conectar WhatsApp</span>
+                <ul class="mini-list">
+                  <li>Número da empresa lido pelo painel</li>
+                  <li>O número continua o mesmo</li>
+                  <li>Você acompanha tudo pelo painel</li>
+                </ul>
+                <span class="mini-ok">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+                  Conectado
+                </span>
+              </div>
+            </div>
+            <h3><span class="n">1</span> Conecte o seu WhatsApp</h3>
+            <p>Conecte o número da empresa pelo painel. O número continua o mesmo.</p>
           </article>
-          <article class="onboarding-card" data-reveal>
-            <span class="onboarding-number">02</span><h3>Preparamos a Pulso</h3><strong>Depois, ensinamos o que ela pode e não pode fazer.</strong><p>A Pulso recebe as informações da empresa, aprende como conduzir cada tipo de atendimento e em quais situações precisa chamar sua equipe.</p>
-            <div class="onboarding-rules"><div><b>Pode resolver</b><span>Dúvidas comuns</span><span>Preços já aprovados</span><span>Coletar informações</span><span>Recomendar próximo passo</span></div><div><b>Precisa chamar você</b><span>Valor de orçamento</span><span>Desconto fora da regra</span><span>Confirmar pagamento</span><span>Cliente pediu uma pessoa</span></div></div>
+
+          <article class="three-item" data-reveal data-delay="80">
+            <div class="shot" aria-hidden="true">
+              <div class="mini">
+                <span class="mini-title"><img src="assets/pulso-mark.svg" alt=""> Entendi assim</span>
+                <dl class="mini-facts">
+                  <div><dt>Serviços</dt><dd>O que a empresa faz</dd></div>
+                  <div><dt>Horários</dt><dd>Quando atende</dd></div>
+                  <div><dt>Condições</dt><dd>Regras que você definiu</dd></div>
+                  <div><dt>Chamar você</dt><dd>Quando a decisão é sua</dd></div>
+                </dl>
+              </div>
+            </div>
+            <h3><span class="n">2</span> Explique o seu negócio</h3>
+            <p>Ela pergunta o essencial, por texto ou áudio, e mostra o que entendeu para você conferir.</p>
           </article>
-          <article class="onboarding-card" data-reveal>
-            <span class="onboarding-number">03</span><h3>Testamos junto com você</h3><strong>Antes de atender clientes, você testa.</strong><p>Fazemos conversas de exemplo, revisamos as respostas e ajustamos o atendimento até ele estar de acordo com sua empresa.</p>
-            <div class="onboarding-tests"><span>Teste 1 ✓</span><span>Teste 2 ✓</span><span>Ajuste realizado</span><span>Pronto para piloto</span></div>
-            <em class="onboarding-highlight">Nada vai para seus clientes sem passar por validação primeiro.</em>
-          </article>
-          <article class="onboarding-card" data-reveal>
-            <span class="onboarding-number">04</span><h3>Começamos o atendimento</h3><strong>Aí sim a Pulso entra em ação.</strong><p>O atendimento começa de forma acompanhada. A gente observa o que acontece nas conversas reais e faz os ajustes necessários conforme sua operação.</p>
-            <b class="onboarding-pilot">Piloto acompanhado</b><div class="onboarding-checks"><span>Clientes reais</span><span>Atendimento real</span><span>Ajustes com base no uso</span></div>
+
+          <article class="three-item" data-reveal data-delay="160">
+            <div class="shot" aria-hidden="true">
+              <div class="mini">
+                <span class="toggle-row">Atendimento inteligente<span class="mini-toggle" aria-hidden="true"><i></i></span></span>
+                <div class="mini-wa">
+                  <span class="bmsg me">Oi! Queria um horário essa semana.</span>
+                  <span class="bmsg ai">Oi! Tenho quinta às 10h e sexta às 15h. Qual fica melhor?</span>
+                </div>
+              </div>
+            </div>
+            <h3><span class="n">3</span> Teste e ligue a Pulso</h3>
+            <p>Converse com ela como se fosse um cliente. Gostou? Liga, e ela começa a atender.</p>
           </article>
         </div>
-        <div class="onboarding-commercial" data-reveal>
-          <div><span>Valor sob consulta</span><p>Cada empresa tem uma operação diferente. Primeiro entendemos o que precisa ser configurado para então definir o formato do projeto.</p></div>
-          <div class="onboarding-cta"><h3>Quer preparar a Pulso para o seu negócio?</h3><p>Conte um pouco sobre seu atendimento e a gente mostra como seria o primeiro passo.</p><a class="button" href="https://wa.me/5513991597588" data-whatsapp-cta target="_blank" rel="noopener">Quero ver funcionando no meu negócio <span aria-hidden="true">›</span></a></div>
-        </div>
+
+        <div class="center-cta" data-reveal><a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Começar agora</a></div>
       </div>
     </section>
-
     <section id="duvidas" class="section-space faq-section" aria-labelledby="duvidas-title">
       <div class="container-page faq-wrap">
         <header class="section-heading centered" data-reveal><p class="eyebrow"><span></span> Dúvidas</p><h2 id="duvidas-title" data-word-reveal>Ficou com dúvida? A gente responde.</h2></header>
@@ -442,7 +392,7 @@
   <footer class="site-footer">
     <div class="container-page footer-main">
       <div><a class="brand footer-brand" href="#top" aria-label="Pulso, início"><span class="brand-copy"><span class="brand-wordmark" aria-hidden="true"></span><small>atendimento inteligente</small></span></a></div>
-      <div class="footer-links"><strong>Produto</strong><a href="#produto">Como funciona</a><a href="#painel">Painel</a><a href="#na-pratica">Na prática</a><a href="#como-comecar">Como começar</a><a href="#duvidas">Dúvidas</a></div>
+      <div class="footer-links"><strong>Produto</strong><a href="#produto">O que faz</a><a href="#como-funciona">Como funciona</a><a href="#na-pratica">Exemplo</a><a href="#como-comecar">Como começar</a><a href="#duvidas">Dúvidas</a></div>
       <div class="footer-cta"><h2>Quer ver como isso funcionaria na sua empresa?</h2><p>Conte um pouco sobre seu atendimento e a gente mostra por onde a Pulso poderia começar.</p><a class="button" href="https://wa.me/5513991597588" data-whatsapp-cta target="_blank" rel="noopener">Quero ver funcionando no meu negócio <span>›</span></a></div>
     </div>
     <div class="container-page footer-bottom"><span class="footer-copyright">© 2026 <span class="copyright-wordmark" aria-hidden="true"></span><span class="brand-accessible">Pulso</span></span><span>atendimento inteligente</span></div>

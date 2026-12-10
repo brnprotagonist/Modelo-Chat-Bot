@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { buildDiagnosisResult, buildDiagnosisMessage, buildWhatsAppUrl, resolveTheme } = require('../app.js');
+const { buildDiagnosisResult, buildDiagnosisMessage, buildWhatsAppUrl } = require('../app.js');
 
 const landingDir = path.resolve(__dirname, '..');
 const indexPath = path.join(landingDir, 'index.html');
@@ -13,6 +13,14 @@ function read(name) {
 
 function readIndex() {
   return fs.readFileSync(indexPath, 'utf8');
+}
+
+function section(html, startId, endId) {
+  const start = html.indexOf(`id="${startId}"`);
+  assert.ok(start > 0, `section ${startId} must exist`);
+  const end = endId ? html.indexOf(`id="${endId}"`, start) : html.length;
+  assert.ok(end > start, `section ${endId} must come after ${startId}`);
+  return html.slice(start, end);
 }
 
 test('landing exposes complete Open Graph metadata for WhatsApp link previews', () => {
@@ -33,15 +41,15 @@ test('landing exposes complete Open Graph metadata for WhatsApp link previews', 
   assert.ok(fs.existsSync(path.join(landingDir, 'assets', 'pulso-share-whatsapp-20260916.jpg')));
 });
 
-test('landing page follows the Mimu section order without extra top-level sections', () => {
+test('landing page follows the approved section order of the new site', () => {
   const html = readIndex();
   const sectionIds = [...html.matchAll(/<section\b[^>]*>/g)]
     .map((match) => /id="([^"]+)"/.exec(match[0])?.[1] || 'hero');
 
   assert.deepEqual(sectionIds, [
-    'hero',
+    'topo',
     'produto',
-    'painel',
+    'como-funciona',
     'na-pratica',
     'diagnostico',
     'seguranca',
@@ -50,186 +58,150 @@ test('landing page follows the Mimu section order without extra top-level sectio
   ]);
 });
 
-test('hero uses the approved Pulso commercial copy and keeps the reference phone', () => {
+test('hero keeps the light foundation, real panel routes and the example demo', () => {
   const html = readIndex();
-  const heroStart = html.indexOf('<section class="hero');
-  const productStart = html.indexOf('id="produto"');
-  const hero = html.slice(heroStart, productStart);
+  const hero = section(html, 'topo', 'produto');
 
   for (const copy of [
-    'Do primeiro oi ao PIX pago, sem você digitar.',
-    'Enquanto você trabalha, seus clientes recebem resposta na hora. A conversa continua avançando até a venda, e você só entra quando realmente precisa.',
-    'Quero ver funcionando',
-    'Ver como funciona',
-    'Cliente perto de fechar',
-    'Respondeu agora',
-    'Orçamento pronto',
-    'PIX confirmado',
+    'Seu WhatsApp',
+    '24 horas por dia',
+    'A Pulso responde seus clientes na hora, com o seu catálogo e as suas regras.',
+    'Você configura conversando, testa e só depois liga.',
+    'Marca horário no Google Agenda',
   ]) {
     assert.match(hero, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
 
-  assert.match(hero, /class="reference-hero/);
-  assert.match(hero, /class="reference-phone/);
-  assert.doesNotMatch(hero, /Resposta no mesmo dia\. Sem compromisso\.|Lead quente detectado|Falar com a gente/);
+  assert.match(hero, /class="iphone hero-ph" id="hero-phone"/);
+  assert.match(hero, /id="seg" role="group"/);
+  assert.match(hero, /data-i="0"/);
+  assert.doesNotMatch(hero, /theme-switcher|site-loader|entrar\.html/);
+  assert.match(hero, /href="https:\/\/pulsoadm\.dashblock\.fun\/cadastro"/);
+  assert.match(html, /class="btn-line" href="https:\/\/pulsoadm\.dashblock\.fun\/">Entrar<\/a>/);
 });
 
-test('hero WhatsApp mockup follows the approved sales journey', () => {
+test('what Pulso does section matches the bento structure with honest copy', () => {
   const html = readIndex();
-  const app = read('app.js');
-  const heroStart = html.indexOf('<section class="hero');
-  const productStart = html.indexOf('id="produto"');
-  const hero = html.slice(heroStart, productStart);
+  const product = section(html, 'produto', 'como-funciona');
 
-  assert.match(hero, /data-reference-chat-area/);
-  assert.match(hero, /data-reference-typing/);
-  assert.equal((hero.match(/class="reference-message/g) || []).length, 0, 'chat messages should be injected by the timeline');
-
+  assert.match(product, /class="sect" aria-labelledby="produto-title"/);
+  assert.match(product, /Uma vendedora inteira dentro do seu WhatsApp/);
   for (const copy of [
-    'Oi, queria reformar meu sofá.',
-    'Claro! Me manda uma foto e a medida aproximada.',
-    'Enviei. Tem 2,80 m.',
-    'Perfeito. Já consigo preparar seu orçamento.',
-    'Gostei. Pode mandar o Pix.',
-    'Pagamento confirmado ✅ Nossa equipe continua com você por aqui.',
-  ]) {
-    assert.match(app, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  }
-
-  assert.match(app, /area\.scrollTop = area\.scrollHeight/);
-  assert.match(app, /setTimeout\(tick, 900\)/);
-  assert.match(app, /n === 0 \? 400 : 650/);
-  assert.match(read('styles.css'), /\.reference-phone\s*\{[^}]*height:\s*470px/s);
-  assert.match(read('styles.css'), /\.reference-chat-area\s*\{[^}]*overflow-y:\s*auto/s);
-  assert.match(read('styles.css'), /@media \(max-width:\s*560px\)[\s\S]*\.reference-phone\s*\{[^}]*height:\s*428px/s);
-});
-
-test('owner panel prioritizes decisions and uses the approved customer-friendly states', () => {
-  const html = readIndex();
-  const start = html.indexOf('id="painel"');
-  const end = html.indexOf('id="na-pratica"');
-  const panel = html.slice(start, end);
-
-  assert.ok(start > 0, 'owner panel section must exist');
-  for (const copy of [
-    'Você não acompanha tudo. Só entra quando precisa.',
-    'Precisa de você agora',
-    'Aguardando valor',
-    'Aguardando conferência',
-    'Cliente pediu uma pessoa',
-    'Clientes perto de fechar',
-    'João está perto de fechar',
-    'Só falta o valor',
-    'Enviar valor e deixar a Pulso continuar',
-    'Comprovante recebido',
+    'Você explica, ela aprende',
+    'A conversa não fica parada',
+    'Do "oi" à venda, no automático',
+    'Você continua no controle',
+    'Cliente chama no WhatsApp',
+    'Chama você para fechar',
+    'Assumir conversa',
     'Pausar atendimento inteligente',
-    'Você não precisa ficar com o painel aberto.',
-  ]) {
-    assert.match(panel, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  }
-  assert.match(panel, /class="owner-panel-mockup/);
-  assert.match(panel, /data-panel-sequence/);
-  assert.doesNotMatch(panel, /IA_ACTIVE|HUMANO_ATIVO|Aguardando ADM|Leads quentes sem próximo passo|WON/);
-});
-
-test('owner panel keeps the readable canvas and animates human decisions', () => {
-  const html = readIndex();
-  const css = read('styles.css');
-  const app = read('app.js');
-  const start = html.indexOf('id="painel"');
-  const end = html.indexOf('id="na-pratica"');
-  const panel = html.slice(start, end);
-
-  assert.match(panel, /class="panel-browser-bar/);
-  assert.match(panel, /class="panel-scale-viewport/);
-  assert.match(panel, /data-panel-cursor/);
-  assert.match(panel, /data-panel-toast/);
-  assert.match(css, /width:\s*1104px/);
-  assert.match(css, /height:\s*800px/);
-  assert.match(css, /background:\s*#f4f5f7/i);
-
-  assert.match(html, /Pulso · Painel ADM · Hoje/);
-  assert.match(html, /\+55 13 99732-4724/);
-  assert.match(html, /Daniel Prado/);
-  assert.match(app, /Conversa assumida por Daniel Prado/);
-  assert.doesNotMatch(html, /painel\.chatbot\.com\.br|99777-8888|Roberto Silva/);
-  assert.match(app, /Valor enviado · R\$ 1\.200\. Pulso continuou o atendimento/);
-  assert.match(app, /Pagamento confirmado · R\$ 600/);
-  assert.match(app, /Venda confirmada\. Atendimento passou para a equipe/);
-  assert.match(app, /panelBaseFrame = \{[^}]*orc: 2, pag: 1, hum: 1, quentes: 3/s);
-});
-
-test('hero replacement does not duplicate sections from the rest of the landing', () => {
-  const html = readIndex();
-  const heroStart = html.indexOf('<section class="hero');
-  const productStart = html.indexOf('id="produto"');
-  const hero = html.slice(heroStart, productStart);
-
-  assert.doesNotMatch(hero, /Painel do Proprietário|Exemplos de avaliações de clientes|Diagnóstico grátis/);
-  assert.equal((html.match(/id="produto"/g) || []).length, 1);
-  assert.equal((html.match(/id="painel"/g) || []).length, 1);
-});
-
-test('product section has the three approved capability cards', () => {
-  const html = readIndex();
-  const productStart = html.indexOf('id="produto"');
-  const productEnd = html.indexOf('id="painel"');
-  const product = html.slice(productStart, productEnd);
-
-  assert.equal((product.match(/class="product-card/g) || []).length, 3);
-  for (const copy of [
-    'Muito mais do que responder mensagem.',
-    'Pode falar do jeito de sempre.',
-    'A conversa não fica parada.',
-    'Quando precisa de você, ela chama.',
-    'Esse cliente está perto de fechar',
-    'Orçamento aguardando valor',
-    'Comprovante recebido para conferir',
-    'Cliente quer falar com uma pessoa',
   ]) {
     assert.match(product, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
-  assert.doesNotMatch(product, /Atende no WhatsApp|Entende e qualifica|Te chama na hora certa/);
+
+  assert.equal((product.match(/class="tile[ "]/g) || []).length, 4);
+  assert.equal((product.match(/class="node/g) || []).length, 4);
+  assert.doesNotMatch(product, /R\$|depoimento|avalia[çc][ãa]o de cliente|leads? quentes sem/i);
+  assert.doesNotMatch(product, /data-count=|Conversas hoje<\/span>/);
 });
 
-test('practical scenarios show recognizable situations without fabricated testimonials', () => {
+test('how it works section pairs the steps with an example phone and the panel card', () => {
   const html = readIndex();
-  const start = html.indexOf('id="na-pratica"');
-  const end = html.indexOf('id="diagnostico"');
-  const section = html.slice(start, end);
+  const app = read('app.js');
+  const how = section(html, 'como-funciona', 'na-pratica');
 
-  assert.ok(start > 0, 'practical scenarios section must exist');
+  assert.match(how, /class="sect sect-alt"/);
+  assert.match(how, /role="tablist" aria-label="Passos do atendimento" id="how-steps"/);
+  assert.equal((how.match(/class="step" type="button" role="tab"/g) || []).length, 4);
   for (const copy of [
-    'Na prática, o que muda',
-    'A Pulso cuida das conversas que normalmente ficam esperando, se perdem no movimento ou acabam sobrando para você resolver depois.',
-    'Chamaram depois do horário? A conversa não fica para amanhã.',
-    'O orçamento chega para você quase pronto.',
-    'Quem está perto de comprar não passa despercebido.',
-    'Chegou o comprovante? Você só precisa conferir.',
-    'Resposta na hora, mesmo fora do expediente',
-    'Só falta o valor',
-    'Esse cliente está perto de fechar',
+    'O cliente chama no WhatsApp',
+    'Ela responde com o que você ensinou',
+    'Chama você quando a decisão é sua',
+    'Você confirma o pagamento',
+    'Preço, desconto e condição saem do catálogo e das regras da sua empresa. Nada inventado.',
+    'Quem confirma o pagamento é uma pessoa autorizada.',
   ]) {
-    assert.match(section, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(how, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
-  assert.match(section, /E se o cliente pedir uma pessoa\?<\/strong>\s*A Pulso chama sua equipe e para de responder\./);
-  assert.equal((section.match(/class="story-card/g) || []).length, 4);
-  assert.doesNotMatch(section, /Exemplo de avaliação|Exemplos de avaliações|depoimento|case de sucesso/i);
+
+  assert.match(how, /id="how-phone"/);
+  assert.match(how, /id="how-card" aria-live="polite"/);
+  assert.match(how, /Exemplo de conversa/);
+  assert.match(how, /O cliente vê assim|No seu painel/);
+  assert.match(app, /const HOW_STEPS = \[/);
+  assert.match(app, /function initHowDemo\(\)/);
+  assert.match(app, /card\.innerHTML = `<div class="pcard">\$\{heroCardMarkup\(data\.card\)\}<\/div>`/);
+});
+
+test('WhatsApp demo is labeled as an example and uses illustrative data', () => {
+  const html = readIndex();
+  const app = read('app.js');
+  const demo = section(html, 'na-pratica', 'diagnostico');
+
+  assert.match(demo, /Exemplo de conversa/);
+  assert.match(demo, /<strong>Exemplo ilustrativo\.<\/strong> Nome, serviço e horários são fictícios\./);
+  assert.match(demo, /Não é uma conversa real\./);
+  assert.match(demo, /id="example-phone"/);
+  assert.equal((demo.match(/class="example-points"/g) || []).length, 1);
+  for (const copy of [
+    'Responde na hora',
+    'Consulta a agenda antes de oferecer horário',
+    'Não inventa preço nem condição',
+    'Chama uma pessoa quando a decisão é sua',
+  ]) {
+    assert.match(demo, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+
+  assert.match(app, /const EXAMPLE_DEMO = \{/);
+  assert.match(app, /function initExamplePhone\(\)/);
+  assert.match(app, /Se esta conversa é um exemplo|Te espero na Clínica Aurora/);
+  assert.doesNotMatch(demo, /R\$/);
+});
+
+test('three steps section explains the start without inventing plans or numbers', () => {
+  const html = readIndex();
+  const start = section(html, 'como-comecar', 'duvidas');
+
+  assert.match(start, /Sua vendedora atendendo ainda hoje, em 3 passos/);
+  assert.match(start, /Se você sabe explicar a empresa para uma funcionária nova, você sabe configurar a Pulso\./);
+  assert.equal((start.match(/class="three-item"/g) || []).length, 3);
+
+  for (const copy of [
+    'Conecte o seu WhatsApp',
+    'Explique o seu negócio',
+    'Teste e ligue a Pulso',
+    'Conectado',
+    'Atendimento inteligente',
+    'Começar agora',
+  ]) {
+    assert.match(start, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+
+  assert.doesNotMatch(start, /R\$|7 dias grátis|plano|preço|Piloto acompanhado|Valor sob consulta/i);
+  assert.equal((start.match(/class="cta" href="https:\/\/pulsoadm\.dashblock\.fun\/cadastro"/g) || []).length, 1);
+});
+
+test('landing page never publishes price, testimonials or the word Playbook', () => {
+  const html = readIndex();
+
+  assert.equal((html.match(/R\$/g) || []).length, 0, 'no price may appear on the public site');
+  assert.equal((html.match(/Playbook/gi) || []).length, 0, 'the word Playbook never appears in the interface');
+  for (const banned of ['+400', '% mais vendas', '7 dias grátis', 'negócios já usam', 'depoimento', 'case de sucesso']) {
+    assert.equal(html.includes(banned), false, `found banned claim: ${banned}`);
+  }
 });
 
 test('diagnostic uses the approved four questions and returns a useful starting point', () => {
   const html = readIndex();
   const app = read('app.js');
-  const start = html.indexOf('id="diagnostico"');
-  const end = html.indexOf('id="seguranca"');
-  const section = html.slice(start, end);
+  const diag = section(html, 'diagnostico', 'seguranca');
 
   for (const copy of [
     'Diagnóstico rápido',
     'Onde seu WhatsApp está deixando clientes esperando?',
     'Responda quatro perguntas rápidas e veja por onde a Pulso poderia começar no seu atendimento.',
   ]) {
-    assert.match(section, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(diag, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
 
   for (const copy of [
@@ -274,12 +246,11 @@ test('diagnostic sends the contextual WhatsApp handoff to the official Pulso num
   assert.match(decodeURIComponent(url), /Fiz o diagnóstico da Pulso/);
 });
 
-test('security, onboarding, FAQ and final CTA use the approved simple commercial language', () => {
+test('security, FAQ and footer stay working while waiting for the next task', () => {
   const html = readIndex();
   const app = read('app.js');
-  const security = html.slice(html.indexOf('id="seguranca"'), html.indexOf('id="como-comecar"'));
-  const onboarding = html.slice(html.indexOf('id="como-comecar"'), html.indexOf('id="duvidas"'));
-  const faq = html.slice(html.indexOf('id="duvidas"'), html.indexOf('</main>'));
+  const security = section(html, 'seguranca', 'como-comecar');
+  const faq = section(html, 'duvidas');
   const footer = html.slice(html.indexOf('<footer'));
 
   assert.equal((security.match(/class="security-card/g) || []).length, 4);
@@ -294,23 +265,7 @@ test('security, onboarding, FAQ and final CTA use the approved simple commercial
   ]) {
     assert.match(security, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
-  assert.doesNotMatch(security, /tenant|handoff|IA_ACTIVE|auditoria/i);
-
-  assert.equal((onboarding.match(/class="onboarding-card/g) || []).length, 4);
-  for (const copy of [
-    'Não é só ligar um bot. Primeiro a Pulso aprende como sua empresa trabalha.',
-    'A gente entende seu negócio',
-    'Preparamos a Pulso',
-    'Testamos junto com você',
-    'Começamos o atendimento',
-    'Nada vai para seus clientes sem passar por validação primeiro.',
-    'Piloto acompanhado',
-    'Valor sob consulta',
-    'Quero ver funcionando no meu negócio',
-  ]) {
-    assert.match(onboarding, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  }
-  assert.doesNotMatch(onboarding, /class="pricing-card|data-billing=|Piloto<|Equipe<|Escala</);
+  assert.doesNotMatch(security, /R\$|tenant|handoff|IA_ACTIVE|auditoria/i);
 
   const faqButtons = [...faq.matchAll(/<button[^>]*class="faq-question"[^>]*>/g)].map((match) => match[0]);
   assert.equal(faqButtons.length, 9, 'expected exactly nine approved FAQ controls');
@@ -328,88 +283,65 @@ test('security, onboarding, FAQ and final CTA use the approved simple commercial
     assert.match(faq, new RegExp(question.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
   assert.match(faq, /Não\. A Pulso pode enviar a cobrança, receber o comprovante e organizar o pedido/);
+  assert.match(app, /function initFaq\(\)/);
+  assert.match(app, /function initDiagnosis\(\)/);
 
   assert.match(footer, /Quer ver como isso funcionaria na sua empresa\?/);
-  assert.match(footer, /Conte um pouco sobre seu atendimento e a gente mostra por onde a Pulso poderia começar\./);
-  assert.match(footer, /Quero ver funcionando no meu negócio/);
   assert.match(footer, /data-whatsapp-cta/);
   assert.match(footer, /href="https:\/\/wa\.me\/5513991597588"/);
-  assert.doesNotMatch(footer, /Enquanto você trabalha, seu WhatsApp continua vendendo|Faça o diagnóstico e veja por onde o vendedor virtual começaria/);
   assert.match(app, /function initWhatsAppCtas\(\)/);
-  assert.match(app, /Oi! Vi a Pulso e queria entender como funcionaria no meu negócio\./);
 });
 
-test('dark theme uses the approved mint palette with no yellow or lime accents', () => {
+test('in-page navigation and footer links only point to sections that exist', () => {
   const html = readIndex();
+  const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((match) => match[1]));
+  const anchors = [...html.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]);
+
+  assert.ok(anchors.length >= 8, 'expected the nav and footer anchors');
+  for (const anchor of anchors) {
+    assert.ok(ids.has(anchor), `dead in-page anchor: #${anchor}`);
+  }
+  assert.equal(anchors.includes('painel'), false);
+});
+
+test('light foundation uses the panel tokens and the Pulso purple', () => {
   const css = read('styles.css').toLowerCase();
 
   for (const token of [
-    '--bg: #0a0a0a',
-    '--band: #0c0c0c',
-    '--surface: #0f0f0f',
-    '--surface-2: #101010',
-    '--panel: #141414',
-    '--ink: #f2f1ed',
-    '--muted: #9c9c95',
-    '--muted-card: #8b8b85',
-    '--muted-footer: #6b6b66',
-    '--accent: #8cf2b4',
-    '--accent-hover: #b6f8ce',
-    '--accent-progress: #5fe0a0',
-    '--message-sent: #1f3a2c',
-    '--lead-hot: #ff6b4a',
-    '--lead-cold: #6ea8ff',
+    '--ui-page-bg: #f6f7f9',
+    '--ui-surface: #ffffff',
+    '--ui-text: #17212b',
+    '--ui-brand: #6e58a8',
+    '--ui-brand-ink: #5b4794',
+    '--ui-duration-fast: 140ms',
+    '--ui-duration-pop: 220ms',
+    '--ui-ease-out: cubic-bezier(0.22, 1, 0.36, 1)',
+    '--site-light: #f8f7fc',
   ]) {
     assert.match(css, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
 
-  for (const yellow of ['#ccff00', '#99cc00', '#f4a653', '#ffc44a', '#ffae24']) {
-    assert.equal(css.includes(yellow), false, `found legacy yellow/lime: ${yellow}`);
-  }
-  assert.doesNotMatch(html, /status-icon amber/);
+  assert.match(css, /body\s*\{\s*background:\s*var\(--site-light\)/);
 });
 
-test('theme selector supports light and dark modes and keeps a persistent preference', () => {
-  const html = readIndex();
+test('motion stays inside the approved range and stops under reduced motion', () => {
   const css = read('styles.css');
 
-  assert.match(html, /class="theme-switcher"/);
-  const heroStart = html.indexOf('<section class="hero');
-  const productStart = html.indexOf('id="produto"');
-  const hero = html.slice(heroStart, productStart);
-  assert.match(hero, /class="theme-switcher"/);
-  assert.match(css, /\.theme-switcher\s*\{[^}]*position:\s*absolute[^}]*left:/s);
-  assert.doesNotMatch(css, /\.theme-switcher\s*\{[^}]*position:\s*fixed/s);
-  assert.match(html, /data-theme-choice="light"/);
-  assert.match(html, /data-theme-choice="dark"/);
-  assert.match(css, /html\[data-theme="light"\]/);
-  assert.match(css, /--accent:\s*#8cf2b4/i);
+  for (const duration of ['180ms', '200ms']) {
+    assert.match(css, new RegExp(`${duration} var\\(--ui-ease-out\\)`));
+  }
+  assert.doesNotMatch(css, /transition:[^;]*\b(3|4|5|6|7|8|9)\d{2}ms[^;]*var\(--ui-ease-out\)/);
 
-  assert.equal(resolveTheme('dark', false), 'dark');
-  assert.equal(resolveTheme('light', true), 'light');
-  assert.equal(resolveTheme(null, true), 'dark');
-  assert.equal(resolveTheme('invalid', false), 'light');
-});
-
-test('WhatsApp and owner panel timelines replay when they re-enter the viewport', () => {
-  const app = read('app.js');
-  assert.match(app, /data-chat-sequence/);
-  assert.match(app, /data-panel-sequence/);
-  assert.match(app, /classList\.toggle\(['"]is-playing['"],\s*entry\.isIntersecting\)/);
-  assert.doesNotMatch(app, /sequenceObserver\.unobserve/);
+  const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.match(reduced, /\*/);
+  assert.match(reduced, /transition-duration:\s*\.01ms!important/);
+  assert.match(reduced, /animation-duration:\s*\.01ms!important/);
 });
 
 test('scroll reveals replay after elements leave the viewport', () => {
   const app = read('app.js');
   assert.match(app, /classList\.toggle\(['"]is-visible['"],\s*entry\.isIntersecting\)/);
   assert.doesNotMatch(app, /observer\.unobserve\(entry\.target\)/);
-});
-
-test('landing page does not publish fabricated proof or pricing', () => {
-  const html = readIndex();
-  for (const banned of ['+400', '% mais vendas', 'R$ 39', '7 dias grátis', 'negócios já usam']) {
-    assert.equal(html.includes(banned), false, `found banned claim: ${banned}`);
-  }
 });
 
 test('Pulso brand follows the approved master wordmark and transparent robot P mark', () => {
@@ -431,7 +363,6 @@ test('Pulso brand follows the approved master wordmark and transparent robot P m
   for (const asset of assets.slice(0, 4)) {
     const svg = fs.readFileSync(path.join(landingDir, asset), 'utf8');
     assert.doesNotMatch(svg, /id="bg"/i, `${asset} must not have a badge background`);
-    assert.doesNotMatch(svg, /width="118" height="118" rx="29"/, `${asset} must stay transparent`);
     assert.match(svg, /data-master="pulso-2026-08-27"/);
   }
 
@@ -444,24 +375,9 @@ test('Pulso brand follows the approved master wordmark and transparent robot P m
 
   assert.match(html, /<title>Pulso \| Atendimento inteligente<\/title>/);
   assert.match(html, /rel="icon" href="assets\/pulso-mark\.svg"/);
-  assert.match(html, /class="brand-wordmark"/);
-  assert.match(html, /class="panel-brand-wordmark"/);
-  assert.match(html, /class="panel-heading-wordmark"/);
-  assert.match(html, /class="loader-logo" src="assets\/pulso-mark-online\.svg"/);
-  assert.match(html, /class="pix-brand-state" src="assets\/pulso-mark-success\.svg"/);
-  assert.match(html, /class="notification-app-icon" src="assets\/pulso-mark-active\.svg"/);
-  assert.match(html, /class="notification-app-icon" src="assets\/pulso-mark-success\.svg"/);
-  assert.match(html, /class="notification-app-icon" src="assets\/pulso-mark-online\.svg"/);
-  assert.doesNotMatch(html, /class="brand-mark-image"/);
-  assert.doesNotMatch(html, /class="panel-brand-mark"/);
-  assert.doesNotMatch(html, /class="panel-heading-mark"/);
-  assert.doesNotMatch(html, /class="copyright-mark"/);
-  assert.doesNotMatch(html, /<strong>Pulso<\/strong>/);
-  assert.doesNotMatch(html, /© 2026 Pulso/);
-  assert.doesNotMatch(html, />modelo\.<\/span>/);
-  assert.doesNotMatch(html, />modelo\.<\/strong>/);
-  assert.doesNotMatch(html, /Modelo Chat Bot/);
-  assert.match(css, /pulso-wordmark-dark\.svg/);
+  assert.match(html, /class="nav-brand" href="#topo"/);
+  assert.match(html, /src="assets\/pulso-wordmark-light\.svg" alt="Pulso"/);
+  assert.doesNotMatch(html, /Modelo Chat Bot|class="brand-mark-image"/);
   assert.match(css, /pulso-wordmark-light\.svg/);
 });
 
@@ -469,6 +385,7 @@ test('preview has no external font dependency or missing favicon request', () =>
   const html = readIndex();
   assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
   assert.match(html, /<link rel="icon" href="assets\/pulso-mark\.svg" type="image\/svg\+xml">/);
+  assert.match(html, /fonts\/plus-jakarta-sans-latin-wght-normal\.woff2/);
   assert.equal(fs.existsSync(path.join(landingDir, 'assets/pulso-mark.svg')), true);
 });
 
