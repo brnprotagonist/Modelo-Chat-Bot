@@ -51,7 +51,9 @@ function pendingGateDatabase() {
     // portão anterior fecha o turno.
     loadSalesContextData: () => {
       started.push('loadSalesContextData');
-      return new Promise((resolve, reject) => settle.set('loadSalesContextData', { resolve, reject }));
+      return new Promise((resolve, reject) =>
+        settle.set('loadSalesContextData', { resolve, reject }),
+      );
     },
   };
   for (const name of gateReads) {

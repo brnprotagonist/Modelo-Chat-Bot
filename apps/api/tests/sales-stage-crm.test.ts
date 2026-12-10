@@ -21,7 +21,11 @@ describe('Etapa depois da resposta', () => {
     const logs: Array<Record<string, unknown>> = [];
     await applyStageAndCrmAfterReply({
       database: {
-        moveContactStageForAI: async (_tenantId, contactId, stage) => {
+        moveContactStageForAI: async (
+          _tenantId: string,
+          contactId: string,
+          stage: string | null,
+        ) => {
           attempts.push(`${contactId}:${stage}`);
           if (attempts.length === 1) throw new Error('banco indisponível');
         },
@@ -29,7 +33,7 @@ describe('Etapa depois da resposta', () => {
       } as never,
       job,
       round: round(),
-      stage: 'NEGOCIACAO',
+      stage: 'Aguardando pagamento',
       crmEnabled: false,
       logBindings: { event: 'base' },
       logger: {
@@ -37,7 +41,7 @@ describe('Etapa depois da resposta', () => {
         error: (bindings) => logs.push(bindings),
       },
     });
-    expect(attempts).toEqual(['contact-1:NEGOCIACAO', 'contact-1:NEGOCIACAO']);
+    expect(attempts).toEqual(['contact-1:Aguardando pagamento', 'contact-1:Aguardando pagamento']);
     expect(logs).toEqual([]);
   });
 
@@ -52,7 +56,7 @@ describe('Etapa depois da resposta', () => {
       } as never,
       job,
       round: round(),
-      stage: 'NEGOCIACAO',
+      stage: 'Aguardando pagamento',
       crmEnabled: false,
       logBindings: { tenantId: job.tenantId },
       logger: {

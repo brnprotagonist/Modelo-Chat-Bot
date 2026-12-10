@@ -303,10 +303,7 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
           return async (...args: unknown[]) => {
             if (!order.includes('settling')) stageRanBeforeSettling = true;
             order.push('stage');
-            return (target.moveContactStageForAI as (...values: unknown[]) => Promise<void>).apply(
-              target,
-              args,
-            );
+            return Reflect.apply(target.moveContactStageForAI, target, args);
           };
         }
         const value = Reflect.get(target, property, receiver);

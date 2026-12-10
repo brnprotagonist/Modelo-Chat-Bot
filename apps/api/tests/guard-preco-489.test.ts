@@ -345,7 +345,7 @@ describe('r8: espera de outro assunto não engole o preço do catálogo', () => 
 
   it('continua usando a espera quando o cliente cobra o assunto em espera', () => {
     const pack = context({
-      open_pendencies: pendingContext.open_pendencies,
+      open_pendencies: pendingContext.open_pendencies!,
       recent_messages: [
         {
           direction: 'INBOUND',
