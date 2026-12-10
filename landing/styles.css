@@ -2554,3 +2554,80 @@ body {
     transform: none;
   }
 }
+
+
+/* ---------- segurança: estados internos também no claro ---------- */
+.security-state-stack span,
+.security-control-stack button,
+.security-human-state span,
+.security-human-state strong {
+  border-color: var(--ui-line);
+  background: #f7f6fb;
+  color: #18171d;
+}
+.security-state-stack small,
+.security-control-stack small,
+.security-human-state span,
+.security-human-state strong {
+  font-size: 11.5px;
+}
+.security-state-stack b {
+  font-size: 11.5px;
+}
+.security-control-stack button:first-child {
+  border-color: rgb(110 88 168 / 45%);
+}
+.security-human-state strong {
+  background: #efeafb;
+  color: var(--ui-brand-ink);
+}
+.security-company-state span {
+  background: #f7f6fb;
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+  color: #18171d;
+  font-size: 11.5px;
+}
+.security-company-state i {
+  background: rgb(24 23 29 / 18%);
+}
+.security-pix-note {
+  border-color: var(--ui-line);
+  background: #fff;
+  color: #18171d;
+}
+.security-pix-note p {
+  color: #5f5b6e;
+  font-size: 13px;
+}
+.security-pix-note > span {
+  background: #efeafb;
+  color: var(--ui-brand-ink);
+  font-size: 11px;
+}
+.security-closing-note {
+  color: #6b6779;
+}
+
+
+/* ---------- ajustes de altura do bento e da segurança ---------- */
+.t-build {
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+}
+.t-build .build {
+  align-self: stretch;
+}
+.t-flow {
+  grid-template-rows: 1fr auto;
+}
+.t-flow .flow {
+  align-content: center;
+}
+.security-card {
+  height: auto;
+  min-height: 320px;
+}
+
+.security-card small {
+  color: #6b6779;
+}
