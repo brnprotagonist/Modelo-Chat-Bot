@@ -23,22 +23,79 @@ function section(html, startId, endId) {
   return html.slice(start, end);
 }
 
-test('landing exposes complete Open Graph metadata for WhatsApp link previews', () => {
+test('landing exposes current Open Graph and canonical metadata for WhatsApp link previews', () => {
   const html = readIndex();
 
+  assert.match(html, /<html lang="pt-BR">/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/pulso-ewb\.pages\.dev\/">/);
   assert.match(html, /<meta property="og:title" content="Pulso \| Atendimento inteligente">/);
   assert.match(html, /<meta property="og:description" content="[^"]+">/);
   assert.match(html, /<meta property="og:type" content="website">/);
-  assert.match(html, /<meta property="og:url" content="https:\/\/pulso-ewb\.pages\.dev\/\?wa=20260916-jpg2">/);
+  assert.match(html, /<meta property="og:url" content="https:\/\/pulso-ewb\.pages\.dev\/">/);
   assert.match(html, /<meta property="og:image" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share-whatsapp-20260916\.jpg">/);
   assert.match(html, /<meta property="og:image:secure_url" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share-whatsapp-20260916\.jpg">/);
   assert.match(html, /<meta property="og:image:type" content="image\/jpeg">/);
   assert.match(html, /<meta property="og:image:width" content="1200">/);
   assert.match(html, /<meta property="og:image:height" content="628">/);
   assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
+  assert.match(html, /<meta name="twitter:title" content="[^"]+">/);
+  assert.match(html, /<meta name="twitter:description" content="[^"]+">/);
+  assert.match(html, /<meta name="twitter:image" content="https:\/\/pulso-ewb\.pages\.dev\/assets\/pulso-share-whatsapp-20260916\.jpg">/);
   assert.match(html, /<meta property="og:image:alt" content="[^"]+">/);
-  assert.ok(fs.existsSync(path.join(landingDir, 'assets', 'pulso-share.png')));
-  assert.ok(fs.existsSync(path.join(landingDir, 'assets', 'pulso-share-whatsapp-20260916.jpg')));
+  assert.match(html, /<meta name="theme-color" content="#f8f7fc">/);
+  assert.match(html, /<title>Pulso \| Atendimento inteligente<\/title>/);
+  assert.equal(fs.existsSync(path.join(landingDir, 'assets', 'pulso-share-whatsapp-20260916.jpg')), true);
+  assert.doesNotMatch(html, /R\$|preço a partir|por mês/i);
+});
+
+test('every published asset is referenced and no retired asset stays in the deploy folder', () => {
+  const sources = readIndex() + read('app.js') + read('styles.css');
+  const assets = fs.readdirSync(path.join(landingDir, 'assets'));
+
+  for (const asset of assets) {
+    assert.ok(sources.includes(`assets/${asset}`), `unreferenced asset: assets/${asset}`);
+  }
+
+  for (const retired of [
+    'pulso-mark-online.svg',
+    'pulso-mark-active.svg',
+    'pulso-mark-success.svg',
+    'pulso-wordmark-dark.svg',
+    'pulso-share.png',
+  ]) {
+    assert.equal(
+      fs.existsSync(path.join(landingDir, 'assets', retired)),
+      false,
+      `retired asset still published: assets/${retired}`,
+    );
+  }
+});
+
+test('retired loader, legacy header, theme switcher and panel sequence code is gone', () => {
+  const html = readIndex();
+  const app = read('app.js');
+  const css = read('styles.css');
+  const sources = [html, app, css];
+
+  for (const dead of [
+    'site-loader',
+    'site-header',
+    'theme-switcher',
+    'data-theme',
+    'data-panel',
+    'data-parallax',
+    'hero-stage',
+    'resolveTheme',
+    'refreshTheme',
+  ]) {
+    for (const source of sources) {
+      assert.equal(source.includes(dead), false, `dead code still shipped: ${dead}`);
+    }
+  }
+
+  assert.match(app, /function initNav\(\)/);
+  assert.match(app, /function initFaq\(\)/);
+  assert.match(app, /function initDiagnosis\(\)/);
 });
 
 test('landing page follows the approved section order of the new site', () => {
@@ -463,31 +520,15 @@ test('scroll reveals replay after elements leave the viewport', () => {
 
 test('Pulso brand follows the approved master wordmark and transparent robot P mark', () => {
   const html = readIndex();
-  const assets = [
-    'assets/pulso-mark.svg',
-    'assets/pulso-mark-online.svg',
-    'assets/pulso-mark-active.svg',
-    'assets/pulso-mark-success.svg',
-    'assets/pulso-wordmark-dark.svg',
-    'assets/pulso-wordmark-light.svg',
-  ];
+  const mark = fs.readFileSync(path.join(landingDir, 'assets/pulso-mark.svg'), 'utf8');
+  const wordmark = fs.readFileSync(path.join(landingDir, 'assets/pulso-wordmark-light.svg'), 'utf8');
 
-  for (const asset of assets) {
-    assert.equal(fs.existsSync(path.join(landingDir, asset)), true, `${asset} is missing`);
-  }
+  assert.doesNotMatch(mark, /id="bg"/i, 'the P mark must not have a badge background');
+  assert.match(mark, /data-master="pulso-2026-08-27"/);
 
-  for (const asset of assets.slice(0, 4)) {
-    const svg = fs.readFileSync(path.join(landingDir, asset), 'utf8');
-    assert.doesNotMatch(svg, /id="bg"/i, `${asset} must not have a badge background`);
-    assert.match(svg, /data-master="pulso-2026-08-27"/);
-  }
-
-  for (const asset of assets.slice(4)) {
-    const svg = fs.readFileSync(path.join(landingDir, asset), 'utf8');
-    assert.match(svg, /data-master="pulso-2026-08-27"/);
-    assert.match(svg, /data-letter="p"/, `${asset} must include the Pulso P`);
-    assert.match(svg, /data-letter="o"/);
-  }
+  assert.match(wordmark, /data-master="pulso-2026-08-27"/);
+  assert.match(wordmark, /data-letter="p"/, 'the wordmark must include the Pulso P');
+  assert.match(wordmark, /data-letter="o"/);
 
   assert.match(html, /<title>Pulso \| Atendimento inteligente<\/title>/);
   assert.match(html, /rel="icon" href="assets\/pulso-mark\.svg"/);
