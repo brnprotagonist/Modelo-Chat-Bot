@@ -10,6 +10,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   HOST: z.string().min(1).default('0.0.0.0'),
   DATABASE_URL: z.string().min(1),
+  // Cinco conexões bastam para o painel e o worker comercial; qualquer conexão
+  // ociosa a mais é estado que o Neon precisa manter enquanto está acordado.
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(5),
   // Below Neon's 5-minute scale to zero: the pool closes an idle connection
   // before the suspended compute drops it.

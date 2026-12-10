@@ -39,12 +39,11 @@ import {
   createGoogleCalendarFetch,
   createGoogleCalendarOAuth,
 } from './integrations/google-calendar.js';
+import { createCalendarReservations } from './integrations/calendar-reservations.js';
 import {
-  createCalendarReservations,
-  type CancelProvisionalReservationInput,
-  type ReserveSlotInput,
-} from './integrations/calendar-reservations.js';
-import { startReservationExpiryWorker } from './integrations/reservation-expiry.js';
+  startReservationExpiryWorker,
+  wakeExpiryOnReservationChange,
+} from './integrations/reservation-expiry.js';
 import { createSalesAgendaDeps } from './sales/agenda.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
 import { createKapsoClient, type KapsoClient } from './kapso/client.js';
@@ -411,21 +410,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
             logger: app.log,
           });
           if (!reservationExpiryWorker) return deps;
-          const reservations = deps.reservations;
           return {
             ...deps,
-            reservations: {
-              async reserveSlot(input: ReserveSlotInput) {
-                const result = await reservations.reserveSlot(input);
-                if (result.ok) reservationExpiryWorker.wake();
-                return result;
-              },
-              async cancelProvisionalReservation(input: CancelProvisionalReservationInput) {
-                const result = await reservations.cancelProvisionalReservation(input);
-                reservationExpiryWorker.wake();
-                return result;
-              },
-            },
+            reservations: wakeExpiryOnReservationChange(deps.reservations, () =>
+              reservationExpiryWorker.wake(),
+            ),
           };
         })()
       : null;
@@ -455,16 +444,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
             logger: app.log,
           });
           if (!reservationExpiryWorker) return calendar;
-          return {
-            ...calendar,
-            async confirmReservationAfterPayment(
-              input: Parameters<typeof calendar.confirmReservationAfterPayment>[0],
-            ) {
-              const result = await calendar.confirmReservationAfterPayment(input);
-              reservationExpiryWorker.wake();
-              return result;
-            },
-          };
+          return wakeExpiryOnReservationChange(calendar, () => reservationExpiryWorker.wake());
         })()
       : null;
 

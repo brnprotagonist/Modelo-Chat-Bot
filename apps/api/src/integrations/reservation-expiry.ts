@@ -136,3 +136,38 @@ export function startReservationExpiryWorker(deps: ReservationExpiryDeps) {
 }
 
 export type ReservationExpiryWorker = ReturnType<typeof startReservationExpiryWorker>;
+
+/**
+ * Métodos que mexem no vencimento: criar, cancelar e confirmar uma reserva.
+ * O worker dorme até o próximo vencimento, então toda mudança precisa de um
+ * `wake()` explícito — sem ele a expiração só sairia no slot ocioso de 3 h.
+ */
+const RESERVATION_WAKE_METHODS = [
+  'reserveSlot',
+  'cancelProvisionalReservation',
+  'confirmReservationAfterPayment',
+] as const;
+
+/**
+ * Envolve a agenda para acordar o worker de vencimento a cada reserva criada,
+ * cancelada ou confirmada. O `wake()` roda mesmo quando a chamada falha: a
+ * falha também pode ter deixado uma reserva pendente para trás.
+ */
+export function wakeExpiryOnReservationChange<T extends object>(
+  reservations: T,
+  wake: () => void,
+): T {
+  const wrapped = { ...reservations } as Record<string, unknown>;
+  for (const name of RESERVATION_WAKE_METHODS) {
+    const original = wrapped[name];
+    if (typeof original !== 'function') continue;
+    wrapped[name] = async (...args: unknown[]) => {
+      try {
+        return await original.apply(reservations, args);
+      } finally {
+        wake();
+      }
+    };
+  }
+  return wrapped as T;
+}

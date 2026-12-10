@@ -10,6 +10,7 @@ import {
   createReservationExpirySweep,
   reservationExpiryDelay,
   startReservationExpiryWorker,
+  wakeExpiryOnReservationChange,
   type ReservationExpiryDeps,
 } from '../src/integrations/reservation-expiry.js';
 import {
@@ -574,5 +575,46 @@ describe('reservation expiry schedule', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(claimExpiredReservations).toHaveBeenCalledTimes(2);
     worker.stop();
+  });
+});
+
+describe('wake on reservation change', () => {
+  it('calls wake() when a reservation is created, cancelled or confirmed', async () => {
+    const wake = vi.fn();
+    const reserveSlot = vi.fn(async () => ({ ok: true }) as { ok: boolean });
+    const cancelProvisionalReservation = vi.fn(async () => ({ status: 'cancelled' }));
+    const confirmReservationAfterPayment = vi.fn(async () => ({ reservation: null }));
+    const reservations = {
+      reserveSlot,
+      cancelProvisionalReservation,
+      confirmReservationAfterPayment,
+      finishPaymentConfirmation: vi.fn(),
+    };
+
+    const wrapped = wakeExpiryOnReservationChange(reservations, wake);
+    await wrapped.reserveSlot();
+    expect(wake).toHaveBeenCalledTimes(1);
+    await wrapped.cancelProvisionalReservation();
+    expect(wake).toHaveBeenCalledTimes(2);
+    await wrapped.confirmReservationAfterPayment();
+    expect(wake).toHaveBeenCalledTimes(3);
+    // O resto da agenda continua igual: mesmo objeto de origem, mesmas funções.
+    expect(wrapped.finishPaymentConfirmation).toBe(reservations.finishPaymentConfirmation);
+    expect(reserveSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it('wakes even when the mutation throws, so a half-applied change is swept', async () => {
+    const wake = vi.fn();
+    const wrapped = wakeExpiryOnReservationChange(
+      {
+        async reserveSlot() {
+          throw new Error('google indisponivel');
+        },
+      },
+      wake,
+    );
+
+    await expect(wrapped.reserveSlot()).rejects.toThrow('google indisponivel');
+    expect(wake).toHaveBeenCalledTimes(1);
   });
 });

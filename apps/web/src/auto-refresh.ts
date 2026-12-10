@@ -33,6 +33,8 @@ export function startAutoRefresh(
   run: () => void | Promise<void>,
   intervalMs = PANEL_AUTO_REFRESH_MS,
   visibility: AutoRefreshVisibility = browserVisibility,
+  /** Quando quem chama já atualiza ao voltar a ficar visível, não repita a corrida aqui. */
+  catchUpOnVisible = true,
 ): AutoRefresh {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
@@ -68,7 +70,7 @@ export function startAutoRefresh(
       clear();
       return;
     }
-    if (Date.now() - lastRefreshAt >= intervalMs) {
+    if (Date.now() - lastRefreshAt >= intervalMs && catchUpOnVisible) {
       clear();
       void Promise.resolve()
         .then(run)
