@@ -389,7 +389,7 @@ export function quantityFromText(value: string | null | undefined): number | nul
 
 /** Um valor por pessoa, mês ou parcela não é o total que o dono aprovou. */
 const perUnitClause =
-  /\b(?:por|cada|ao)\s+(?:\d+\s+)?(?:dia|pessoa|pessoas|funcionario[as]?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|sessao|sessoes|unidade|unidades|curso|cursos|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres|turma|turmas)\b|\b(?:mensais?|bimestrais?|trimestrais?|semestrais?|anuais?)\b|\ba\s+cada\s+(?:\d+\s+)?(?:dias?|semanas?|meses|anos?)\b/u;
+  /\b(?:por|cada|ao)\s+(?:\d+\s+)?(?:dia|pessoa|pessoas|funcionario[as]?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|sessao|sessoes|unidade|unidades|curso|cursos|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres|turma|turmas)\b|\b(?:mensal|mensais?|bimestral|bimestrais?|trimestral|trimestrais?|semestral|semestrais?|anual|anuais?|semanal|semanais?)\b|\ba\s+cada\s+(?:\d+\s+)?(?:dias?|semanas?|meses|anos?)\b/u;
 
 const catalogConnectives = new Set([
   'a',
@@ -619,20 +619,8 @@ const subjectQuantityUnit = new RegExp(String.raw`^(?:${COUNT_UNIT})$`, 'u');
 const priceSubjectPredicate =
   /^(?<subject>.+?)\s+(?:custa|custam|custar[aá]?|custaram|fica|ficam|ficou|ficaram|sai|saem|saiu|sairam|sairia|seria|vale|valem|est[aá]|est[aã]o|t[aá]|t[aã]o|vai(?:\s+(?:ficar|sair|ser|custar))?|é|eh|e)\s*(?:(?:em|por|de|a|apenas|so|só)\s*)*$/u;
 
-/**
- * Palavras do sujeito que recebe o preço na oração ("o laudo fica em"). O
- * sujeito nomeado precisa ser o item do orçamento; "o valor do PGR" continua
- * sendo o PGR, e "fica em" sem sujeito não restringe nada.
- */
-function namedSubjectWords(head: string): string[] | null {
-  // Só a oração que recebe o preço importa: "Temos 3 horários e o PGR fica em"
-  // tem sujeito "o PGR", não a quantidade da operação (achado 8 de 09/12/2026).
-  const segment = head.split(/(?:[,;]|\s+e\s+|\s+mas\s+)/u).at(-1) ?? head;
-  const trimmed = segment.trim();
-  const colon = /^(?<subject>[^:]+):$/u.exec(trimmed);
-  const match = colon ?? priceSubjectPredicate.exec(trimmed);
-  const subject = match?.groups?.subject;
-  if (subject === undefined) return null;
+/** Palavras significativas de um sujeito, sem conectivos nem palavras genéricas. */
+function subjectWords(subject: string): string[] {
   return plain(subject)
     .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .split(/\s+/)
@@ -648,22 +636,64 @@ function namedSubjectWords(head: string): string[] | null {
     );
 }
 
+/**
+ * Palavras do sujeito que recebe o preço na oração ("o laudo fica em"). O
+ * sujeito nomeado precisa ser o item do orçamento; "o valor do PGR" continua
+ * sendo o PGR, e "fica em" sem sujeito não restringe nada.
+ */
+function namedSubjectWords(head: string): string[] | null {
+  // Só a oração que recebe o preço importa: "Temos 3 horários e o PGR fica em"
+  // tem sujeito "o PGR", não a quantidade da operação (achado 8 de 09/12/2026).
+  const segment = head.split(/(?:[,;]|\s+e\s+|\s+mas\s+)/u).at(-1) ?? head;
+  const trimmed = segment.trim();
+  const colon = /^(?<subject>[^:]+):$/u.exec(trimmed);
+  const match = colon ?? priceSubjectPredicate.exec(trimmed);
+  const subject = match?.groups?.subject;
+  if (subject === undefined) return null;
+  return subjectWords(subject);
+}
+
+/**
+ * Sujeito nomeado depois do valor: "é o valor do laudo", "para o laudo". Sem
+ * isto, o valor do orçamento do PGR passava como repetição em "R$ 1.200,00 é o
+ * valor do laudo" (achado 1 de 09/12/2026, #489).
+ */
+const tailSubjectPatterns = [
+  /\b(?:valor|preco|investimento|total|custo|orcamento)\s+(?:d[eo]s?|d[ao]s?)\s+(?<subject>[^.!?;\n]+?)[.!?…]*\s*$/u,
+  /\b(?:para|referente\s+a[oa]?|destinado\s+a[oa]?)\s+(?<subject>[^.!?;\n]+?)[.!?…]*\s*$/u,
+];
+
+function namedSubjectAfterValue(tail: string): string[] | null {
+  const normalized = plain(tail);
+  for (const pattern of tailSubjectPatterns) {
+    const match = pattern.exec(normalized);
+    if (match?.groups?.subject) return subjectWords(match.groups.subject);
+  }
+  return null;
+}
+
 function quoteItemWords(quote: ApprovedQuote): string[] {
   return label(quote.item ?? '')
     .split(' ')
     .filter((word) => word !== '' && !catalogConnectives.has(word));
 }
 
-/** O sujeito nomeado na oração é o item orçado (ou não há sujeito nomeado). */
-function quoteNamesSubject(head: string, quote: ApprovedQuote): boolean {
-  const subject = namedSubjectWords(head);
-  if (subject === null) return true;
+/**
+ * O sujeito nomeado na oração, antes ou depois do valor, é o item orçado (ou
+ * não há sujeito nomeado).
+ */
+function quoteNamesSubject(head: string, tail: string, quote: ApprovedQuote): boolean {
   const itemWords = quoteItemWords(quote);
   if (itemWords.length === 0) return true;
-  return subject.every(
-    (word) =>
-      itemWords.some((itemWord) => itemWord === word) ||
-      itemWords.some((itemWord) => itemWord.includes(word) || word.includes(itemWord)),
+  const subjects = [namedSubjectWords(head), namedSubjectAfterValue(tail)].filter(
+    (subject): subject is string[] => subject !== null,
+  );
+  return subjects.every((subject) =>
+    subject.every(
+      (word) =>
+        itemWords.some((itemWord) => itemWord === word) ||
+        itemWords.some((itemWord) => itemWord.includes(word) || word.includes(itemWord)),
+    ),
   );
 }
 
@@ -681,30 +711,17 @@ function quoteAuthorizes(
 ): boolean {
   const mention = mentions[index]!;
   const totalCents = mention.cents === null ? null : mention.cents * (mention.count ?? 1);
-  if (!quote || totalCents !== quote.amountCents) {
-    if (process.env.DEBUG_489)
-      console.log('quoteAuthorizes: cents', totalCents, quote?.amountCents);
-    return false;
-  }
-  if (catalogItemsNamedIn(sentenceScope(text, mention), context).length > 0) {
-    if (process.env.DEBUG_489) console.log('quoteAuthorizes: catalog named');
-    return false;
-  }
+  if (!quote || totalCents !== quote.amountCents) return false;
+  if (catalogItemsNamedIn(sentenceScope(text, mention), context).length > 0) return false;
   const head =
     text
       .slice(0, mention.start)
       .split(/[.!?;\n]/u)
       .at(-1) ?? '';
-  if (!quoteNamesSubject(head, quote)) {
-    if (process.env.DEBUG_489) console.log('quoteAuthorizes: subject', JSON.stringify(head));
-    return false;
-  }
   const tail = valueScopeTail(text, mention.end, mentions[index + 1]?.start ?? text.length);
+  if (!quoteNamesSubject(head, tail, quote)) return false;
   const scope = `${head} ${tail}`;
-  if (perUnitClause.test(plain(scope))) {
-    if (process.env.DEBUG_489) console.log('quoteAuthorizes: per unit', scope);
-    return false;
-  }
+  if (perUnitClause.test(plain(scope))) return false;
   // A quantidade pode estar na bolha anterior ("Para 100 funcionários," /
   // "o PGR fica em R$ 1.200,00"): o escopo do valor continua sendo ela.
   const previousSentence =
@@ -715,16 +732,13 @@ function quoteAuthorizes(
       .at(0) ?? '';
   const quantity = quantityMention(scope) ?? quantityMention(previousSentence);
   const quoteQuantity = scopeQuantity(quote);
-  if (quantity !== null && (quoteQuantity === null || quantity !== quoteQuantity)) {
-    if (process.env.DEBUG_489) console.log('quoteAuthorizes: quantity', quantity, quoteQuantity);
-    return false;
-  }
+  if (quantity !== null && (quoteQuantity === null || quantity !== quoteQuantity)) return false;
   return true;
 }
 
 /** Unidade de tempo ou pessoa que o catálogo publicado não expressa. */
 const unsupportedCatalogUnit =
-  /\b(?:por|cada|ao)\s+(?:\d+\s+)?(?:dia|pessoa|pessoas|funcionari[oa]s?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres|turma|turmas)\b|\b(?:mensais?|bimestrais?|trimestrais?|semestrais?|anuais?)\b|\ba\s+cada\s+(?:\d+\s+)?(?:dias?|semanas?|meses|anos?)\b/u;
+  /\b(?:por|cada|ao)\s+(?:\d+\s+)?(?:dia|pessoa|pessoas|funcionari[oa]s?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres|turma|turmas)\b|\b(?:mensal|mensais?|bimestral|bimestrais?|trimestral|trimestrais?|semestral|semestrais?|anual|anuais?|semanal|semanais?)\b|\ba\s+cada\s+(?:\d+\s+)?(?:dias?|semanas?|meses|anos?)\b/u;
 
 /** O preço precisa do item aprovado na mesma oração, com unidade e duração do catálogo. */
 function catalogAuthorizes(

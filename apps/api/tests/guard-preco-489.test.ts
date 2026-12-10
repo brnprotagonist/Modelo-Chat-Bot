@@ -110,11 +110,18 @@ describe('achado 1: o valor do orçamento é do item orçado', () => {
     );
   });
 
-  it('continua aceitando o item orçado nomeado na oração', () => {
+  it('não usa o valor do PGR quando o outro item vem depois do valor', () => {
+    for (const text of ['R$ 1.200,00 é o valor do laudo.', 'Fica em R$ 1.200,00 para o laudo.']) {
+      expect(rejection(text).message).toMatch(/unapproved price or discount/);
+    }
+  });
+
+  it('continua aceitando o item orçado na oração', () => {
     for (const text of [
       'O PGR fica em R$ 1.200,00.',
       'O valor do PGR fica em R$ 1.200,00.',
       'Para o PGR, o investimento fica em R$ 1.200,00.',
+      'R$ 1.200,00 é o valor do PGR.',
     ]) {
       expect(accepted(text)).toBe(text);
     }
@@ -225,6 +232,12 @@ describe('achado 6: unidades de cobrança fora do orçamento', () => {
   it.each([
     'O PGR fica em R$ 1.200,00 por turma.',
     'O PGR fica em R$ 1.200,00 mensais.',
+    'O PGR fica em R$ 1.200,00 mensal.',
+    'O PGR fica em R$ 1.200,00 bimestral.',
+    'O PGR fica em R$ 1.200,00 trimestral.',
+    'O PGR fica em R$ 1.200,00 semestral.',
+    'O PGR fica em R$ 1.200,00 anual.',
+    'O PGR fica em R$ 1.200,00 semanal.',
     'O PGR fica em R$ 1.200,00 a cada 3 meses.',
   ])('barra "%s"', (text) => {
     expect(rejection(text).message).toMatch(/unapproved price or discount/);
