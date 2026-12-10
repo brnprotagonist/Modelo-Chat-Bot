@@ -580,6 +580,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       notificationWorker?.wake();
       mediaRetentionWorker?.wake();
       salesWorker?.refreshHandoffs();
+      // Uma mutação do painel pode pausar, retomar ou cancelar uma reserva.
+      reservationExpiryWorker?.wake();
     }
   });
 
