@@ -1,0 +1,200 @@
+import { useEffect, useState } from 'react';
+import {
+  disconnectWhatsappNumber,
+  loadSetupProgress,
+  WhatsAppDisconnectError,
+  type SetupProgress,
+} from '../api.js';
+import { ConnectBeforeDialog } from '../connect-before.js';
+import { MetaTasksNotice } from '../meta-tasks-notice.js';
+import { useNow } from '../relative-time.js';
+import { Badge, Button, ConfirmDialog, ErrorState, Section } from '../ui/index.js';
+import {
+  canSwapWhatsappNumber,
+  connectActionLabel,
+  connectionCheckLabel,
+  connectionView,
+  Feedback,
+  ProfileTabSkeleton,
+  swapNumberConfirmation,
+  swapNumberKapsoError,
+  whatsappNumberLabel,
+  whatsappStates,
+  useCompanyProfile,
+  type WhatsAppSummary,
+} from './shared.js';
+
+const connectionErrors: Record<string, string> = {
+  subscription_required: 'Assine a Pulso na aba Assinatura para conectar o WhatsApp.',
+  reserve_empty: 'Estamos preparando sua conexão, avisaremos em breve.',
+  owner_required: 'Somente o proprietário pode conectar o WhatsApp.',
+};
+
+const trialEndedConnectionError =
+  'Seu teste grátis acabou. A IA e a conexão ficam pausadas até a assinatura.';
+
+type SetupBilling = SetupProgress & {
+  billingEnabled: boolean;
+  facts: SetupProgress['facts'] & { trial?: { exempt?: boolean } };
+};
+
+function connectionErrorMessage(code: string, setup: SetupBilling | null) {
+  if (
+    code === 'subscription_required' &&
+    setup &&
+    !setup.billingEnabled &&
+    setup.selfService &&
+    setup.facts.trial?.exempt !== true
+  ) {
+    return trialEndedConnectionError;
+  }
+  return connectionErrors[code];
+}
+
+export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
+  const { profile, failed, retry } = useCompanyProfile();
+  const now = useNow(30_000);
+  const [before, setBefore] = useState(false);
+  const [swap, setSwap] = useState(false);
+  const [error, setError] = useState('');
+  const [setupBilling, setSetupBilling] = useState<SetupBilling | null>(null);
+  const [setupError, setSetupError] = useState('');
+  const [setupAttempt, setSetupAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setSetupError('');
+    loadSetupProgress()
+      .then((progress) => {
+        if (!active) return;
+        if (!progress) {
+          setSetupError('Não foi possível carregar o status do teste grátis.');
+          return;
+        }
+        setSetupBilling(progress as SetupBilling);
+      })
+      .catch(() => {
+        if (active) setSetupError('Não foi possível carregar o status do teste grátis.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [setupAttempt]);
+
+  if (failed) {
+    return (
+      <ErrorState
+        title="Não foi possível carregar o status do WhatsApp."
+        description="Confira sua conexão e tente de novo."
+        onRetry={retry}
+      />
+    );
+  }
+  if (!profile) return <ProfileTabSkeleton rows={3} />;
+
+  function openBefore() {
+    setError('');
+    setBefore(true);
+  }
+
+  /**
+   * A troca recarrega o painel: a aba e o rodapé leem o mesmo perfil, e só um
+   * carregamento novo garante que os dois mostrem "Nenhum número conectado".
+   * Uma falha da Kapso fica só na confirmação, com "Tentar de novo".
+   */
+  async function swapNumber() {
+    try {
+      await disconnectWhatsappNumber();
+    } catch (cause) {
+      const code = cause instanceof WhatsAppDisconnectError ? cause.code : 'failed';
+      throw new Error(
+        code === 'kapso_error'
+          ? swapNumberKapsoError
+          : code === 'owner_required'
+            ? 'Somente o proprietário pode desconectar o número.'
+            : 'Não foi possível desconectar o número. Tente de novo.',
+        { cause },
+      );
+    }
+    window.location.reload();
+  }
+
+  const view = connectionView(profile.whatsapp, whatsapp);
+  const { label, tone, hint } = whatsappStates[view.state];
+  const checked = connectionCheckLabel(view.checkedAt, now);
+  const showProblem = view.state === 'attention' || view.state === 'disconnected';
+  const canSwap = canSwapWhatsappNumber(profile, whatsapp);
+  return (
+    <Section title="Conexão do WhatsApp">
+      <dl className="profile-facts">
+        <div>
+          <dt>Número</dt>
+          <dd>{whatsappNumberLabel(view.state, profile.whatsapp.number)}</dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd>
+            <Badge tone={tone}>{label}</Badge>
+          </dd>
+        </div>
+        <div>
+          <dt>Última verificação</dt>
+          <dd data-testid="whatsapp-checked-at">{checked ?? 'Ainda sem verificação'}</dd>
+        </div>
+      </dl>
+      {showProblem ? (
+        <div
+          className="whatsapp-connection-reason"
+          data-testid="whatsapp-connection-reason"
+          role="status"
+        >
+          <strong>{view.reason?.title ?? 'A conexão precisa de atenção.'}</strong>
+          {view.reason?.step ? <span>{view.reason.step}</span> : null}
+        </div>
+      ) : null}
+      <p className="profile-hint">{hint}</p>
+      {error ? <Feedback tone="error">{error}</Feedback> : null}
+      {setupError ? (
+        <Feedback tone="error">
+          {setupError}{' '}
+          <Button variant="ghost" size="sm" onClick={() => setSetupAttempt((n) => n + 1)}>
+            Tentar de novo
+          </Button>
+        </Feedback>
+      ) : null}
+      <div className="profile-form-actions">
+        {profile.canEdit ? (
+          <Button variant={view.state === 'connected' ? 'default' : 'primary'} onClick={openBefore}>
+            {connectActionLabel(view.state)}
+          </Button>
+        ) : (
+          <p className="profile-hint">Somente o proprietário pode reconectar o WhatsApp.</p>
+        )}
+        {canSwap ? <Button onClick={() => setSwap(true)}>Trocar número</Button> : null}
+      </div>
+      <p className="profile-hint whatsapp-card-tip">
+        Responder clientes não tem custo na Meta. A Meta só cobra conversas que a empresa inicia, e
+        a Pulso não inicia conversas.
+      </p>
+      {view.state === 'never' ? null : <MetaTasksNotice collapsed />}
+      {before ? (
+        <ConnectBeforeDialog
+          onClose={() => setBefore(false)}
+          onError={setError}
+          describeError={(code) => connectionErrorMessage(code, setupBilling)}
+        />
+      ) : null}
+      {swap ? (
+        <ConfirmDialog
+          title={swapNumberConfirmation.title}
+          text={swapNumberConfirmation.text}
+          confirmLabel={swapNumberConfirmation.confirmLabel}
+          cancelLabel={swapNumberConfirmation.cancelLabel}
+          tone="danger"
+          onConfirm={swapNumber}
+          onClose={() => setSwap(false)}
+        />
+      ) : null}
+    </Section>
+  );
+}
