@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { apiFetch } from './api.js';
 import { formatDateTime } from './format-date.js';
 import { usePanelResource } from './panel-resource.js';
-import { Button } from './ui/index.js';
+import { Badge, Button, Icon } from './ui/index.js';
+import './crm-contact.css';
 
 type PaymentCardItem = {
   id: string;
@@ -30,6 +31,18 @@ async function readPaymentCards(signal?: AbortSignal): Promise<PaymentCardsRespo
   const response = await apiFetch('/api/crm/payment-cards', signal ? { signal } : {});
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return (await response.json()) as PaymentCardsResponse;
+}
+
+/** Iniciais do contato para o selo; telefones sem nome caem nos dois dígitos. */
+function initials(name: string): string {
+  const letters = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0))
+    .join('')
+    .slice(0, 2)
+    .toLocaleUpperCase('pt-BR');
+  return letters || name.slice(0, 2).toLocaleUpperCase('pt-BR');
 }
 
 /**
@@ -152,8 +165,18 @@ export function CrmPaymentCardSection({
   return (
     <section className="crm-receipts" aria-labelledby="payment-cards-title">
       <div className="crm-receipts-head">
-        <div>
-          <h2 id="payment-cards-title">Pagamentos para conferir</h2>
+        <span className="crm-receipts-badge" aria-hidden="true">
+          <Icon name="shield" />
+        </span>
+        <div className="crm-receipts-copy">
+          <div className="crm-receipts-title">
+            <h2 id="payment-cards-title">Pagamentos para conferir</h2>
+            {data.items.length > 0 ? (
+              <span className="crm-receipts-count" aria-hidden="true">
+                {data.items.length}
+              </span>
+            ) : null}
+          </div>
           <p>Receber comprovante não confirma pagamento. A decisão é humana.</p>
         </div>
       </div>
@@ -173,28 +196,37 @@ export function CrmPaymentCardSection({
           const amount = item.expectedAmountCents ?? item.quoteAmountCents;
           return (
             <article className="crm-receipt" key={item.id} aria-label={`Comprovante de ${name}`}>
-              <div className="crm-receipt-copy">
-                <strong>{name}</strong>
-                <span>{item.whatsappUserId}</span>
-                <span>
-                  Valor previsto: {money.format(amount / 100)} · recebido em{' '}
-                  {formatDateTime(item.receiptReceivedAt)}
+              <header className="crm-receipt-head">
+                <span className="crm-contact-avatar" aria-hidden="true">
+                  {initials(name)}
                 </span>
-                <span>Etapa: {item.contactStage}</span>
+                <div className="crm-receipt-id">
+                  <strong>{name}</strong>
+                  <span>{item.whatsappUserId}</span>
+                  <span className="crm-receipt-copy">Etapa: {item.contactStage}</span>
+                </div>
+                <Badge tone="success">Comprovante</Badge>
+              </header>
+              <div className="crm-receipt-amount">
+                <span>Valor previsto</span>
+                <strong>{money.format(amount / 100)}</strong>
+                <span className="crm-receipt-received">
+                  Recebido em {formatDateTime(item.receiptReceivedAt)}
+                </span>
               </div>
               <form className="crm-receipt-actions" onSubmit={(event) => void decide(event, item)}>
                 <Button
                   type="submit"
                   name="result"
                   value="CONFIRMED"
-                  variant="primary"
+                  variant="success"
                   disabled={Boolean(busy)}
                 >
+                  <Icon name="check" />
                   Confirmar pagamento
                 </Button>
-                <button
-                  type="button"
-                  className="secondary"
+                <Button
+                  variant="danger-ghost"
                   disabled={Boolean(busy)}
                   onClick={() =>
                     setDraft((current) =>
@@ -210,14 +242,10 @@ export function CrmPaymentCardSection({
                   }
                 >
                   Pagamento não identificado
-                </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => onOpenConversation(item.conversationId)}
-                >
+                </Button>
+                <Button variant="ghost" onClick={() => onOpenConversation(item.conversationId)}>
                   Abrir conversa
-                </button>
+                </Button>
               </form>
               {draft?.id === item.id ? (
                 <form
@@ -258,9 +286,9 @@ export function CrmPaymentCardSection({
                       Pagamento.
                     </p>
                   ) : null}
-                  <button type="submit" disabled={Boolean(busy)}>
+                  <Button type="submit" variant="primary" disabled={Boolean(busy)}>
                     Enviar mensagem
-                  </button>
+                  </Button>
                 </form>
               ) : null}
             </article>
