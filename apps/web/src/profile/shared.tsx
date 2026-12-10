@@ -236,10 +236,10 @@ const playbookSourceLabels: Record<string, string> = {
   'catalog-reference-set': 'Catálogo de referência',
   'validacao-proprietario': 'Validado pelo dono',
   'owner:validation': 'Validado pelo dono',
-  playbook: 'Playbook da empresa',
+  playbook: 'Informações da empresa',
 };
 
-/** Rótulo humano para a fonte do Playbook; código cru nunca chega à tela. */
+/** Rótulo humano para a fonte publicada; código cru nunca chega à tela. */
 export function playbookSourceLabel(source: string) {
   const key = source.trim();
   const file = key.split(/[\\/]/).pop() ?? key;
@@ -251,6 +251,6 @@ export function playbookSourceLabel(source: string) {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
-  if (!words) return 'Fonte do Playbook';
+  if (!words) return 'Fonte das informações';
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

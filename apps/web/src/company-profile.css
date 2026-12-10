@@ -606,7 +606,7 @@
  * fechado ocupa a mesma altura nos dois lugares. */
 .agenda-weekday {
   gap: var(--ui-space-1);
-  min-height: 44px;
+  min-height: 52px;
   padding: var(--ui-space-1) 0;
 }
 

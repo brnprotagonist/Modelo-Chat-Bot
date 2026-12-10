@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration, loadSetupProgress, type SetupProgress } from './api.js';
-import { Badge, Button, EmptyState, Icon, useConfirm } from './ui/index.js';
+import { Button, EmptyState, Icon, useConfirm } from './ui/index.js';
 
 export type SubscriptionStatus = 'active' | 'pending' | 'paused' | 'canceled';
 
@@ -28,20 +28,6 @@ const subscriptionEndpoint = '/api/billing/subscription';
 export const subscriptionUpdatedEvent = 'pulso:subscription-updated';
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-
-const statusLabels: Record<SubscriptionStatus, string> = {
-  active: 'Ativa',
-  pending: 'Pagamento pendente',
-  paused: 'Pausada',
-  canceled: 'Cancelada',
-};
-
-const statusTones: Record<SubscriptionStatus, 'success' | 'warning' | 'danger'> = {
-  active: 'success',
-  pending: 'warning',
-  paused: 'danger',
-  canceled: 'danger',
-};
 
 const emptyCustomer: BillingCustomer = { name: '', email: '', phone: '', document: '' };
 
@@ -576,9 +562,6 @@ export function SubscriptionPanel(props: {
               : 'Pagamento mensal por Pix.'}
           </p>
         </div>
-        {subscription ? (
-          <Badge tone={statusTones[subscription.status]}>{statusLabels[subscription.status]}</Badge>
-        ) : null}
       </header>
 
       {error ? (

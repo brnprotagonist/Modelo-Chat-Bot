@@ -380,6 +380,7 @@
 
 .company-heading {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -419,6 +420,7 @@
 
 .user-menu {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--ui-space-2);
   min-width: 0;
@@ -451,8 +453,10 @@
     --shell-gutter: var(--ui-space-4);
   }
 
+  /* Sem segunda linha: o nome da empresa encurta e o avatar fica na mesma
+   * linha do cabeçalho. */
   .app-header {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 }
 

@@ -42,7 +42,7 @@
 }
 
 .ui-popup[open] .publish-step {
-  animation: publish-step-in 420ms var(--ui-ease-out) both;
+  animation: publish-step-in var(--ui-duration-enter) var(--ui-ease-out) both;
 }
 
 .ui-popup[open] .publish-step:nth-child(2) {
@@ -101,7 +101,7 @@
 }
 
 .publish-step[data-tone='done'] .publish-step-mark {
-  animation: publish-mark-pop 480ms cubic-bezier(0.34, 1.56, 0.64, 1) 320ms both;
+  animation: publish-mark-pop var(--ui-duration-pop) cubic-bezier(0.34, 1.56, 0.64, 1) 120ms both;
 }
 
 .publish-step[data-tone='busy'] .publish-step-icon::after {

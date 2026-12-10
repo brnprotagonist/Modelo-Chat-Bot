@@ -173,7 +173,7 @@
   background: var(--ui-surface);
   color: var(--ui-success-strong);
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--ui-success) 14%, transparent);
-  animation: ai-check-pop 520ms var(--ui-ease-out);
+  animation: ai-check-pop var(--ui-duration-pop) var(--ui-ease-out);
 }
 
 .ai-celebration-check svg {
@@ -224,7 +224,7 @@
   color: var(--ui-muted-strong);
   font-size: var(--ui-text-sm);
   line-height: 1.5;
-  animation: ai-text-slide 380ms var(--ui-ease-out);
+  animation: ai-text-slide var(--ui-duration-enter) var(--ui-ease-out);
 }
 
 @keyframes ai-text-slide {

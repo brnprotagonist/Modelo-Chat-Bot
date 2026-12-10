@@ -52,9 +52,7 @@ input,
 textarea,
 select,
 summary,
-.conversation-card,
-.crm .card,
-.crm .column {
+.conversation-card {
   transition:
     background-color var(--motion-fast) var(--motion-ease),
     color var(--motion-fast) var(--motion-ease),
@@ -68,8 +66,7 @@ select:focus {
   border-color: var(--ui-brand);
 }
 @media (hover: hover) {
-  .pending-card:hover,
-  .crm .card:not(.crm-dragging):hover {
+  .pending-card:hover {
     box-shadow: 0 3px 12px rgb(24 44 61 / 7%);
     border-color: var(--border-strong);
   }

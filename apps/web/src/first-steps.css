@@ -159,7 +159,7 @@
 }
 
 .first-steps-item.is-done {
-  animation: first-steps-pop 500ms var(--ui-ease);
+  animation: first-steps-pop var(--ui-duration-pop) var(--ui-ease);
 }
 
 @keyframes first-steps-pop {
@@ -183,7 +183,7 @@
   color: var(--ui-success-ink);
   font-size: var(--ui-text-2xs);
   font-weight: 700;
-  animation: first-steps-slide 380ms var(--ui-ease-out);
+  animation: first-steps-slide var(--ui-duration-enter) var(--ui-ease-out);
 }
 
 @keyframes first-steps-slide {

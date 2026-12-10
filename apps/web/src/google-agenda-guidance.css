@@ -34,11 +34,6 @@
   min-width: 0;
 }
 
-.google-agenda-status-copy strong {
-  font-size: var(--ui-text-base);
-  font-weight: 700;
-}
-
 .google-agenda-status-copy span {
   color: var(--ui-muted);
   font-size: var(--ui-text-sm);

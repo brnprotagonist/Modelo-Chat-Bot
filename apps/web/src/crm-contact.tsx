@@ -340,7 +340,7 @@ export function CrmContactPopup({
             {card.ownerSummary?.trim() || 'Sem resumo comercial suficiente.'}
           </p>
         </ContactBlock>
-        <ContactBlock title="Próximo passo" icon="sparkles">
+        <ContactBlock title="Próxima ação" icon="sparkles">
           <p className="crm-contact-next">{card.nextBestAction || 'Acompanhar atendimento.'}</p>
         </ContactBlock>
         <details className="crm-contact-reason">

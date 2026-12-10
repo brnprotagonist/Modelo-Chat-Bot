@@ -219,7 +219,7 @@ export function CrmPaymentCardSection({
                   type="submit"
                   name="result"
                   value="CONFIRMED"
-                  variant="success"
+                  variant="primary"
                   disabled={Boolean(busy)}
                 >
                   <Icon name="check" />
