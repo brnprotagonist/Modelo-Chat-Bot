@@ -160,6 +160,8 @@ restauração leva segundos; o grosso do tempo é trocar configuração e reinic
 
    Atenção: o corte real de 10/12/2026 mostrou mais três arquivos com a URL do banco, que também precisam apontar para o projeto novo: `/etc/pulso/production-database.json` (`databaseUrl`, papel administrativo), `/etc/pulso/backup.json` (`databaseUrl`, papel administrativo) e `/etc/pulso/runtime-role.json` (`databaseUrl` e `password` do `pulso_runtime`). O campo `originalRuntime` de `administration.json` é histórico e fica como está.
 
+   Atenção também ao campo `identity` de `/etc/pulso/runtime-role.json`. Ele é o SHA-256 de `hostname + pathname` da `databaseUrl` de `production-database.json`, com `-pooler.` removido do host. `scripts/verify-audit-database.ts` recusa a credencial quando o valor não confere. Na release r10, o valor antigo bloqueou o cutover com `RUNTIME_CREDENTIAL_IDENTITY`; o script religou a r9 sem migrar. Recalcule o campo no mesmo passo em que trocar a `databaseUrl`.
+
 5. Aplique as migrations com a URL administrativa nova:
 
    ```bash
