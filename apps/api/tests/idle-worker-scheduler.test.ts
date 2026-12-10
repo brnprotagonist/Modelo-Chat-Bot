@@ -9,15 +9,15 @@ describe('durable idle worker scheduler', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('aligns idle sweeps of every worker to the top of the hour', () => {
-    const hour = Date.UTC(2026, 10, 23, 14);
-    expect(IDLE_RECOVERY_SLOT_MS).toBe(60 * 60_000);
-    expect(untilNextRecoverySlot(hour + 7 * 60_000)).toBe(53 * 60_000);
-    expect(untilNextRecoverySlot(hour + 59 * 60_000)).toBe(60_000);
-    expect(untilNextRecoverySlot(hour)).toBe(60 * 60_000);
+  it('aligns idle sweeps of every worker to the shared 3-hour slot', () => {
+    const slot = Date.UTC(2026, 10, 23, 12);
+    expect(IDLE_RECOVERY_SLOT_MS).toBe(3 * 60 * 60_000);
+    expect(untilNextRecoverySlot(slot + 7 * 60_000)).toBe(173 * 60_000);
+    expect(untilNextRecoverySlot(slot + 179 * 60_000)).toBe(60_000);
+    expect(untilNextRecoverySlot(slot)).toBe(3 * 60 * 60_000);
     // Workers que acordam em momentos diferentes caem no mesmo horário.
-    expect(hour + 7 * 60_000 + untilNextRecoverySlot(hour + 7 * 60_000)).toBe(
-      hour + 41 * 60_000 + untilNextRecoverySlot(hour + 41 * 60_000),
+    expect(slot + 7 * 60_000 + untilNextRecoverySlot(slot + 7 * 60_000)).toBe(
+      slot + 41 * 60_000 + untilNextRecoverySlot(slot + 41 * 60_000),
     );
   });
 
@@ -29,6 +29,19 @@ describe('durable idle worker scheduler', () => {
     await vi.advanceTimersByTimeAsync(14 * 60_000);
     expect(run).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(60_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    scheduler.stop();
+  });
+
+  it('wakes immediately while the idle slot is hours away', async () => {
+    const run = vi.fn(async () => 3 * 60 * 60_000);
+    const scheduler = createIdleWorkerScheduler(run, () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(0);
     expect(run).toHaveBeenCalledTimes(2);
     scheduler.stop();
   });

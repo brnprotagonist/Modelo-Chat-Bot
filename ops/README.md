@@ -9,6 +9,12 @@ A configuração de publicação auditada da issue #311 usa serviços do systemd
 
 A OCI e administrada diretamente por SSH. O servico antigo, seu watchdog e o antigo tunnel `araujo.pro` permanecem desativados.
 
+## Monitoramento externo: use /health, nunca /readiness
+
+- `/health` responde sem tocar no banco e é o único alvo de uptime check externo (UptimeRobot, ping, Cloudflare, watchdog).
+- `/readiness` consulta o PostgreSQL. Um check externo nele acorda a compute do Neon a cada rodada e, com intervalo menor que 5 minutos, mantém a compute ligada o mês inteiro até estourar a franquia Free.
+- `/readiness` continua existindo para a validação de release e para quem já aceita o custo de uma consulta ao banco; nunca para monitor de minuto em minuto.
+
 A VM é compartilhada com serviços de terceiros. Nada pertencente a José, Sooscka/zeck, rsshub ou picoflux pode ser alterado, parado, removido ou reconfigurado: serviços, containers, diretórios, arquivos, cron/timers, túneis e credenciais desses donos ficam intocados. Todo deploy, limpeza ou migração deve confirmar antes que o alvo é da Pulso.
 
 Código e Node/pnpm pertencem a root. API e painel não podem ler ambientes administrativos, usar sudo/Docker nem alterar artefatos. Somente o diretório local de dados do Eve é montado de /var/lib/pulso-api/eve-workflow como gravável.

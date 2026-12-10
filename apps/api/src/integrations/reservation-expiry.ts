@@ -1,14 +1,23 @@
-import type { CalendarReservation } from '@pulso/database';
-import { createIdleWorkerScheduler } from '../idle-worker-scheduler.js';
+import type { CalendarReservation, createDatabase } from '@pulso/database';
+import { createIdleWorkerScheduler, untilNextRecoverySlot } from '../idle-worker-scheduler.js';
 import {
   createCalendarReservations,
   type CalendarReservationsDeps,
 } from './calendar-reservations.js';
 
-/** O prazo do Pix é curto: a varredura olha as reservas vencidas a cada minuto. */
-export const RESERVATION_EXPIRY_INTERVAL_MS = 60_000;
+type Database = ReturnType<typeof createDatabase>;
+
+/**
+ * Folga entre o relógio do processo e o do Neon: acorda logo depois do
+ * vencimento e ainda expira dentro dos 5 s prometidos.
+ */
+const EXPIRY_CLOCK_SLACK_MS = 1_000;
+
+/** Maior espera depois de falha de banco; o scheduler já faz backoff exponencial. */
+export const RESERVATION_EXPIRY_RETRY_MS = 60_000;
 
 export type ReservationExpiryDeps = CalendarReservationsDeps & {
+  database: CalendarReservationsDeps['database'] & Pick<Database, 'nextReservationExpiryAt'>;
   /** Chamado depois de acordar o worker da conversa; o app liga no `wake` real. */
   onExpired?: (reservation: CalendarReservation) => void;
   onError?: (error: unknown) => void;
@@ -91,18 +100,30 @@ export function createReservationExpirySweep(deps: ReservationExpiryDeps) {
 export type ReservationExpirySweep = ReturnType<typeof createReservationExpirySweep>;
 
 /**
- * Agenda a varredura no mesmo mecanismo dos outros workers: o banco é a fonte
- * da verdade e o timer só acorda o processo a cada minuto.
+ * Espera até o próximo vencimento, limitada ao slot ocioso compartilhado: sem
+ * nada vencendo, o worker não consulta o banco até o próximo vencimento.
+ */
+export function reservationExpiryDelay(nextDueAt: Date | null, now = Date.now()): number {
+  const cap = untilNextRecoverySlot(now);
+  if (!nextDueAt) return cap;
+  const wait = nextDueAt.getTime() - now + EXPIRY_CLOCK_SLACK_MS;
+  return Math.min(Math.max(wait, EXPIRY_CLOCK_SLACK_MS), cap);
+}
+
+/**
+ * Acorda no vencimento da próxima reserva, não num relógio fixo. `wake()` é
+ * chamado quando uma reserva nasce ou muda; o vencimento também é relido do
+ * banco a cada varredura, porque a linha é a fonte da verdade.
  */
 export function startReservationExpiryWorker(deps: ReservationExpiryDeps) {
   const sweep = createReservationExpirySweep(deps);
   const scheduler = createIdleWorkerScheduler(
     async () => {
       await sweep.runReservationExpirySweep({ now: new Date() });
-      return RESERVATION_EXPIRY_INTERVAL_MS;
+      return reservationExpiryDelay(await deps.database.nextReservationExpiryAt());
     },
     (error) => deps.onError?.(error),
-    RESERVATION_EXPIRY_INTERVAL_MS,
+    RESERVATION_EXPIRY_RETRY_MS,
   );
   return {
     wake(delayMs = 0) {

@@ -39,7 +39,11 @@ import {
   createGoogleCalendarFetch,
   createGoogleCalendarOAuth,
 } from './integrations/google-calendar.js';
-import { createCalendarReservations } from './integrations/calendar-reservations.js';
+import {
+  createCalendarReservations,
+  type CancelProvisionalReservationInput,
+  type ReserveSlotInput,
+} from './integrations/calendar-reservations.js';
 import { startReservationExpiryWorker } from './integrations/reservation-expiry.js';
 import { createSalesAgendaDeps } from './sales/agenda.js';
 import { registerKapsoAccountRoutes } from './kapso/routes.js';
@@ -384,16 +388,48 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           push: options.webPush?.adapter ?? null,
         })
       : null;
-  const salesAgenda =
+  let salesWorker: ReturnType<typeof startSalesWorker> | null = null;
+  // Nasce antes dos consumidores para receber wake() assim que uma reserva muda.
+  const reservationExpiryWorker =
     options.googleCalendar && kapsoEncryptionKey
-      ? createSalesAgendaDeps({
+      ? startReservationExpiryWorker({
           database,
-          googleCalendar: options.googleCalendar,
+          google: createGoogleCalendarOAuth(options.googleCalendar),
           encryptionKey: kapsoEncryptionKey,
-          logger: app.log,
+          request: options.googleCalendar.fetch ?? createGoogleCalendarFetch(),
+          onExpired: () => salesWorker?.wake(),
+          onError: (error) => app.log.error({ err: error }, 'reservation expiry sweep failed'),
         })
       : null;
-  const salesWorker = salesAdapters
+  const salesAgenda =
+    options.googleCalendar && kapsoEncryptionKey
+      ? (() => {
+          const deps = createSalesAgendaDeps({
+            database,
+            googleCalendar: options.googleCalendar,
+            encryptionKey: kapsoEncryptionKey,
+            logger: app.log,
+          });
+          if (!reservationExpiryWorker) return deps;
+          const reservations = deps.reservations;
+          return {
+            ...deps,
+            reservations: {
+              async reserveSlot(input: ReserveSlotInput) {
+                const result = await reservations.reserveSlot(input);
+                if (result.ok) reservationExpiryWorker.wake();
+                return result;
+              },
+              async cancelProvisionalReservation(input: CancelProvisionalReservationInput) {
+                const result = await reservations.cancelProvisionalReservation(input);
+                reservationExpiryWorker.wake();
+                return result;
+              },
+            },
+          };
+        })()
+      : null;
+  salesWorker = salesAdapters
     ? startSalesWorker(
         database,
         salesAdapters,
@@ -410,25 +446,28 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     : null;
   const paymentReservationConfirmation =
     options.googleCalendar && kapsoEncryptionKey
-      ? createCalendarReservations({
-          database,
-          google: createGoogleCalendarOAuth(options.googleCalendar),
-          encryptionKey: kapsoEncryptionKey,
-          request: options.googleCalendar.fetch ?? createGoogleCalendarFetch(),
-          logger: app.log,
-        })
+      ? (() => {
+          const calendar = createCalendarReservations({
+            database,
+            google: createGoogleCalendarOAuth(options.googleCalendar),
+            encryptionKey: kapsoEncryptionKey,
+            request: options.googleCalendar.fetch ?? createGoogleCalendarFetch(),
+            logger: app.log,
+          });
+          if (!reservationExpiryWorker) return calendar;
+          return {
+            ...calendar,
+            async confirmReservationAfterPayment(
+              input: Parameters<typeof calendar.confirmReservationAfterPayment>[0],
+            ) {
+              const result = await calendar.confirmReservationAfterPayment(input);
+              reservationExpiryWorker.wake();
+              return result;
+            },
+          };
+        })()
       : null;
-  const reservationExpiryWorker =
-    options.googleCalendar && kapsoEncryptionKey
-      ? startReservationExpiryWorker({
-          database,
-          google: createGoogleCalendarOAuth(options.googleCalendar),
-          encryptionKey: kapsoEncryptionKey,
-          request: options.googleCalendar.fetch ?? createGoogleCalendarFetch(),
-          onExpired: () => salesWorker?.wake(),
-          onError: (error) => app.log.error({ err: error }, 'reservation expiry sweep failed'),
-        })
-      : null;
+
   const mediaRetentionWorker = mediaWorkerAdapters
     ? startMediaRetentionWorker(database, mediaWorkerAdapters)
     : null;
@@ -541,6 +580,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       notificationWorker?.wake();
       mediaRetentionWorker?.wake();
       salesWorker?.refreshHandoffs();
+      // Uma mutação do painel pode pausar, retomar ou cancelar uma reserva.
+      reservationExpiryWorker?.wake();
     }
   });
 

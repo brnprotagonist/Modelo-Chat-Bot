@@ -4,7 +4,7 @@ import type {
   WhatsappConnectionStateView,
   WhatsappHealthProbeTarget,
 } from '@pulso/database';
-import { untilNextRecoverySlot } from '../idle-worker-scheduler.js';
+import { untilNextHourSlot, untilNextRecoverySlot } from '../idle-worker-scheduler.js';
 import type { HealthProbeLimiter, PhoneHealthStatus } from '../kapso/health.js';
 import { classifyPhoneHealth, classifyProbeFailure } from '../kapso/health.js';
 import type { KapsoClient, KapsoPhoneHealth } from '../kapso/client.js';
@@ -109,8 +109,9 @@ export function createConnectionMonitor(options: ConnectionMonitorOptions) {
   const nextSlotWriteAt = new Map<string, number>();
   const apiKeys = new Map<string, string | null>();
 
+  /** A gravação de `health_checked_at` continua de hora em hora, não no slot ocioso. */
   function nextSlot(now: Date): number {
-    return now.getTime() + untilNextRecoverySlot(now.getTime());
+    return now.getTime() + untilNextHourSlot(now.getTime());
   }
 
   function noteTargetEcho(tenantId: string, integrationId: string, at: Date) {

@@ -1,4 +1,4 @@
-import { createIdleWorkerScheduler, untilNextRecoverySlot } from '../idle-worker-scheduler.js';
+import { createIdleWorkerScheduler, untilNextHourSlot } from '../idle-worker-scheduler.js';
 import type { OperationalAlertsLogger, OperationalAlertsService } from './service.js';
 
 /** Alertas de conexão, limites e reserva: no boot e no horário comum dos workers ociosos. */
@@ -10,9 +10,9 @@ export function startOperationalAlertsWorker(
   let stopped = false;
   const scheduler = createIdleWorkerScheduler(
     async () => {
-      if (stopped) return intervalMs ?? untilNextRecoverySlot();
+      if (stopped) return intervalMs ?? untilNextHourSlot();
       await service.run();
-      return intervalMs ?? untilNextRecoverySlot();
+      return intervalMs ?? untilNextHourSlot();
     },
     (error) => {
       logger?.error(

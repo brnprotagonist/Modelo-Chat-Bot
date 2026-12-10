@@ -1,5 +1,5 @@
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDatabase, migrate } from '@pulso/database';
 import type { CalendarReservation } from '@pulso/database';
 import {
@@ -8,7 +8,7 @@ import {
 } from '../src/integrations/calendar-reservations.js';
 import {
   createReservationExpirySweep,
-  RESERVATION_EXPIRY_INTERVAL_MS,
+  reservationExpiryDelay,
   startReservationExpiryWorker,
   type ReservationExpiryDeps,
 } from '../src/integrations/reservation-expiry.js';
@@ -485,35 +485,94 @@ describeWithDatabase('calendar reservation Google events and expiry', () => {
 });
 
 describe('reservation expiry schedule', () => {
-  it('registers the sweep to run every 60 seconds', async () => {
-    vi.useFakeTimers();
-    try {
-      const claimExpiredReservations = vi.fn().mockResolvedValue([]);
-      const listReservationsPendingEventRemoval = vi.fn().mockResolvedValue([]);
-      const listReservationsPendingEventConfirmation = vi.fn().mockResolvedValue([]);
-      const worker = startReservationExpiryWorker({
-        database: {
-          claimExpiredReservations,
-          listReservationsPendingEventRemoval,
-          listReservationsPendingEventConfirmation,
-          wakeSalesWorkerForConversation: vi.fn(),
-        } as unknown as ReservationExpiryDeps['database'],
-        google: null,
-        encryptionKey: null,
-      });
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
-      await vi.advanceTimersByTimeAsync(0);
-      expect(claimExpiredReservations).toHaveBeenCalledTimes(1);
+  function startStubWorker(input: {
+    nextReservationExpiryAt: () => Promise<Date | null>;
+    claimExpiredReservations?: () => Promise<CalendarReservation[]>;
+  }) {
+    const claimExpiredReservations = vi.fn(
+      input.claimExpiredReservations ?? (async () => [] as CalendarReservation[]),
+    );
+    const listReservationsPendingEventRemoval = vi.fn(async () => []);
+    const listReservationsPendingEventConfirmation = vi.fn(async () => []);
+    const nextReservationExpiryAt = vi.fn(input.nextReservationExpiryAt);
+    const wakeSalesWorkerForConversation = vi.fn().mockResolvedValue(true);
+    const worker = startReservationExpiryWorker({
+      database: {
+        claimExpiredReservations,
+        listReservationsPendingEventRemoval,
+        listReservationsPendingEventConfirmation,
+        nextReservationExpiryAt,
+        wakeSalesWorkerForConversation,
+      } as unknown as ReservationExpiryDeps['database'],
+      google: null,
+      encryptionKey: null,
+    });
+    return { worker, claimExpiredReservations, nextReservationExpiryAt };
+  }
 
-      await vi.advanceTimersByTimeAsync(RESERVATION_EXPIRY_INTERVAL_MS);
-      expect(claimExpiredReservations).toHaveBeenCalledTimes(2);
-      worker.stop();
-    } finally {
-      vi.useRealTimers();
-    }
+  it('does not poll the database while nothing is due', async () => {
+    const dueAt = new Date(Date.now() + 45 * 60_000);
+    const { worker, claimExpiredReservations, nextReservationExpiryAt } = startStubWorker({
+      nextReservationExpiryAt: async () => dueAt,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(1);
+    expect(nextReservationExpiryAt).toHaveBeenCalledTimes(1);
+
+    // Nada vence em 44 minutos: nenhuma consulta extra, ao contrário do poll de 60 s.
+    await vi.advanceTimersByTimeAsync(44 * 60_000);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(1);
+    expect(nextReservationExpiryAt).toHaveBeenCalledTimes(1);
+    worker.stop();
   });
 
-  it('keeps the expiry interval at one minute', () => {
-    expect(RESERVATION_EXPIRY_INTERVAL_MS).toBe(60_000);
+  it('expires a due reservation within 5 s of the due time', async () => {
+    const dueAt = Date.now() + 20_000;
+    const claimed = {
+      id: 'e7000000-0000-4000-8000-00000000ffff',
+      tenantId: tenantA,
+      conversationId: conversationA,
+      googleEventId: null,
+      googleEventRemovedAt: null,
+    } as unknown as CalendarReservation;
+    const claimExpiredReservations = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([claimed]);
+    const { worker } = startStubWorker({
+      nextReservationExpiryAt: vi
+        .fn()
+        .mockResolvedValueOnce(new Date(dueAt))
+        .mockResolvedValue(null),
+      claimExpiredReservations,
+    });
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(2);
+    expect(Date.now() - dueAt).toBeLessThanOrEqual(5_000);
+    worker.stop();
+  });
+
+  it('caps a far due time at the shared idle slot and honors wake()', async () => {
+    const nextReservationExpiryAt = vi.fn(async () => null);
+    const clock = Date.UTC(2026, 10, 23, 12, 7);
+    vi.setSystemTime(clock);
+    expect(reservationExpiryDelay(null, clock)).toBe(173 * 60_000);
+    expect(reservationExpiryDelay(new Date(clock + 10 * 60_000), clock)).toBe(10 * 60_000 + 1_000);
+
+    const { worker, claimExpiredReservations } = startStubWorker({ nextReservationExpiryAt });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(1);
+    worker.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(2);
+    worker.stop();
   });
 });

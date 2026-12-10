@@ -473,6 +473,23 @@ export function createCalendarReservationsStore(pool: Pool) {
       });
     },
 
+    /**
+     * Próximo vencimento ainda pendente, para o worker dormir até ele em vez de
+     * consultar o banco a cada minuto. `null` quando não há reserva a expirar.
+     */
+    async nextReservationExpiryAt(): Promise<Date | null> {
+      return transactions.asWorker('sales', null, async (client) => {
+        const result = await client.query<{ next: Date | null }>(
+          `SELECT min(hold_expires_at) AS next
+           FROM calendar_reservations
+           WHERE status = 'AGUARDANDO_PIX'
+             AND hold_paused_at IS NULL
+             AND payment_confirmed_at IS NULL`,
+        );
+        return result.rows[0]?.next ?? null;
+      });
+    },
+
     async markGoogleEventRemoved(id: string): Promise<boolean> {
       return transactions.asWorker('sales', null, async (client) => {
         const result = await client.query(
