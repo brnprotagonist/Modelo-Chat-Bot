@@ -1,9 +1,10 @@
+import './assinatura.css';
 import { SubscriptionPanel } from '../subscription-panel.js';
-import { EmptyState } from '../ui/index.js';
+import { Icon } from '../ui/index.js';
 
 /**
  * Aba Assinatura: o plano e o preço vêm só do backend. Quem não é proprietário
- * vê o caminho para falar com quem decide.
+ * vê o caminho para falar com quem decide, no mesmo desenho da aba.
  */
 export function AssinaturaTab(props: {
   isOwner: boolean;
@@ -13,10 +14,23 @@ export function AssinaturaTab(props: {
 }) {
   if (!props.isOwner) {
     return (
-      <EmptyState
-        title="Somente o proprietário gerencia a assinatura."
-        description="Peça ao proprietário para mudar o plano ou a forma de pagamento."
-        action={
+      <div className="assinatura-tab">
+        <header className="assinatura-head">
+          <div>
+            <h2>Assinatura</h2>
+            <p>Pagamento mensal por Pix.</p>
+          </div>
+        </header>
+        <div className="assinatura-status" data-tone="off">
+          <span className="assinatura-status-icon" aria-hidden="true">
+            <Icon name="shield" />
+          </span>
+          <div>
+            <strong>Somente o proprietário gerencia a assinatura.</strong>
+            <span>Peça ao proprietário para mudar o plano ou a forma de pagamento.</span>
+          </div>
+        </div>
+        <div className="assinatura-actions">
           <a
             className="ui-button"
             data-variant="soft"
@@ -24,8 +38,8 @@ export function AssinaturaTab(props: {
           >
             Falar com o proprietário
           </a>
-        }
-      />
+        </div>
+      </div>
     );
   }
   return (
