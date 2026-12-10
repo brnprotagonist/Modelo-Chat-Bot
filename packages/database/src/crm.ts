@@ -14,7 +14,7 @@ import {
   type CrmValue,
 } from './crm-policy.js';
 import { CONTACT_STAGES, type ContactStage } from './contact-stage.js';
-import type { ClaimedSalesJob } from './sales.js';
+import { retryOnDeadlockOnce, type ClaimedSalesJob } from './sales.js';
 
 type CrmBoardRow = {
   contactId: string;
@@ -107,121 +107,126 @@ export function createCrmStore(transactions: TenantTransaction) {
     async applyCrmAutomation(
       job: Pick<ClaimedSalesJob, 'id' | 'tenantId' | 'generation'>,
     ): Promise<boolean> {
-      return transactions.asWorker('sales', job.tenantId, async (c) => {
-        await lock(c, job.tenantId);
-        const eventKey = job.id + ':' + job.generation;
-        const prior = await c.query(
-          "SELECT decision,contact_id,payload FROM crm_automation_events WHERE tenant_id=$1 AND event_key=$2 AND status='PENDING' FOR UPDATE",
-          [job.tenantId, eventKey],
-        );
-        if (!prior.rowCount) {
-          return false;
-        }
-        const parsed = acceptedCrmDecision.safeParse(prior.rows[0].decision);
-        if (!parsed.success) {
-          await c.query(
-            'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"invalid_saved_decision"}\' WHERE tenant_id=$1 AND event_key=$2',
+      // A automação de CRM trava a conversa depois da oportunidade; o pedido de
+      // orçamento faz o caminho inverso e os dois podem se cruzar. O deadlock
+      // 40P01 é seguro de repetir e vale também para a recuperação do painel.
+      return retryOnDeadlockOnce(() =>
+        transactions.asWorker('sales', job.tenantId, async (c) => {
+          await lock(c, job.tenantId);
+          const eventKey = job.id + ':' + job.generation;
+          const prior = await c.query(
+            "SELECT decision,contact_id,payload FROM crm_automation_events WHERE tenant_id=$1 AND event_key=$2 AND status='PENDING' FOR UPDATE",
             [job.tenantId, eventKey],
           );
-          return false;
-        }
-        const decision = parsed.data;
-        const active = await c.query(
-          `SELECT o.id AS opportunity_id,o.contact_id,o.result FROM opportunities o JOIN conversations v ON v.tenant_id=o.tenant_id AND v.id=o.conversation_id JOIN tenants t ON t.id=o.tenant_id JOIN conversation_jobs j ON j.tenant_id=o.tenant_id AND j.conversation_id=o.conversation_id
+          if (!prior.rowCount) {
+            return false;
+          }
+          const parsed = acceptedCrmDecision.safeParse(prior.rows[0].decision);
+          if (!parsed.success) {
+            await c.query(
+              'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"invalid_saved_decision"}\' WHERE tenant_id=$1 AND event_key=$2',
+              [job.tenantId, eventKey],
+            );
+            return false;
+          }
+          const decision = parsed.data;
+          const active = await c.query(
+            `SELECT o.id AS opportunity_id,o.contact_id,o.result FROM opportunities o JOIN conversations v ON v.tenant_id=o.tenant_id AND v.id=o.conversation_id JOIN tenants t ON t.id=o.tenant_id JOIN conversation_jobs j ON j.tenant_id=o.tenant_id AND j.conversation_id=o.conversation_id
           WHERE o.tenant_id=$1 AND o.result IS NULL AND v.control_state='AI_ACTIVE' AND t.operational_status='ACTIVE' AND j.id=$2 AND j.generation=$3 FOR UPDATE OF v`,
-          [job.tenantId, job.id, job.generation],
-        );
-        const current = active.rows[0];
-        if (!current || current.contact_id !== prior.rows[0].contact_id) {
-          await c.query(
-            'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"conversation_changed"}\' WHERE tenant_id=$1 AND event_key=$2',
-            [job.tenantId, eventKey],
+            [job.tenantId, job.id, job.generation],
           );
-          return false;
-        }
-        const config = await configuration(c, job.tenantId);
-        if (prior.rows[0].payload.configurationRevision !== config.revision) {
-          await c.query(
-            'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"configuration_changed"}\' WHERE tenant_id=$1 AND event_key=$2',
-            [job.tenantId, eventKey],
+          const current = active.rows[0];
+          if (!current || current.contact_id !== prior.rows[0].contact_id) {
+            await c.query(
+              'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"conversation_changed"}\' WHERE tenant_id=$1 AND event_key=$2',
+              [job.tenantId, eventKey],
+            );
+            return false;
+          }
+          const config = await configuration(c, job.tenantId);
+          if (prior.rows[0].payload.configurationRevision !== config.revision) {
+            await c.query(
+              'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"configuration_changed"}\' WHERE tenant_id=$1 AND event_key=$2',
+              [job.tenantId, eventKey],
+            );
+            return false;
+          }
+          if (!Object.values(config.automation).some((value) => value === true)) {
+            await c.query(
+              'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"automation_disabled"}\' WHERE tenant_id=$1 AND event_key=$2',
+              [job.tenantId, eventKey],
+            );
+            return false;
+          }
+          const p = await c.query(
+            'SELECT * FROM crm_contact_profiles WHERE tenant_id=$1 AND contact_id=$2 FOR UPDATE',
+            [job.tenantId, current.contact_id],
           );
-          return false;
-        }
-        if (!Object.values(config.automation).some((value) => value === true)) {
-          await c.query(
-            'UPDATE crm_automation_events SET status=\'SKIPPED\',decision=NULL,payload=\'{"reason":"automation_disabled"}\' WHERE tenant_id=$1 AND event_key=$2',
-            [job.tenantId, eventKey],
+          const o = await c.query(
+            'SELECT * FROM crm_opportunity_state WHERE tenant_id=$1 AND opportunity_id=$2 FOR UPDATE',
+            [job.tenantId, current.opportunity_id],
           );
-          return false;
-        }
-        const p = await c.query(
-          'SELECT * FROM crm_contact_profiles WHERE tenant_id=$1 AND contact_id=$2 FOR UPDATE',
-          [job.tenantId, current.contact_id],
-        );
-        const o = await c.query(
-          'SELECT * FROM crm_opportunity_state WHERE tenant_id=$1 AND opportunity_id=$2 FOR UPDATE',
-          [job.tenantId, current.opportunity_id],
-        );
-        const before = p.rows[0],
-          state = o.rows[0];
-        const eligible = await c.query<{ id: string }>(
-          `SELECT m.auth_subject AS id FROM memberships m WHERE m.tenant_id=$1 AND m.is_active AND (m.role='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions p WHERE p.tenant_id=m.tenant_id AND p.auth_subject=m.auth_subject AND p.permission='ASSUMIR_CHAT' AND p.is_active)) ORDER BY m.auth_subject`,
-          [job.tenantId],
-        );
-        let turn = 0;
-        if (
-          config.automation.assignment &&
-          !state?.assignee_auth_subject &&
-          !state?.manual_assignee &&
-          eligible.rowCount
-        ) {
-          const rotation = await c.query(
-            `INSERT INTO crm_assignment_rotation(tenant_id,turn) VALUES($1,1) ON CONFLICT(tenant_id) DO UPDATE SET turn=crm_assignment_rotation.turn+1 RETURNING turn-1 AS turn`,
+          const before = p.rows[0],
+            state = o.rows[0];
+          const eligible = await c.query<{ id: string }>(
+            `SELECT m.auth_subject AS id FROM memberships m WHERE m.tenant_id=$1 AND m.is_active AND (m.role='OWNER' OR EXISTS(SELECT 1 FROM membership_permissions p WHERE p.tenant_id=m.tenant_id AND p.auth_subject=m.auth_subject AND p.permission='ASSUMIR_CHAT' AND p.is_active)) ORDER BY m.auth_subject`,
             [job.tenantId],
           );
-          turn = Number(rotation.rows[0].turn);
-        }
-        const plan = planCrmAutomation(
-          config,
-          decision,
-          {
-            tags: before?.tags ?? [],
-            fields: before?.field_values ?? {},
-            manualFields: before?.manual_fields ?? [],
-            manualTags: before?.manual_tags ?? [],
-            stageId: state?.stage_id ?? null,
-            pipelineId: state?.pipeline_id ?? null,
-            assignee: state?.assignee_auth_subject ?? null,
-            manualStage: state?.manual_stage ?? false,
-            manualAssignee: state?.manual_assignee ?? false,
-          },
-          eligible.rows.map((m) => m.id),
-          turn,
-        );
-        await c.query(
-          `INSERT INTO crm_contact_profiles(tenant_id,contact_id,revision,tags,field_values) VALUES($1,$2,1,$3,$4::jsonb)
+          let turn = 0;
+          if (
+            config.automation.assignment &&
+            !state?.assignee_auth_subject &&
+            !state?.manual_assignee &&
+            eligible.rowCount
+          ) {
+            const rotation = await c.query(
+              `INSERT INTO crm_assignment_rotation(tenant_id,turn) VALUES($1,1) ON CONFLICT(tenant_id) DO UPDATE SET turn=crm_assignment_rotation.turn+1 RETURNING turn-1 AS turn`,
+              [job.tenantId],
+            );
+            turn = Number(rotation.rows[0].turn);
+          }
+          const plan = planCrmAutomation(
+            config,
+            decision,
+            {
+              tags: before?.tags ?? [],
+              fields: before?.field_values ?? {},
+              manualFields: before?.manual_fields ?? [],
+              manualTags: before?.manual_tags ?? [],
+              stageId: state?.stage_id ?? null,
+              pipelineId: state?.pipeline_id ?? null,
+              assignee: state?.assignee_auth_subject ?? null,
+              manualStage: state?.manual_stage ?? false,
+              manualAssignee: state?.manual_assignee ?? false,
+            },
+            eligible.rows.map((m) => m.id),
+            turn,
+          );
+          await c.query(
+            `INSERT INTO crm_contact_profiles(tenant_id,contact_id,revision,tags,field_values) VALUES($1,$2,1,$3,$4::jsonb)
           ON CONFLICT(tenant_id,contact_id) DO UPDATE SET revision=crm_contact_profiles.revision+1,tags=EXCLUDED.tags,field_values=EXCLUDED.field_values,updated_at=now()
           WHERE crm_contact_profiles.tags IS DISTINCT FROM EXCLUDED.tags OR crm_contact_profiles.field_values IS DISTINCT FROM EXCLUDED.field_values`,
-          [job.tenantId, current.contact_id, plan.tags, JSON.stringify(plan.fields)],
-        );
-        await c.query(
-          `INSERT INTO crm_opportunity_state(tenant_id,opportunity_id,revision,pipeline_id,stage_id,assignee_auth_subject) VALUES($1,$2,1,$3,$4,$5)
+            [job.tenantId, current.contact_id, plan.tags, JSON.stringify(plan.fields)],
+          );
+          await c.query(
+            `INSERT INTO crm_opportunity_state(tenant_id,opportunity_id,revision,pipeline_id,stage_id,assignee_auth_subject) VALUES($1,$2,1,$3,$4,$5)
           ON CONFLICT(tenant_id,opportunity_id) DO UPDATE SET revision=crm_opportunity_state.revision+1,pipeline_id=EXCLUDED.pipeline_id,stage_id=EXCLUDED.stage_id,assignee_auth_subject=EXCLUDED.assignee_auth_subject,updated_at=now()
           WHERE (crm_opportunity_state.pipeline_id,crm_opportunity_state.stage_id,crm_opportunity_state.assignee_auth_subject) IS DISTINCT FROM (EXCLUDED.pipeline_id,EXCLUDED.stage_id,EXCLUDED.assignee_auth_subject)`,
-          [job.tenantId, current.opportunity_id, plan.pipelineId, plan.stageId, plan.assignee],
-        );
-        await c.query(
-          "UPDATE crm_automation_events SET status='COMPLETE',decision=NULL,payload=$3::jsonb WHERE tenant_id=$1 AND event_key=$2",
-          [
-            job.tenantId,
-            eventKey,
-            JSON.stringify({
-              configurationRevision: config.revision,
-            }),
-          ],
-        );
-        return true;
-      });
+            [job.tenantId, current.opportunity_id, plan.pipelineId, plan.stageId, plan.assignee],
+          );
+          await c.query(
+            "UPDATE crm_automation_events SET status='COMPLETE',decision=NULL,payload=$3::jsonb WHERE tenant_id=$1 AND event_key=$2",
+            [
+              job.tenantId,
+              eventKey,
+              JSON.stringify({
+                configurationRevision: config.revision,
+              }),
+            ],
+          );
+          return true;
+        }),
+      );
     },
     async getCrm(user: string, tenant: string) {
       return transaction(user, tenant, async (c, owner, edit) => ({

@@ -139,7 +139,7 @@ describe('valor do orçamento aprovado em qualquer forma (T3 de 09/12)', () => {
   it.each([
     'O PGR ficou em R$ 1.100,00.',
     'No Pix fica R$ 1.080,00.',
-    'O PGR ficou em R$ 1.200,00 ou 3x de R$ 400,00.',
+    'O PGR ficou em R$ 1.200,00 ou 3x de R$ 300,00.',
     'O PGR fica R$ 1.200,00 por funcionário.',
     'O PGR ficou em mil e cem reais.',
     'O PGR ficou em R$ 1.200,00 e o Treinamento custa R$ 99,00.',
@@ -166,8 +166,8 @@ describe('valor do orçamento aprovado em qualquer forma (T3 de 09/12)', () => {
   });
 
   it('a recusa leva a decisão para a Pendência e só contagens para o log', () => {
-    const error = rejection('O PGR ficou em R$ 1.200,00 ou 3x de R$ 400,00.');
-    expect(error.decision?.reply_parts).toEqual(['O PGR ficou em R$ 1.200,00 ou 3x de R$ 400,00.']);
+    const error = rejection('O PGR ficou em R$ 1.200,00 ou R$ 1.100,00.');
+    expect(error.decision?.reply_parts).toEqual(['O PGR ficou em R$ 1.200,00 ou R$ 1.100,00.']);
     expect(error.logFields).toEqual({
       priceCheck: {
         values: 2,
