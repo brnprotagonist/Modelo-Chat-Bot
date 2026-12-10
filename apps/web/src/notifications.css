@@ -30,6 +30,12 @@
   flex-wrap: wrap;
 }
 
+/* O texto pode encolher: o ícone fica no canto mesmo com subtítulo longo. */
+.notifications-block-head > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
 .notifications-block-head h2 {
   margin: 0;
   font-size: 16px;

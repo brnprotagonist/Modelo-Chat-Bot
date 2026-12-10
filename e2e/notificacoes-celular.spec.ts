@@ -64,6 +64,18 @@ test('ativa as notificações no celular e mostra o passo a passo do iPhone', as
   await expect(page.getByText('Abra o painel no Safari do iPhone.')).toBeVisible();
   await expect(page.getByText('Escolha "Adicionar à Tela de Início".')).toBeVisible();
 
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    ),
+  ).toBe(false);
+  await page.screenshot({
+    path: `${evidenceDir}/notificacoes-1280.png`,
+    fullPage: true,
+    animations: 'disabled',
+  });
+
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     expect(
