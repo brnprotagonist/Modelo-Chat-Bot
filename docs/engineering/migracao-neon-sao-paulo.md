@@ -140,6 +140,8 @@ restauração leva segundos; o grosso do tempo é trocar configuração e reinic
    `apps/api/src/server.ts`. `AUTH_COOKIE_SAME_SITE`, `WEB_ORIGIN` e as chaves da
    Meta/Resend/Kapso não mudam.
 
+   Atenção: o corte real de 10/12/2026 mostrou mais três arquivos com a URL do banco, que também precisam apontar para o projeto novo: `/etc/pulso/production-database.json` (`databaseUrl`, papel administrativo), `/etc/pulso/backup.json` (`databaseUrl`, papel administrativo) e `/etc/pulso/runtime-role.json` (`databaseUrl` e `password` do `pulso_runtime`). O campo `originalRuntime` de `administration.json` é histórico e fica como está.
+
 5. Aplique as migrations com a URL administrativa nova:
 
    ```bash
