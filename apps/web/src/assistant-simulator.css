@@ -1,0 +1,259 @@
+/* Prévia ao vivo (simulador) — extraído de assistant.css.
+ * Conversa com cara de WhatsApp, sem ativos da Meta.
+ */
+
+.assistant-simulator {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.assistant-simulator-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+
+.assistant-simulator-header h3 {
+  margin: 0;
+  font-size: var(--ui-title-3);
+  letter-spacing: -0.02em;
+}
+
+.assistant-simulator-header p {
+  margin: 4px 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.assistant-simulator-caption {
+  margin: 0 !important;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.assistant-phone {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface-soft);
+  box-shadow: var(--ui-shadow-sm);
+  min-width: 0;
+}
+
+.assistant-phone-contact {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  background: var(--ui-success-strong);
+  color: var(--ui-surface);
+}
+
+.assistant-phone-back {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.assistant-phone-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--ui-success);
+  color: var(--ui-surface);
+  font-weight: 750;
+}
+
+.assistant-phone-identity {
+  display: grid;
+  min-width: 0;
+}
+
+.assistant-phone-identity strong {
+  font-size: 0.88rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-phone-identity small {
+  color: color-mix(in srgb, var(--ui-surface) 78%, transparent);
+  font-size: var(--ui-text-2xs);
+}
+
+.assistant-simulator-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  flex: 1;
+  min-height: 340px;
+  max-height: min(56vh, 540px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--ui-space-4) var(--ui-space-3);
+  background-color: var(--ui-surface-soft);
+  background-image: radial-gradient(var(--ui-line) 0.75px, transparent 0.75px);
+  background-size: 22px 22px;
+  scrollbar-width: thin;
+}
+
+.assistant-phone-date {
+  align-self: center;
+  padding: 3px 10px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-surface);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.assistant-phone-empty {
+  align-self: center;
+  max-width: 260px;
+  margin-top: 56px !important;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink) !important;
+  font-size: var(--ui-text-xs);
+  text-align: center;
+}
+
+.assistant-simulator-message {
+  position: relative;
+  align-self: flex-start;
+  max-width: 88%;
+  padding: 7px 10px 18px;
+  border-radius: 8px 12px 12px 12px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: var(--ui-shadow-sm);
+  overflow-wrap: anywhere;
+}
+
+.assistant-simulator-message.user {
+  align-self: flex-end;
+  border-radius: 12px 8px 12px 12px;
+  background: var(--ui-success-soft);
+}
+
+.assistant-simulator-message p {
+  margin: 0;
+  white-space: pre-wrap;
+  color: inherit;
+}
+
+.assistant-simulator-message time {
+  position: absolute;
+  right: 9px;
+  bottom: 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+}
+
+.assistant-simulator-message.user time::after {
+  content: ' ✓✓';
+  color: var(--ui-info);
+}
+
+.assistant-phone-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  align-self: flex-start;
+  margin: 0 !important;
+  padding: 8px 11px;
+  border-radius: 8px 12px 12px 12px;
+  background: var(--ui-surface);
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.assistant-phone-pending i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ui-muted);
+  animation: assistant-typing 1s ease-in-out infinite;
+}
+
+.assistant-phone form {
+  padding: var(--ui-space-2);
+  background: var(--ui-surface);
+}
+
+.assistant-simulator-input-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.assistant-phone-compose {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.assistant-phone-compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 100px;
+  padding: 10px 13px;
+  border: 1px solid var(--ui-line);
+  border-radius: 21px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  resize: none;
+}
+
+.assistant-phone-compose button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ui-success);
+  color: var(--ui-surface);
+}
+
+.assistant-phone-compose button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.assistant-simulator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+}
+
+.assistant-simulator-actions button {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: var(--ui-text-xs);
+}

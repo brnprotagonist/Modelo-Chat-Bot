@@ -1,0 +1,412 @@
+/* Entrevista (configuradora) — extraído de assistant.css.
+ * Cores só pelos tokens --ui-* de ui.css.
+ */
+
+.assistant-configurator {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.assistant-chat-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+
+.assistant-chat-heading h3 {
+  margin: 0;
+  font-size: var(--ui-title-3);
+  letter-spacing: -0.02em;
+}
+
+.assistant-chat-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.assistant-chat-saved i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-success);
+}
+
+.assistant-configurator-messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  min-height: 300px;
+  max-height: min(58vh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: var(--ui-space-4) var(--ui-space-1);
+}
+
+.assistant-chat-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+  animation: assistant-enter var(--ui-duration-enter) var(--ui-ease-out);
+}
+
+.assistant-chat-row.is-user {
+  justify-content: flex-end;
+  padding-left: 48px;
+}
+
+.assistant-chat-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.assistant-chat-avatar svg {
+  width: 18px;
+  height: 18px;
+}
+
+.assistant-configurator-message {
+  max-width: calc(100% - 34px);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface-soft);
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.assistant-configurator-message.is-user {
+  max-width: 92%;
+  background: var(--ui-brand-tint);
+}
+
+.assistant-configurator-message h4 {
+  margin: 0 0 var(--ui-space-2);
+  font-size: var(--ui-title-3);
+}
+
+.assistant-configurator-message p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.assistant-company-checklist {
+  display: grid;
+  gap: 3px;
+  margin: var(--ui-space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-company-checklist li {
+  display: flex;
+  gap: var(--ui-space-2);
+  align-items: baseline;
+}
+
+.assistant-company-checklist li::before {
+  content: '·';
+  color: var(--ui-brand);
+  font-weight: 800;
+}
+
+.assistant-brief-help {
+  margin-top: var(--ui-space-3) !important;
+  padding-top: var(--ui-space-2);
+  border-top: 1px solid var(--ui-line);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.assistant-tone-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  padding-left: 34px;
+}
+
+.assistant-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.assistant-typing > span {
+  display: flex;
+  gap: 3px;
+}
+
+.assistant-typing i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ui-muted);
+  animation: assistant-typing 1s ease-in-out infinite;
+}
+
+.assistant-typing i:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.assistant-typing i:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+/* Exemplo da pergunta atual, com "Usar como base". */
+.assistant-example {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-brand-tint);
+}
+
+.assistant-example-label {
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.assistant-example-text {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+.assistant-example-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+
+.assistant-example-hint {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+}
+
+/* Site da empresa: leitura e marcas "Vindo do site" */
+.assistant-site-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+}
+
+.assistant-site-lookup label {
+  display: grid;
+  gap: 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+.assistant-site-lookup input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.assistant-site-lookup small {
+  grid-column: 1 / -1;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  line-height: 1.45;
+}
+
+.assistant-site-result {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-brand-tint);
+}
+
+.assistant-site-result header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+
+.assistant-site-result header strong {
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.assistant-site-result header small,
+.assistant-site-result > small {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  overflow-wrap: anywhere;
+}
+
+.assistant-site-result ul {
+  margin: 0;
+  padding-left: 1.1em;
+  color: var(--ui-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.assistant-site-prices {
+  display: grid;
+  gap: var(--ui-space-1);
+}
+
+.assistant-site-prices h4 {
+  margin: 0;
+  color: var(--ui-text);
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.assistant-site-prices p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  line-height: 1.45;
+}
+
+.assistant-site-mark {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.assistant-configurator-summary dd .assistant-site-mark {
+  margin-left: 6px;
+}
+
+.assistant-chat-feedback {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.assistant-chat-feedback p {
+  margin: 0 0 var(--ui-space-2);
+}
+
+.assistant-chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-1);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.assistant-chat-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.assistant-chat-input textarea {
+  width: 100%;
+  min-height: 60px;
+  max-height: 140px;
+  padding: var(--ui-space-2);
+  border: 0;
+  background: none;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13.5px;
+  resize: none;
+}
+
+.assistant-chat-input textarea:focus {
+  outline: none;
+}
+
+.assistant-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px !important;
+  padding: 7px !important;
+  border: 0;
+  border-radius: 50%;
+}
+
+.assistant-icon-button svg {
+  width: 20px;
+  height: 20px;
+}
+
+button.assistant-send-button {
+  background: var(--ui-brand);
+  color: var(--ui-surface);
+}
+
+.assistant-chat-composer .is-recording {
+  color: var(--ui-danger-ink);
+  background: var(--ui-danger-soft);
+}
+
+.assistant-chat-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+}
+
+.assistant-text-button {
+  min-height: 28px !important;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-2xs);
+}
