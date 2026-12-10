@@ -1,6 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { focusFirst, restoreFocus } from './popup.js';
+import {
+  cycleFocus,
+  focusFirst,
+  popupFocusableSelector,
+  popupExitMs,
+  restoreFocus,
+} from './popup.js';
 import './confirm-dialog.css';
 
 export type ConfirmTone = 'default' | 'danger';
@@ -149,25 +155,54 @@ export function ConfirmDialog({ open = true, onConfirm, onClose, ...options }: C
 
   useEffect(() => {
     const element = dialog.current;
-    if (!element) return;
-    if (!open) {
-      if (element.open) element.close();
-      return;
-    }
+    if (!element || !open) return;
+    delete element.dataset.closing;
     setRun(idle);
-    returnTo.current = document.activeElement as HTMLElement | null;
-    element.showModal();
+    if (!element.open) {
+      returnTo.current = document.activeElement as HTMLElement | null;
+      element.showModal();
+    }
     const frame = requestAnimationFrame(() => {
       if (element.open) focusFirst(element);
     });
-    return () => {
-      cancelAnimationFrame(frame);
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  // Fecha depois da animação de saída, devolvendo o foco ao abridor.
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element || open || !element.open) return;
+    element.dataset.closing = 'true';
+    const timer = window.setTimeout(() => {
+      delete element.dataset.closing;
       if (element.open) element.close();
       const previous = returnTo.current;
       returnTo.current = null;
       restoreFocus(previous);
-    };
+    }, popupExitMs);
+    return () => window.clearTimeout(timer);
   }, [open]);
+
+  useEffect(() => {
+    const element = dialog.current;
+    return () => {
+      if (element?.open) element.close();
+      const previous = returnTo.current;
+      returnTo.current = null;
+      restoreFocus(previous);
+    };
+  }, []);
+
+  function keepFocusInside(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key !== 'Tab') return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(popupFocusableSelector),
+    ).filter((candidate) => candidate.getClientRects().length > 0);
+    const next = cycleFocus(items, document.activeElement as HTMLElement | null, event.shiftKey);
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  }
 
   async function confirm() {
     if (run.status === 'pending') return;
@@ -179,6 +214,8 @@ export function ConfirmDialog({ open = true, onConfirm, onClose, ...options }: C
     <dialog
       ref={dialog}
       className="ui-confirm-dialog"
+      role="dialog"
+      aria-modal="true"
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
@@ -187,6 +224,7 @@ export function ConfirmDialog({ open = true, onConfirm, onClose, ...options }: C
       onClick={(event) => {
         if (event.target === event.currentTarget && run.status !== 'pending') closeRef.current();
       }}
+      onKeyDown={keepFocusInside}
     >
       <ConfirmBox
         {...options}

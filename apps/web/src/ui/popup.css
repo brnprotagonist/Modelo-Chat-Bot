@@ -1,5 +1,6 @@
-/* Pop-up central do painel: surge com mola no desktop e sobe da base no celular.
+/* Pop-up central do painel: surge no centro e, no celular, sobe da base.
  * Usa os tokens `--ui-*` de ui.css e o <dialog> nativo para prender o foco.
+ * Entrada e saída ficam dentro dos 140–220 ms do design e morrem em reduced motion.
  */
 
 .ui-popup {
@@ -12,14 +13,15 @@
   max-height: var(--ui-popup-max-height);
   margin: auto;
   padding: 0;
-  border: 1px solid var(--ui-line-soft);
-  border-radius: 20px;
+  border: 0;
+  border-radius: 24px;
   background: var(--ui-surface);
   color: var(--ui-text);
   overflow: hidden;
   box-shadow:
-    0 28px 70px rgb(23 33 43 / 22%),
-    0 6px 18px rgb(23 33 43 / 10%);
+    0 0 0 1px rgb(23 33 43 / 6%),
+    0 24px 60px -18px rgb(45 30 100 / 40%),
+    var(--ui-shadow-pop);
   overscroll-behavior: contain;
 }
 
@@ -28,13 +30,21 @@
 }
 
 .ui-popup[open] {
-  animation: ui-popup-in 340ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  animation: ui-popup-in var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.ui-popup[data-closing] {
+  animation: ui-popup-out 170ms var(--ui-ease) forwards;
 }
 
 .ui-popup::backdrop {
   background: var(--ui-backdrop);
   backdrop-filter: blur(3px);
   animation: ui-popup-veil var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+.ui-popup[data-closing]::backdrop {
+  animation: ui-popup-veil-out 170ms var(--ui-ease) forwards;
 }
 
 .ui-popup-sheet {
@@ -71,17 +81,7 @@
 }
 
 .ui-popup[open] .ui-popup-badge {
-  animation: ui-popup-badge-in 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms both;
-}
-
-.ui-popup[open] .ui-popup-badge::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border-radius: 18px;
-  border: 2px solid var(--ui-brand);
-  opacity: 0;
-  animation: ui-popup-ring 900ms var(--ui-ease-out) 260ms;
+  animation: ui-popup-badge-in 140ms var(--ui-ease-out) 30ms both;
 }
 
 .ui-popup-copy {
@@ -117,13 +117,12 @@
   cursor: pointer;
   transition:
     background-color var(--ui-duration-fast) var(--ui-ease),
-    transform var(--ui-duration-fast) var(--ui-ease);
+    color var(--ui-duration-fast) var(--ui-ease);
 }
 
 .ui-popup-close:hover {
   background: var(--ui-surface-soft);
   color: var(--ui-text);
-  transform: rotate(90deg);
 }
 
 .ui-popup-close:focus-visible {
@@ -152,23 +151,7 @@
 }
 
 .ui-popup[open] .ui-popup-content > * {
-  animation: ui-popup-rise 380ms var(--ui-ease-out) both;
-}
-
-.ui-popup[open] .ui-popup-content > :nth-child(2) {
-  animation-delay: 50ms;
-}
-
-.ui-popup[open] .ui-popup-content > :nth-child(3) {
-  animation-delay: 100ms;
-}
-
-.ui-popup[open] .ui-popup-content > :nth-child(4) {
-  animation-delay: 150ms;
-}
-
-.ui-popup[open] .ui-popup-content > :nth-child(n + 5) {
-  animation-delay: 200ms;
+  animation: ui-popup-rise 180ms var(--ui-ease-out) both;
 }
 
 .ui-popup-section {
@@ -220,11 +203,18 @@ body:has(.ui-popup[open]) {
 @keyframes ui-popup-in {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.94);
+    transform: translateY(16px) scale(0.96);
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes ui-popup-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
   }
 }
 
@@ -237,6 +227,12 @@ body:has(.ui-popup[open]) {
   }
 }
 
+@keyframes ui-popup-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+
 @keyframes ui-popup-veil {
   from {
     opacity: 0;
@@ -246,10 +242,16 @@ body:has(.ui-popup[open]) {
   }
 }
 
+@keyframes ui-popup-veil-out {
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes ui-popup-rise {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -260,22 +262,11 @@ body:has(.ui-popup[open]) {
 @keyframes ui-popup-badge-in {
   from {
     opacity: 0;
-    transform: scale(0.5) rotate(-12deg);
+    transform: scale(0.7) rotate(-8deg);
   }
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@keyframes ui-popup-ring {
-  from {
-    opacity: 0.55;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.35);
   }
 }
 
@@ -286,12 +277,28 @@ body:has(.ui-popup[open]) {
     inset: auto 0 0;
     width: 100%;
     margin: 0;
-    border-radius: 20px 20px 0 0;
-    border-bottom: 0;
+    border-radius: 26px 26px 0 0;
   }
 
   .ui-popup[open] {
-    animation: ui-popup-sheet-in 360ms var(--ui-ease-out);
+    animation: ui-popup-sheet-in var(--ui-duration-pop) var(--ui-ease-out);
+  }
+
+  .ui-popup[data-closing] {
+    animation: ui-popup-sheet-out 200ms var(--ui-ease) forwards;
+  }
+
+  .ui-popup::before {
+    content: '';
+    position: absolute;
+    z-index: 2;
+    top: 8px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    margin-left: -20px;
+    border-radius: 4px;
+    background: var(--ui-line);
   }
 
   .ui-popup-head,
@@ -301,6 +308,10 @@ body:has(.ui-popup[open]) {
     padding-right: var(--ui-space-4);
   }
 
+  .ui-popup-head {
+    padding-top: var(--ui-space-6);
+  }
+
   .ui-popup-footer {
     flex-direction: column-reverse;
   }
@@ -308,14 +319,11 @@ body:has(.ui-popup[open]) {
 
 @media (prefers-reduced-motion: reduce) {
   .ui-popup[open],
+  .ui-popup[data-closing],
   .ui-popup::backdrop,
+  .ui-popup[data-closing]::backdrop,
   .ui-popup[open] .ui-popup-badge,
-  .ui-popup[open] .ui-popup-badge::after,
   .ui-popup[open] .ui-popup-content > * {
     animation: none;
-  }
-
-  .ui-popup-close:hover {
-    transform: none;
   }
 }
