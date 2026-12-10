@@ -5,6 +5,7 @@ import { formatDateTime } from '../format-date.js';
 import { usePanelResource } from '../panel-resource.js';
 import { Badge, Button, EmptyState, Section } from '../ui/index.js';
 import { type ProfileFeedback, ProfileTabSkeleton } from './shared.js';
+import './assistente.css';
 
 type PublishedAssistantProfile = {
   version: number;
@@ -32,16 +33,15 @@ async function loadAssistantPublication(signal?: AbortSignal): Promise<Assistant
   return response.json() as Promise<AssistantPublicationView>;
 }
 
+/** Rascunho salvo: só o estado real que a API devolve, nunca uma versão inventada. */
 function SavedDraft({ updatedAt }: { updatedAt: string }) {
   return (
-    <div className="profile-subsection">
-      <div className="publication-heading">
-        <h3 className="profile-subtitle">Rascunho salvo</h3>
-        <Badge tone="warning">Rascunho</Badge>
+    <div className="perfil-assistente-row">
+      <div className="perfil-assistente-row-copy">
+        <strong>Rascunho salvo</strong>
+        <span>Salvo em {formatDateTime(updatedAt)}. Ainda não publicado no WhatsApp.</span>
       </div>
-      <p className="profile-hint">
-        Salvo em {formatDateTime(updatedAt)}. Ainda não publicado no WhatsApp.
-      </p>
+      <Badge tone="warning">Rascunho</Badge>
     </div>
   );
 }
@@ -81,67 +81,70 @@ function PublishedAssistantVersion(props: {
   const draftDiffers = Boolean(draft && (!active || draft.revision !== active.draftRevision));
 
   return (
-    <Section title="Versão publicada">
+    <Section
+      title="Versão publicada"
+      action={
+        <a className="ui-button" data-variant="soft" data-size="sm" href="#assistente">
+          Abrir Meu Assistente
+        </a>
+      }
+    >
       {error ? (
-        <>
+        <div className="perfil-assistente-feedback">
           <p className="profile-feedback" data-tone="error" role="alert">
             {error}
           </p>
           <Button variant="soft" onClick={() => void resource.reload()}>
             Tentar de novo
           </Button>
-        </>
+        </div>
       ) : !view ? (
         <ProfileTabSkeleton rows={2} />
       ) : active ? (
         <>
-          <p className="profile-text">
-            <strong>Versão {activeVersion} ativa no WhatsApp.</strong>
-          </p>
-          <p className="profile-text">
-            Versão publicada em {formatDateTime(active.publishedAt)} por {active.publishedBy}.
-          </p>
+          <div className="perfil-assistente-rows">
+            <div className="perfil-assistente-row">
+              <div className="perfil-assistente-row-copy">
+                <strong>Versão {activeVersion} ativa no WhatsApp.</strong>
+                <span>
+                  Versão publicada em {formatDateTime(active.publishedAt)} por {active.publishedBy}.
+                </span>
+              </div>
+              <Badge tone="success">Publicada</Badge>
+            </div>
+            {draft && draftDiffers ? <SavedDraft updatedAt={draft.updatedAt} /> : null}
+          </div>
           {previous.length ? (
-            <div className="profile-subsection">
-              <h3 className="profile-subtitle">Versões anteriores</h3>
-              <ul className="profile-list publication-history">
+            <div className="perfil-assistente-subsection">
+              <h3 className="perfil-assistente-subtitle">Versões anteriores</h3>
+              <ul className="perfil-assistente-history">
                 {previous.map((item) => (
-                  <li className="profile-list-item" key={item.version}>
-                    <div className="profile-list-copy">
-                      <strong>Versão {item.version}</strong>
-                      <span>{formatDateTime(item.publishedAt)}</span>
-                    </div>
+                  <li key={item.version}>
+                    <strong>Versão {item.version}</strong>
+                    <span>{formatDateTime(item.publishedAt)}</span>
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
-          {draft && draftDiffers ? <SavedDraft updatedAt={draft.updatedAt} /> : null}
         </>
       ) : (
         <>
           <EmptyState
             title="Nenhuma versão publicada ainda"
             description="Depois de explicar o negócio e testar a IA, a publicação aparece aqui."
-            action={
-              <a className="ui-button" data-variant="soft" href="#assistente">
-                Abrir Meu Assistente
-              </a>
-            }
+            flat
           />
           {draft ? <SavedDraft updatedAt={draft.updatedAt} /> : null}
         </>
       )}
-      <div className="profile-form-actions">
-        {props.canRequestPlaybookChange ? (
+      {props.canRequestPlaybookChange ? (
+        <div className="profile-form-actions">
           <Button variant="primary" onClick={props.onRequestChange}>
             Solicitar alteração
           </Button>
-        ) : null}
-        <a className="profile-link" href="#assistente">
-          Abrir Meu Assistente
-        </a>
-      </div>
+        </div>
+      ) : null}
     </Section>
   );
 }
@@ -174,7 +177,7 @@ export function AssistenteTab(props: {
   }
 
   return (
-    <>
+    <div className="perfil-assistente">
       <PublishedAssistantVersion
         key={props.tenantId}
         tenantId={props.tenantId}
@@ -182,6 +185,6 @@ export function AssistenteTab(props: {
         onRequestChange={() => void requestPlaybookChange()}
       />
       <AiUsageCard key={props.tenantId} expectedTenantId={props.tenantId} />
-    </>
+    </div>
   );
 }
