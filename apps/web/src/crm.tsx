@@ -28,7 +28,16 @@ import {
 } from './crm-api.js';
 import { usePanelResource } from './panel-resource.js';
 import { useAiGate } from './subscription-panel.js';
-import { Badge, Button, EmptyState, ErrorState, Page, Skeleton, SkeletonText } from './ui/index.js';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  Page,
+  Skeleton,
+  SkeletonText,
+  Toast,
+} from './ui/index.js';
 import './crm.css';
 
 type Meta = {
@@ -39,6 +48,22 @@ type Meta = {
   pendingAutomation: number;
 };
 type BoardColumn = { stage: string; total: number; items: BoardCard[] };
+
+/**
+ * Nome da Etapa → token de cor `[data-stage]` do design. A cor acompanha o
+ * nome escrito, nunca substitui.
+ */
+const STAGE_TONES = {
+  Novo: 'novo',
+  'Em atendimento': 'atendimento',
+  'Aguardando orçamento': 'aguard-orcamento',
+  'Orçamento enviado': 'orcamento-enviado',
+  'Aguardando pagamento': 'aguard-pagamento',
+  'Comprovante enviado': 'comprovante',
+  Comprou: 'comprou',
+  'Sem interesse': 'sem-interesse',
+} as const;
+const stageTone = (stage: string) => STAGE_TONES[stage as keyof typeof STAGE_TONES];
 
 const clone = (c: Contact): Contact => ({
   ...c,
@@ -54,7 +79,7 @@ function scrollBehavior(): ScrollBehavior {
 
 /** Uma coluna mais o espaço entre elas: o passo das setas e do teclado. */
 function boardStep(list: HTMLElement) {
-  const columns = list.querySelectorAll<HTMLElement>('[data-stage]');
+  const columns = list.querySelectorAll<HTMLElement>('[data-col]');
   if (columns.length > 1) {
     const first = columns[0]!.getBoundingClientRect();
     const second = columns[1]!.getBoundingClientRect();
@@ -68,16 +93,20 @@ function BoardSkeleton() {
   return (
     <div className="crm-board-skeleton" aria-busy="true">
       {Array.from({ length: 4 }, (_, column) => (
-        <div className="crm-column" key={column}>
-          <Skeleton width="55%" height="12px" />
-          <div className="crm-card crm-card-skeleton">
-            <Skeleton width="42px" height="10px" />
-            <SkeletonText lines={2} />
-            <Skeleton width="70%" height="10px" />
+        <div className="crm-col" key={column}>
+          <div className="crm-col-head">
+            <Skeleton width="55%" height="12px" />
           </div>
-          <div className="crm-card crm-card-skeleton">
-            <Skeleton width="48px" height="10px" />
-            <SkeletonText lines={2} />
+          <div className="crm-col-body">
+            <div className="crm-card crm-card-skeleton">
+              <Skeleton width="42px" height="10px" />
+              <SkeletonText lines={2} />
+              <Skeleton width="70%" height="10px" />
+            </div>
+            <div className="crm-card crm-card-skeleton">
+              <Skeleton width="48px" height="10px" />
+              <SkeletonText lines={2} />
+            </div>
           </div>
         </div>
       ))}
@@ -178,6 +207,13 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     return () => clearTimeout(timer);
   }, [boardQuery]);
 
+  /** O aviso de sucesso some sozinho, como o toast do design. */
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 5200);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   useEffect(() => {
     if (view !== 'contacts') return;
     let active = true;
@@ -201,7 +237,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   /** A Etapa escolhida vem para a borda do quadro, sempre no eixo horizontal. */
   const showStage = useCallback((stage: string) => {
     const list = boardRef.current;
-    const target = list?.querySelector<HTMLElement>(`[data-stage="${CSS.escape(stage)}"]`);
+    const target = list?.querySelector<HTMLElement>(`[data-col="${CSS.escape(stage)}"]`);
     if (!list || !target) return;
     list.scrollTo({
       left:
@@ -216,8 +252,8 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     if (!list) return;
     const left = list.getBoundingClientRect().left + 16;
     let current = '';
-    list.querySelectorAll<HTMLElement>('[data-stage]').forEach((column) => {
-      if (column.getBoundingClientRect().left <= left) current = column.dataset.stage ?? '';
+    list.querySelectorAll<HTMLElement>('[data-col]').forEach((column) => {
+      if (column.getBoundingClientRect().left <= left) current = column.dataset.col ?? '';
     });
     if (current) setVisibleStage(current);
   }, []);
@@ -394,11 +430,16 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     const name = card.name || card.phone;
     const quote = meta?.canApproveQuotes ? quotes[card.contactId] : undefined;
     const status = controlStateText(card.controlState, gate);
+    const tags = card.tags
+      .map((id) => config?.tags.find((t) => t.id === id))
+      .filter((t): t is Tag => Boolean(t))
+      .slice(0, 2);
     return (
       <article
-        className="card crm-card"
+        className="crm-card"
         key={card.contactId}
         data-card-id={card.contactId}
+        data-stage={stageTone(card.stage)}
         data-pending={card.pending ? 'true' : undefined}
         onClick={(event) => {
           if ((event.target as HTMLElement).closest('button, a, input, select, textarea, label'))
@@ -406,6 +447,12 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           setOpenCard(card);
         }}
       >
+        {card.pending && (
+          <div className="crm-card-pending">
+            <span className="crm-attn-dot" aria-hidden="true" />
+            Pendência aberta
+          </div>
+        )}
         <div className="crm-card-top">
           <button
             type="button"
@@ -427,43 +474,40 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             </span>
           )}
         </div>
-        <p className="crm-next-step" title={card.nextBestAction ?? undefined}>
+        <p className="crm-card-interest" title={card.nextBestAction ?? undefined}>
           {card.nextBestAction || 'Acompanhar atendimento.'}
         </p>
-        <div className="crm-chips">
-          {card.tags
-            .map((id) => config?.tags.find((t) => t.id === id))
-            .filter((t): t is Tag => Boolean(t))
-            .slice(0, 2)
-            .map((t) => (
+        {card.lastQuoteCents !== null && (
+          <p className="crm-card-value">Último valor {money(card.lastQuoteCents)}</p>
+        )}
+        {tags.length > 0 && (
+          <div className="crm-chips">
+            {tags.map((tag) => (
               <span
-                key={t.id}
+                key={tag.id}
                 className="crm-chip"
-                title={t.name}
-                style={{ borderLeft: '3px solid ' + t.color }}
+                title={tag.name}
+                style={{ borderLeft: '3px solid ' + tag.color }}
               >
-                {t.name}
+                {tag.name}
               </span>
             ))}
-          {card.pending && <Badge tone="warning">Pendência aberta</Badge>}
-          <Badge tone={status === 'IA ativa' ? 'success' : 'neutral'}>{status}</Badge>
-        </div>
+          </div>
+        )}
         <div className="crm-card-footer">
-          <span>
-            {card.lastQuoteCents !== null
-              ? 'Último valor ' + money(card.lastQuoteCents) + ' · '
-              : ''}
-            {activity(card.lastActivityAt)}
+          <span>{activity(card.lastActivityAt)}</span>
+          <span className="crm-card-status">
+            {card.conversationId && (
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => onOpenConversation(card.conversationId!)}
+              >
+                Abrir conversa
+              </button>
+            )}
+            <Badge tone={status === 'IA ativa' ? 'success' : 'neutral'}>{status}</Badge>
           </span>
-          {card.conversationId && (
-            <button
-              className="text-button"
-              type="button"
-              onClick={() => onOpenConversation(card.conversationId!)}
-            >
-              Abrir conversa
-            </button>
-          )}
         </div>
         {quote && <CrmQuoteCard quote={quote} disabled={busy} onSend={sendQuote} />}
       </article>
@@ -573,15 +617,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             {error}
           </p>
         )}
-        {notice && (
-          <p
-            className={view === 'contacts' ? 'crm-alert crm-alert-ok' : 'sr-only'}
-            role="status"
-            aria-live="polite"
-          >
-            {notice}
-          </p>
-        )}
+        {notice && <Toast message={notice} tone="success" visible={Boolean(notice)} />}
 
         <section aria-labelledby="contacts-title" hidden={view !== 'contacts'}>
           <span id="contacts-title" className="sr-only">
@@ -752,41 +788,21 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             />
           ) : (
             <>
-              <div className="crm-board-head">
-                <nav className="crm-stage-tabs" aria-label="Etapas do funil">
-                  {columns.map((column) => (
-                    <button
-                      key={column.stage}
-                      type="button"
-                      aria-current={visibleStage === column.stage ? 'true' : undefined}
-                      onClick={() => showStage(column.stage)}
-                    >
-                      {column.stage}
-                      <small>{column.total}</small>
-                    </button>
-                  ))}
-                </nav>
-                <div className="crm-board-arrows">
+              <nav className="crm-stage-tabs" aria-label="Etapas do funil">
+                {columns.map((column) => (
                   <button
+                    key={column.stage}
                     type="button"
-                    className="crm-board-arrow"
-                    aria-label="Ver Etapas anteriores"
-                    hidden={!boardEdges.left}
-                    onClick={() => scrollBoard(-1)}
+                    className="crm-stage-tab"
+                    data-stage={stageTone(column.stage)}
+                    aria-current={visibleStage === column.stage ? 'true' : undefined}
+                    onClick={() => showStage(column.stage)}
                   >
-                    <span aria-hidden="true">‹</span>
+                    {column.stage}
+                    <span className="crm-stage-count">{column.total}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="crm-board-arrow"
-                    aria-label="Ver próximas Etapas"
-                    hidden={!boardEdges.right}
-                    onClick={() => scrollBoard(1)}
-                  >
-                    <span aria-hidden="true">›</span>
-                  </button>
-                </div>
-              </div>
+                ))}
+              </nav>
               <div
                 className="crm-board-frame"
                 data-more-left={boardEdges.left ? 'true' : 'false'}
@@ -805,32 +821,57 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                 >
                   {columns.map((column) => (
                     <section
-                      className="column"
+                      className="crm-col"
                       key={column.stage}
-                      data-stage={column.stage}
+                      data-col={column.stage}
+                      data-stage={stageTone(column.stage)}
                       aria-label={'Etapa ' + column.stage}
                     >
-                      <h3>
-                        <span>{column.stage}</span>
-                        <small>{column.total}</small>
-                      </h3>
-                      {column.items.map(renderCard)}
-                      {column.items.length === 0 && (
-                        <p className="crm-column-empty">
-                          Nenhum contato nesta Etapa. A IA move o contato quando ele avança.
-                        </p>
-                      )}
-                      {column.total > column.items.length && (
-                        <p className="crm-column-note">
-                          Mostrando {column.items.length} de {column.total}. Use a busca para
-                          encontrar os demais.
-                        </p>
-                      )}
+                      <div className="crm-col-head">
+                        <h3>{column.stage}</h3>
+                        <span className="crm-col-count">{column.total}</span>
+                      </div>
+                      <div className="crm-col-body">
+                        {column.items.map(renderCard)}
+                        {column.items.length === 0 && (
+                          <p className="crm-col-empty">
+                            Nenhum contato nesta Etapa. A IA move o contato quando ele avança.
+                          </p>
+                        )}
+                        {column.total > column.items.length && (
+                          <p className="crm-column-note">
+                            Mostrando {column.items.length} de {column.total}. Use a busca para
+                            encontrar os demais.
+                          </p>
+                        )}
+                      </div>
                     </section>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  className="crm-board-arrow crm-board-arrow-left"
+                  aria-label="Ver Etapas anteriores"
+                  hidden={!boardEdges.left}
+                  onClick={() => scrollBoard(-1)}
+                >
+                  <span aria-hidden="true">‹</span>
+                </button>
+                <button
+                  type="button"
+                  className="crm-board-arrow crm-board-arrow-right"
+                  aria-label="Ver próximas Etapas"
+                  hidden={!boardEdges.right}
+                  onClick={() => scrollBoard(1)}
+                >
+                  <span aria-hidden="true">›</span>
+                </button>
               </div>
               <p className="crm-board-hint">Use as abas para ver as outras Etapas.</p>
+              <p className="crm-board-note">
+                Só <strong>Confirmar pagamento</strong> leva um contato para Comprou. A IA move o
+                contato entre as Etapas.
+              </p>
             </>
           )}
         </section>
