@@ -1,21 +1,69 @@
-/* Ativar notificações (#464). Somente tokens `--ui-*`; funciona a 390 px. */
+/* Ativar notificações (#464) — visual do design de 10/12 (D13).
+ *
+ * Dois blocos lado a lado, sem cartão dentro de cartão: cada bloco é a única
+ * superfície. Só tokens `--ui-*`; funciona a 320 px.
+ */
 
 .notifications-grid {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: var(--ui-space-4);
   align-items: start;
   max-width: 980px;
 }
 
-.notifications-card {
+.notifications-block {
   display: grid;
   gap: var(--ui-space-3);
   min-width: 0;
   padding: var(--ui-space-5);
-  border: 1px solid var(--ui-line);
   border-radius: var(--ui-radius);
   background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-sm);
+  box-shadow: var(--ui-shadow-card);
+}
+
+.notifications-block-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  flex-wrap: wrap;
+}
+
+.notifications-block-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.notifications-block-head p {
+  margin: 3px 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.45;
+}
+
+.notifications-block-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.notifications-block-icon .ui-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.notifications-state {
+  display: grid;
+  gap: var(--ui-space-3);
+  justify-items: start;
 }
 
 .notifications-lead,
@@ -24,50 +72,137 @@
 .notifications-error {
   margin: 0;
   line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.notifications-lead {
+  font-size: var(--ui-text-sm);
+  color: var(--ui-muted-strong);
 }
 
 .notifications-hint {
-  color: var(--ui-muted-strong);
-  font-size: 14px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
 }
 
 .notifications-notice {
   color: var(--ui-success-ink);
-  font-size: 14px;
+  font-size: var(--ui-text-sm);
 }
 
 .notifications-error {
   color: var(--ui-danger-ink);
-  font-size: 14px;
+  font-size: var(--ui-text-sm);
 }
 
-.notifications-actions {
+.notifications-bell {
+  width: 17px;
+  height: 17px;
+}
+
+/* Estado ativo: o mesmo "status-big" do design, sem moldura extra. */
+.notifications-status {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: var(--ui-space-3);
+  min-width: 0;
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-success-soft);
 }
 
+.notifications-status-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-success-ink);
+}
+
+.notifications-status-icon .ui-icon {
+  width: 21px;
+  height: 21px;
+}
+
+.notifications-status-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notifications-status-copy strong {
+  color: var(--ui-success-ink);
+  font-size: var(--ui-text-base);
+  font-weight: 750;
+}
+
+.notifications-status-copy span {
+  color: var(--ui-success-ink);
+  font-size: var(--ui-text-sm);
+  line-height: 1.4;
+}
+
+/* Passo a passo numerado do design: círculo da marca, texto legível. */
 .notifications-steps {
   display: grid;
-  gap: var(--ui-space-2);
+  gap: 10px;
   margin: 0;
-  padding-left: 1.25rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.notifications-steps li {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  counter-increment: step;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
   line-height: 1.5;
 }
 
-@media (min-width: 900px) {
-  .notifications-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.notifications-steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: var(--ui-text-xs);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notifications-how {
+  display: grid;
+  gap: var(--ui-space-1);
+  min-width: 0;
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-line-soft);
+}
+
+.notifications-eyebrow {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-2xs);
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 
 @media (max-width: 520px) {
-  .notifications-card {
+  .notifications-block {
     padding: var(--ui-space-4);
   }
 
-  .notifications-actions,
-  .notifications-actions .ui-button {
+  .notifications-state,
+  .notifications-state .ui-button {
     width: 100%;
   }
 }

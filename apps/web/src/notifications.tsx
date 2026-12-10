@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Page, Section } from './ui/index.js';
+import { Button, Icon, Page } from './ui/index.js';
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -18,6 +18,24 @@ const IOS_STEPS = [
   'Abra o painel pelo ícone na tela de início.',
   'Toque em "Ativar notificações" e permita o aviso.',
 ];
+
+/** Sino decorativo: o texto do botão já dá o sentido. */
+function BellIcon() {
+  return (
+    <svg
+      className="ui-icon notifications-bell"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 8a6 6 0 1 0-12 0c0 6-2 7.5-2 7.5h16S18 14 18 8M10 19.5a2.2 2.2 0 0 0 4 0" />
+    </svg>
+  );
+}
 
 function messageFor(result: PushSetupResult): string {
   switch (result.status) {
@@ -117,7 +135,7 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
   return (
     <Page
       title="Ativar notificações"
-      description="Receba no celular um aviso quando um cliente espera por você."
+      description="Receba um aviso no celular quando um cliente esperar por você."
       actions={
         <Button onClick={onBack} type="button">
           Voltar ao painel
@@ -125,71 +143,106 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
       }
     >
       <div className="notifications-grid">
-        <Section title="Neste aparelho">
-          <div className="notifications-card">
-            <p className="notifications-lead">
-              {subscribed
-                ? 'Este aparelho já recebe o aviso quando uma pendência abre.'
-                : 'O aviso chega na hora em que a pendência abre e mais uma vez, 15 minutos depois, se ela continuar aberta.'}
-            </p>
-            {!supported ? (
-              <p className="notifications-hint" role="status">
-                Este navegador não entrega notificação no celular. Use o Chrome no Android ou o
-                Safari no iPhone.
-              </p>
-            ) : null}
-            {supported && !serverEnabled ? (
-              <p className="notifications-hint" role="status">
-                O aviso no celular ainda não foi ligado nesta instalação da Pulso.
-              </p>
-            ) : null}
-            {iosInstall ? (
-              <p className="notifications-hint" role="status">
-                No iPhone, instale o painel na Tela de Início antes de ativar. O passo a passo está
-                abaixo.
-              </p>
-            ) : null}
-            <div className="notifications-actions">
-              <Button
-                variant="primary"
-                type="button"
-                onClick={() => void activate()}
-                disabled={activationBlocked || subscribed}
-              >
-                {busy && !subscribed ? 'Ativando…' : 'Ativar notificações'}
-              </Button>
-              {subscribed ? (
+        <section className="notifications-block" aria-labelledby="notifications-iphone">
+          <header className="notifications-block-head">
+            <div>
+              <h2 id="notifications-iphone">No iPhone</h2>
+              <p>iOS 16.4 ou mais recente. O iPhone só avisa com o painel na Tela de Início.</p>
+            </div>
+            <span className="notifications-block-icon" aria-hidden="true">
+              <Icon name="phone" />
+            </span>
+          </header>
+          <ol className="notifications-steps">
+            {IOS_STEPS.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="notifications-block" aria-labelledby="notifications-device">
+          <header className="notifications-block-head">
+            <div>
+              <h2 id="notifications-device">Android e computador</h2>
+              <p>Funciona direto no navegador, sem instalar nada.</p>
+            </div>
+            <span className="notifications-block-icon" aria-hidden="true">
+              <BellIcon />
+            </span>
+          </header>
+
+          <div className="notifications-state" aria-busy={loading}>
+            {subscribed ? (
+              <>
+                <div className="notifications-status">
+                  <span className="notifications-status-icon" aria-hidden="true">
+                    <Icon name="check" />
+                  </span>
+                  <div className="notifications-status-copy">
+                    <strong>Notificações ativadas</strong>
+                    <span>Avisamos quando um cliente espera por você.</span>
+                  </div>
+                </div>
                 <Button type="button" onClick={() => void deactivate()} disabled={busy}>
                   {busy ? 'Desativando…' : 'Desativar neste aparelho'}
                 </Button>
-              ) : null}
-            </div>
-            {notice ? (
-              <p className="notifications-notice" role="status">
-                {notice}
-              </p>
-            ) : null}
-            {error ? (
-              <p className="notifications-error" role="alert">
-                {error}
-              </p>
-            ) : null}
+              </>
+            ) : (
+              <>
+                <p className="notifications-lead">
+                  O aviso chega na hora em que a pendência abre e mais uma vez, 15 minutos depois,
+                  se ela continuar aberta.
+                </p>
+                <Button
+                  variant="primary"
+                  type="button"
+                  onClick={() => void activate()}
+                  disabled={activationBlocked}
+                >
+                  <BellIcon />
+                  {busy ? 'Ativando…' : 'Ativar notificações'}
+                </Button>
+              </>
+            )}
           </div>
-        </Section>
 
-        <Section title="No iPhone" meta="iOS 16.4 ou mais recente">
-          <div className="notifications-card">
-            <ol className="notifications-steps">
-              {IOS_STEPS.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
+          {!supported ? (
+            <p className="notifications-hint" role="status">
+              Este navegador não entrega notificação no celular. Use o Chrome no Android ou o Safari
+              no iPhone.
+            </p>
+          ) : null}
+          {supported && !serverEnabled ? (
+            <p className="notifications-hint" role="status">
+              O aviso no celular ainda não foi ligado nesta instalação da Pulso.
+            </p>
+          ) : null}
+          {iosInstall ? (
+            <p className="notifications-hint" role="status">
+              No iPhone, instale o painel na Tela de Início antes de ativar. O passo a passo está ao
+              lado.
+            </p>
+          ) : null}
+
+          <div className="notifications-how">
+            <span className="notifications-eyebrow">Como chega</span>
             <p className="notifications-hint">
-              O aviso não aparece enquanto o painel é aberto só como site no Safari. Ele passa a
-              funcionar depois de "Adicionar à Tela de Início".
+              O aviso mostra o nome do cliente e o assunto que espera por você. Tocar no aviso abre
+              o painel direto nesse cliente.
             </p>
           </div>
-        </Section>
+
+          {notice ? (
+            <p className="notifications-notice" role="status">
+              {notice}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="notifications-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </section>
       </div>
     </Page>
   );
