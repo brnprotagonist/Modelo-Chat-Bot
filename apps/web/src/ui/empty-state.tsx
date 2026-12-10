@@ -10,6 +10,8 @@ type EmptyStateProps = {
   icon?: IconName;
   /** Texto curto no lugar do ícone, só para estados que pedem outra leitura. */
   symbol?: string;
+  /** Dentro de um cartão já existente, some a moldura: nada de card em card. */
+  flat?: boolean;
 };
 
 /** Vazio que ensina: diz o que falta e qual é o próximo passo. */
@@ -19,9 +21,10 @@ export function EmptyState({
   action,
   icon = 'sparkles',
   symbol,
+  flat = false,
 }: EmptyStateProps) {
   return (
-    <div className="ui-state-card" data-testid="ui-empty-state">
+    <div className="ui-state-card" data-testid="ui-empty-state" data-flat={flat ? true : undefined}>
       <span className="ui-state-icon" aria-hidden="true">
         {symbol ?? <Icon name={icon} />}
       </span>

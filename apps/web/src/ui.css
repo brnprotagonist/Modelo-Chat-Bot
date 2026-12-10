@@ -499,14 +499,16 @@ button.ui-list-row {
   color: var(--ui-surface);
   font-family: var(--ui-font);
   font-size: var(--ui-text-xs);
-  font-weight: 550;
-  padding: 9px 14px;
-  border-radius: 9px;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-radius: 12px;
   box-shadow: var(--ui-shadow-pop);
-  max-width: calc(100vw - 32px);
+  max-width: min(520px, calc(100vw - 32px));
   text-align: center;
   z-index: 120;
   opacity: 0;
+  /* Nunca bloqueia o clique na ação que gerou o aviso. */
+  pointer-events: none;
   transition:
     opacity var(--ui-duration-enter) var(--ui-ease),
     translate var(--ui-duration-enter) var(--ui-ease);
@@ -523,6 +525,13 @@ button.ui-list-row {
 
 .ui-toast[data-tone='danger'] {
   background: var(--ui-danger-ink);
+}
+
+/* No celular o aviso sobe para não cobrir a barra de navegação. */
+@media (max-width: 900px) {
+  .ui-toast {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* ---------- Button (export .ui-button + variantes) ----------
@@ -1035,6 +1044,21 @@ textarea.ui-field-control {
   color: var(--ui-danger-ink);
 }
 
+/* Etapa do funil: a cor vem de [data-stage] (ui.css, topo) e acompanha o nome. */
+.ui-badge[data-stage] {
+  background: var(--s-soft);
+  color: var(--s-ink);
+}
+
+.ui-badge[data-stage]::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--s-dot);
+}
+
 /* ---------- Catálogo (só dev) ---------- */
 
 .ui-catalog {
@@ -1095,6 +1119,7 @@ textarea.ui-field-control {
   position: absolute;
   left: 0;
   bottom: 0;
+  transform: none;
   translate: 0 0;
   opacity: 1;
 }

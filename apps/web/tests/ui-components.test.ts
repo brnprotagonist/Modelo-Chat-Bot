@@ -10,7 +10,7 @@ import { List, ListRow } from '../src/ui/list';
 import { Page } from '../src/ui/page';
 import { Section } from '../src/ui/section';
 import { Skeleton, SkeletonText } from '../src/ui/skeleton';
-import { Tabs } from '../src/ui/tabs';
+import { Tabs, nextTabIndex } from '../src/ui/tabs';
 import { Toast } from '../src/ui/toast';
 
 function html(node: ReactNode) {
@@ -167,6 +167,22 @@ describe('Toast', () => {
       'data-visible="false"',
     );
   });
+
+  it('anuncia em voz educada, e só o erro é assertivo', () => {
+    const info = html(createElement(Toast, { message: 'Rascunho salvo' }));
+    expect(info).toContain('role="status"');
+    expect(info).toContain('aria-live="polite"');
+    expect(info).toContain('aria-atomic="true"');
+
+    const danger = html(
+      createElement(Toast, { message: 'Não foi possível salvar', tone: 'danger' }),
+    );
+    expect(danger).toContain('role="alert"');
+    expect(danger).toContain('aria-live="assertive"');
+
+    const success = html(createElement(Toast, { message: 'Salvo', tone: 'success' }));
+    expect(success).toContain('aria-live="polite"');
+  });
 });
 
 describe('Button', () => {
@@ -247,6 +263,17 @@ describe('Tabs', () => {
     expect(markup).toContain('Pergunta atual');
     expect(markup).not.toContain('Conversa de teste');
   });
+
+  it('as setas andam em ciclo e Home/End vão às pontas', () => {
+    expect(nextTabIndex(3, 0, 'ArrowRight')).toBe(1);
+    expect(nextTabIndex(3, 2, 'ArrowRight')).toBe(0);
+    expect(nextTabIndex(3, 0, 'ArrowLeft')).toBe(2);
+    expect(nextTabIndex(3, 1, 'ArrowLeft')).toBe(0);
+    expect(nextTabIndex(3, 2, 'Home')).toBe(0);
+    expect(nextTabIndex(3, 0, 'End')).toBe(2);
+    expect(nextTabIndex(3, 1, 'Enter')).toBe(-1);
+    expect(nextTabIndex(0, 0, 'ArrowRight')).toBe(-1);
+  });
 });
 
 describe('Badge', () => {
@@ -255,5 +282,24 @@ describe('Badge', () => {
       'data-tone="success"',
     );
     expect(html(createElement(Badge, null, 'Novo'))).toContain('data-tone="neutral"');
+  });
+
+  it('marca a Etapa com data-stage, para a cor vir do design', () => {
+    const markup = html(createElement(Badge, { stage: 'comprovante' }, 'Comprovante enviado'));
+    expect(markup).toContain('data-stage="comprovante"');
+    expect(markup).toContain('Comprovante enviado');
+    expect(html(createElement(Badge, null, 'Novo'))).not.toContain('data-stage');
+  });
+});
+
+describe('estados dentro de cartão', () => {
+  it('aceita a versão sem moldura para não fazer card em card', () => {
+    expect(html(createElement(EmptyState, { title: 'Nada aqui', flat: true }))).toContain(
+      'data-flat="true"',
+    );
+    expect(html(createElement(ErrorState, { onRetry: () => {}, flat: true }))).toContain(
+      'data-flat="true"',
+    );
+    expect(html(createElement(EmptyState, { title: 'Nada aqui' }))).not.toContain('data-flat');
   });
 });

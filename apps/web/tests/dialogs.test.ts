@@ -7,7 +7,7 @@ import {
   runConfirmedAction,
   type ConfirmRunState,
 } from '../src/ui/confirm-dialog';
-import { Popup, cycleFocus, focusFirst, restoreFocus } from '../src/ui/popup';
+import { Popup, cycleFocus, focusFirst, popupExitMs, restoreFocus } from '../src/ui/popup';
 
 function html(node: Parameters<typeof renderToStaticMarkup>[0]) {
   return renderToStaticMarkup(node);
@@ -48,6 +48,26 @@ describe('Popup', () => {
     );
     expect(markup).not.toContain('open=""');
     expect(markup).not.toContain('ui-popup-footer');
+  });
+
+  it('é o único modal: role dialog, aria-modal e título rotulado', () => {
+    const markup = html(
+      createElement(Popup, {
+        title: 'Publicar agora?',
+        description: 'A IA usa a versão nova na próxima mensagem.',
+        onClose: () => {},
+        children: createElement('p', null, 'Conteúdo'),
+      }),
+    );
+    expect(markup).toContain('role="dialog"');
+    expect(markup).toContain('aria-modal="true"');
+    expect(markup).toMatch(/aria-labelledby="[^"]+"/);
+    expect(markup).toMatch(/<h2 id="[^"]+">Publicar agora\?<\/h2>/);
+  });
+
+  it('anima a saída dentro da faixa de 140–220 ms do design', () => {
+    expect(popupExitMs).toBeGreaterThanOrEqual(140);
+    expect(popupExitMs).toBeLessThanOrEqual(220);
   });
 });
 
