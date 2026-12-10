@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
+import { Button } from './ui/index.js';
 
 type Usage = {
   tenantId: string;
@@ -230,27 +231,30 @@ export function AiUsageCard({ expectedTenantId }: { expectedTenantId: string }) 
     ceiling > 0 &&
     data.usedCalls >= Math.ceil(ceiling * 0.8);
   return (
-    <section className="settings-card ai-usage-card" aria-label="Consumo de IA" aria-busy={pending}>
+    <section
+      className="ai-usage-card perfil-assistente-usage"
+      aria-label="Consumo de IA"
+      aria-busy={pending}
+    >
       <div className="ai-usage-heading">
         <div>
           <span className="eyebrow">Controle de consultas</span>
           <h2>Consumo de IA</h2>
         </div>
-        <button
-          type="button"
-          className="secondary"
-          disabled={pending}
-          onClick={() => void refresh()}
-        >
+        <Button variant="soft" disabled={pending} onClick={() => void refresh()}>
           Atualizar consumo
-        </button>
+        </Button>
       </div>
       {error ? (
-        <p className="error" role="alert">
+        <p className="ai-usage-error" role="alert">
           {error}
         </p>
       ) : null}
-      {notice ? <p role="status">{notice}</p> : null}
+      {notice ? (
+        <p className="ai-usage-notice" role="status">
+          {notice}
+        </p>
+      ) : null}
       {!data ? (
         <p>
           {pending
@@ -349,6 +353,7 @@ export function AiUsageCard({ expectedTenantId }: { expectedTenantId: string }) 
                 Limite mensal de consultas
                 <input
                   type="number"
+                  className="ui-input"
                   min="0"
                   max="1000000"
                   step="1"
@@ -358,9 +363,9 @@ export function AiUsageCard({ expectedTenantId }: { expectedTenantId: string }) 
                   onChange={(e) => setLimit(e.target.value)}
                 />
               </label>
-              <button type="submit" disabled={pending || needsRefresh}>
+              <Button type="submit" variant="primary" disabled={pending || needsRefresh}>
                 {pending ? 'Aguarde…' : 'Salvar limite'}
-              </button>
+              </Button>
               <small>
                 0 pausa novas consultas. Salvar não consulta a IA nem reenvia atendimentos
                 pendentes. Atualizar consumo recarrega o valor salvo e substitui a edição deste

@@ -1,0 +1,69 @@
+/* Aba Produtos e serviços: a mesma lista que a IA usa para responder preços.
+ * O catálogo já é um bloco do design de 10/12; a aba só o encaixa sem criar
+ * cartão dentro de cartão e sem mudar nenhum preço ou dado. */
+
+.perfil-produtos {
+  display: grid;
+  gap: var(--ui-space-4);
+  width: 100%;
+  max-width: 980px;
+  min-width: 0;
+}
+
+/* A moldura do `AssistantCatalog` vira a própria aba: fundo e borda do Perfil
+ * já vêm da casca (D9), então o catálogo entra plano. */
+.perfil-produtos > .assistant-catalog {
+  display: grid;
+  gap: var(--ui-space-4);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.perfil-produtos .assistant-catalog-head h3 {
+  margin: 0 0 var(--ui-space-1);
+  font-size: var(--ui-title-2);
+  letter-spacing: -0.02em;
+}
+
+.perfil-produtos .assistant-catalog-head p {
+  max-width: 62ch;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.perfil-produtos .assistant-catalog-head small {
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
+}
+
+.perfil-produtos .assistant-catalog-hint,
+.perfil-produtos .assistant-catalog-notice {
+  color: var(--ui-muted-strong);
+}
+
+/* O seletor de versão e o campo de confirmação nunca estouram no celular. */
+.perfil-produtos .assistant-catalog-field {
+  max-width: 100%;
+}
+
+.perfil-produtos .assistant-catalog-field select {
+  max-width: 100%;
+}
+
+@media (max-width: 480px) {
+  .perfil-produtos .assistant-catalog-head {
+    display: grid;
+    gap: var(--ui-space-2);
+  }
+
+  /* O botão de adicionar acompanha a coluna e mantém 44 px de toque. */
+  .perfil-produtos .assistant-catalog-head .ui-button {
+    justify-self: start;
+    min-height: 44px;
+  }
+}
