@@ -27,6 +27,14 @@
 }
 
 /* Rótulo, tipo e favorecido empilhados; a chave em destaque legível. */
+.profile-page .pagamento-key {
+  padding: var(--ui-space-3) 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
 .pagamento-key-label {
   display: flex;
   flex-wrap: wrap;

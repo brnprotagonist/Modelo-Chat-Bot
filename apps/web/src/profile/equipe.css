@@ -53,12 +53,25 @@
 }
 
 /* Integrante em linha: avatar, identidade e papel na primeira faixa; as
- * permissões e as ações ocupam a largura toda logo abaixo. */
+ * permissões e as ações ocupam a largura toda logo abaixo. O reset vence o
+ * `.team-member` legado de styles.css, que ainda carrega moldura e fundo de
+ * cartão: dentro do Perfil o integrante é uma linha, não um cartão. */
 .profile-page .equipe-member {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--ui-space-2) var(--ui-space-3);
   align-items: center;
+  padding: var(--ui-space-3) 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.profile-page .equipe-member .equipe-permissions {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .profile-page .equipe-member .equipe-permissions,
