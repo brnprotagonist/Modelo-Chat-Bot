@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f4f9">
+  <title>Entrar · Pulso</title>
+  <link rel="icon" href="assets/pulso-mark.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="pulso.css">
+  <style>
+    /* Entrada e cadastro: uma tela só, sem divisão. A marca e o formulário
+     * dividem o mesmo fundo; anéis, o símbolo em tamanho grande e cartões
+     * flutuantes atravessam as duas metades. Só roxo. */
+    body { background: #f6f3fd; }
+    body::before { display: none; }
+
+    .auth-orn { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+      background:
+        var(--ui-grain),
+        radial-gradient(900px 620px at 18% 12%, rgb(110 88 168 / 20%), transparent 62%),
+        radial-gradient(800px 640px at 72% 92%, rgb(139 116 203 / 18%), transparent 60%),
+        radial-gradient(600px 420px at 100% 0%, rgb(91 71 148 / 12%), transparent 60%),
+        linear-gradient(165deg, #f8f6fe 0%, #f1ecfb 55%, #ece6f9 100%);
+    }
+    .orn-dots { position: absolute; inset: 0; background: radial-gradient(circle at 1px 1px, rgb(91 71 148 / 16%) 1px, transparent 0) 0 0 / 26px 26px;
+      -webkit-mask-image: radial-gradient(70% 60% at 30% 40%, #000, transparent 75%); mask-image: radial-gradient(70% 60% at 30% 40%, #000, transparent 75%); }
+    /* anéis centrados na costura entre as duas metades */
+    .ring { position: absolute; left: 56%; top: 50%; border-radius: 50%; translate: -50% -50%; border: 1px solid rgb(110 88 168 / 16%); }
+    .ring.r1 { width: 560px; height: 560px; background: radial-gradient(circle, rgb(255 255 255 / 55%), transparent 70%); }
+    .ring.r2 { width: 820px; height: 820px; border-color: rgb(110 88 168 / 12%); }
+    .ring.r3 { width: 1100px; height: 1100px; border: 1.5px dashed rgb(110 88 168 / 12%); animation: spin-slow 120s linear infinite; }
+    .ring.r4 { width: 1400px; height: 1400px; border-color: rgb(110 88 168 / 8%); }
+    @keyframes spin-slow { to { rotate: 360deg; } }
+    /* o símbolo da Pulso como ornamento, em traço */
+    .orn-mark { position: absolute; width: 560px; height: 560px; left: -120px; bottom: -150px; rotate: -12deg; opacity: 0.09; }
+    .orn-mark g { stroke: #5b4794; }
+    .orn-mark-2 { position: absolute; width: 220px; height: 220px; right: 4%; top: 6%; rotate: 14deg; opacity: 0.07; }
+
+    .auth { position: relative; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: clamp(24px, 4vw, 64px); padding: clamp(28px, 4vw, 56px) clamp(20px, 5vw, 80px); max-width: 1440px; margin: 0 auto; }
+
+    /* lado da marca, solto no fundo */
+    .auth-brand { position: relative; display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+    .auth-brand .brand-wordmark { width: 116px; }
+    .auth-pitch { display: grid; gap: 14px; max-width: 540px; }
+    .auth-pitch .eyebrow { color: var(--ui-brand-ink); }
+    .auth-pitch h1 { font-size: clamp(30px, 3.4vw, 46px); line-height: 1.05; letter-spacing: -0.05em; font-weight: 800; }
+    .auth-pitch h1 em { font-style: normal; background: linear-gradient(100deg, #8b74cb, var(--ui-brand) 45%, var(--ui-brand-strong)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .auth-pitch p { font-size: 16px; color: var(--ui-muted-strong); max-width: 470px; }
+    .auth-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .auth-points li { display: flex; align-items: center; gap: 12px; font-size: 14.5px; font-weight: 600; }
+    .auth-points .tile { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: rgb(255 255 255 / 70%); color: var(--ui-brand); box-shadow: inset 0 0 0 1px rgb(110 88 168 / 14%), 0 6px 14px -10px rgb(91 71 148 / 60%); backdrop-filter: blur(8px); }
+    .auth-points .tile .ui-icon { width: 17px; height: 17px; }
+
+    /* prévia de atendimento, em roxo, levemente inclinada */
+    .auth-stage { position: relative; display: grid; gap: 14px; margin-top: 6px; }
+    .auth-stage-row { position: relative; }
+    .auth-preview { position: relative; width: min(400px, 100%); border-radius: 22px; overflow: hidden; background: #fbfaff;
+      box-shadow: 0 0 0 1px rgb(110 88 168 / 12%), 0 34px 70px -30px rgb(45 30 100 / 55%); font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, var(--ui-font); }
+    .auth-preview .wa-head { padding: 10px 14px; background: linear-gradient(120deg, var(--ui-brand-strong), var(--ui-brand) 60%, #8b74cb); }
+    .auth-preview .wa-avatar { width: 34px; height: 34px; color: var(--ui-brand-ink); font-size: 13px; font-weight: 800; font-family: var(--ui-font); }
+    .auth-preview .wa-id strong, .auth-preview .wa-id span { transition: opacity 200ms; }
+    .auth-preview.is-switching .wa-id strong, .auth-preview.is-switching .wa-avatar { opacity: 0; }
+    .auth-preview .wa-avatar { transition: opacity 200ms; }
+    .auth-preview .wa-body { height: 236px; justify-content: flex-end; overflow: hidden; background: radial-gradient(circle at 1px 1px, rgb(110 88 168 / 9%) 1px, transparent 0) 0 0 / 18px 18px, #f8f6fe; }
+    .auth-preview .wa-msg[data-dir='out'] { background: var(--ui-brand-soft); }
+    .auth-preview .wa-msg.tail[data-dir='out']::before { background: var(--ui-brand-soft); }
+    .auth-preview .wa-ticks[data-read='true'] { stroke: var(--ui-brand); }
+    .auth-preview .wa-msg, .auth-preview .wa-system { animation: wa-in 260ms var(--ui-ease-out) both; }
+    .auth-preview .leaving { animation: fade-out 300ms var(--ui-ease) forwards; }
+    .wa-photo { display: grid; place-items: center; width: 180px; height: 104px; margin-bottom: 4px; border-radius: 6px; color: #fff;
+      background: linear-gradient(150deg, #b9a8e3, #7d67b8); }
+    .wa-photo svg { width: 64px; height: 40px; }
+
+    /* escolha do exemplo: troca na hora; a barra mostra quando troca sozinho */
+    .scen { display: grid; gap: 8px; width: min(400px, 100%); }
+    .scen-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .scen-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .scen-pill { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 6px 12px 6px 9px; border: 0; border-radius: 999px;
+      background: rgb(255 255 255 / 75%); color: var(--ui-muted-strong); font-size: 12.5px; font-weight: 650; box-shadow: inset 0 0 0 1px rgb(110 88 168 / 14%);
+      backdrop-filter: blur(8px); transition: background-color var(--ui-duration-fast), color var(--ui-duration-fast), box-shadow var(--ui-duration-fast); }
+    .scen-pill:hover { color: var(--ui-brand-ink); box-shadow: inset 0 0 0 1px rgb(110 88 168 / 35%); }
+    .scen-pill .ui-icon { width: 15px; height: 15px; }
+    .scen-pill[aria-pressed='true'] { background: var(--ui-brand); color: #fff; box-shadow: 0 6px 14px -8px rgb(91 71 148 / 80%); }
+    .scen-pill .bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: rgb(255 255 255 / 70%); transition: width 400ms linear; }
+    .scen-pill[aria-pressed='false'] .bar { display: none; }
+
+    /* cartões flutuantes que mudam com o exemplo */
+    .float-chip { position: absolute; z-index: 1; display: inline-flex; align-items: center; gap: 10px; padding: 10px 14px 10px 10px; border-radius: 14px; white-space: nowrap;
+      background: rgb(255 255 255 / 82%); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 0 0 1px rgb(110 88 168 / 12%), 0 18px 36px -18px rgb(45 30 100 / 45%); font-size: 13px; font-weight: 650; animation: float-y 7s ease-in-out infinite;
+      transition: opacity 240ms var(--ui-ease-out), translate 240ms var(--ui-ease-out); }
+    .float-chip.is-out { opacity: 0; }
+    .float-chip small { display: block; font-size: 11.5px; font-weight: 600; color: var(--ui-muted); }
+    .float-chip .ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: #fff; background: linear-gradient(145deg, #8b74cb, var(--ui-brand) 55%, var(--ui-brand-strong)); }
+    .float-chip .ic .ui-icon { width: 16px; height: 16px; }
+    .float-chip.c1 { left: calc(min(400px, 100%) - 70px); top: 40px; animation-delay: -1s; }
+    .float-chip.c2 { left: calc(min(400px, 100%) - 24px); top: 178px; animation-delay: -3.5s; }
+    @keyframes float-y { 50% { translate: 0 -8px; } }
+
+    /* lado do formulário: vidro sobre os anéis */
+    .auth-main { position: relative; display: grid; place-items: center; }
+    .auth-side { width: min(450px, 100%); }
+    .auth-card-wrap { position: relative; }
+    .auth-card-wrap::before { content: ''; position: absolute; inset: -1px; border-radius: 27px; padding: 1px; pointer-events: none;
+      background: linear-gradient(150deg, rgb(139 116 203 / 70%), rgb(255 255 255 / 0%) 40%, rgb(110 88 168 / 40%));
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+    .auth-card-wrap::after { content: ''; position: absolute; z-index: -1; inset: 10% -10% -8% -10%; border-radius: 50%; background: radial-gradient(closest-side, rgb(110 88 168 / 28%), transparent); filter: blur(30px); }
+    .auth-card {
+      position: relative; display: grid; gap: 20px; padding: 32px; border-radius: 26px;
+      background: rgb(255 255 255 / 88%); backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+      box-shadow: 0 40px 80px -36px rgb(45 30 100 / 45%);
+      animation: modal-in 380ms var(--ui-ease-out);
+    }
+    .auth-card-head { display: grid; gap: 6px; }
+    .auth-card-head .brand-mark { display: none; width: 38px; height: 38px; margin-bottom: 6px; }
+    .auth-card-head h2 { font-size: 25px; letter-spacing: -0.035em; }
+    .auth-card-head p { font-size: 14px; color: var(--ui-muted); }
+    .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+    .auth-tabs .ui-tab { justify-content: center; min-height: 40px; }
+    .auth-form { display: grid; gap: 14px; }
+    .auth-form[hidden] { display: none; }
+    .auth-form .ui-input { min-height: 46px; background: rgb(255 255 255 / 90%); }
+    .pw { position: relative; }
+    .pw .ui-input { padding-right: 46px; }
+    .pw .icon-button { position: absolute; right: 4px; top: 50%; translate: 0 -50%; width: 38px; height: 38px; }
+    .auth-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .strength { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 6px; align-items: center; }
+    .strength i { height: 5px; border-radius: 5px; background: var(--ui-surface-soft); transition: background-color var(--ui-duration-enter) var(--ui-ease-out); }
+    .strength[data-level='1'] i:nth-child(1) { background: var(--ui-danger); }
+    .strength[data-level='2'] i:nth-child(-n + 2) { background: var(--ui-warning); }
+    .strength[data-level='3'] i { background: var(--ui-success); }
+    .strength span { min-width: 54px; text-align: right; font-size: 11.5px; font-weight: 700; color: var(--ui-muted); }
+    .auth-alert { display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px; border-radius: 12px; background: var(--ui-danger-soft); color: var(--ui-danger-ink); font-size: 13px; font-weight: 600; }
+    .auth-alert[hidden] { display: none; }
+    .auth-alert .ui-icon { margin-top: 1px; }
+    .auth-alert.shake { animation: shake 360ms var(--ui-ease); }
+    .auth-switch { font-size: 13.5px; color: var(--ui-muted); text-align: center; }
+    .auth-legal { margin-top: 16px; font-size: 12px; color: var(--ui-muted-strong); text-align: center; }
+    .auth-legal a, .auth-form a { color: var(--ui-brand-ink); font-weight: 650; }
+    .auth-done { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 10px 0; }
+    .auth-done h2 { font-size: 23px; letter-spacing: -0.035em; }
+    .auth-done p { font-size: 14px; color: var(--ui-muted); max-width: 320px; }
+    .auth-done .ui-button { width: 100%; margin-top: 8px; }
+    .trial-pill { display: inline-flex; align-items: center; gap: 8px; width: fit-content; padding: 6px 12px; border-radius: 999px; background: var(--ui-brand-tint); color: var(--ui-brand-ink); font-size: 12.5px; font-weight: 700; }
+    .trial-pill .ui-icon { width: 15px; height: 15px; }
+
+    @media (max-width: 1100px) { .float-chip.c2 { display: none; } }
+    @media (max-width: 960px) {
+      .auth { grid-template-columns: 1fr; gap: 18px; padding: 22px 14px 32px; align-items: start; }
+      .auth-brand { gap: 12px; }
+      .auth-pitch h1 { font-size: 27px; }
+      .auth-pitch p, .auth-points, .auth-stage { display: none; }
+      .ring { left: 50%; top: 62%; }
+      .orn-mark { width: 360px; height: 360px; left: auto; right: -140px; bottom: -110px; }
+      .orn-mark-2 { display: none; }
+      .auth-card { padding: 22px 18px; }
+      .auth-form .ui-input { font-size: 16px; }
+      .auth-form .ui-button { min-height: 48px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .auth-preview .wa-msg, .auth-preview .wa-system, .float-chip, .ring.r3 { animation: none; }
+      .scen-pill .bar { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#auth-card">Pular para o formulário</a>
+  <div class="auth-orn" aria-hidden="true">
+    <span class="orn-dots"></span>
+    <span class="ring r4"></span><span class="ring r3"></span><span class="ring r2"></span><span class="ring r1"></span>
+    <svg class="orn-mark" viewBox="0 0 160 160" aria-hidden="true"><g fill="none" stroke-width="10" stroke-linecap="square" stroke-linejoin="round"><path d="M30 25h63c27 0 41 14 41 38s-14 38-41 38H30V25Z"/><path d="M30 66h55"/><path d="M30 101v31l31-31"/></g></svg>
+    <svg class="orn-mark orn-mark-2" viewBox="0 0 160 160" aria-hidden="true"><g fill="none" stroke-width="10" stroke-linecap="square" stroke-linejoin="round"><path d="M30 25h63c27 0 41 14 41 38s-14 38-41 38H30V25Z"/><path d="M30 66h55"/><path d="M30 101v31l31-31"/></g></svg>
+  </div>
+  <div class="auth">
+    <section class="auth-brand" aria-label="Sobre a Pulso">
+      <img class="brand-wordmark" src="assets/pulso-wordmark-light.svg" alt="Pulso" width="112" height="18">
+      <div class="auth-pitch">
+        <span class="eyebrow">Vendedor virtual no WhatsApp</span>
+        <h1>Sua vendedora atende no WhatsApp <em>enquanto você trabalha.</em></h1>
+        <p>Ela responde, conduz a venda com o seu catálogo e a sua política, e chama você só quando a decisão é sua.</p>
+      </div>
+      <ul class="auth-points">
+        <li><span class="tile" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>Atende 24 horas, todo cliente que escrever</li>
+        <li><span class="tile" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4Z"/><path d="M10 21h4"/></svg></span>Orçamento, condição e pagamento passam por você</li>
+        <li><span class="tile" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg></span>Teste grátis de 7 dias, depois pagamento por Pix</li>
+      </ul>
+      <div class="auth-stage">
+        <div class="auth-stage-row" aria-hidden="true">
+          <div class="auth-preview" id="pv">
+            <div class="wa-head"><span class="wa-avatar" id="pv-avatar">BT</span><div class="wa-id"><strong id="pv-name">Joy · Blessing Treinamentos</strong><span id="pv-status">online</span></div></div>
+            <div class="wa-body" id="pv-body"></div>
+          </div>
+          <div class="float-chip c1" id="chip1"><span class="ic"></span><span></span></div>
+          <div class="float-chip c2" id="chip2"><span class="ic"></span><span></span></div>
+        </div>
+        <div class="scen">
+          <div class="scen-label"><span class="eyebrow" id="scen-title">Veja a IA atendendo outros negócios</span></div>
+          <div class="scen-pills" role="group" aria-labelledby="scen-title" id="scen-pills"></div>
+        </div>
+      </div>
+    </section>
+
+    <main class="auth-main">
+      <div class="auth-side">
+      <div class="auth-card-wrap">
+        <div class="auth-card" id="auth-card" tabindex="-1">
+          <div class="auth-card-head">
+            <img class="brand-mark" src="assets/pulso-mark.svg" alt="" width="38" height="38">
+            <h2 id="auth-title">Que bom te ver de novo</h2>
+            <p id="auth-sub">Entre para ver quem está esperando você.</p>
+          </div>
+
+          <div class="ui-tablist auth-tabs" role="tablist" aria-label="Entrar ou criar conta">
+            <button class="ui-tab" role="tab" id="tab-entrar" aria-controls="form-entrar" aria-selected="true" data-tab="entrar">Entrar</button>
+            <button class="ui-tab" role="tab" id="tab-criar" aria-controls="form-criar" aria-selected="false" tabindex="-1" data-tab="criar">Criar conta</button>
+          </div>
+
+          <div class="auth-alert" id="auth-alert" role="alert" hidden><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 21h20Z"/><path d="M12 10v5M12 18h.01"/></svg><span id="auth-alert-text"></span></div>
+
+          <form class="auth-form" id="form-entrar" role="tabpanel" aria-labelledby="tab-entrar" novalidate>
+            <div class="ui-field"><label class="ui-field-label" for="e-email">E-mail</label><input class="ui-input" id="e-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@empresa.com.br"><span class="ui-field-error" hidden></span></div>
+            <div class="ui-field">
+              <div class="auth-row"><label class="ui-field-label" for="e-senha">Senha</label><button class="link-button" type="button" data-act="forgot" style="font-size:12.5px">Esqueci a senha</button></div>
+              <div class="pw"><input class="ui-input" id="e-senha" name="senha" type="password" autocomplete="current-password" placeholder="Sua senha"><button class="icon-button" type="button" data-act="eye" aria-label="Mostrar a senha" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+              <span class="ui-field-error" hidden></span>
+            </div>
+            <label class="check-line"><input type="checkbox" checked> Continuar conectado neste aparelho</label>
+            <button class="ui-button" data-variant="primary" data-size="lg" type="submit">Entrar</button>
+            <p class="auth-switch">Ainda não tem conta? <button class="link-button" type="button" data-act="to-criar">Criar conta grátis</button></p>
+          </form>
+
+          <form class="auth-form" id="form-criar" role="tabpanel" aria-labelledby="tab-criar" novalidate hidden>
+            <span class="trial-pill"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/></svg>7 dias grátis · sem cartão</span>
+            <div class="form-grid">
+              <div class="ui-field"><label class="ui-field-label" for="c-nome">Seu nome</label><input class="ui-input" id="c-nome" name="nome" autocomplete="name" placeholder="Como você quer ser chamado"><span class="ui-field-error" hidden></span></div>
+              <div class="ui-field"><label class="ui-field-label" for="c-empresa">Nome da empresa</label><input class="ui-input" id="c-empresa" name="empresa" autocomplete="organization" placeholder="Ex.: Clínica Bem Viver"><span class="ui-field-error" hidden></span></div>
+            </div>
+            <div class="ui-field"><label class="ui-field-label" for="c-whats">WhatsApp da empresa</label><input class="ui-input tnum" id="c-whats" name="whats" type="tel" autocomplete="tel" inputmode="tel" placeholder="(00) 00000-0000"><span class="ui-field-hint">É o número que a IA vai atender. Você conecta depois, com o QR code.</span><span class="ui-field-error" hidden></span></div>
+            <div class="ui-field"><label class="ui-field-label" for="c-email">E-mail</label><input class="ui-input" id="c-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@empresa.com.br"><span class="ui-field-error" hidden></span></div>
+            <div class="ui-field">
+              <label class="ui-field-label" for="c-senha">Crie uma senha</label>
+              <div class="pw"><input class="ui-input" id="c-senha" name="senha" type="password" autocomplete="new-password" placeholder="Pelo menos 8 caracteres" aria-describedby="c-strength"><button class="icon-button" type="button" data-act="eye" aria-label="Mostrar a senha" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+              <div class="strength" id="c-strength" data-level="0" aria-live="polite"><i></i><i></i><i></i><span>Senha</span></div>
+              <span class="ui-field-error" hidden></span>
+            </div>
+            <label class="check-line" style="align-items:flex-start"><input type="checkbox" name="termos" style="margin-top:2px"> <span>Li e aceito os <a href="#" data-act="doc">Termos de uso</a> e a <a href="#" data-act="doc">Política de privacidade</a>.</span></label>
+            <span class="ui-field-error" id="c-termos-err" hidden>Para criar a conta, aceite os termos.</span>
+            <button class="ui-button" data-variant="primary" data-size="lg" type="submit">Criar conta e começar o teste</button>
+            <p class="auth-switch">Já tem conta? <button class="link-button" type="button" data-act="to-entrar">Entrar</button></p>
+          </form>
+        </div>
+      </div>
+        <p class="auth-legal">Seus dados e os das conversas são da sua empresa. Seguimos a LGPD.</p>
+      </div>
+    </main>
+  </div>
+  <div class="ui-toast-region" id="toasts" role="status" aria-live="polite"></div>
+
+  <script>
+  (function () {
+    'use strict';
+    var $ = function (s, r) { return (r || document).querySelector(s); };
+    var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+    var reduced = function () { return matchMedia('(prefers-reduced-motion: reduce)').matches; };
+    var wait = function (ms) { return new Promise(function (r) { setTimeout(r, reduced() ? Math.min(ms, 250) : ms); }); };
+    var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var check = '<svg class="done-check" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><path d="m14.5 24.5 6.5 6.5 12.5-13"/></svg>';
+
+    /* ---------- abas Entrar / Criar conta ---------- */
+    var COPY = { entrar: ['Que bom te ver de novo', 'Entre para ver quem está esperando você.'], criar: ['Crie sua conta', 'Em poucos minutos sua vendedora está atendendo no WhatsApp.'] };
+    function tab(name, focus) {
+      $$('.auth-tabs .ui-tab').forEach(function (t) { var on = t.dataset.tab === name; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; });
+      $('#form-entrar').hidden = name !== 'entrar'; $('#form-criar').hidden = name !== 'criar';
+      $('#auth-title').textContent = COPY[name][0]; $('#auth-sub').textContent = COPY[name][1];
+      hideAlert();
+      var f = $('#form-' + name); f.style.animation = 'none'; void f.offsetWidth; f.style.animation = 'page-in 220ms cubic-bezier(.22,1,.36,1)';
+      if (focus) { var i = $('input', f); if (i) i.focus(); }
+      history.replaceState(null, '', name === 'criar' ? '#criar' : '#entrar');
+    }
+    $$('.auth-tabs .ui-tab').forEach(function (t) {
+      t.addEventListener('click', function () { tab(t.dataset.tab); });
+      t.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault(); var n = t.dataset.tab === 'entrar' ? 'criar' : 'entrar'; tab(n); $('#tab-' + n).focus();
+      });
+    });
+
+    /* ---------- campos: erro, máscara, força da senha ---------- */
+    function fieldError(input, msg) {
+      var f = input.closest('.ui-field'), e = $('.ui-field-error', f);
+      if (msg) { f.dataset.invalid = 'true'; e.textContent = msg; e.hidden = false; input.setAttribute('aria-invalid', 'true'); }
+      else { f.removeAttribute('data-invalid'); e.hidden = true; input.removeAttribute('aria-invalid'); }
+      return !msg;
+    }
+    function showAlert(msg) { var a = $('#auth-alert'); $('#auth-alert-text').textContent = msg; a.hidden = false; a.classList.remove('shake'); void a.offsetWidth; a.classList.add('shake'); }
+    function hideAlert() { $('#auth-alert').hidden = true; }
+    var isEmail = function (v) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v); };
+
+    document.addEventListener('input', function (e) {
+      var el = e.target;
+      if (el.closest && el.closest('.ui-field[data-invalid]')) fieldError(el, '');
+      if (el.id === 'c-whats') {
+        var d = el.value.replace(/\D/g, '').slice(0, 11), out = d;
+        if (d.length > 2) out = '(' + d.slice(0, 2) + ') ' + d.slice(2);
+        if (d.length > 7) out = '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7);
+        el.value = out;
+      }
+      if (el.id === 'c-senha') {
+        var v = el.value, lvl = 0;
+        if (v.length >= 1) lvl = 1;
+        if (v.length >= 8 && /\d/.test(v) && /[a-zA-Z]/.test(v)) lvl = 2;
+        if (v.length >= 10 && /\d/.test(v) && /[A-Z]/.test(v) && /[^\w]/.test(v)) lvl = 3;
+        var s = $('#c-strength'); s.dataset.level = lvl;
+        $('span', s).textContent = ['Senha', 'Fraca', 'Boa', 'Forte'][lvl];
+      }
+      if (el.name === 'termos') $('#c-termos-err').hidden = true;
+    });
+    document.addEventListener('change', function (e) { if (e.target.name === 'termos') $('#c-termos-err').hidden = true; });
+
+    /* ---------- botões de apoio ---------- */
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-act]'); if (!b) return;
+      var act = b.dataset.act;
+      if (act === 'eye') {
+        var i = $('input', b.parentNode), show = i.type === 'password';
+        i.type = show ? 'text' : 'password'; b.setAttribute('aria-pressed', show); b.setAttribute('aria-label', show ? 'Esconder a senha' : 'Mostrar a senha');
+      }
+      if (act === 'to-criar') tab('criar', true);
+      if (act === 'to-entrar') tab('entrar', true);
+      if (act === 'doc') { e.preventDefault(); toast('No app real, abre o documento.'); }
+      if (act === 'forgot') forgot();
+    });
+
+    function toast(msg, tone) {
+      var r = $('#toasts'), t = document.createElement('div'); t.className = 'ui-toast'; if (tone) t.dataset.tone = tone; t.textContent = msg; r.appendChild(t);
+      setTimeout(function () { t.classList.add('is-leaving'); setTimeout(function () { t.remove(); }, 220); }, 3200);
+    }
+
+    /* ---------- Esqueci a senha: mesmo pop-up do painel ---------- */
+    function forgot() {
+      var prev = document.activeElement, email = $('#e-email').value.trim();
+      var el = document.createElement('div'); el.className = 'layer';
+      el.innerHTML = '<div class="layer-backdrop" data-close></div><div class="modal" data-size="sm" data-tone="brand" role="dialog" aria-modal="true" aria-labelledby="fg-t" tabindex="-1">'
+        + '<div class="modal-glow" aria-hidden="true"></div><div class="modal-head"><span class="modal-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>'
+        + '<div class="modal-titles"><h2 id="fg-t">Redefinir a senha</h2><p>Mandamos um link para o seu e-mail.</p></div><button class="icon-button modal-close" data-close aria-label="Fechar">✕</button></div>'
+        + '<form class="modal-body" id="fg-form" novalidate><div class="ui-field" style="--i:0"><label class="ui-field-label" for="fg-email">E-mail da conta</label><input class="ui-input" id="fg-email" type="email" autocomplete="email" value="' + esc(email) + '" placeholder="voce@empresa.com.br"><span class="ui-field-error" hidden></span></div></form>'
+        + '<div class="modal-foot"><button class="ui-button" data-variant="ghost" data-close>Cancelar</button><button class="ui-button" data-variant="primary" id="fg-send">Enviar link</button></div></div>';
+      document.body.appendChild(el);
+      var box = $('.modal', el); $('#fg-email', el).focus();
+      function close() { el.classList.add('is-leaving'); setTimeout(function () { el.remove(); }, 190); document.removeEventListener('keydown', key); if (prev) prev.focus(); }
+      function key(e) {
+        if (e.key === 'Escape') close();
+        if (e.key === 'Tab') { var f = $$('button, input', box).filter(function (x) { return x.offsetParent; }); var i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } }
+      }
+      document.addEventListener('keydown', key);
+      el.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) close(); });
+      async function send() {
+        var inp = $('#fg-email', el);
+        if (!fieldError(inp, isEmail(inp.value.trim()) ? '' : 'Digite um e-mail válido.')) { inp.focus(); return; }
+        var b = $('#fg-send', el); b.setAttribute('aria-busy', 'true'); await wait(900);
+        var body = $('.modal-body', el); body.classList.add('is-swapping');
+        body.innerHTML = '<div class="success-step"><span class="success-mark">' + check + '</span><h3>Link enviado</h3><p>Se ' + esc(inp.value.trim()) + ' tiver conta na Pulso, o link chega em alguns minutos. Confira também o spam.</p></div>';
+        $('.modal-foot', el).innerHTML = '<button class="ui-button" data-variant="primary" data-close>Voltar para entrar</button>';
+        $('.modal-foot .ui-button', el).focus();
+      }
+      $('#fg-send', el).addEventListener('click', send);
+      $('#fg-form', el).addEventListener('submit', function (e) { e.preventDefault(); send(); });
+    }
+
+    /* ---------- Entrar ---------- */
+    $('#form-entrar').addEventListener('submit', async function (e) {
+      e.preventDefault(); hideAlert();
+      var email = $('#e-email'), senha = $('#e-senha'), ok = true;
+      ok = fieldError(email, !email.value.trim() ? 'Digite seu e-mail.' : !isEmail(email.value.trim()) ? 'Esse e-mail parece incompleto.' : '') && ok;
+      ok = fieldError(senha, !senha.value ? 'Digite sua senha.' : '') && ok;
+      if (!ok) { var inv = $('#form-entrar [aria-invalid]'); if (inv) inv.focus(); return; }
+      var b = $('#form-entrar [type="submit"]'); b.setAttribute('aria-busy', 'true');
+      await wait(900);
+      if (senha.value.length < 6) { b.removeAttribute('aria-busy'); showAlert('E-mail ou senha não conferem. Tente de novo ou redefina a senha.'); senha.select(); return; }
+      b.removeAttribute('aria-busy'); b.textContent = 'Entrando…';
+      await wait(350);
+      location.href = 'index.html#/hoje';
+    });
+
+    /* ---------- Criar conta ---------- */
+    $('#form-criar').addEventListener('submit', async function (e) {
+      e.preventDefault(); hideAlert();
+      var f = e.target, ok = true;
+      ok = fieldError(f.nome, f.nome.value.trim().length < 2 ? 'Digite seu nome.' : '') && ok;
+      ok = fieldError(f.empresa, f.empresa.value.trim().length < 2 ? 'Digite o nome da empresa.' : '') && ok;
+      ok = fieldError(f.whats, f.whats.value.replace(/\D/g, '').length < 10 ? 'Digite o WhatsApp com DDD.' : '') && ok;
+      ok = fieldError(f.email, !isEmail(f.email.value.trim()) ? 'Digite um e-mail válido.' : '') && ok;
+      ok = fieldError(f.senha, f.senha.value.length < 8 ? 'Use pelo menos 8 caracteres.' : '') && ok;
+      if (!f.termos.checked) { $('#c-termos-err').hidden = false; ok = false; }
+      if (!ok) { var inv = $('#form-criar [aria-invalid]') || f.termos; inv.focus(); return; }
+      var b = $('#form-criar [type="submit"]'); b.setAttribute('aria-busy', 'true');
+      await wait(1100);
+      var nome = f.nome.value.trim(), empresa = f.empresa.value.trim();
+      try { localStorage.setItem('pulso:signup', JSON.stringify({ nome: nome, empresa: empresa })); } catch (err) { /* sem armazenamento */ }
+      var card = $('#auth-card');
+      card.innerHTML = '<div class="auth-done" role="status"><span class="success-mark">' + check + '</span><h2>Conta criada, ' + esc(nome.split(' ')[0]) + '!</h2>'
+        + '<p>Seu teste grátis da ' + esc(empresa) + ' vai até 17/12. Agora um tour rápido: você faz cada passo e o painel vai sendo liberado.</p>'
+        + '<span class="trial-pill">7 dias grátis · sem cartão</span>'
+        + '<a class="ui-button" data-variant="primary" data-size="lg" href="index.html?conta=nova#/hoje">Começar o tour</a></div>';
+      card.style.animation = 'none'; void card.offsetWidth; card.style.animation = 'modal-in 360ms cubic-bezier(.22,1,.36,1)';
+      $('.auth-done .ui-button', card).focus();
+      confetti();
+    });
+
+    function confetti() {
+      if (reduced()) return;
+      var box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
+      var colors = ['#6e58a8', '#8b74cb', '#5b4794', '#c9bfe6', '#efeafb', '#e3a744'];
+      var r = $('#auth-card').getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + 80;
+      for (var i = 0; i < 34; i++) {
+        var p = document.createElement('i'); p.style.left = ox + 'px'; p.style.top = oy + 'px'; p.style.background = colors[i % 6]; box.appendChild(p);
+        var a = Math.random() * Math.PI + Math.PI, v = 120 + Math.random() * 180, dx = Math.cos(a) * v, dy = Math.sin(a) * v;
+        p.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: 'translate(' + dx + 'px,' + dy + 'px) rotate(200deg)', opacity: 1, offset: 0.45 }, { transform: 'translate(' + dx * 1.3 + 'px,' + (dy + 260) + 'px) rotate(600deg)', opacity: 0 }], { duration: 1200 + Math.random() * 500, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' });
+      }
+      document.body.appendChild(box); setTimeout(function () { box.remove(); }, 1900);
+    }
+
+    /* ---------- prévia viva: a IA atendendo negócios diferentes ----------
+     * Cada exemplo é uma conversa curta. Quando termina, troca sozinho para
+     * o próximo; os botões trocam na hora. */
+    var I = {
+      book: '<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2Z"/><path d="M4 19V5M8 7h6"/>',
+      heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/><path d="M8 11h2l1-2 2 4 1-2h2"/>',
+      sofa: '<path d="M4 11V9a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2"/><path d="M3 12a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3Z"/><path d="M5 17v2M19 17v2"/>',
+      shirt: '<path d="M8 3 3 6l2 4 2-1v11h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0Z"/>',
+      paw: '<circle cx="7" cy="10" r="2"/><circle cx="17" cy="10" r="2"/><circle cx="10" cy="6" r="2"/><circle cx="14" cy="6" r="2"/><path d="M12 12c-3 0-5 3-5 5a2 2 0 0 0 2 2c1 0 2-.6 3-.6s2 .6 3 .6a2 2 0 0 0 2-2c0-2-2-5-5-5Z"/>',
+      check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+      bell: '<path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4Z"/><path d="M10 21h4"/>',
+      cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+      money: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',
+    };
+    var svg = function (n) { return '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + I[n] + '</svg>'; };
+    var SCEN = [
+      { id: 'treino', label: 'Treinamentos', icon: 'book', bot: 'Joy', biz: 'Blessing Treinamentos',
+        chips: [['check', 'Pagamento confirmado', 'Comprou · R$ 855,00'], ['bell', 'A IA chamou você', 'Condição fora da política']],
+        lines: [['out', 'Oi! Quanto custa o treinamento de NR-35?', '09:41'], ['typing'], ['in', 'Oi! O NR-35 sai R$ 150,00 por pessoa, com certificado. Pra quantas pessoas seria?', '09:41'], ['out', 'Somos 12. Dá pra parcelar em 6x?', '09:42'], ['typing'], ['in', 'Hoje parcelamos em até 3x. Vou ver com a equipe e já te falo!', '09:42'], ['sys', 'A IA chamou você · condição fora da política']] },
+      { id: 'clinica', label: 'Clínica', icon: 'heart', bot: 'Lia', biz: 'Clínica Aurora Dermato',
+        chips: [['cal', 'Consulta marcada', 'Sexta, 10h · Google Agenda'], ['bell', 'A IA chamou você', 'Comprovante do sinal']],
+        lines: [['out', 'Boa tarde! Tem horário pra limpeza de pele essa semana?', '14:05'], ['typing'], ['in', 'Boa tarde! Tenho quinta às 15h ou sexta às 10h. A limpeza custa R$ 180,00. Qual fica melhor?', '14:05'], ['out', 'Sexta às 10h!', '14:06'], ['typing'], ['in', 'Reservado! Pra confirmar, é só um sinal de R$ 50,00 no Pix. Te mando a chave?', '14:06'], ['sys', 'A IA marcou na agenda · sexta, 10h']] },
+      { id: 'tapecaria', label: 'Tapeçaria', icon: 'sofa', bot: 'Nina', biz: 'Arte Estofados',
+        chips: [['money', 'Orçamento aprovado', 'Reforma de sofá · R$ 1.450,00'], ['bell', 'A IA chamou você', 'Orçamento com foto']],
+        lines: [['out', 'Oi, vocês reformam sofá de 3 lugares?', '10:12'], ['typing'], ['in', 'Reformamos sim! Me manda uma foto do sofá e diz se quer trocar só o tecido ou a espuma também?', '10:12'], ['photo', 'Tecido e espuma, por favor.', '10:14'], ['typing'], ['in', 'Recebi! Vou passar pro responsável calcular e já te retorno com o orçamento.', '10:14'], ['sys', 'A IA chamou você · orçamento fora do catálogo']] },
+      { id: 'roupas', label: 'Loja de roupas', icon: 'shirt', bot: 'Bia', biz: 'Linho & Algodão',
+        chips: [['check', 'Venda confirmada', 'Vestido de linho · R$ 180,40'], ['bell', 'A IA chamou você', 'Comprovante para conferir']],
+        lines: [['out', 'Esse vestido azul ainda tem no M?', '19:20'], ['typing'], ['in', 'Tem sim! O vestido de linho azul no M sai R$ 189,90. No Pix fica R$ 180,40. Quer que eu separe?', '19:20'], ['out', 'Quero! Mando o comprovante aqui?', '19:21'], ['typing'], ['in', 'Isso! Assim que chegar, a equipe confere e eu te aviso do envio.', '19:21'], ['sys', 'A IA chamou você · comprovante para conferir']] },
+      { id: 'pet', label: 'Pet shop', icon: 'paw', bot: 'Duda', biz: 'Banho Bom Pet',
+        chips: [['cal', 'Horário marcado', 'Amanhã, 14h · Banho e tosa'], ['check', 'Lembrete agendado', 'Amanhã, 8h']],
+        lines: [['out', 'Oi! Quanto é banho e tosa pra um shih-tzu?', '16:30'], ['typing'], ['in', 'Oi! Banho e tosa pra porte pequeno sai R$ 85,00. Tenho amanhã às 9h ou às 14h. Qual prefere?', '16:30'], ['out', '14h, por favor', '16:31'], ['typing'], ['in', 'Marcado pra amanhã às 14h! Te mando um lembrete de manhã.', '16:31'], ['sys', 'A IA marcou na agenda · amanhã, 14h']] },
+    ];
+    var pv = $('#pv'), body = $('#pv-body'), status = $('#pv-status'), pills = $('#scen-pills');
+    var cur = 0, k = 0, prevDir = null, token = 0;
+    var ticks = '<svg class="wa-ticks" data-read="true" viewBox="0 0 18 11" aria-hidden="true"><path d="M1 6.2 4 9.2 11 1.6"/><path d="M7.4 8.6 8 9.2 15 1.6"/></svg>';
+    var later = function (fn, ms) { var t = token; setTimeout(function () { if (t === token) fn(); }, ms); };
+
+    pills.innerHTML = SCEN.map(function (s, i) { return '<button type="button" class="scen-pill" data-i="' + i + '" aria-pressed="false">' + svg(s.icon) + s.label + '<span class="bar" aria-hidden="true"></span></button>'; }).join('');
+    pills.addEventListener('click', function (e) { var b = e.target.closest('.scen-pill'); if (b) setScen(+b.dataset.i, true); });
+
+    function setChip(el, c) {
+      el.classList.add('is-out');
+      later(function () { el.querySelector('.ic').innerHTML = svg(c[0]); el.lastElementChild.innerHTML = c[1] + '<small>' + c[2] + '</small>'; el.classList.remove('is-out'); }, reduced() ? 0 : 240);
+    }
+    function setScen(i, byUser) {
+      token += 1; cur = i; k = 0; prevDir = null;
+      var s = SCEN[i];
+      $$('.scen-pill', pills).forEach(function (b, j) { b.setAttribute('aria-pressed', j === i); var bar = $('.bar', b); bar.style.transition = 'none'; bar.style.width = '0%'; });
+      pv.classList.add('is-switching');
+      $$('#pv-body > *').forEach(function (x) { x.classList.add('leaving'); });
+      setChip($('#chip1'), s.chips[0]); setChip($('#chip2'), s.chips[1]);
+      later(function () {
+        body.innerHTML = '';
+        $('#pv-avatar').textContent = s.biz.split(/\s|&/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
+        $('#pv-name').textContent = s.bot + ' · ' + s.biz;
+        status.textContent = 'online';
+        pv.classList.remove('is-switching');
+        if (reduced()) { s.lines.forEach(function (m) { if (m[0] !== 'typing') addLine(m); }); progress(1); later(next, 9000); return; }
+        later(run, byUser ? 250 : 500);
+      }, byUser || reduced() ? 220 : 320);
+    }
+    function progress(p) { var bar = $('.scen-pill[aria-pressed="true"] .bar', pills); if (bar) { bar.style.transition = ''; bar.style.width = Math.round(p * 100) + '%'; } }
+    function next() { setScen((cur + 1) % SCEN.length, false); }
+    function addLine(m) {
+      var el;
+      if (m[0] === 'sys') { el = document.createElement('span'); el.className = 'wa-system'; el.textContent = m[1]; prevDir = null; }
+      else {
+        var dir = m[0] === 'photo' ? 'out' : m[0];
+        el = document.createElement('div'); el.className = 'wa-msg' + (prevDir !== dir ? ' tail' : ''); el.dataset.dir = dir;
+        var photo = m[0] === 'photo' ? '<span class="wa-photo">' + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">' + I.sofa + '</svg></span>' : '';
+        el.innerHTML = photo + '<span class="wa-text">' + esc(m[1]) + '</span><span class="wa-meta">' + m[2] + (dir === 'out' ? ticks : '') + '</span>'; prevDir = dir;
+      }
+      body.appendChild(el);
+    }
+    function run() {
+      var s = SCEN[cur];
+      if (!body.offsetParent) { later(run, 1500); return; }
+      if (k >= s.lines.length) { progress(1); later(next, 2600); return; }
+      var m = s.lines[k++];
+      progress(k / s.lines.length);
+      if (m[0] === 'typing') {
+        status.textContent = 'digitando…';
+        var t = document.createElement('div'); t.className = 'wa-msg wa-typing tail'; t.dataset.dir = 'in'; t.innerHTML = '<i></i><i></i><i></i>'; body.appendChild(t);
+        later(function () { t.remove(); status.textContent = 'online'; run(); }, 1300);
+        return;
+      }
+      addLine(m);
+      later(run, m[0] === 'sys' ? 1200 : 1600);
+    }
+    setScen(0, false);
+
+    if (location.hash === '#criar') tab('criar');
+  })();
+  </script>
+</body>
+</html>
