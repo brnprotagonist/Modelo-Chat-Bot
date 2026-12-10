@@ -60,25 +60,20 @@ function complaint(item: WaitingItem): boolean {
 type KindMeta = {
   badge: string;
   tone: 'neutral' | 'brand' | 'success' | 'info' | 'warning' | 'danger';
-  label: string;
 };
 
 const KIND: Record<WaitingKind, KindMeta> = {
-  QUOTE_REQUEST: { badge: 'Orçamento', tone: 'warning', label: 'Esperando orçamento' },
-  POLICY_EXCEPTION: { badge: 'Condição', tone: 'brand', label: 'Pediu condição fora da política' },
-  PAYMENT_VERIFICATION: {
-    badge: 'Comprovante',
-    tone: 'success',
-    label: 'Comprovante para conferir',
-  },
-  UNANSWERED_QUESTION: { badge: 'Pergunta', tone: 'info', label: 'Pergunta sem resposta' },
-  HUMAN_REQUEST: { badge: 'Atendimento', tone: 'danger', label: 'Pediu para falar com você' },
+  QUOTE_REQUEST: { badge: 'Orçamento', tone: 'warning' },
+  POLICY_EXCEPTION: { badge: 'Condição', tone: 'brand' },
+  PAYMENT_VERIFICATION: { badge: 'Comprovante', tone: 'success' },
+  UNANSWERED_QUESTION: { badge: 'Pergunta', tone: 'info' },
+  HUMAN_REQUEST: { badge: 'Atendimento', tone: 'danger' },
 };
 
-/** Etiqueta curta e linha de apoio do tipo do item, como no design. */
+/** Etiqueta curta do tipo do item, como no design. */
 function kindOf(item: WaitingItem): KindMeta {
   if (item.kind === 'HUMAN_REQUEST' && complaint(item)) {
-    return { badge: 'Reclamação', tone: 'danger', label: 'Reclamação para você' };
+    return { badge: 'Reclamação', tone: 'danger' };
   }
   return KIND[item.kind];
 }
@@ -481,7 +476,6 @@ export function HumanAttentionNotice({
                   </span>
                   <div className="human-attention-id">
                     <strong>{waitingName(item)}</strong>
-                    <span>{kind.label}</span>
                   </div>
                   <div className="human-attention-since">
                     <Badge tone={kind.tone}>{kind.badge}</Badge>

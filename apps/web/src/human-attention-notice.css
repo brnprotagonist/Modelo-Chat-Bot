@@ -124,7 +124,7 @@
   display: grid;
   gap: var(--ui-space-3);
   min-width: 0;
-  padding: var(--ui-space-5);
+  padding: var(--ui-space-4) var(--ui-space-5);
   transition:
     background-color var(--ui-duration-enter) var(--ui-ease),
     opacity var(--ui-duration-enter) var(--ui-ease);
@@ -178,11 +178,6 @@
   overflow-wrap: anywhere;
 }
 
-.human-attention-id span {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-xs);
-}
-
 .human-attention-since {
   flex: none;
   display: grid;
@@ -203,11 +198,10 @@
 
 .human-attention-expects {
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 4px 12px 12px 12px;
-  background: var(--ui-surface-soft);
-  color: var(--ui-muted-strong);
-  font-size: var(--ui-text-sm);
+  color: var(--ui-text);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 
@@ -219,11 +213,31 @@
   min-width: 0;
 }
 
+.human-attention-actions > .text-button {
+  padding: 4px 2px;
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+.human-attention-actions > .text-button:hover {
+  text-decoration: underline;
+}
+
+.human-attention-actions > .text-button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .human-attention-form {
   display: grid;
   gap: 10px;
   flex: 1 1 100%;
   min-width: 0;
+}
+
+.human-attention-form textarea.ui-field-control {
+  min-height: 72px;
 }
 
 .human-attention-row {
@@ -351,6 +365,12 @@
 
   .human-attention-progress {
     max-width: none;
+    flex: none;
+  }
+
+  .human-attention-popup .ui-popup-footer {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 
