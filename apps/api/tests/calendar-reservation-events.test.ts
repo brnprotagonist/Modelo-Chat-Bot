@@ -486,6 +486,14 @@ describeWithDatabase('calendar reservation Google events and expiry', () => {
 });
 
 describe('reservation expiry schedule', () => {
+  // O worker dorme até o vencimento, mas nunca além do slot ocioso de 3 h
+  // alinhado ao topo do bloco. Estes testes fixam o relógio para não depender
+  // de onde o CI cai em relação ao slot.
+  /** 12:07Z: faltam 173 min para o slot das 15:00Z, longe da janela avançada. */
+  const FAR_FROM_SLOT = Date.UTC(2026, 10, 23, 12, 7);
+  /** 20:59Z: falta 1 min para o slot das 21:00Z. */
+  const BEFORE_SLOT = Date.UTC(2026, 10, 23, 20, 59);
+
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
@@ -515,6 +523,9 @@ describe('reservation expiry schedule', () => {
   }
 
   it('does not poll the database while nothing is due', async () => {
+    // Fixa o relógio longe do slot de 3 h: sem isso, o teto do slot entra na
+    // janela avançada e a varredura do slot aparece como consulta extra.
+    vi.setSystemTime(FAR_FROM_SLOT);
     const dueAt = new Date(Date.now() + 45 * 60_000);
     const { worker, claimExpiredReservations, nextReservationExpiryAt } = startStubWorker({
       nextReservationExpiryAt: async () => dueAt,
@@ -531,7 +542,36 @@ describe('reservation expiry schedule', () => {
     worker.stop();
   });
 
+  it('queries once more at the shared idle slot when it comes before the due time', async () => {
+    vi.setSystemTime(BEFORE_SLOT);
+    // O vencimento está a 45 min, mas o slot das 21:00Z chega em 1 min e é o teto.
+    expect(reservationExpiryDelay(null, BEFORE_SLOT)).toBe(60_000);
+    const dueAt = new Date(BEFORE_SLOT + 45 * 60_000);
+    const { worker, claimExpiredReservations, nextReservationExpiryAt } = startStubWorker({
+      nextReservationExpiryAt: async () => dueAt,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(1);
+
+    // Até 1 ms antes do slot nada vence e nada é consultado.
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(1);
+
+    // No slot a varredura de recuperação roda mesmo sem vencimento: é intencional.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(Date.now()).toBe(BEFORE_SLOT + 60_000);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(2);
+    expect(nextReservationExpiryAt).toHaveBeenCalledTimes(2);
+
+    // O slot seguinte só chega 3 h depois; o vencimento de 45 min não antecipa nada.
+    await vi.advanceTimersByTimeAsync(44 * 60_000);
+    expect(claimExpiredReservations).toHaveBeenCalledTimes(2);
+    worker.stop();
+  });
+
   it('expires a due reservation within 5 s of the due time', async () => {
+    vi.setSystemTime(FAR_FROM_SLOT);
     const dueAt = Date.now() + 20_000;
     const claimed = {
       id: 'e7000000-0000-4000-8000-00000000ffff',
@@ -563,7 +603,7 @@ describe('reservation expiry schedule', () => {
 
   it('caps a far due time at the shared idle slot and honors wake()', async () => {
     const nextReservationExpiryAt = vi.fn(async () => null);
-    const clock = Date.UTC(2026, 10, 23, 12, 7);
+    const clock = FAR_FROM_SLOT;
     vi.setSystemTime(clock);
     expect(reservationExpiryDelay(null, clock)).toBe(173 * 60_000);
     expect(reservationExpiryDelay(new Date(clock + 10 * 60_000), clock)).toBe(10 * 60_000 + 1_000);
