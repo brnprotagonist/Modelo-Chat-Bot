@@ -8,7 +8,7 @@ import {
 import { ConnectBeforeDialog } from '../connect-before.js';
 import { MetaTasksNotice } from '../meta-tasks-notice.js';
 import { useNow } from '../relative-time.js';
-import { Badge, Button, ConfirmDialog, ErrorState, Section } from '../ui/index.js';
+import { Badge, Button, ConfirmDialog, ErrorState, Icon, Section } from '../ui/index.js';
 import {
   canSwapWhatsappNumber,
   connectActionLabel,
@@ -126,22 +126,16 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   const canSwap = canSwapWhatsappNumber(profile, whatsapp);
   return (
     <Section title="Conexão do WhatsApp">
-      <dl className="profile-facts">
-        <div>
-          <dt>Número</dt>
-          <dd>{whatsappNumberLabel(view.state, profile.whatsapp.number)}</dd>
+      <div className="whatsapp-status" data-state={view.state}>
+        <span className="whatsapp-status-icon" data-tone={tone} aria-hidden="true">
+          <Icon name="chat" />
+        </span>
+        <div className="whatsapp-status-copy">
+          <strong>{whatsappNumberLabel(view.state, profile.whatsapp.number)}</strong>
+          <span data-testid="whatsapp-checked-at">{checked ?? 'Ainda sem verificação'}</span>
         </div>
-        <div>
-          <dt>Status</dt>
-          <dd>
-            <Badge tone={tone}>{label}</Badge>
-          </dd>
-        </div>
-        <div>
-          <dt>Última verificação</dt>
-          <dd data-testid="whatsapp-checked-at">{checked ?? 'Ainda sem verificação'}</dd>
-        </div>
-      </dl>
+        <Badge tone={tone}>{label}</Badge>
+      </div>
       {showProblem ? (
         <div
           className="whatsapp-connection-reason"

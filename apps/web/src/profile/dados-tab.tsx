@@ -77,46 +77,48 @@ export function CompanyDataTab() {
           O horário de atendimento só informa. A IA continua respondendo 24 horas.
         </p>
         <fieldset className="profile-fieldset" disabled={!profile.canEdit || saving}>
-          <Field
-            label="Nome da empresa"
-            id="company-name"
-            control={(fieldProps) => (
-              <input
-                {...fieldProps}
-                name="name"
-                defaultValue={profile.name}
-                maxLength={120}
-                required
-              />
-            )}
-          />
-          <Field
-            label="Endereço"
-            id="company-address"
-            optional
-            control={(fieldProps) => (
-              <input
-                {...fieldProps}
-                name="address"
-                defaultValue={profile.address}
-                maxLength={300}
-              />
-            )}
-          />
-          <Field
-            label="Telefone"
-            id="company-phone"
-            optional
-            control={(fieldProps) => (
-              <input
-                {...fieldProps}
-                name="phone"
-                type="tel"
-                defaultValue={profile.phone}
-                maxLength={40}
-              />
-            )}
-          />
+          <div className="profile-form-grid">
+            <Field
+              label="Nome da empresa"
+              id="company-name"
+              control={(fieldProps) => (
+                <input
+                  {...fieldProps}
+                  name="name"
+                  defaultValue={profile.name}
+                  maxLength={120}
+                  required
+                />
+              )}
+            />
+            <Field
+              label="Endereço"
+              id="company-address"
+              optional
+              control={(fieldProps) => (
+                <input
+                  {...fieldProps}
+                  name="address"
+                  defaultValue={profile.address}
+                  maxLength={300}
+                />
+              )}
+            />
+            <Field
+              label="Telefone"
+              id="company-phone"
+              optional
+              control={(fieldProps) => (
+                <input
+                  {...fieldProps}
+                  name="phone"
+                  type="tel"
+                  defaultValue={profile.phone}
+                  maxLength={40}
+                />
+              )}
+            />
+          </div>
         </fieldset>
       </Section>
 

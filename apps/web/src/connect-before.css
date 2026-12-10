@@ -42,15 +42,15 @@
 }
 
 .ui-popup[open] .connect-before-checks > li {
-  animation: connect-before-in 420ms var(--ui-ease-out) both;
+  animation: connect-before-in var(--ui-duration-enter) var(--ui-ease-out) both;
 }
 
 .ui-popup[open] .connect-before-checks > li:nth-child(2) {
-  animation-delay: 90ms;
+  animation-delay: 50ms;
 }
 
 .ui-popup[open] .connect-before-checks > li:nth-child(3) {
-  animation-delay: 180ms;
+  animation-delay: 100ms;
 }
 
 .connect-before-checks strong {
