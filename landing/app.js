@@ -179,38 +179,9 @@ if (typeof document !== 'undefined') {
     window.addEventListener('scroll', update, { passive: true });
   }
 
-  function initTheme() {
-    const buttons = [...document.querySelectorAll('[data-theme-choice]')];
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    let storedTheme = null;
-
-    try {
-      storedTheme = window.localStorage.getItem('modelo-theme');
-    } catch (_) {
-      storedTheme = null;
-    }
-
-    const initial = resolveTheme(storedTheme || document.documentElement.dataset.theme, media.matches);
-
-    const applyTheme = (theme) => {
-      document.documentElement.dataset.theme = theme;
-      buttons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme)));
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.content = theme === 'dark' ? '#0a0a0a' : '#f8f7f3';
-    };
-
-    applyTheme(initial);
-
-    buttons.forEach((button) => {
-      button.addEventListener('click', () => {
-        const theme = resolveTheme(button.dataset.themeChoice, media.matches);
-        applyTheme(theme);
-        try {
-          window.localStorage.setItem('modelo-theme', theme);
-        } catch (_) {
-          // Theme still applies for this visit when storage is blocked.
-        }
-      });
+  function escapeMarkup(value) {
+    return String(value).replace(/[&<>"']/g, (character) => {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character];
     });
   }
 
@@ -422,63 +393,271 @@ if (typeof document !== 'undefined') {
     render();
   }
 
-  const referenceChatScript = [
-    { side: 'in', text: 'Oi, queria reformar meu sofá.' },
-    { side: 'out', text: 'Claro! Me manda uma foto e a medida aproximada.' },
-    { side: 'in', text: 'Enviei. Tem 2,80 m.' },
-    { side: 'out', text: 'Perfeito. Já consigo preparar seu orçamento.' },
-    { side: 'in', text: 'Gostei. Pode mandar o Pix.' },
-    { side: 'out', text: 'Pagamento confirmado ✅ Nossa equipe continua com você por aqui.' },
+  /* ---------- topo: header, menu e o celular atendendo ---------- */
+
+  function initNav() {
+    const nav = document.getElementById('nav');
+    const burger = document.getElementById('burger');
+    const links = document.getElementById('nav-links');
+    if (!nav || !burger || !links) return;
+
+    const setOpen = (open) => {
+      nav.classList.toggle('open', open);
+      burger.setAttribute('aria-expanded', String(open));
+      burger.setAttribute('aria-label', open ? 'Fechar o menu' : 'Abrir o menu');
+    };
+
+    burger.addEventListener('click', () => setOpen(!nav.classList.contains('open')));
+    links.addEventListener('click', (event) => {
+      if (event.target.closest('a')) setOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    });
+    document.addEventListener('pointerdown', (event) => {
+      if (!nav.contains(event.target)) setOpen(false);
+    });
+  }
+
+  const HERO_ICONS = {
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>',
+    tag: '<path d="M3 12V4h8l10 10-8 8Z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
+    bell: '<path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4Z"/><path d="M10 21h4"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  };
+
+  function heroIcon(name) {
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HERO_ICONS[name] || ''}</svg>`;
+  }
+
+  const HERO_PHONE_HTML = `
+    <div class="screen">
+      <div class="ios-bar">
+        <span>9:41</span>
+        <span class="island" aria-hidden="true"></span>
+        <span class="ics">
+          <svg viewBox="0 0 18 12" fill="currentColor" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+          <svg viewBox="0 0 27 12" aria-hidden="true"><rect x="0.5" y="0.5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" stroke-opacity=".4"/><rect x="2" y="2" width="20" height="8" rx="2" fill="currentColor"/><rect x="24.5" y="4" width="2" height="4" rx="1" fill="currentColor" fill-opacity=".4"/></svg>
+        </span>
+      </div>
+      <div class="ios-head">
+        <span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>12</span>
+        <span class="av"></span>
+        <span class="who"><strong></strong><span>Conta comercial</span></span>
+        <span class="acts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg>
+        </span>
+      </div>
+      <div class="wa-body"></div>
+      <div class="ios-foot">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+      </div>
+      <span class="home-ind" aria-hidden="true"></span>
+    </div>`;
+
+  /* Conversas de demonstração. Sem preço: só o que a IA resolve sozinha e o
+   * momento em que ela chama o dono. Números de horário são ilustrativos. */
+  const HERO_DEMOS = [
+    {
+      name: 'Clínica Aurora',
+      initials: 'CA',
+      color: '#b5607e',
+      steps: [
+        { card: 'panel', time: '14:05', icon: 'chat', title: 'Nova conversa', sub: 'Ana Lima · a IA já está respondendo' },
+        { dir: 'out', text: 'Oi! Vocês têm horário pra limpeza de pele essa semana?', time: '14:05' },
+        { typing: 1100 },
+        { dir: 'in', text: 'Oi, Ana! Tenho quinta às 10h e sexta às 15h. Qual fica melhor?', time: '14:05' },
+        { card: 'panel', icon: 'tag', title: 'Respondeu com o seu catálogo', sub: 'Limpeza de pele · cerca de 1 hora' },
+        { dir: 'out', text: 'Sexta às 15h', time: '14:06' },
+        { card: 'agenda', icon: 'search', title: 'Consultando sexta à tarde', sub: 'Seus horários na agenda' },
+        { typing: 1200 },
+        { dir: 'in', text: 'Sexta às 15h está livre. Posso reservar pra você?', time: '14:06' },
+        { dir: 'out', text: 'Pode!', time: '14:07' },
+        { typing: 1000 },
+        { dir: 'in', text: 'Prontinho, Ana! Sexta às 15h está marcada. Te espero na Clínica Aurora.', time: '14:07' },
+        { card: 'agenda', icon: 'cal', title: 'Consulta marcada', sub: 'Sexta, 15h · Ana Lima · limpeza de pele', done: true },
+      ],
+    },
+    {
+      name: 'Arte Estofados',
+      initials: 'AE',
+      color: '#3f7a6a',
+      steps: [
+        { card: 'panel', time: '19:20', icon: 'chat', title: 'Nova conversa', sub: 'Marcos Souza · a IA já está respondendo' },
+        { dir: 'out', text: 'Consegue fazer em 6x?', time: '19:20' },
+        { typing: 1200 },
+        { dir: 'in', text: 'Aqui a condição é até 3x. Vou confirmar com a equipe e já te falo!', time: '19:20' },
+        { card: 'panel', icon: 'bell', title: 'A IA chamou você', sub: 'Marcos pediu 6x, fora da sua condição', action: true },
+        { dir: 'in', text: 'Boa notícia, Marcos! Liberamos em 6x. Posso reservar?', time: '19:24' },
+      ],
+    },
   ];
 
-  function initReferenceHeroChat() {
-    const chatAreas = [...document.querySelectorAll('[data-reference-chat-area]')];
-    if (!chatAreas.length) return;
+  function heroCardMarkup(step) {
+    const agenda = step.card === 'agenda';
+    const head = agenda
+      ? `<span class="gtile">${heroIcon('cal')}</span>Google Agenda`
+      : '<img src="assets/pulso-mark.svg" alt="">Seu painel na Pulso';
+    const time = step.time ? `<time>${step.time}</time>` : '';
+    const slots = agenda && !step.done
+      ? '<div class="slots"><span class="busy">9h</span><span>10h</span><span class="busy">11h</span><span>15h</span></div>'
+      : '';
+    const action = step.action
+      ? '<div class="btns"><span>Ver</span><span class="pri">Aceitar 6x</span></div>'
+      : '';
+    const badge = step.done ? '<span class="stage-badge">Foi para a agenda</span>' : '';
+    return `<div class="pc-top">${head}${time}</div>
+      <div class="pc-row"><span class="ic ${agenda ? 'g' : ''}">${heroIcon(step.icon)}</span><span><strong>${step.title}</strong><small>${step.sub}</small></span></div>
+      ${slots}${action}${badge}`;
+  }
 
-    chatAreas.forEach((area) => {
-      const typing = area.querySelector('[data-reference-typing]');
-      if (!typing) return;
+  function initHeroDemo() {
+    const phone = document.getElementById('hero-phone');
+    const seg = document.getElementById('seg');
+    const col = document.getElementById('fcol');
+    const caption = document.getElementById('f-cap');
+    if (!phone || !seg || !col) return;
 
-      let n = 0;
-      let timer;
+    phone.innerHTML = HERO_PHONE_HTML;
+    const body = phone.querySelector('.wa-body');
+    const nameEl = phone.querySelector('.who strong');
+    const stateEl = phone.querySelector('.who span');
+    const avatar = phone.querySelector('.av');
+    const buttons = [...seg.querySelectorAll('button')];
+    const ticks =
+      '<svg viewBox="0 0 18 12" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 6 4 4 7-8"/><path d="m7 6 4 4 6-7"/></svg>';
+    let timers = [];
+    let current = 0;
 
-      const clearMessages = () => area.querySelectorAll('.reference-message').forEach((message) => message.remove());
-      const appendMessage = (message) => {
-        const bubble = document.createElement('div');
-        bubble.className = `reference-message ${message.side === 'out' ? 'reference-message-bot' : 'reference-message-customer'}`;
-        bubble.textContent = message.text;
-        area.insertBefore(bubble, typing);
-        area.scrollTop = area.scrollHeight;
-      };
-      const reset = () => {
-        clearMessages();
-        n = 0;
-        typing.hidden = false;
-        tick();
-      };
-      const tick = () => {
-        if (n >= referenceChatScript.length) {
-          timer = setTimeout(reset, 3800);
-          return;
-        }
+    const stop = () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers = [];
+    };
+    const later = (fn, ms) => {
+      timers.push(window.setTimeout(fn, ms));
+    };
+    const addMessage = (step) => {
+      const el = document.createElement('div');
+      el.className = 'wa-msg tail';
+      el.dataset.dir = step.dir;
+      el.innerHTML = `<span class="wa-text">${escapeMarkup(step.text)}</span><span class="wa-meta">${step.time || ''}${step.dir === 'out' ? ticks : ''}</span>`;
+      body.appendChild(el);
+      body.scrollTop = body.scrollHeight;
+    };
+    const typingBubble = () => {
+      const el = document.createElement('div');
+      el.className = 'wa-msg wa-typing tail';
+      el.dataset.dir = 'in';
+      el.innerHTML = '<i></i><i></i><i></i>';
+      body.appendChild(el);
+      body.scrollTop = body.scrollHeight;
+      return el;
+    };
+    const setCard = (step) => {
+      const html = heroCardMarkup(step);
+      [col, caption].forEach((host) => {
+        if (!host) return;
+        host.innerHTML = '';
+        const card = document.createElement('div');
+        card.className = 'pcard';
+        card.innerHTML = html;
+        host.appendChild(card);
+      });
+    };
+    const stepGap = (step) => {
+      if (step.typing) return step.typing;
+      if (step.card) return 1900;
+      return step.dir === 'in' ? 2100 : 1400;
+    };
 
-        typing.hidden = false;
-        timer = setTimeout(() => {
-          appendMessage(referenceChatScript[n]);
-          n += 1;
-          typing.hidden = n >= referenceChatScript.length;
-          timer = setTimeout(tick, 900);
-        }, n === 0 ? 400 : 650);
-      };
-
-      if (reducedMotion) {
-        referenceChatScript.forEach(appendMessage);
-        typing.hidden = true;
+    const play = (demo, index) => {
+      if (index >= demo.steps.length) {
+        later(() => setDemo((current + 1) % HERO_DEMOS.length), 3800);
         return;
       }
+      const step = demo.steps[index];
+      if (step.card) setCard(step);
+      else if (!step.typing) addMessage(step);
+      let bubble = null;
+      if (step.typing) {
+        bubble = typingBubble();
+        stateEl.textContent = 'digitando…';
+      }
+      const gap = stepGap(step);
+      later(() => {
+        if (bubble) bubble.remove();
+        if (step.typing) stateEl.textContent = 'Conta comercial';
+        play(demo, index + 1);
+      }, gap);
+    };
 
-      tick();
+    const renderStill = (demo) => {
+      demo.steps.forEach((step) => {
+        if (step.card) setCard(step);
+        else if (!step.typing) addMessage(step);
+      });
+    };
+
+    const setDemo = (index) => {
+      stop();
+      current = index;
+      const demo = HERO_DEMOS[index];
+      buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+      body.innerHTML = '';
+      col.innerHTML = '';
+      if (caption) caption.innerHTML = '';
+      nameEl.textContent = demo.name;
+      avatar.textContent = demo.initials;
+      avatar.style.setProperty('--av', demo.color);
+      stateEl.textContent = 'Conta comercial';
+      if (reducedMotion) {
+        renderStill(demo);
+        return;
+      }
+      later(() => play(demo, 0), 280);
+    };
+
+    seg.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (button) setDemo(Number(button.dataset.i));
     });
+
+    if (reducedMotion || !('IntersectionObserver' in window)) {
+      setDemo(0);
+      return;
+    }
+
+    const hero = document.querySelector('.site-hero');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) setDemo(current);
+          else stop();
+        });
+      },
+      { threshold: 0.12 },
+    );
+    if (hero) observer.observe(hero);
+    else setDemo(0);
+  }
+
+  function initRotatingWord() {
+    const rot = document.querySelector('.rot');
+    if (!rot || reducedMotion) return;
+    const words = [...rot.querySelectorAll('span')];
+    if (words.length < 2) return;
+    let index = 0;
+    window.setInterval(() => {
+      words[index].classList.remove('on');
+      index = (index + 1) % words.length;
+      words[index].classList.add('on');
+    }, 2600);
   }
 
   const panelBaseFrame = { x: 560, y: 300, click: false, row: 0, btn: null, orc: 2, pag: 1, hum: 1, quentes: 3, vendas: 2, won: false, toast: null, paid: false, hold: 1500 };
@@ -641,12 +820,13 @@ if (typeof document !== 'undefined') {
     sequences.forEach((sequence) => sequenceObserver.observe(sequence));
   }
 
-  initTheme();
+  initNav();
   prepareWordReveals();
   initLoader();
   initHeader();
   initReveal();
-  initReferenceHeroChat();
+  initHeroDemo();
+  initRotatingWord();
   initSequenceReplay();
   initReferenceAdminPanel();
   initParallax();
