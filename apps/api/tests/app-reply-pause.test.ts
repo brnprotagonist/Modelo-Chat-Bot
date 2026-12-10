@@ -293,8 +293,28 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
     const job = await claimJob(conversationId!);
     const sends: string[] = [];
     const order: string[] = [];
+    // A Etapa roda depois do envio: o lease já precisa estar marcado como
+    // liquidado antes dela, senão a renovação de 30 s vira `sales_lease_lost`
+    // falso (achado de latência de 09/12/2026).
+    let stageRanBeforeSettling = false;
+    const databaseWithStageCheck = new Proxy(database, {
+      get(target, property, receiver) {
+        if (property === 'moveContactStageForAI') {
+          return async (...args: unknown[]) => {
+            if (!order.includes('settling')) stageRanBeforeSettling = true;
+            order.push('stage');
+            return (target.moveContactStageForAI as (...values: unknown[]) => Promise<void>).apply(
+              target,
+              args,
+            );
+          };
+        }
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
     const outcome = await processSalesJob({
-      database,
+      database: databaseWithStageCheck,
       job,
       adapters: {
         decide: async () => validDecision,
@@ -305,13 +325,14 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
         },
       },
       onSettling: () => {
-        order.push('settling');
+        if (!order.includes('settling')) order.push('settling');
       },
     });
     expect(outcome).toEqual({ outcome: 'delivered', replyPartCount: 1 });
     expect(sends).toEqual(['Claro, posso ajudar com isso.']);
+    expect(stageRanBeforeSettling).toBe(false);
+    expect(order).toEqual(['send', 'settling', 'stage']);
     // Depois da liquidação a reserva já foi solta: o worker não pode chamar isso de perda.
-    expect(order).toEqual(['send', 'settling']);
     expect(await database.renewSalesLease(job)).toBe(false);
   });
 

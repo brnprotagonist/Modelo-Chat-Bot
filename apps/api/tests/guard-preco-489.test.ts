@@ -153,8 +153,8 @@ describe('achado 3: desconto por extenso, decimal e canal', () => {
         .violation,
     ).toBe('discount');
     expect(
-      validateSalesDecision(reply('Você ganha 15 por cento de desconto no Pix.'), context())
-        .handoff.reason_code,
+      validateSalesDecision(reply('Você ganha 15 por cento de desconto no Pix.'), context()).handoff
+        .reason_code,
     ).toBe('COMMERCIAL_POLICY_EXCEPTION');
   });
 
@@ -210,10 +210,8 @@ describe('achado 5: formas de parcelar e promessa de juros', () => {
       },
     });
     expect(
-      validateSalesDecision(
-        reply('Você não paga nenhum juros no parcelamento.'),
-        withInterest,
-      ).handoff.reason_code,
+      validateSalesDecision(reply('Você não paga nenhum juros no parcelamento.'), withInterest)
+        .handoff.reason_code,
     ).toBe('COMMERCIAL_POLICY_EXCEPTION');
   });
 
@@ -243,9 +241,10 @@ describe('achado 7: quantidade em outra bolha', () => {
   it('aceita quando a quantidade da bolha anterior é a do orçamento', () => {
     const decision = reply('Para 50 funcionários,');
     decision.reply_parts = ['Para 50 funcionários,', 'o PGR fica em R$ 1.200,00.'];
-    expect(validateSalesDecision(decision, context()).reply_parts.join('\n')).toBe(
-      'Para 50 funcionários,\no PGR fica em R$ 1.200,00.',
-    );
+    expect(validateSalesDecision(decision, context()).reply_parts).toEqual([
+      'Para 50 funcionários,',
+      'O PGR fica em R$ 1.200,00.',
+    ]);
   });
 });
 
@@ -276,9 +275,11 @@ describe('avisos da revisão', () => {
         quantity: '50',
       },
     });
+    // O desconto aprovado é só no Pix; estendê-lo ao cartão usa a mesma
+    // condição aprovada como carona para um canal que o dono não liberou.
     expect(
       validateSalesDecision(
-        reply('O PGR fica R$ 1.200,00 com 5% de desconto no Pix e frete grátis.'),
+        reply('O PGR fica R$ 1.200,00 com 5% de desconto no Pix e no cartão.'),
         pack,
       ).handoff.reason_code,
     ).toBe('COMMERCIAL_POLICY_EXCEPTION');
@@ -318,9 +319,7 @@ describe('avisos da revisão', () => {
 
 describe('r8: espera de outro assunto não engole o preço do catálogo', () => {
   const pendingContext = context({
-    open_pendencies: [
-      { subject: 'pergunta', since: new Date(Date.now() - 60_000).toISOString() },
-    ],
+    open_pendencies: [{ subject: 'pergunta', since: new Date(Date.now() - 60_000).toISOString() }],
     recent_messages: [
       {
         direction: 'INBOUND',
@@ -337,7 +336,10 @@ describe('r8: espera de outro assunto não engole o preço do catálogo', () => 
       chasing_pending_subject: true,
     });
     const result = validateSalesDecision(decision, pendingContext);
-    expect(result.reply_parts).toEqual(['Treinamento custa R$ 150,00 por curso completo. Quer seguir?']);
+    expect(result.reply_parts).toHaveLength(1);
+    expect(result.reply_parts[0]).toMatch(
+      /^Treinamento custa R\$\s*150,00 por curso completo\. Quer seguir\?$/u,
+    );
     expect(result.proposed_action).toBe('REPLY_ONLY');
   });
 

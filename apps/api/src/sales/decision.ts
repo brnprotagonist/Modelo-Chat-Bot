@@ -282,6 +282,14 @@ export function analyzeCommercialPolicyReply(
     const cardChannel =
       /\b(?:cartao|credito|debito|boleto|parcelado)\b/.test(near) &&
       !/\bpix\b|\ba\s*vista\b/.test(near);
+    // A condição aprovada do Pix não se estende ao cartão: "5% no Pix e no
+    // cartão" mantém o percentual na mesma oração e precisa ser condição fora
+    // da política, mesmo com o Pix também citado.
+    const clauseAfterPercent = normalized.slice(index, index + 90).split(/[.!?;\n]/u)[0] ?? '';
+    const extendedToCard =
+      /\b(?:no|para|em|via)\s+(?:o\s+)?(?:cartao|credito|debito|boleto|parcelado)\b/u.test(
+        clauseAfterPercent,
+      );
     if (depositClaim) {
       if (!deposit?.required || deposit.percent === null || deposit.percent !== percent) {
         violation = 'deposit';
@@ -293,6 +301,7 @@ export function analyzeCommercialPolicyReply(
     if (discountClaim) {
       if (
         cardChannel ||
+        extendedToCard ||
         !discount?.offered ||
         discount.maxPercentPix === null ||
         percent > discount.maxPercentPix
@@ -325,9 +334,10 @@ export function analyzeCommercialPolicyReply(
         break;
       }
       // "sem juros" só existe quando o dono configurou parcelamento sem juros.
-      const withoutInterest = /\bsem\s+juros\b|\b(?:nao|não)\s+(?:paga|pagar|tem|ha|há|cobra|incide)\w*\s+(?:nenhum\s+|nada\s+de\s+)?juros\b|\bjuros\s+zero\b/.test(
-        near,
-      );
+      const withoutInterest =
+        /\bsem\s+juros\b|\b(?:nao|não)\s+(?:paga|pagar|tem|ha|há|cobra|incide)\w*\s+(?:nenhum\s+|nada\s+de\s+)?juros\b|\bjuros\s+zero\b/.test(
+          near,
+        );
       const withInterestClaim = /\bcom\s+juros\b|\bjuros\s+de\b/.test(near);
       if (
         (withoutInterest && installments.withInterest !== false) ||
@@ -339,7 +349,7 @@ export function analyzeCommercialPolicyReply(
       // "3x de 100" é valor comercial: o guard de preço confere parcela × total.
       // "3x sem juros" é só condição e sai do texto antes da checagem de valor.
       const after = normalized.slice(index + match[0].length);
-      if (!/^\s+de\s+(?:R\$\s*)?\d/.test(after)) {
+      if (!/^\s+de\s+(?:r\$\s*)?\d/.test(after)) {
         ranges.push([index, index + match[0].length]);
       }
     }

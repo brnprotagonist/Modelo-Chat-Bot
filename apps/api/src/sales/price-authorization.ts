@@ -25,7 +25,13 @@ export function withoutApprovedQuoteConditions(text: string, context: ContextPac
   const conditions = usableApprovedQuote(context)?.conditions?.trim();
   if (!conditions) return text;
   const escaped = conditions.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}.,])${escaped}(?![\\p{L}\\p{N}])`, 'giu');
+  // Só remove a condição quando ela fecha a oração. Uma condição extra logo
+  // depois ("5% de desconto no Pix e no cartão") fica no texto para a política
+  // comercial ver o acréscimo, em vez de pegar carona na condição aprovada.
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}.,])${escaped}(?![\\p{L}\\p{N}])(?=\\s*(?:$|[.!?;:\\n)]))`,
+    'giu',
+  );
   return text.replace(pattern, ' ');
 }
 
@@ -117,10 +123,7 @@ const mentionPatterns: ReadonlyArray<readonly [PriceForm, RegExp]> = [
       'gi',
     ),
   ],
-  [
-    'colon',
-    new RegExp(String.raw`:\s+${BARE_AMOUNT}(?<thousand>\s*mil\b)?`, 'gi'),
-  ],
+  ['colon', new RegExp(String.raw`:\s+${BARE_AMOUNT}(?<thousand>\s*mil\b)?`, 'gi')],
   [
     'valueAfter',
     new RegExp(
@@ -351,10 +354,7 @@ export function quantityMention(text: string): number | null {
   );
   if (digit) return Number(digit[1]);
   const word = normalized.match(
-    new RegExp(
-      String.raw`\b${notOperationalQuantity}(${NUMBER_WORD})\s+${COUNT_UNIT}\b`,
-      'u',
-    ),
+    new RegExp(String.raw`\b${notOperationalQuantity}(${NUMBER_WORD})\s+${COUNT_UNIT}\b`, 'u'),
   );
   if (word) {
     const cents = centsFromWords(word[1]!);
@@ -413,11 +413,15 @@ const catalogConnectives = new Set([
 ]);
 
 function label(value: string): string {
-  return plain(value)
-    .replace(/[(),]/g, ' ')
-    .replace(/\bde\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return (
+    plain(value)
+      // Pontuação de frase não faz parte do nome: sem isto, "Treinamento?" não
+      // casa com o item "Treinamento" do catálogo (r8 de 09/12/2026).
+      .replace(/[(),?!.;:]/g, ' ')
+      .replace(/\bde\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 }
 
 /**
@@ -578,7 +582,9 @@ const priceSubjectPredicate =
  * sendo o PGR, e "fica em" sem sujeito não restringe nada.
  */
 function namedSubjectWords(head: string): string[] | null {
-  const segment = head.split(',').at(-1) ?? head;
+  // Só a oração que recebe o preço importa: "Temos 3 horários e o PGR fica em"
+  // tem sujeito "o PGR", não a quantidade da operação (achado 8 de 09/12/2026).
+  const segment = head.split(/(?:[,;]|\s+e\s+|\s+mas\s+)/u).at(-1) ?? head;
   const trimmed = segment.trim();
   const colon = /^(?<subject>[^:]+):$/u.exec(trimmed);
   const match = colon ?? priceSubjectPredicate.exec(trimmed);
@@ -632,7 +638,8 @@ function quoteAuthorizes(
   const mention = mentions[index]!;
   const totalCents = mention.cents === null ? null : mention.cents * (mention.count ?? 1);
   if (!quote || totalCents !== quote.amountCents) {
-    if (process.env.DEBUG_489) console.log('quoteAuthorizes: cents', totalCents, quote?.amountCents);
+    if (process.env.DEBUG_489)
+      console.log('quoteAuthorizes: cents', totalCents, quote?.amountCents);
     return false;
   }
   if (catalogItemsNamedIn(sentenceScope(text, mention), context).length > 0) {
@@ -717,9 +724,7 @@ function catalogAuthorizes(
         const otherPositions = catalogNameVariants(other.name).map((variant) =>
           (' ' + clause + ' ').lastIndexOf(' ' + variant + ' '),
         );
-        return (
-          otherName !== name && Math.max(...otherPositions) > named.position
-        );
+        return otherName !== name && Math.max(...otherPositions) > named.position;
       }) &&
       !unsupportedCatalogUnit.test(priceTail) &&
       (!/\bpor\s+sessao\b/u.test(priceTail) || item.unit === 'SESSION') &&
