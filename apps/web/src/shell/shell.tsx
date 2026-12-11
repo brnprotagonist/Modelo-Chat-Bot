@@ -120,7 +120,15 @@ export function SideMenu({
   pendencyCount: number;
 }) {
   const items = navItemsFor(crmEnabled);
-  const initials = companyName.trim().slice(0, 2).toUpperCase();
+  const initials =
+    companyName
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join('')
+      .toUpperCase() || '—';
   const [statusLabel, ...statusDetail] = whatsappStatus ? whatsappStatus.text.split(' · ') : [];
   return (
     <aside

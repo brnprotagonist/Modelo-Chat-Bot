@@ -797,6 +797,16 @@
     padding: 6px var(--shell-gutter);
   }
 
+  /* No celular o nome da empresa cede o espaço: a pílula e o perfil ficam
+     inteiros na tela, sem rolagem horizontal. */
+  .company-heading {
+    flex: 1 1 auto;
+  }
+
+  .header-actions {
+    flex: 0 0 auto;
+  }
+
   .company-heading .company-mark {
     display: block;
   }

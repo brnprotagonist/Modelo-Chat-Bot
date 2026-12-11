@@ -192,19 +192,6 @@ export function ProfileMenu({
             role="menuitem"
             className="profile-menu-item"
             onClick={() => {
-              window.dispatchEvent(new Event(firstStepsReopenEvent));
-              setOpen(false);
-              if (window.location.hash !== '#hoje') window.location.hash = '#hoje';
-            }}
-          >
-            <MenuIcon name="flag" />
-            Primeiros passos
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="profile-menu-item"
-            onClick={() => {
               window.location.hash = notificationsHash;
               setOpen(false);
             }}
@@ -223,6 +210,19 @@ export function ProfileMenu({
           >
             <MenuIcon name="help" />
             Rever o tour
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-menu-item"
+            onClick={() => {
+              window.dispatchEvent(new Event(firstStepsReopenEvent));
+              setOpen(false);
+              if (window.location.hash !== '#hoje') window.location.hash = '#hoje';
+            }}
+          >
+            <MenuIcon name="flag" />
+            Primeiros passos
           </button>
           <span className="profile-menu-sep" aria-hidden="true" />
           <button
