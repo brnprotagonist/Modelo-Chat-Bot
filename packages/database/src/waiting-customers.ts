@@ -574,6 +574,11 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           } else if (
             !receiptWithoutTarget &&
             row.kind !== 'UNANSWERED_QUESTION' &&
+            // Pedido de pessoa respondido com texto livre: o assunto é
+            // atendimento, não uma condição comercial, e o silêncio da IA só
+            // começa quando o dono escreve pelo WhatsApp. A condição fora da
+            // política continua com a decisão Aceitar/Recusar.
+            !(row.kind === 'HUMAN_REQUEST' && !isPolicyException(row.reason_code)) &&
             !(row.kind === 'CRITICAL_BLOCK' && isKnowledgeReason(row.reason_code))
           ) {
             return { status: 'not_found' as const };

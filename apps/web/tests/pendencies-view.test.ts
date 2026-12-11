@@ -28,6 +28,7 @@ const actionCenter: ActionCenterView = {
         quoteAmountCents: 145_000,
         expectedAmountCents: 145_000,
         receiptReceivedAt: new Date(Date.now() - 26 * 60_000).toISOString(),
+        notIdentifiedMessage: 'Ainda não identificamos seu pagamento. Pode conferir o comprovante?',
       },
     ],
   },
@@ -78,6 +79,7 @@ describe('PendenciesView', () => {
     expect(markup).toContain('Pagamento para confirmar');
     expect(markup).toMatch(/R\$\s1\.450,00/);
     expect(markup).toContain('Confirmar pagamento');
+    expect(markup).toContain('Pagamento não identificado');
     expect(markup).toContain('Pedido de atendimento humano');
     expect(markup).toContain('Marina Alves');
     expect(markup).toContain('Responder pelo WhatsApp');
@@ -179,5 +181,61 @@ describe('PendenciesView', () => {
     expect(markup).toContain('Responder pelo WhatsApp');
     expect(markup).not.toContain('SALES_RETRY_BLOCKED');
     expect(markup).not.toContain('AI_PROVIDER_BUDGET');
+  });
+
+  it('mostra a pergunta do cliente e a caixa de resposta no cartão humano respondível', () => {
+    const markup = render({
+      actionCenter: {
+        quotesAwaitingValue: { count: 0, items: [] },
+        paymentsAwaitingVerification: { count: 0, items: [] },
+        humanAttention: {
+          count: 1,
+          items: [
+            {
+              id: 'pendency-answer',
+              kind: 'CRITICAL_BLOCK',
+              conversationId: 'conversation-3',
+              reasonCode: 'KNOWLEDGE_GAP',
+              requestText: 'Vocês entregam o certificado no mesmo dia?',
+              answerable: true,
+              openedAt: new Date(Date.now() - 8 * 60_000).toISOString(),
+            },
+          ],
+        },
+      },
+    });
+    expect(markup).toContain('Dúvida que a IA não soube responder');
+    expect(markup).toContain('Marina perguntou');
+    expect(markup).toContain('Vocês entregam o certificado no mesmo dia?');
+    expect(markup).toContain('Sua resposta');
+    expect(markup).toContain('Ensinar a IA a responder isso das próximas vezes');
+    expect(markup).toContain('A IA repassa a resposta no WhatsApp.');
+    expect(markup).toContain('Enviar resposta');
+    // Quem não pode responder continua com a ação de abrir o WhatsApp.
+    expect(markup).not.toContain('Responder pelo WhatsApp');
+  });
+
+  it('esconde o "Pagamento não identificado" quando a API não traz o texto', () => {
+    const markup = render({
+      actionCenter: {
+        quotesAwaitingValue: { count: 0, items: [] },
+        paymentsAwaitingVerification: {
+          count: 1,
+          items: [
+            {
+              id: 'payment-2',
+              conversationId: 'conversation-2',
+              contact: { name: 'Jonas Ribeiro', whatsappUserId: '5513999990002' },
+              quoteAmountCents: 145_000,
+              expectedAmountCents: 145_000,
+              receiptReceivedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+            },
+          ],
+        },
+        humanAttention: { count: 0, items: [] },
+      },
+    });
+    expect(markup).toContain('Confirmar pagamento');
+    expect(markup).not.toContain('Pagamento não identificado');
   });
 });

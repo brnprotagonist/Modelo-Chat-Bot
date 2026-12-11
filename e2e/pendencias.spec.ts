@@ -176,6 +176,76 @@ async function cleanupPendency(pool: Pool, seeded: SeededPendency) {
   ]);
 }
 
+type SeededQuestion = {
+  name: string;
+  phone: string;
+  contactId: string;
+  conversationId: string;
+  pendencyId: string;
+};
+
+/**
+ * Pendência de pedido de pessoa: o cartão humano "Cliente quer falar com você"
+ * com a caixa de resposta do design. O pop-up mostra o mesmo item e a rota de
+ * resposta é a de `clientes esperando você`.
+ */
+async function seedHumanRequest(
+  pool: Pool,
+  input: { name: string; text: string },
+): Promise<SeededQuestion> {
+  const suffix = randomUUID().slice(0, 6);
+  const phone = `5513987${suffix}`;
+  const contactId = randomUUID();
+  const conversationId = randomUUID();
+  const pendencyId = randomUUID();
+  await pool.query(
+    `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+     VALUES ($1, $2, $3, $4, 'Em atendimento')`,
+    [contactId, tenantId, phone, input.name],
+  );
+  await pool.query(
+    `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id, control_state)
+     VALUES ($1, $2, $3, 'phone-robinson-e2e', 'AI_ACTIVE')`,
+    [conversationId, tenantId, contactId],
+  );
+  await pool.query(
+    `INSERT INTO messages (
+       tenant_id, conversation_id, external_message_id, direction, message_type, text_body,
+       sent_at, received_at
+     ) VALUES ($1, $2, $3, 'INBOUND', 'text', $4, now() - interval '7 minutes',
+       now() - interval '7 minutes')`,
+    [tenantId, conversationId, `wamid.pendencias.pergunta.${suffix}`, input.text],
+  );
+  await pool.query(
+    `INSERT INTO actionable_pendencies (
+       id, tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+       required_permission, reason_code, opened_at, request_text
+     ) VALUES ($1, $2, 'HUMAN_REQUEST', $3, 'CONVERSATION', $4, $4, 'ASSUMIR_CHAT',
+       'Cliente pediu para falar com uma pessoa', now() - interval '7 minutes', $5)`,
+    [pendencyId, tenantId, `pendencias-pergunta-${suffix}`, conversationId, input.text],
+  );
+  return { name: input.name, phone, contactId, conversationId, pendencyId };
+}
+
+async function cleanupQuestion(pool: Pool, seeded: SeededQuestion) {
+  await pool.query('DELETE FROM actionable_pendencies WHERE tenant_id = $1 AND id = $2', [
+    tenantId,
+    seeded.pendencyId,
+  ]);
+  await pool.query('DELETE FROM messages WHERE tenant_id = $1 AND conversation_id = $2', [
+    tenantId,
+    seeded.conversationId,
+  ]);
+  await pool.query('DELETE FROM conversations WHERE tenant_id = $1 AND id = $2', [
+    tenantId,
+    seeded.conversationId,
+  ]);
+  await pool.query('DELETE FROM contacts WHERE tenant_id = $1 AND id = $2', [
+    tenantId,
+    seeded.contactId,
+  ]);
+}
+
 async function contactStage(page: Page, phone: string) {
   const response = await page.request.get(`${apiUrl}/api/crm/contacts?q=${phone}`);
   expect(response.ok()).toBe(true);
@@ -606,6 +676,120 @@ test('Enviar orçamento na aba Pendências aprova uma vez, com o valor digitado'
   } finally {
     await page.unroute('**/api/quote-requests/*/approve');
     await cleanupPendency(pool, quote);
+    await pool.end();
+  }
+});
+
+test('Pagamento não identificado na aba Pendências envia uma vez e o item sai', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const payment = await seedPendency(pool, {
+    kind: 'payment',
+    name: 'Cliente Pendência Não Identificado',
+    amountCents: 98_000,
+  });
+  const settings = await pool.query<{ not_identified_message: string }>(
+    'SELECT not_identified_message FROM tenant_payment_settings WHERE tenant_id = $1',
+    [tenantId],
+  );
+  const expectedMessage =
+    settings.rows[0]?.not_identified_message ??
+    'Ainda não identificamos seu pagamento. Pode conferir o comprovante?';
+  const notices: Array<{ url: string; body: string | null }> = [];
+  await page.route('**/api/payment-verifications/*/not-identified', async (route) => {
+    notices.push({ url: route.request().url(), body: route.request().postData() });
+    // Só observa: a recusa vai para o backend real e a autorização é dele.
+    await route.continue();
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openPendencies(page);
+
+    const card = page.getByTestId('today-queue-item').filter({ hasText: payment.name });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('R$ 980,00');
+    await card
+      .getByRole('button', {
+        name: `Pagamento não identificado · ${payment.name}`,
+        exact: true,
+      })
+      .click();
+
+    // O card sai da fila e o comprovante não foi confirmado: só a recusa saiu.
+    await expect(card).toHaveCount(0);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.url).toContain(
+      `/api/payment-verifications/${payment.paymentVerificationId}/not-identified`,
+    );
+    expect(JSON.parse(notices[0]!.body ?? '{}')).toEqual({
+      reason: 'Pagamento não identificado pela aba Pendências',
+      message: expectedMessage,
+    });
+
+    const verification = await page.request.get(
+      `${apiUrl}/api/payment-verifications/${payment.paymentVerificationId}`,
+    );
+    expect(verification.ok()).toBe(true);
+    expect(((await verification.json()) as { status: string }).status).toBe('NOT_FOUND');
+    await expect.poll(() => contactStage(page, payment.phone)).toBe('Aguardando pagamento');
+  } finally {
+    await page.unroute('**/api/payment-verifications/*/not-identified');
+    await cleanupPendency(pool, payment);
+    await pool.end();
+  }
+});
+
+test('Responder o pedido de pessoa no cartão humano envia uma vez e o item sai', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const question = await seedHumanRequest(pool, {
+    name: 'Cliente Pendência Humano',
+    text: 'Queria falar com uma pessoa sobre a data do treinamento.',
+  });
+  const answers: Array<{ url: string; body: string | null }> = [];
+  await page.route('**/api/waiting-customers/*/answer', async (route) => {
+    answers.push({ url: route.request().url(), body: route.request().postData() });
+    // Só observa: a resposta vai para o backend real e a autorização é dele.
+    await route.continue();
+  });
+  // A pergunta abre o aviso "Clientes esperando você" no login; fecha para ver a aba.
+  await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
+    await page.getByRole('button', { name: 'Resolver depois' }).click();
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openPendencies(page);
+
+    const card = page.getByTestId('today-queue-item').filter({ hasText: question.name });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('Vocês entregam o certificado no mesmo dia?');
+    const answer = 'Entregamos sim, no mesmo dia do treinamento.';
+    await card.getByLabel('Sua resposta').fill(answer);
+    await card
+      .getByRole('button', { name: `Enviar resposta · ${question.name}`, exact: true })
+      .click();
+
+    // A resposta saiu uma vez e a Pendência deixou a lista.
+    await expect(card).toHaveCount(0);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.url).toContain(`/api/waiting-customers/${question.pendencyId}/answer`);
+    expect(JSON.parse(answers[0]!.body ?? '{}')).toEqual({
+      message: answer,
+      saveToAssistant: false,
+    });
+
+    const pendency = await pool.query<{ status: string }>(
+      'SELECT status FROM actionable_pendencies WHERE tenant_id = $1 AND id = $2',
+      [tenantId, question.pendencyId],
+    );
+    expect(pendency.rows[0]?.status).toBe('RESOLVED');
+  } finally {
+    await page.unroute('**/api/waiting-customers/*/answer');
+    await cleanupQuestion(pool, question);
     await pool.end();
   }
 });
