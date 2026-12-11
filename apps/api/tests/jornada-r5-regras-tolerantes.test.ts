@@ -235,6 +235,22 @@ describe('qualificador entre parênteses não muda o escopo do orçamento', () =
     ).toBeNull();
   });
 
+  it('não repete o valor quando a pergunta muda a quantidade escrita pelo cliente', () => {
+    const quoted = context({
+      approved_quote: {
+        amountCents: 180_000,
+        conditions: null,
+        expiresAt: inSevenDays(),
+        item: fullPgr.toLowerCase(),
+        quantity: '1',
+      },
+    });
+
+    expect(
+      approvedQuoteReply(quoted, { text: 'E o PGR para 2 PGRs, quanto fica?', bare: false }),
+    ).toBeNull();
+  });
+
   it('o fallback repete o valor enviado quando a decisão do modelo é recusada', () => {
     const fallback = rejectedDecisionFallback(
       context({

@@ -431,7 +431,10 @@ export function sameQuoteItem(
  * "para 50"; sem isto, "preciso de 2 PGRs" ficaria sem quantidade e o valor
  * antigo seria repetido para um escopo novo.
  */
-function customerQuantityMention(text: string, item: string | null | undefined): number | null {
+export function customerQuantityMention(
+  text: string,
+  item: string | null | undefined,
+): number | null {
   const fromUnit = quantityMention(text);
   if (fromUnit !== null) return fromUnit;
   const normalized = plain(text);

@@ -1,5 +1,9 @@
 import type { ContextPack } from './contracts.js';
-import { quantityFromText, quantityMention, usableApprovedQuote } from './price-authorization.js';
+import {
+  customerQuantityMention,
+  quantityFromText,
+  usableApprovedQuote,
+} from './price-authorization.js';
 
 const connectives = new Set([
   'a',
@@ -247,8 +251,9 @@ export function approvedQuoteReply(
     namedVariant ?? words(quote.item ?? '').filter((word) => !connectives.has(word));
   if (!namesItem && !question.bare) return null;
   // A pergunta mudou a quantidade orçada: repetir o valor antigo seria
-  // responder outro escopo (jornada de 09/12/2026).
-  const askedQuantity = quantityMention(question.text);
+  // responder outro escopo (jornada de 09/12/2026). A quantidade é a que o
+  // cliente escreveu, inclusive "2 PGRs"; o item do orçamento dá a unidade.
+  const askedQuantity = customerQuantityMention(question.text, quote.item);
   const quoteQuantity = quantityFromText(quote.quantity);
   if (askedQuantity !== null && (quoteQuantity === null || askedQuantity !== quoteQuantity)) {
     return null;
