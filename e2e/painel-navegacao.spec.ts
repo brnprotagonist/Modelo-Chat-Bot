@@ -129,6 +129,8 @@ test.describe('painel em largura total', () => {
       await expect(nav.getByRole('link')).toHaveText([
         'Hoje',
         'Atendimento',
+        'Conversas',
+        'Pendências',
         'CRM',
         'Meu Assistente',
         'Perfil da empresa',
@@ -225,7 +227,13 @@ test.describe('celular', () => {
 
       const bar = page.getByRole('navigation', { name: 'Navegação mobile' });
       await expect(bar).toBeVisible();
-      await expect(bar.locator('.mobile-nav-item')).toHaveText(['Atendimento', 'CRM', 'Mais']);
+      await expect(bar.locator('.mobile-nav-item')).toHaveText([
+        'Hoje',
+        'Atendimento',
+        'CRM',
+        'Assistente',
+        'Mais',
+      ]);
       await expect(page.locator('.app-sidebar')).toBeHidden();
 
       for (const button of await bar.locator('.mobile-nav-item').all()) {
@@ -237,22 +245,23 @@ test.describe('celular', () => {
       await expect(page).toHaveURL(/#conversas$/);
       await expectNoGlobalOverflow(page);
 
+      await bar.getByRole('link', { name: 'Hoje', exact: true }).click();
+      await expect(page).toHaveURL(/#hoje$/);
+
       await bar.getByRole('link', { name: 'CRM', exact: true }).click();
       await expect(page).toHaveURL(/#crm$/);
 
+      await bar.getByRole('link', { name: 'Assistente', exact: true }).click();
+      await expect(page).toHaveURL(/#assistente$/);
+      await expectNoGlobalOverflow(page);
+
       const more = page.getByRole('dialog', { name: 'Mais opções' });
-      for (const [label, hash] of [
-        ['Hoje', '#hoje'],
-        ['Meu Assistente', '#assistente'],
-        ['Perfil da empresa', '#perfil'],
-      ] as const) {
-        await bar.getByRole('button', { name: 'Mais', exact: true }).click();
-        await expect(more).toBeVisible();
-        await more.getByRole('link', { name: label, exact: true }).click();
-        await expect(page).toHaveURL(new RegExp(`${hash}$`));
-        await expect(more).toBeHidden();
-        await expectNoGlobalOverflow(page);
-      }
+      await bar.getByRole('button', { name: 'Mais', exact: true }).click();
+      await expect(more).toBeVisible();
+      await more.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
+      await expect(page).toHaveURL(/#perfil$/);
+      await expect(more).toBeHidden();
+      await expectNoGlobalOverflow(page);
 
       await page.screenshot({
         path: `docs/engineering/evidence/painel-navegacao-${width}.png`,
@@ -268,7 +277,7 @@ test.describe('celular', () => {
     const bar = page.getByRole('navigation', { name: 'Navegação mobile' });
     const moreButton = bar.getByRole('button', { name: 'Mais', exact: true });
     const sheet = page.getByRole('dialog', { name: 'Mais opções' });
-    const firstItem = sheet.getByRole('link', { name: 'Hoje', exact: true });
+    const firstItem = sheet.getByRole('link', { name: 'Perfil da empresa', exact: true });
 
     await moreButton.focus();
     await page.keyboard.press('Enter');
@@ -286,10 +295,8 @@ test.describe('celular', () => {
 
     await page.keyboard.press('Enter');
     await expect(firstItem).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(sheet.getByRole('link', { name: 'Meu Assistente', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/#assistente$/);
+    await expect(page).toHaveURL(/#perfil$/);
     await expect(sheet).toBeHidden();
     await expect(page.locator('.app-main')).toBeFocused();
   });

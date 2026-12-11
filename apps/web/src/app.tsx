@@ -1127,6 +1127,7 @@ export function App() {
       crmEnabled={Boolean(session.crmEnabled)}
       whatsappStatus={whatsappFooter}
       user={session.user}
+      userRole={session.tenant.role === 'OWNER' ? 'Proprietário' : 'Integrante'}
       onSignOut={signOut}
       pendencyCount={openPendencyCount}
     >
@@ -1162,6 +1163,7 @@ export function App() {
       crmEnabled={Boolean(session.crmEnabled)}
       whatsappStatus={whatsappFooter}
       user={session.user}
+      userRole={session.tenant.role === 'OWNER' ? 'Proprietário' : 'Integrante'}
       onSignOut={signOut}
       pendencyCount={openPendencyCount}
       headerActions={
