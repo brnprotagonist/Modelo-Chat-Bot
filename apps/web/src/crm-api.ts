@@ -84,6 +84,26 @@ export const errorText = (e: unknown) =>
 export const money = (cents: number) =>
   (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const activity = (iso: string | null) => (iso ? formatDateTime(iso) : 'Sem atividade');
+/**
+ * Data curta do rodapé do card, como no design: a hora de hoje, "Ontem" ou o
+ * dia/mês. Sem atividade, o card não inventa data.
+ */
+export const dayLabel = (iso: string | null) => {
+  if (!iso) return 'Sem atividade';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Sem atividade';
+  const now = new Date();
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+  if (sameDay(date, now))
+    return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, yesterday)) return 'Ontem';
+  return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+};
 export const temperatureText = (temperature: Temperature) =>
   temperature ? { FRIO: 'Frio', MORNO: 'Morno', QUENTE: 'Quente' }[temperature] : null;
 export const controlStateText = (state: BoardCard['controlState'], gate?: AiGate | null) =>
