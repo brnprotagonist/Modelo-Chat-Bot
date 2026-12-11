@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { apiFetch } from './api.js';
-import { Button, Field, Icon } from './ui/index.js';
+import { Button, Field } from './ui/index.js';
 import './access-form.css';
 
 export const PASSWORD_MIN_LENGTH = 8;
@@ -88,6 +88,437 @@ export async function sendVerificationCode(
   return response.ok;
 }
 
+/* ---------- prévia ilustrativa do atendimento (marketing de entrar.html) ---- */
+
+type DemoSegment = {
+  label: string;
+  icon: ReactNode;
+  avatar: string;
+  title: string;
+  chips: Array<{ icon: ReactNode; label: string; detail: string }>;
+  lines: Array<{ dir: 'in' | 'out' | 'sys'; text: string; time?: string }>;
+};
+
+const clockIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </svg>
+);
+const bellIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4Z" />
+    <path d="M10 21h4" />
+  </svg>
+);
+const gridIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="3" y="3" width="7" height="7" rx="1" />
+    <rect x="14" y="3" width="7" height="7" rx="1" />
+    <rect x="3" y="14" width="7" height="7" rx="1" />
+    <path d="M14 14h3v3h-3zM18 18h3v3h-3z" />
+  </svg>
+);
+
+const bookIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2Z" />
+    <path d="M4 19V5M8 7h6" />
+  </svg>
+);
+const heartIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" />
+    <path d="M8 11h2l1-2 2 4 1-2h2" />
+  </svg>
+);
+const sofaIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M4 11V9a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2" />
+    <path d="M3 12a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3Z" />
+    <path d="M5 17v2M19 17v2" />
+  </svg>
+);
+const shirtIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M8 3 3 6l2 4 2-1v11h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0Z" />
+  </svg>
+);
+const pawIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="7" cy="10" r="2" />
+    <circle cx="17" cy="10" r="2" />
+    <circle cx="10" cy="6" r="2" />
+    <circle cx="14" cy="6" r="2" />
+    <path d="M12 12c-3 0-5 3-5 5a2 2 0 0 0 2 2c1 0 2-.6 3-.6s2 .6 3 .6a2 2 0 0 0 2-2c0-2-2-5-5-5Z" />
+  </svg>
+);
+const checkChipIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </svg>
+);
+const calendarChipIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M3 10h18M8 3v4M16 3v4" />
+  </svg>
+);
+const moneyChipIcon = (
+  <svg
+    className="ui-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="2" y="6" width="20" height="12" rx="2" />
+    <circle cx="12" cy="12" r="2.5" />
+  </svg>
+);
+
+/**
+ * Exemplos do design (entrar.html): texto fixo de marketing, não dado da
+ * empresa. A conversa mostra como a IA atende em cada tipo de negócio.
+ */
+const DEMO_SEGMENTS: DemoSegment[] = [
+  {
+    label: 'Treinamentos',
+    icon: bookIcon,
+    avatar: 'BT',
+    title: 'Joy · Blessing Treinamentos',
+    chips: [
+      { icon: checkChipIcon, label: 'Pagamento confirmado', detail: 'Comprou · R$ 855,00' },
+      { icon: bellIcon, label: 'A IA chamou você', detail: 'Condição fora da política' },
+    ],
+    lines: [
+      { dir: 'out', text: 'Oi! Quanto custa o treinamento de NR-35?', time: '09:41' },
+      {
+        dir: 'in',
+        text: 'Oi! O NR-35 sai R$ 150,00 por pessoa, com certificado. Pra quantas pessoas seria?',
+        time: '09:41',
+      },
+      { dir: 'out', text: 'Somos 12. Dá pra parcelar em 6x?', time: '09:42' },
+      {
+        dir: 'in',
+        text: 'Hoje parcelamos em até 3x. Vou ver com a equipe e já te falo!',
+        time: '09:42',
+      },
+      { dir: 'sys', text: 'A IA chamou você · condição fora da política' },
+    ],
+  },
+  {
+    label: 'Clínica',
+    icon: heartIcon,
+    avatar: 'CA',
+    title: 'Lia · Clínica Aurora Dermato',
+    chips: [
+      { icon: calendarChipIcon, label: 'Consulta marcada', detail: 'Sexta, 10h · Google Agenda' },
+      { icon: bellIcon, label: 'A IA chamou você', detail: 'Comprovante do sinal' },
+    ],
+    lines: [
+      {
+        dir: 'out',
+        text: 'Boa tarde! Tem horário pra limpeza de pele essa semana?',
+        time: '14:05',
+      },
+      {
+        dir: 'in',
+        text: 'Boa tarde! Tenho quinta às 15h ou sexta às 10h. A limpeza custa R$ 180,00. Qual fica melhor?',
+        time: '14:05',
+      },
+      { dir: 'out', text: 'Sexta às 10h!', time: '14:06' },
+      {
+        dir: 'in',
+        text: 'Reservado! Pra confirmar, é só um sinal de R$ 50,00 no Pix. Te mando a chave?',
+        time: '14:06',
+      },
+      { dir: 'sys', text: 'A IA marcou na agenda · sexta, 10h' },
+    ],
+  },
+  {
+    label: 'Tapeçaria',
+    icon: sofaIcon,
+    avatar: 'AE',
+    title: 'Nina · Arte Estofados',
+    chips: [
+      { icon: moneyChipIcon, label: 'Orçamento aprovado', detail: 'Reforma de sofá · R$ 1.450,00' },
+      { icon: bellIcon, label: 'A IA chamou você', detail: 'Orçamento com foto' },
+    ],
+    lines: [
+      { dir: 'out', text: 'Oi, vocês reformam sofá de 3 lugares?', time: '10:12' },
+      {
+        dir: 'in',
+        text: 'Reformamos sim! Me manda uma foto do sofá e diz se quer trocar só o tecido ou a espuma também?',
+        time: '10:12',
+      },
+      { dir: 'out', text: 'Tecido e espuma, por favor.', time: '10:14' },
+      {
+        dir: 'in',
+        text: 'Recebi! Vou passar pro responsável calcular e já te retorno com o orçamento.',
+        time: '10:14',
+      },
+      { dir: 'sys', text: 'A IA chamou você · orçamento fora do catálogo' },
+    ],
+  },
+  {
+    label: 'Loja de roupas',
+    icon: shirtIcon,
+    avatar: 'LA',
+    title: 'Bia · Linho & Algodão',
+    chips: [
+      { icon: checkChipIcon, label: 'Venda confirmada', detail: 'Vestido de linho · R$ 180,40' },
+      { icon: bellIcon, label: 'A IA chamou você', detail: 'Comprovante para conferir' },
+    ],
+    lines: [
+      { dir: 'out', text: 'Esse vestido azul ainda tem no M?', time: '19:20' },
+      {
+        dir: 'in',
+        text: 'Tem sim! O vestido de linho azul no M sai R$ 189,90. No Pix fica R$ 180,40. Quer que eu separe?',
+        time: '19:20',
+      },
+      { dir: 'out', text: 'Quero! Mando o comprovante aqui?', time: '19:21' },
+      {
+        dir: 'in',
+        text: 'Isso! Assim que chegar, a equipe confere e eu te aviso do envio.',
+        time: '19:21',
+      },
+      { dir: 'sys', text: 'A IA chamou você · comprovante para conferir' },
+    ],
+  },
+  {
+    label: 'Pet shop',
+    icon: pawIcon,
+    avatar: 'BB',
+    title: 'Duda · Banho Bom Pet',
+    chips: [
+      { icon: calendarChipIcon, label: 'Horário marcado', detail: 'Amanhã, 14h · Banho e tosa' },
+      { icon: checkChipIcon, label: 'Lembrete agendado', detail: 'Amanhã, 8h' },
+    ],
+    lines: [
+      { dir: 'out', text: 'Oi! Quanto é banho e tosa pra um shih-tzu?', time: '16:30' },
+      {
+        dir: 'in',
+        text: 'Oi! Banho e tosa pra porte pequeno sai R$ 85,00. Tenho amanhã às 9h ou às 14h. Qual prefere?',
+        time: '16:30',
+      },
+      { dir: 'out', text: '14h, por favor', time: '16:31' },
+      {
+        dir: 'in',
+        text: 'Marcado pra amanhã às 14h! Te mando um lembrete de manhã.',
+        time: '16:31',
+      },
+      { dir: 'sys', text: 'A IA marcou na agenda · amanhã, 14h' },
+    ],
+  },
+];
+
+function Ticks() {
+  return (
+    <svg className="wa-ticks" viewBox="0 0 18 11" aria-hidden="true">
+      <path d="M1 6.2 4 9.2 11 1.6" />
+      <path d="M7.4 8.6 8 9.2 15 1.6" />
+    </svg>
+  );
+}
+
+/** Cartão de conversa e as pílulas de segmento do design. */
+function AccessDemoStage() {
+  const [index, setIndex] = useState(0);
+  const segment = DEMO_SEGMENTS[index] ?? DEMO_SEGMENTS[0]!;
+  return (
+    <div className="access-stage">
+      <div className="access-stage-row" aria-hidden="true">
+        <div className="access-preview">
+          <div className="wa-head">
+            <span className="wa-avatar">{segment.avatar}</span>
+            <div className="wa-id">
+              <strong>{segment.title}</strong>
+              <span>online</span>
+            </div>
+          </div>
+          <div className="wa-body">
+            {segment.lines.map((line) =>
+              line.dir === 'sys' ? (
+                <span className="wa-system" key={line.text}>
+                  {line.text}
+                </span>
+              ) : (
+                <div className="wa-msg tail" data-dir={line.dir} key={`${line.time}-${line.text}`}>
+                  <span className="wa-text">{line.text}</span>
+                  <span className="wa-meta">
+                    {line.time}
+                    {line.dir === 'out' ? <Ticks /> : null}
+                  </span>
+                </div>
+              ),
+            )}
+          </div>
+        </div>
+        {segment.chips.map((chip, position) => (
+          <div className={`float-chip c${position + 1}`} key={chip.label}>
+            <span className="ic">{chip.icon}</span>
+            <span>
+              {chip.label}
+              <small>{chip.detail}</small>
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="scen">
+        <div className="scen-label">
+          <span className="eyebrow" id="access-scen-title">
+            Veja a IA atendendo outros negócios
+          </span>
+        </div>
+        <div
+          className="scen-pills"
+          role="group"
+          aria-labelledby="access-scen-title"
+          data-testid="access-segment-chips"
+        >
+          {DEMO_SEGMENTS.map((item, position) => (
+            <button
+              className="scen-pill"
+              type="button"
+              key={item.label}
+              aria-pressed={position === index}
+              onClick={() => setIndex(position)}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Abas Entrar / Criar conta do topo do cartão. */
+export function AccessTabs({
+  active,
+  onSelect,
+}: {
+  active: 'entrar' | 'criar';
+  onSelect: (tab: 'entrar' | 'criar') => void;
+}) {
+  const tabs: Array<{ id: 'entrar' | 'criar'; label: string }> = [
+    { id: 'entrar', label: 'Entrar' },
+    { id: 'criar', label: 'Criar conta' },
+  ];
+  return (
+    <div className="ui-tablist access-tabs" role="tablist" aria-label="Entrar ou criar conta">
+      {tabs.map((tab) => (
+        <button
+          className="ui-tab"
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={tab.id === active}
+          tabIndex={tab.id === active ? 0 : -1}
+          onClick={() => onSelect(tab.id)}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Moldura de todas as telas de acesso: a marca solta no fundo, do lado do
  * formulário. Um único cartão — nada de card dentro de card. O lado da marca
@@ -97,10 +528,17 @@ export async function sendVerificationCode(
 export function AccessShell({
   titleId,
   eyebrow,
+  title,
+  subtitle,
+  tabs,
   children,
 }: {
   titleId: string;
   eyebrow?: string;
+  /** Título dentro do cartão, no lugar do h1 das telas que já têm um. */
+  title?: string;
+  subtitle?: string;
+  tabs?: { active: 'entrar' | 'criar'; onSelect: (tab: 'entrar' | 'criar') => void };
   children: ReactNode;
 }) {
   return (
@@ -127,36 +565,47 @@ export function AccessShell({
               Sua vendedora atende no WhatsApp <em>enquanto você trabalha.</em>
             </p>
             <p className="access-pitch-text">
-              Ela responde, conduz a venda com o seu catálogo e as suas regras, e chama você só
+              Ela responde, conduz a venda com o seu catálogo e a sua política, e chama você só
               quando a decisão é sua.
             </p>
           </div>
           <ul className="access-points">
             <li>
               <span className="access-point-tile" aria-hidden="true">
-                <Icon name="chat" />
+                {clockIcon}
               </span>
-              Responde todo cliente que escrever, na hora
+              Atende 24 horas, todo cliente que escrever
             </li>
             <li>
               <span className="access-point-tile" aria-hidden="true">
-                <Icon name="shield" />
+                {bellIcon}
               </span>
               Orçamento, condição e pagamento passam por você
             </li>
             <li>
               <span className="access-point-tile" aria-hidden="true">
-                <Icon name="sparkles" />
+                {gridIcon}
               </span>
-              Você configura conversando, testa e só depois liga
+              Teste grátis de 7 dias, depois pagamento por Pix
             </li>
           </ul>
+          <AccessDemoStage />
         </section>
-        <section className="access-side">
-          <div className="access-card" aria-labelledby={titleId}>
+        <section className="access-side" aria-labelledby={titleId}>
+          <div className="access-card" id="auth-card" tabIndex={-1}>
+            {title ? (
+              <div className="access-card-head">
+                <h1 id={titleId}>{title}</h1>
+                {subtitle ? <p>{subtitle}</p> : null}
+              </div>
+            ) : null}
+            {tabs ? <AccessTabs active={tabs.active} onSelect={tabs.onSelect} /> : null}
             {eyebrow ? <span className="eyebrow access-card-eyebrow">{eyebrow}</span> : null}
             {children}
           </div>
+          <p className="access-legal access-legal-note">
+            Seus dados e os das conversas são da sua empresa. Seguimos a LGPD.
+          </p>
         </section>
       </div>
     </main>

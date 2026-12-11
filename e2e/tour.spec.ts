@@ -185,9 +185,11 @@ test('estados vazios ensinam e oferecem a próxima ação', async ({ page }) => 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
 
-  await expect(page.getByText('Nenhuma conversa ainda')).toBeVisible();
-  await expect(page.getByText('Quando um cliente escrever para o WhatsApp')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Conectar o WhatsApp' })).toBeVisible();
+  await expect(page.getByText('Ainda sem conversas')).toBeVisible();
+  await expect(
+    page.getByText('Quando um cliente mandar mensagem, a conversa aparece aqui'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Testar' })).toBeVisible();
 
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page.getByText('Nenhum contato no funil ainda')).toBeVisible();

@@ -21,7 +21,7 @@ async function createSignupCompany(page: Page) {
   const email = `assistente-cadastro-${Date.now()}@example.test`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Assistente');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill(password);

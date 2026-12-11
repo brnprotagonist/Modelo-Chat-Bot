@@ -347,9 +347,16 @@ export function Tour({ page }: { page: TourScreen }) {
         style={{ left: `${position.left}px`, top: `${position.top}px` }}
         onKeyDown={onKeyDown}
       >
-        <span className="tour-progress">
-          {index + 1} de {active?.steps.length ?? 0}
-        </span>
+        <div className="tour-top">
+          <span className="tour-step">
+            Passo {index + 1} de {active?.steps.length ?? 0}
+          </span>
+          <span className="tour-progress" aria-hidden="true">
+            {(active?.steps ?? []).map((item, position) => (
+              <i key={item.anchor} data-on={position <= index ? '' : undefined} />
+            ))}
+          </span>
+        </div>
         <h2 className="tour-title" id="tour-title">
           {step.title}
         </h2>

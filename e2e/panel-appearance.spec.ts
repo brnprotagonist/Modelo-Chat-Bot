@@ -103,7 +103,7 @@ async function fixture(page: Page, authenticated = true) {
 test('light appearance overrides stored and OS dark preference on login', async ({ page }) => {
   await fixture(page, false);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
   await expect(page.locator('.brand-wordmark')).toHaveCSS(
@@ -309,7 +309,7 @@ test('returning to an expired session in CRM signs out without unrelated collect
   await expect(page.locator('.crm')).toBeVisible();
   await page.route('**/api/me', (route) => route.fulfill({ status: 401, json: {} }));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
 });
 
 test('approved navigation groups attendance and lets the customer details reopen', async ({

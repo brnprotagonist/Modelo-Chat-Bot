@@ -213,7 +213,7 @@ test('a falha da lista de conversas aparece uma vez só', async ({ page }) => {
 test('os links do login têm a mesma cor e o mesmo sublinhado', async ({ page }) => {
   await page.goto('/');
   const links = [
-    page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }),
+    page.getByRole('button', { name: 'Esqueci a senha' }),
     page.getByRole('button', { name: 'Criar conta' }),
     page.getByRole('link', { name: 'Política de privacidade' }),
   ];
