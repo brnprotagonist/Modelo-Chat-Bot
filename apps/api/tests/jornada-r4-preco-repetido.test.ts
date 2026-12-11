@@ -301,6 +301,52 @@ describe('o turno que repete o valor não cala a outra pergunta (revisão de 11/
     expect(decision.reply_parts.join(' ').match(/R\$\s1\.800,00/g) ?? []).toHaveLength(1);
     expect(decision.reply_parts.join(' ')).toMatch(/presencial/);
   });
+
+  it('descarta promessa parafraseada de novo orçamento e de retorno junto do valor repetido', () => {
+    const decision = validateSalesDecision(
+      {
+        ...baseDecision(),
+        reply_parts: ['Vou levantar um novo orçamento para você e te retorno em breve.'],
+      },
+      unitContext(),
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.quote_request ?? null).toBeNull();
+    expect(decision.reply_parts).toHaveLength(1);
+    expect(decision.reply_parts[0]).toMatch(
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\?$/,
+    );
+  });
+
+  it('descarta prazo que o modelo inventou junto do valor repetido', () => {
+    const decision = validateSalesDecision(
+      {
+        ...baseDecision(),
+        reply_parts: ['Fica pronto em uma semana.'],
+      },
+      unitContext(),
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.reply_parts.join(' ')).toMatch(repeatedJourneyValue);
+    expect(decision.reply_parts.join(' ')).not.toMatch(/semana|pronto/i);
+  });
+
+  it('mantém a resposta de outro assunto sem promessa, prazo ou condição', () => {
+    const decision = validateSalesDecision(
+      {
+        ...baseDecision(),
+        reply_parts: ['É presencial, na nossa sala em Santos.'],
+      },
+      unitContext(),
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.reply_parts.join(' ')).toMatch(
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\? É presencial, na nossa sala em Santos\.$/,
+    );
+  });
 });
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
