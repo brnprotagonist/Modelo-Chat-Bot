@@ -242,6 +242,7 @@ export function SettingsPage(props: {
                   type="button"
                   role="tab"
                   id={`section-tab-${entry.id}`}
+                  aria-label={entry.label}
                   aria-controls="perfil-panel"
                   aria-selected={tab === entry.id}
                   tabIndex={tab === entry.id ? 0 : -1}
