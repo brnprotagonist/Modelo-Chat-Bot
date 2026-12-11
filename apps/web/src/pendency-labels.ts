@@ -39,7 +39,7 @@ export function pendencyKindLabel(kind: PendencyKind): string {
 /** A partir de meia hora a espera deixa de ser recente e ganha destaque. */
 export const PENDENCY_LATE_MINUTES = 30;
 
-/** Faixa de espera que agrupa a aba Pendências, do mais antigo para o mais novo. */
+/** Faixa de espera que agrupa a aba Pendências; o design ordena a lista, sem grupos. */
 export function pendencyWaitGroup(late: boolean): string {
   return late ? 'Esperando há mais de 30 minutos' : 'Esperando há menos de 30 minutos';
 }

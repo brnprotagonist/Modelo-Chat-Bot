@@ -222,15 +222,16 @@ test('abre o pop-up com todos os clientes, do mais antigo, e envia o valor do or
     await expect(items.nth(0)).toContainText('Talita Reclamação');
     await expect(items.nth(0)).toContainText('quer falar com você');
     await expect(items.nth(1)).toContainText('Brian Pergunta');
-    await expect(items.nth(1)).toContainText('perguntou: “Vocês trabalham com couro legítimo?”');
+    await expect(items.nth(1)).toContainText('Brian perguntou');
+    await expect(items.nth(1)).toContainText('Vocês trabalham com couro legítimo?');
     await expect(items.nth(2)).toContainText('Bryan Orçamento');
-    await expect(items.nth(2)).toContainText('aguarda o valor de Sofá 3 lugares');
+    await expect(items.nth(2)).toContainText('Orçamento de Sofá 3 lugares');
     await expect(items.nth(2)).toContainText('há 2 min');
 
     const line = items.filter({ hasText: 'Bryan Orçamento' });
-    await line.getByLabel('Valor (R$)').fill('1.500,00');
+    await line.getByLabel('Valor', { exact: true }).fill('1.500,00');
     await line.getByLabel('Observação').fill('Inclui retirada');
-    await line.getByRole('button', { name: 'Enviar valor' }).click();
+    await line.getByRole('button', { name: 'Enviar orçamento' }).click();
 
     await expect(items).toHaveCount(2);
     await expect(popup).not.toContainText('Bryan Orçamento');
@@ -284,8 +285,8 @@ test('abre no celular, destaca a conversa do aviso e responde a pergunta', async
     await expect(item).toHaveAttribute('aria-current', 'true');
     await expectNoOverflow(page);
 
-    await item.getByLabel('Resposta').fill('Entregamos sim, no sábado até as 12h.');
-    await item.getByLabel('Salvar no Meu Assistente').check();
+    await item.getByLabel('Sua resposta').fill('Entregamos sim, no sábado até as 12h.');
+    await item.getByLabel('Ensinar a IA a responder isso das próximas vezes').check();
     await item.getByRole('button', { name: 'Enviar resposta' }).click();
 
     await expect(item).toHaveCount(0);
@@ -382,13 +383,13 @@ test('comprovante sem orçamento não confirma pagamento e resolve pela resposta
     const item = popup
       .getByTestId('waiting-customer-item')
       .filter({ hasText: 'Clara Comprovante' });
-    await expect(item).toContainText('enviou um comprovante para conferir');
+    await expect(item).toContainText('Comprovante para conferir');
     await expect(item).not.toContainText('R$ 0,00');
     await expect(item.getByRole('button', { name: 'Confirmar pagamento' })).toHaveCount(0);
     await expect(item.getByRole('button', { name: 'Pagamento não identificado' })).toHaveCount(0);
 
     const answer = 'Recebi o comprovante, obrigado! Vou conferir e te retorno.';
-    await item.getByLabel('Resposta').fill(answer);
+    await item.getByLabel('Sua resposta').fill(answer);
     await item.getByRole('button', { name: 'Enviar resposta' }).click();
 
     await expect(item).toHaveCount(0);

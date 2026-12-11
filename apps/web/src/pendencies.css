@@ -1,12 +1,121 @@
-/* Pendências — design aprovado de 10/12 (D5a).
+/* Pendências — design aprovado de 10/12.
  *
- * A aba é o trabalho que espera uma pessoa, não um painel de números: um cartão
- * por Pendência, agrupado pelo tempo de espera (o mais antigo primeiro), sobre a
- * página. Nada de card dentro de card. A Hoje continua com a fila compacta em
- * `today.css`; aqui só nascem as classes `.pend-*` e o resumo da aba.
+ * A aba reproduz a rota `#/pendencias` do export: cabeçalho "Atendimento" com
+ * as abas à direita, um cartão por Pendência (o mais antigo primeiro) e, em
+ * cada cartão, o cliente, o assunto, a fala dele e a decisão. A Hoje continua
+ * com a fila compacta em `today.css`; aqui só nascem as classes `.pend-*`.
+ * Só tokens `--ui-*`, movimento entre 140 e 220 ms, nada em reduced motion.
  */
 
+.pendencias-screen {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pendencias-screen .ui-page-head {
+  margin-bottom: 22px;
+  align-items: flex-end;
+}
+
+.pendencias-screen .ui-page-title {
+  line-height: 1.12;
+  font-weight: 750;
+}
+
+/*
+ * As abas Conversas/Pendências são do menu do Atendimento (app.tsx) e vivem
+ * fora do cabeçalho da página. O design as põe na mesma linha do título,
+ * à direita, e abaixo do subtítulo no celular. A posição usa a borda real do
+ * cabeçalho, como na aba Conversas.
+ */
+.app-main-inner:has(.pendencias-screen) {
+  position: relative;
+}
+
+.pendencias-screen .ui-page-head {
+  anchor-name: --pend-page-head;
+}
+
+.app-main-inner:has(.pendencias-screen) .attendance-tabs {
+  position: absolute;
+  position-anchor: --pend-page-head;
+  bottom: anchor(bottom);
+  right: anchor(right);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+  max-width: calc(100% - 48px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app-main-inner:has(.pendencias-screen) .attendance-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.app-main-inner:has(.pendencias-screen) .attendance-tabs button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-muted-strong);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  white-space: nowrap;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    color var(--ui-duration-fast) var(--ui-ease),
+    box-shadow var(--ui-duration-fast) var(--ui-ease);
+}
+
+.app-main-inner:has(.pendencias-screen) .attendance-tabs button:hover {
+  color: var(--ui-text);
+}
+
+.app-main-inner:has(.pendencias-screen) .attendance-tabs button.active {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow:
+    var(--ui-shadow-sm),
+    0 0 0 1px var(--ui-line-soft);
+}
+
+.app-main-inner:has(.pendencias-screen) .attendance-tabs button:focus-visible {
+  outline: 2px solid var(--ui-brand);
+  outline-offset: 2px;
+}
+
+.app-main-inner:has(.pendencias-screen) .attendance-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 0;
+  border-radius: 999px;
+  background: var(--ui-danger);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
 .pendencias {
+  container: pendencias / inline-size;
   display: grid;
   gap: var(--ui-space-4);
   font-family: var(--ui-font);
@@ -15,89 +124,17 @@
   max-width: 100%;
 }
 
-/* ---------- Resumo honesto da aba ---------- */
-
-.pendencias-summary {
-  display: flex;
-  align-items: center;
-  gap: 6px 12px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.pendencias-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--ui-brand-soft);
-  color: var(--ui-brand-ink);
-  font-size: var(--ui-text-xs);
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.pendencias-count::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ui-brand);
-}
-
-.pendencias-open {
-  margin-left: auto;
-}
-
-/* ---------- Grupos por tempo de espera ---------- */
-
-.pend-groups {
-  display: grid;
-  gap: var(--ui-space-5);
-  min-width: 0;
-}
-
-.pend-group {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.pend-group-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: var(--ui-text-xs);
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  color: var(--ui-muted-strong);
-}
-
-.pend-group-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--ui-surface-soft);
-  color: var(--ui-muted-strong);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---------- Cartão da Pendência ---------- */
+/* ---------- lista de cartões ---------- */
 
 .pend-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
 }
 
-@media (min-width: 1200px) {
+/* O design só abre duas colunas quando o conteúdo comporta. */
+@container pendencias (min-width: 1240px) {
   .pend-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
@@ -108,10 +145,13 @@
   display: grid;
   gap: 12px;
   min-width: 0;
-  padding: 16px;
+  padding: 18px;
   background: var(--ui-surface);
   border-radius: var(--ui-radius);
-  box-shadow: var(--ui-shadow-card);
+  box-shadow:
+    0 0 0 1px rgb(23 33 43 / 4.5%),
+    0 1px 2px rgb(23 33 43 / 4%),
+    0 8px 24px -16px rgb(45 30 100 / 18%);
   color: var(--ui-text);
   animation: pend-card-in var(--ui-duration-pop) var(--ui-ease-out) both;
   animation-delay: calc(var(--i, 0) * 40ms);
@@ -128,90 +168,55 @@
   .pend-card:hover {
     box-shadow: var(--ui-shadow-hover);
   }
-
-  .pend-card[data-late='true']:hover {
-    box-shadow:
-      inset 3px 0 0 var(--ui-warning),
-      var(--ui-shadow-hover);
-  }
 }
 
 .pend-card-head {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
-  gap: 4px 12px;
-  align-items: start;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   min-width: 0;
 }
 
-.pend-card-tile {
-  grid-row: 1 / span 2;
+.pend-avatar {
+  flex: none;
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: var(--ui-surface-soft);
-  color: var(--ui-muted-strong);
-}
-
-.pend-card-tile[data-tone='brand'] {
+  border-radius: 50%;
   background: var(--ui-brand-soft);
   color: var(--ui-brand-ink);
-}
-
-.pend-card-tile[data-tone='success'] {
-  background: var(--ui-success-soft);
-  color: var(--ui-success-ink);
-}
-
-.pend-card-tile[data-tone='warning'] {
-  background: var(--ui-warning-soft);
-  color: var(--ui-warning-ink);
-}
-
-.pend-card-tile .ui-icon {
-  width: 16px;
-  height: 16px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .pend-card-id {
+  flex: 1;
   display: grid;
   gap: 2px;
   min-width: 0;
 }
 
-.pend-card-title {
-  margin: 0;
-  font-size: var(--ui-title-3);
-  line-height: 1.3;
-  letter-spacing: -0.01em;
+.pend-card-name {
+  font-size: 14.5px;
   font-weight: 700;
-  text-wrap: pretty;
-}
-
-.pend-card-text {
-  margin: 0;
-  font-size: var(--ui-text-xs);
-  line-height: 1.45;
-  color: var(--ui-muted);
   overflow-wrap: anywhere;
 }
 
-.pend-card-text strong {
-  color: var(--ui-muted-strong);
-  font-weight: 650;
+.pend-card-stage {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
 }
 
 .pend-card-since {
+  flex: none;
   display: grid;
   justify-items: end;
   gap: 4px;
-  align-content: start;
-  font-size: var(--ui-text-xs);
   color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .pend-card-since .ui-badge {
@@ -219,37 +224,159 @@
   text-align: right;
 }
 
+.pend-card-age {
+  font-weight: 600;
+}
+
 .pend-card-since[data-late='true'] .pend-card-age {
   color: var(--ui-warning-ink);
-  font-weight: 700;
 }
 
-/* Espera longa: o cartão ganha um fio de atenção, sem virar outro card. */
-.pend-card[data-late='true'] {
-  box-shadow:
-    inset 3px 0 0 var(--ui-warning),
-    var(--ui-shadow-card);
-}
-
-.pend-card-error {
+.pend-card-expects {
   margin: 0;
-  font-size: var(--ui-text-xs);
-  font-weight: 600;
-  color: var(--ui-danger-ink);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
-.pend-card-foot {
+/* Balão da fala do cliente e bloco do comprovante. */
+.pend-quote {
+  padding: 10px 12px;
+  border-radius: 4px 12px 12px 12px;
+  background: var(--ui-surface-soft);
+  font-size: var(--ui-text-sm);
+  color: var(--ui-muted-strong);
+  overflow-wrap: anywhere;
+}
+
+.pend-quote b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-muted);
+}
+
+.pend-receipt {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  gap: 12px;
   flex-wrap: wrap;
+}
+
+.pend-amount {
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- formulário do orçamento ---------- */
+
+.pend-form {
+  display: grid;
+  gap: 10px;
   min-width: 0;
 }
 
-/* "Ver conversa" fica à esquerda; a ação que decide fica à direita. */
-.pend-card-foot > .ui-button[data-variant='ghost'] {
-  margin-right: auto;
+.pend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pend-row > .ui-field {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: none;
+}
+
+.pend-row > .ui-field:nth-child(2) {
+  flex-basis: 220px;
+}
+
+.pend-affix {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.pend-affix > .ui-field-control {
+  padding-left: 38px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pend-affix-mark {
+  position: absolute;
+  left: 12px;
+  color: var(--ui-muted);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.pend-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pend-hint {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.pend-note {
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+}
+
+.pend-error {
+  margin: 0;
+  color: var(--ui-danger-ink);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+}
+
+/* "Ver conversa": link do design, no pé do cartão. */
+.pend-link {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-brand-ink);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+  cursor: pointer;
+  transition: color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.pend-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pend-link:focus-visible {
+  outline: 2px solid var(--ui-brand);
+  outline-offset: 2px;
+}
+
+.pend-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
 }
 
 .pend-card-skeleton {
@@ -276,43 +403,40 @@
   color: var(--ui-warning-ink);
 }
 
-/* ---------- Celular ---------- */
+/* ---------- uma coluna: as abas descem para baixo do subtítulo ---------- */
 
-@media (max-width: 560px) {
-  .pend-card-head {
-    grid-template-columns: 34px minmax(0, 1fr);
+@media (max-width: 1200px) {
+  .app-main-inner:has(.pendencias-screen) .attendance-tabs {
+    bottom: auto;
+    top: anchor(bottom);
+    right: auto;
+    left: anchor(left);
+    margin-top: 8px;
   }
 
-  .pend-card-since {
-    grid-column: 2;
-    display: flex;
-    align-items: center;
-    gap: 4px 10px;
-    flex-wrap: wrap;
-    justify-items: start;
+  .pendencias-screen .ui-page-head {
+    margin-bottom: 70px;
   }
+}
 
-  .pend-card-since .ui-badge {
-    text-align: left;
+@media (max-width: 640px) {
+  .app-main-inner:has(.pendencias-screen) .attendance-tabs button {
+    min-height: 40px;
   }
 }
 
 @media (max-width: 430px) {
   .pend-card {
-    padding: 14px;
-  }
-
-  .pend-card-foot > .ui-button {
-    width: 100%;
-  }
-
-  .pend-card-foot > .ui-button[data-variant='ghost'] {
-    margin-right: 0;
+    padding: 16px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .pend-card {
     animation: none;
+  }
+
+  .pend-link {
+    transition: none;
   }
 }

@@ -37,7 +37,7 @@ test('a aba Pendências abre a lista acionável, fica ativa e não mostra a Hoje
   await openPendencies(page);
 
   await expect(page).toHaveURL(/#pendencias$/);
-  await expect(page.getByRole('heading', { name: 'Pendências', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Atendimento', exact: true })).toBeVisible();
   await expect(pendenciesTab).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toHaveAttribute(
     'aria-pressed',
@@ -48,9 +48,11 @@ test('a aba Pendências abre a lista acionável, fica ativa e não mostra a Hoje
 
   const queue = page.getByTestId('today-queue-item');
   await expect(queue).toHaveCount(4);
-  await expect(queue.filter({ hasText: 'Orçamento aguardando valor' })).toBeVisible();
+  await expect(page.locator('[data-testid="today-queue-item"][data-kind="quote"]')).toBeVisible();
   await expect(
-    queue.filter({ hasText: 'Pagamento para confirmar' }).filter({ hasText: 'Cliente Funil' }),
+    page
+      .locator('[data-testid="today-queue-item"][data-kind="payment"]')
+      .filter({ hasText: 'Cliente Funil' }),
   ).toHaveCount(2);
   await expectNoHorizontalOverflow(page);
 
@@ -67,19 +69,17 @@ test('cada pendência abre a conversa e o card que o item aponta', async ({ page
   await openPendencies(page);
 
   await page
-    .getByTestId('today-queue-item')
-    .filter({ hasText: 'Orçamento aguardando valor' })
-    .getByRole('button', { name: /Definir valor/ })
+    .locator('[data-testid="today-queue-item"][data-kind="quote"]')
+    .getByRole('button', { name: /Ver conversa/ })
     .click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
   await expect(page).toHaveURL(/#conversas$/);
 
   await openPendencies(page);
   await page
-    .getByTestId('today-queue-item')
-    .filter({ hasText: 'Pagamento para confirmar' })
+    .locator('[data-testid="today-queue-item"][data-kind="payment"]')
     .filter({ hasText: 'Cliente Funil Compra' })
-    .getByRole('button', { name: /Confirmar pagamento/ })
+    .getByRole('button', { name: /Ver conversa/ })
     .click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Compra');
 });
@@ -109,13 +109,14 @@ test('Pendências é alcançável pela barra inferior a 390 px', async ({ page }
     .getByRole('navigation', { name: 'Navegação mobile' })
     .getByRole('link', { name: 'Atendimento', exact: true })
     .click();
+  await openPendencies(page);
   const pendenciesTab = page.getByRole('button', { name: 'Pendências', exact: true });
   await expect(pendenciesTab).toBeVisible();
   const box = await pendenciesTab.boundingBox();
   expect(box).not.toBeNull();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
+  // O design pede abas de 40 px no celular (o mesmo alvo de toque do protótipo).
+  expect(box!.height).toBeGreaterThanOrEqual(40);
 
-  await openPendencies(page);
   await expect(page).toHaveURL(/#pendencias$/);
   await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
   await expectNoHorizontalOverflow(page);
@@ -176,9 +177,9 @@ test('vazio que ensina quando não há pendência aberta', async ({ page }) => {
   );
 
   const empty = page.getByTestId('ui-empty-state');
-  await expect(empty).toContainText('Nada esperando por você agora');
-  await expect(empty).toContainText('precisam de uma decisão sua');
-  await expect(empty.getByRole('button', { name: 'Abrir conversas' })).toBeVisible();
+  await expect(empty).toContainText('Nenhuma pendência');
+  await expect(empty).toContainText('precisar de uma decisão sua');
+  await expect(empty.getByRole('button', { name: 'Ver conversas' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await page.unroute('**/api/action-center');
 });

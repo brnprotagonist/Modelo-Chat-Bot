@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pendências e Clientes esperando você: design × painel</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #eef1f4;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+        color: #17212b;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 24px;
+        color: #4f5e6b;
+        font-size: 13px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 28px 0 10px;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+      }
+      figure {
+        margin: 0;
+        background: #fff;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 1px 2px rgb(23 33 43 / 8%);
+      }
+      figcaption {
+        padding: 8px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #4f5e6b;
+        border-bottom: 1px solid #eef1f4;
+      }
+      img {
+        display: block;
+        width: 100%;
+      }
+      .narrow img {
+        width: auto;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Pendências e “Clientes esperando você”</h1>
+    <p>Design aprovado (esquerda) e painel (direita), na mesma rota e largura.</p>
+
+    <h2>1440 px · aba Pendências</h2>
+    <div class="pair">
+      <figure>
+        <figcaption>Design · #/pendencias</figcaption>
+        <img src="design-pendencias-1440.png" alt="Design da aba Pendências em 1440 px" />
+      </figure>
+      <figure>
+        <figcaption>Painel · #/pendencias</figcaption>
+        <img src="pendencias-1440.png" alt="Aba Pendências do painel em 1440 px" />
+      </figure>
+    </div>
+
+    <h2>390 px · aba Pendências</h2>
+    <div class="pair narrow">
+      <figure>
+        <figcaption>Design · #/pendencias</figcaption>
+        <img src="design-pendencias-390.png" alt="Design da aba Pendências em 390 px" />
+      </figure>
+      <figure>
+        <figcaption>Painel · #/pendencias</figcaption>
+        <img src="pendencias-390.png" alt="Aba Pendências do painel em 390 px" />
+      </figure>
+    </div>
+
+    <h2>Pop-up “Clientes esperando você”</h2>
+    <div class="pair">
+      <figure>
+        <figcaption>Design · 1440 px</figcaption>
+        <img src="design-popup-1440.png" alt="Pop-up do design em 1440 px" />
+      </figure>
+      <figure>
+        <figcaption>Painel · 1440 px</figcaption>
+        <img src="clientes-esperando-1440.png" alt="Pop-up do painel em 1440 px" />
+      </figure>
+      <figure class="narrow">
+        <figcaption>Design · 390 px</figcaption>
+        <img src="design-popup-390.png" alt="Pop-up do design em 390 px" />
+      </figure>
+      <figure class="narrow">
+        <figcaption>Painel · 390 px</figcaption>
+        <img src="clientes-esperando-390.png" alt="Pop-up do painel em 390 px" />
+      </figure>
+    </div>
+  </body>
+</html>

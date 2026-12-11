@@ -53,7 +53,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page, hash = '/') {
   // Uma Pendência de humano abre o aviso de cliente esperando: fecha para ver as telas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Ver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois' }).click();
   });
   await page.goto(hash);
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
@@ -134,7 +134,6 @@ test('pendência mostra motivo em português e todos os contadores batem', async
 
     const count = await actionCenterCount(page);
     expect(count).toBeGreaterThan(0);
-    const label = `${count} ${count === 1 ? 'pendência' : 'pendências'}`;
 
     // Hoje e menu lateral (o selo é um `aria-hidden` com o número no CSS).
     await expect(metric(page, 'pendencias')).toHaveText(String(count));
@@ -157,7 +156,11 @@ test('pendência mostra motivo em português e todos os contadores batem', async
       'aria-busy',
       'false',
     );
-    await expect(page.getByText(label, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(
+        `Você tem ${count} ${count === 1 ? 'cliente esperando' : 'clientes esperando'}. Do mais antigo para o mais novo.`,
+      ),
+    ).toBeVisible();
     await expect(
       page
         .getByTestId('today-queue-item')
