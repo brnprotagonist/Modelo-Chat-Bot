@@ -659,7 +659,7 @@ type PendencyListProps = {
   emptyState: ReactNode;
   /**
    * `list` é a fila compacta da Hoje; `cards` é a aba Pendências, com o cartão
-   * do design aprovado e o agrupamento por tempo de espera.
+   * do design aprovado, do mais antigo para o mais novo.
    */
   layout?: 'list' | 'cards';
 };
