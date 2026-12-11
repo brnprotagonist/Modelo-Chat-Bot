@@ -94,7 +94,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   expect(calls[2]!.messages).toHaveLength(1);
 
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole('button', { name: 'Testar', exact: true }).click();
+  await page.getByRole('tab', { name: 'Testar', exact: true }).click();
   await expect(simulator).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({

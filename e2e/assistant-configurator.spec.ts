@@ -332,7 +332,7 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
     'Rascunho de serviço preservado ao fechar',
   );
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Testar', exact: true }).click();
+  await page.getByRole('tab', { name: 'Testar', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/assistant-studio-mobile.png',
@@ -717,7 +717,9 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
     .getByRole('button', { name: 'Salvar rascunho', exact: true })
     .click();
   expect((await put).status()).toBe(200);
-  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText('Salvo');
+  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText(
+    /Salvo|Rascunho salvo/,
+  );
   await page.keyboard.press('Escape');
 
   // Sem recarregar a página: o resumo passa a ler o rascunho recém-salvo.

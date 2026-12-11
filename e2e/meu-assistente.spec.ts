@@ -706,6 +706,11 @@ test('full width layout, example button, autosave and mobile tabs follow the app
     );
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({
+    path: 'docs/engineering/evidence/assistente-1440.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   const form = page.getByRole('form', { name: 'Rascunho do assistente' });
   const saved = page.waitForResponse(
@@ -733,6 +738,11 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   await tabs.getByRole('tab', { name: 'Testar' }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await expect(page.locator('.asst-wa')).toBeVisible();
+  await page.screenshot({
+    path: 'docs/engineering/evidence/assistente-testar-390.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
   await page.setViewportSize({ width: 320, height: 844 });
   console.log(
     'W320 ' +
