@@ -646,11 +646,15 @@ export function AssistantConfigurator(props: {
               </span>
             ) : null}
             <div className="asst-iv-bubble">
-              {m.id === 'welcome' ? (
+              {m.id === 'welcome' || m.id === 'welcome-existing' ? (
                 <>
-                  <p>
-                    Oi! Antes de atender seus clientes, preciso aprender como a empresa funciona.
-                  </p>
+                  {m.id === 'welcome' ? (
+                    <p>
+                      Oi! Antes de atender seus clientes, preciso aprender como a empresa funciona.
+                    </p>
+                  ) : (
+                    <p>{m.content}</p>
+                  )}
                   <p>
                     Se tiver site, cola o link aqui que eu leio as páginas públicas (até 5) e
                     adianto as primeiras respostas.

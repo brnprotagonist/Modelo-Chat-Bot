@@ -72,7 +72,7 @@ test.describe('estudar o site da empresa', () => {
     ).json();
     const chat = await openConfigurator(page);
 
-    const siteField = chat.getByLabel('Site da empresa');
+    const siteField = chat.getByLabel('Site da empresa', { exact: true });
     await expect(siteField).toBeVisible();
     await siteField.fill(siteUrl);
     const studied = page.waitForResponse((response) => response.url() === endpoint + '/site');
@@ -159,7 +159,7 @@ test.describe('estudar o site da empresa', () => {
   }) => {
     await signIn(page);
     const chat = await openConfigurator(page);
-    await chat.getByLabel('Site da empresa').fill('file:///etc/passwd');
+    await chat.getByLabel('Site da empresa', { exact: true }).fill('file:///etc/passwd');
     const refused = page.waitForResponse((response) => response.url() === endpoint + '/site');
     await chat.getByRole('button', { name: 'Estudar site', exact: true }).click();
     expect((await refused).status()).toBe(422);
@@ -169,11 +169,12 @@ test.describe('estudar o site da empresa', () => {
   test('no celular o campo e as marcas caem na largura da tela', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
-    await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    await page.getByRole('dialog').getByRole('link', { name: 'Meu Assistente' }).click();
+    // No celular o Meu Assistente fica na própria barra inferior; "Mais" só
+    // reúne Perfil, notificações, tour e sair.
+    await page.getByRole('link', { name: 'Assistente', exact: true }).click();
     const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
     await expect(chat.getByLabel('Mensagem para a configuradora')).toBeVisible();
-    await expect(chat.getByLabel('Site da empresa')).toBeVisible();
+    await expect(chat.getByLabel('Site da empresa', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
       false,
     );
