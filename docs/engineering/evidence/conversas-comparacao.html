@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Conversas · design × painel</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #f5f4f9;
+        font: 15px/1.4 system-ui, sans-serif;
+        color: #17212b;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 18px;
+      }
+      section {
+        margin-bottom: 28px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0 0 8px;
+        color: #5b4794;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        align-items: start;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        font-size: 12px;
+        color: #626f7c;
+        margin-bottom: 4px;
+      }
+      img {
+        display: block;
+        width: 100%;
+        border-radius: 10px;
+        box-shadow: 0 1px 2px rgb(23 33 43 / 10%);
+      }
+      .narrow img {
+        width: auto;
+        max-width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Atendimento · Conversas — design aprovado × painel</h1>
+    <section>
+      <h2>1440 px</h2>
+      <div class="pair">
+        <figure>
+          <figcaption>design (#/conversas/ana)</figcaption>
+          <img src="design-conversas-1440.png" alt="design em 1440 px" />
+        </figure>
+        <figure>
+          <figcaption>painel (dados de teste)</figcaption>
+          <img src="conversas-1440.png" alt="painel em 1440 px" />
+        </figure>
+      </div>
+    </section>
+    <section class="narrow">
+      <h2>390 px</h2>
+      <div class="pair">
+        <figure>
+          <figcaption>design</figcaption>
+          <img src="design-conversas-390.png" alt="design em 390 px" />
+        </figure>
+        <figure>
+          <figcaption>painel (dados de teste)</figcaption>
+          <img src="conversas-390.png" alt="painel em 390 px" />
+        </figure>
+      </div>
+    </section>
+  </body>
+</html>

@@ -2,11 +2,11 @@
  * design de 10/12. Nada de cartão dentro de cartão: as duas seções são planas,
  * com divisórias e `surface-soft` no lugar de molduras. */
 
-.perfil-assistente {
+.profile-page .perfil-body > .perfil-assistente {
   display: grid;
-  gap: var(--ui-space-6);
+  gap: 22px;
   width: 100%;
-  max-width: 980px;
+  max-width: none;
   min-width: 0;
 }
 
@@ -103,14 +103,14 @@
   color: var(--ui-text);
 }
 
-/* Consumo de IA: a mesma linguagem, sem a moldura legada de `settings-card`. */
+/* Consumo de IA: o mesmo bloco branco do design, sem a moldura legada. */
 .perfil-assistente .ai-usage-card {
   min-width: 0;
-  padding: 0;
+  padding: 22px;
   border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-card);
 }
 
 .perfil-assistente .ai-usage-heading {

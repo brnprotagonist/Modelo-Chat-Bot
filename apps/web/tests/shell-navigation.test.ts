@@ -22,6 +22,7 @@ function sidebar(markup = 'expanded' as 'expanded' | 'collapsed') {
       onNavigate: () => {},
       companyName: 'Empresa de teste',
       whatsappStatus: { tone: 'warning' as const, text: 'Atenção · verificado há 5 min' },
+      pendencyCount: 0,
     }),
   );
 }
@@ -75,8 +76,11 @@ describe('menu lateral', () => {
   it('marca a página atual com aria-current e mantém o rótulo do menu', () => {
     const markup = sidebar();
     expect(markup).toContain('aria-label="Navegação principal"');
-    expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
+    // Atendimento e a aba interna Conversas ficam marcados no design.
+    expect(markup.match(/aria-current="page"/g)).toHaveLength(2);
     expect(markup).toContain('Atendimento');
+    expect(markup).toContain('Conversas');
+    expect(markup).toContain('Pendências');
     expect(markup).toContain('Meu Assistente');
     expect(markup).toContain('Perfil da empresa');
   });
@@ -91,7 +95,8 @@ describe('menu lateral', () => {
   it('mostra o estado do WhatsApp com tom e texto, nunca só a cor', () => {
     const markup = sidebar();
     expect(markup).toContain('data-tone="warning"');
-    expect(markup).toContain('Atenção · verificado há 5 min');
+    expect(markup).toContain('<strong>Atenção</strong>');
+    expect(markup).toContain('verificado há 5 min');
   });
 
   it('expõe o recolher como aria-expanded ligado ao menu', () => {

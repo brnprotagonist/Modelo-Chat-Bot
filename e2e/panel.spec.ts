@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { profileEntry } from './helpers/painel.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -54,6 +55,8 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   await expect(navigation).toHaveText([
     'Hoje',
     'Atendimento',
+    'Conversas',
+    'Pendências',
     'CRM',
     'Meu Assistente',
     'Perfil da empresa',
@@ -65,17 +68,18 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
 
   await expect(page.getByRole('heading', { name: 'Hoje', exact: true })).toBeVisible();
   const metrics = page.getByTestId('today-metric');
-  await expect(metrics).toHaveCount(6);
+  await expect(metrics).toHaveCount(5);
   await expect(page.locator('[data-metric="conversas"]')).toContainText('Conversas');
   await expect(page.locator('[data-metric="vendas"]')).toContainText('Comprou');
   await expect(page.locator('[data-metric="conversao"]')).toContainText('Comprou ÷ conversas');
+  await expect(page.locator('[data-metric="tempo"]')).toContainText('Tempo de resposta');
   await expect(page.locator('[data-metric="pendencias"]')).toContainText('Esperando você agora');
   await expect(page.getByLabel('Período').getByRole('button', { name: 'Hoje' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
 
-  const queue = page.getByLabel('Pendências abertas');
+  const queue = page.getByRole('region', { name: 'O que precisa de você agora' });
   await expect(queue.getByTestId('today-queue-item')).toHaveCount(4);
   await expect(queue).toContainText('Orçamento aguardando valor');
   await expect(queue).toContainText('Pagamento para confirmar');
@@ -105,6 +109,10 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
 
   await navigation.filter({ hasText: /^Atendimento$/ }).focus();
   await page.keyboard.press('Tab');
+  await expect(navigation.filter({ hasText: /^Conversas$/ })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(navigation.filter({ hasText: /^Pendências$/ })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(navigation.filter({ hasText: /^CRM$/ })).toBeFocused();
 
   const hasHorizontalOverflow = await page.evaluate(
@@ -118,7 +126,7 @@ for (const width of [320, 360, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     await signIn(page);
 
-    await expect(page.getByTestId('today-metric')).toHaveCount(6);
+    await expect(page.getByTestId('today-metric')).toHaveCount(5);
     await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
     await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 
@@ -168,8 +176,11 @@ test('commercial context presents AI facts as a readable summary', async ({ page
     .filter({ hasText: 'Métrica Cliente 3' })
     .click();
 
-  const summary = page.getByLabel('Contexto comercial').locator('.context-summary');
-  await expect(summary).toContainText('Resumo');
+  const summary = page
+    .getByLabel('Contexto comercial')
+    .locator('.conv-kv')
+    .filter({ hasText: 'Resumo da IA' });
+  await expect(summary).toBeVisible();
   await expect(summary.locator('p')).toHaveCount(1);
   await expect(summary.locator('li')).toHaveCount(0);
   await expect(summary).toContainText('Sofá de 3 lugares');
@@ -317,7 +328,7 @@ test('CRM contacts preserve the edited contact after reload', async ({ page }) =
 test('company settings icon stays actionable by touch at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
-  const settings = page.getByRole('button', { name: 'Perfil da empresa', exact: true });
+  const settings = await profileEntry(page);
   await expectTouchTarget(settings);
   await settings.click();
   await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
@@ -370,16 +381,18 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile' });
   await expect(mobileNavigation).toBeVisible();
   await expect(mobileNavigation.locator('.mobile-nav-item')).toHaveText([
+    'Hoje',
     'Atendimento',
     'CRM',
+    'Assistente',
     'Mais',
   ]);
 
   await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more).toBeVisible();
-  await expect(more.getByRole('button')).toHaveText(['Fechar']);
-  await expect(more.getByRole('link')).toHaveText(['Hoje', 'Meu Assistente', 'Perfil da empresa']);
+  await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
+  await expect(more.getByRole('link')).toHaveText(['Perfil da empresa', 'Ativar notificações']);
   await more.getByRole('button', { name: 'Fechar' }).click();
 
   await mobileNavigation.getByRole('link', { name: 'Atendimento' }).click();
@@ -424,16 +437,12 @@ for (const width of [320, 360, 390, 430]) {
     await expectNoGlobalOverflow(page);
     await page.getByRole('button', { name: 'Voltar ao CRM', exact: true }).click();
 
-    await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
-    await page
-      .getByRole('dialog', { name: 'Mais opções' })
-      .getByRole('link', { name: 'Meu Assistente' })
-      .click();
+    await mobileNavigation.getByRole('link', { name: 'Assistente', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Meu Assistente', exact: true, level: 1 }),
     ).toBeVisible();
     await expectNoGlobalOverflow(page);
-    const settings = page.getByRole('button', { name: 'Perfil da empresa', exact: true });
+    const settings = await profileEntry(page);
     await expectTouchTarget(settings);
     await settings.click();
     await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
@@ -477,7 +486,8 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
   }
   const queueItems = page.getByTestId('today-queue-item');
   await expect(queueItems).toHaveCount(4);
-  await expect(queueItems.first()).toContainText('Orçamento aguardando valor');
+  const quoteItem = queueItems.filter({ hasText: 'Orçamento aguardando valor' });
+  await expect(quoteItem).toContainText('Cliente Funil Orçamento');
   await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
   await page.unroute('**/api/action-center');
 
@@ -493,7 +503,7 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
     })
     .toBeGreaterThan(0);
   await expect(queueItems).toHaveCount(4);
-  await expect(queueItems.first()).toContainText('Cliente Funil Orçamento');
+  await expect(quoteItem).toContainText('Cliente Funil Orçamento');
   await expectNoGlobalOverflow(page);
 });
 
@@ -585,7 +595,7 @@ test('protected 401 clears loaded panel state and returns to login', async ({ pa
   });
 
   await refreshVisiblePanel(page);
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible({
     timeout: 7_000,
   });
   await expect(page.getByRole('alert')).toContainText('Sua sessão expirou. Entre novamente.');
@@ -658,7 +668,7 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
   });
   await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await refreshVisiblePanel(page);
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible({
     timeout: 7_000,
   });
   await page.unroute('**/api/action-center');
@@ -672,6 +682,6 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
   await page.waitForTimeout(400);
 
   await expect(page.locator('.app-header')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toHaveCount(0);
   await expect(page.getByText('Sua sessão expirou. Entre novamente.')).toHaveCount(0);
 });

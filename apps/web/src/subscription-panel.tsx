@@ -596,6 +596,7 @@ export function SubscriptionPanel(props: {
         <>
           {!billingEnabled && !trialMode ? (
             <EmptyState
+              flat
               title="A assinatura ainda não está disponível nesta conta."
               description="Fale com a Pulso para liberar a cobrança assim que ela estiver disponível."
             />

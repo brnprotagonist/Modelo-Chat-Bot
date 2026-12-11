@@ -13,12 +13,42 @@ type Simulation = {
   remaining: number;
 };
 
+const waIcon = (name: 'back' | 'video' | 'phone' | 'more' | 'smile' | 'clip' | 'lock' | 'bell') => {
+  const paths: Record<string, string> = {
+    back: 'M15 5 8 12l7 7',
+    video: 'M4 7h10a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Zm11 4 5-3v8l-5-3',
+    phone:
+      'M5 4h3l1.5 4-2 1.5a11 11 0 0 0 5 5L14 12.5 18 14v3a2 2 0 0 1-2 2A13 13 0 0 1 3 6a2 2 0 0 1 2-2Z',
+    more: 'M12 6h0M12 12h0M12 18h0',
+    smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM8.5 9.5h0M15.5 9.5h0M8.5 14a4 4 0 0 0 7 0',
+    clip: 'm9 13 5-5a3 3 0 0 1 4 4l-7 7a5 5 0 0 1-7-7l7-7',
+    lock: 'M6 11h12v9H6v-9Zm3 0V7a3 3 0 0 1 6 0v4',
+    bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 4h4',
+  };
+  return (
+    <svg
+      className="asst-wa-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+};
+
 export function AssistantSimulator(props: {
   revision: number;
   assistantName: string;
   companyName?: string;
   personality: 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
   objectiveText: string;
+  suggestions?: string[];
+  testedCount?: number;
   canUseAi: boolean;
   simulationAvailable: boolean;
   canSaveDraft: boolean;
@@ -201,14 +231,18 @@ export function AssistantSimulator(props: {
     }
   }
 
+  const tested = Math.min(props.testedCount ?? 0, 3);
   return (
     <section className="assistant-simulator" aria-label="Prévia ao vivo">
-      <div className="assistant-simulator-header">
-        <div>
-          <h3>Teste com IA</h3>
-          <p>Simulação isolada · não envia mensagens a clientes</p>
-        </div>
-        <span className="assistant-preview-live">
+      <h3 className="sr-only">Teste com IA</h3>
+      <div className="asst-sim-tested">
+        <i aria-hidden="true">
+          {[0, 1, 2].map((index) => (
+            <b key={index} data-on={tested > index ? '' : undefined} />
+          ))}
+        </i>
+        {tested >= 3 ? 'Testou 3 perguntas' : `Teste 3 perguntas · ${tested} de 3`}
+        <span className="asst-sim-live" data-live={props.canUseAi ? 'on' : 'off'}>
           <i aria-hidden="true" />
           {pending
             ? 'IA respondendo'
@@ -217,10 +251,6 @@ export function AssistantSimulator(props: {
               : 'IA · aguardando rascunho'}
         </span>
       </div>
-      <p className="assistant-simulator-caption">Cada envio consulta a IA e consome créditos.</p>
-      {props.publicationStatus ? (
-        <p className="assistant-simulator-caption">{props.publicationStatus}</p>
-      ) : null}
       {!props.simulationAvailable ? (
         <p role="status">O teste com IA não está disponível para esta sessão.</p>
       ) : !props.canUseAi && (props.savingDraft || props.saveError) ? (
@@ -233,98 +263,141 @@ export function AssistantSimulator(props: {
           ) : null}
         </div>
       ) : null}
-      <div className="assistant-phone" aria-label="Conversa de teste com IA">
-        <div className="assistant-phone-contact" key={props.assistantName + props.personality}>
-          <span className="assistant-phone-back" aria-hidden="true">
-            ‹
+      <div className="asst-wa" role="group" aria-label="Teste da assistente, como no WhatsApp">
+        <div className="asst-wa-head">
+          <span className="asst-wa-back" aria-hidden="true">
+            {waIcon('back')}
           </span>
-          <span className="assistant-phone-avatar" aria-hidden="true">
+          <span className="asst-wa-avatar" aria-hidden="true">
             {props.assistantName.charAt(0).toUpperCase() || 'A'}
           </span>
-          <div className="assistant-phone-identity">
-            <strong>{props.assistantName}</strong>
-            <small>
-              {props.companyName ? props.companyName + ' · ' : ''}
-              {props.canUseAi ? 'Rascunho salvo' : 'Alterações ainda não salvas'}
-            </small>
+          <div className="asst-wa-id">
+            <strong>
+              {props.assistantName}
+              {props.companyName ? ` · ${props.companyName}` : ''}
+            </strong>
+            <span>{pending ? 'digitando…' : 'online'}</span>
           </div>
+          <span className="asst-wa-icons" aria-hidden="true">
+            {waIcon('video')}
+            {waIcon('phone')}
+            {waIcon('more')}
+          </span>
         </div>
         <div
           ref={log}
-          className="assistant-simulator-log"
+          className="asst-wa-body"
           role="log"
           aria-label="Conversa de teste"
           aria-live="polite"
         >
-          <span className="assistant-phone-date">Hoje</span>
-          <p className="assistant-phone-note">
-            Simulação da conversa com {props.assistantName}. Nada aqui chega aos seus clientes.
-          </p>
-          {messages.length === 0 ? (
-            <p className="assistant-phone-empty">
-              Envie uma mensagem para conversar com a IA usando o rascunho salvo.
-            </p>
-          ) : (
-            messages.map((message, index) => (
+          <span className="asst-wa-day">Hoje</span>
+          <span className="asst-wa-note">
+            {waIcon('lock')} Conversa de teste com {props.assistantName}. Nada aqui chega aos seus
+            clientes.
+          </span>
+          {messages.map((message, index) => {
+            const dir = message.role === 'user' ? 'out' : 'in';
+            const tail = index === 0 || messages[index - 1]!.role !== message.role;
+            return (
               <div
                 key={index}
-                className={
-                  'assistant-simulator-message ' +
-                  message.role +
-                  (index === 0 || messages[index - 1]!.role !== message.role ? ' is-tail' : '')
-                }
-                data-dir={message.role === 'user' ? 'out' : 'in'}
+                className="asst-wa-msg"
+                data-dir={dir}
+                data-tail={tail ? '' : undefined}
               >
-                <p>{message.content}</p>
-                {message.at ? <time>{message.at}</time> : null}
+                <span className="asst-wa-text">{message.content}</span>
+                <span className="asst-wa-meta">
+                  {message.at}
+                  {dir === 'out' ? (
+                    <svg
+                      className="asst-wa-ticks"
+                      viewBox="0 0 18 11"
+                      role="img"
+                      aria-label="Entregue"
+                    >
+                      <path d="M1 6.2 4 9.2 11 1.6" />
+                      <path d="M7.4 8.6 8 9.2 15 1.6" />
+                    </svg>
+                  ) : null}
+                </span>
               </div>
-            ))
-          )}
+            );
+          })}
           {notices.map((notice, index) => (
-            <p key={index} className={'assistant-simulator-notice ' + notice.kind.toLowerCase()}>
+            <span key={index} className="asst-wa-system" data-kind={notice.kind.toLowerCase()}>
+              {waIcon('bell')}
               {notice.text}
-            </p>
+            </span>
           ))}
           {pending ? (
-            <p className="assistant-phone-pending" role="status">
-              <i aria-hidden="true" />
-              <i aria-hidden="true" />
-              <i aria-hidden="true" />
-              digitando…
-            </p>
+            <div
+              className="asst-wa-msg asst-wa-typing"
+              data-dir="in"
+              data-tail=""
+              aria-label="Assistente está digitando"
+            >
+              <i />
+              <i />
+              <i />
+            </div>
           ) : null}
         </div>
-        <form onSubmit={send} aria-label="Mensagem de teste">
-          <label htmlFor="assistant-simulator-input" className="assistant-simulator-input-label">
-            Mensagem de teste
-          </label>
-          <div className="assistant-phone-compose">
-            <textarea
+        {props.suggestions?.length ? (
+          <div className="asst-wa-suggest" role="group" aria-label="Perguntas prontas">
+            {props.suggestions.map((question) => (
+              <button
+                key={question}
+                type="button"
+                disabled={pending || !props.simulationAvailable || invalidated || limit}
+                onClick={() => setText(question)}
+              >
+                {question}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <form className="asst-wa-foot" onSubmit={send} aria-label="Mensagem de teste">
+          <div className="asst-wa-input">
+            <span className="asst-wa-emoji" aria-hidden="true">
+              {waIcon('smile')}
+            </span>
+            <label className="sr-only" htmlFor="assistant-simulator-input">
+              Mensagem de teste
+            </label>
+            <input
               id="assistant-simulator-input"
-              rows={1}
               maxLength={1000}
               value={text}
               disabled={pending || !props.simulationAvailable || invalidated || limit}
-              placeholder="Converse com seu assistente…"
+              placeholder="Mensagem"
+              autoComplete="off"
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }
               }}
             />
-            <button
-              type="submit"
-              disabled={!canSend}
-              aria-label={pending ? 'Consultando IA…' : 'Enviar teste'}
-            >
-              <AssistantIcon name="send" />
-            </button>
+            <span className="asst-wa-clip" aria-hidden="true">
+              {waIcon('clip')}
+            </span>
           </div>
+          <button
+            type="submit"
+            className="asst-wa-send"
+            disabled={!canSend}
+            aria-label={pending ? 'Consultando IA…' : 'Enviar teste'}
+          >
+            <AssistantIcon name="mic" />
+          </button>
         </form>
       </div>
-      <div className="assistant-simulator-actions">
+      <div className="asst-sim-foot">
+        <span className="asst-sim-note">
+          {waIcon('lock')} Conversa isolada · não envia mensagens a clientes
+        </span>
         <button
           type="button"
           className="secondary"
@@ -333,10 +406,15 @@ export function AssistantSimulator(props: {
         >
           Nova conversa
         </button>
-        {remaining !== null ? (
-          <small role="status">{remaining} testes restantes nesta hora para sua empresa.</small>
-        ) : null}
       </div>
+      {props.publicationStatus ? (
+        <p className="asst-sim-caption">{props.publicationStatus}</p>
+      ) : null}
+      {remaining !== null ? (
+        <small role="status" className="asst-sim-caption">
+          {remaining} testes restantes nesta hora para sua empresa.
+        </small>
+      ) : null}
       {error ? (
         <p role="alert" className="error settings-feedback">
           {error}

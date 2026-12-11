@@ -1,4 +1,9 @@
-import type { ApprovedQuote, ContextPack } from './contracts.js';
+import type {
+  ApprovedQuote,
+  ContextPack,
+  QuoteRequestDetails,
+  SalesTurnDecision,
+} from './contracts.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -340,6 +345,83 @@ export function usableApprovedQuote(context: ContextPack): ApprovedQuote | null 
   if (!quote || !Number.isSafeInteger(quote.amountCents) || quote.amountCents <= 0) return null;
   if (quote.expiresAt !== null && !(Date.parse(quote.expiresAt) > Date.now())) return null;
   return quote;
+}
+
+function scopeWords(value: string | null | undefined): string[] {
+  return plain(value ?? '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+}
+
+/** Mesmas palavras dos dois lados, sem sobra de nenhum deles. */
+function sameWords(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const remaining = [...right];
+  for (const word of left) {
+    const index = remaining.indexOf(word);
+    if (index === -1) return false;
+    remaining.splice(index, 1);
+  }
+  return true;
+}
+
+/**
+ * O pedido do turno repete o escopo do orçamento já enviado somente quando o
+ * item é o mesmo, sem palavra a mais de nenhum dos lados, e a quantidade é a
+ * mesma.
+ *
+ * A regra é conservadora de propósito (revisão de 11/12/2026): "PGR e PCMSO",
+ * "Laudo PGR" e "PCMSO e PGR completo" com orçamento de "PGR" abrem pedido
+ * novo, e "Laudo" não usa o valor de "Laudo de insalubridade", porque o pedido
+ * genérico pode nomear outro item ou outro laudo do catálogo. A única
+ * abreviação aceita é o nome do item sem o qualificador entre parênteses que o
+ * próprio orçamento traz ("PGR" para "PGR (Programa de Gerenciamento de
+ * Riscos)"): o qualificador explica o mesmo nome, não outro escopo.
+ */
+function sameQuoteScope(request: QuoteRequestDetails, quote: ApprovedQuote): boolean {
+  const requestedWords = scopeWords(request.item);
+  const quotedWords = scopeWords(quote.item);
+  if (requestedWords.length === 0 || quotedWords.length === 0) return false;
+  const quotedBaseWords = scopeWords((quote.item ?? '').replace(/\([^)]*\)/g, ' '));
+  if (!sameWords(requestedWords, quotedWords) && !sameWords(requestedWords, quotedBaseWords)) {
+    return false;
+  }
+  const requestedQuantity = quantityFromText(request.quantity);
+  const quotedQuantity = quantityFromText(quote.quantity);
+  if (requestedQuantity !== null && quotedQuantity !== null) {
+    return requestedQuantity === quotedQuantity;
+  }
+  return plain(request.quantity ?? '').trim() === plain(quote.quantity ?? '').trim();
+}
+
+/**
+ * Um turno que pediria um novo orçamento para o mesmo escopo de um orçamento já
+ * enviado e ainda válido recebe o valor autorizado, em vez de abrir outro
+ * pedido e outra Pendência. O cliente pode repetir a pergunta quantas vezes
+ * quiser; a IA nunca cria um valor e o dono não volta a decidir o mesmo escopo.
+ */
+export function sentQuoteRepeatReply(
+  decision: SalesTurnDecision,
+  context: ContextPack,
+): string | null {
+  if (
+    decision.proposed_action !== 'REQUEST_QUOTE' &&
+    decision.handoff.reason_code !== 'UNCATALOGUED_QUOTE'
+  ) {
+    return null;
+  }
+  const quote = usableApprovedQuote(context);
+  const request = decision.quote_request;
+  if (!quote || !request || !sameQuoteScope(request, quote)) return null;
+  const value = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+    quote.amountCents / 100,
+  );
+  const conditions = quote.conditions?.trim();
+  return [`O orçamento que te enviamos ficou em ${value}.`, conditions, 'Quer seguir?']
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**

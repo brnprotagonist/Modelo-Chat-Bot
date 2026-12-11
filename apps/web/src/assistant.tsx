@@ -8,7 +8,6 @@ import { AssistantServicePanel } from './assistant-service-panel.js';
 import {
   AssistantConfigurator,
   AssistantConfigurationSummary,
-  companyBriefComplete,
   type ConfiguratorConfiguration,
   type ConfiguratorState,
 } from './assistant-configurator.js';
@@ -155,6 +154,8 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const [testedDraft, setTestedDraft] = useState<{ revision: number; session: number } | null>(
     null,
   );
+  /** Perguntas de teste respondidas nesta sessão para a revisão salva. */
+  const [testedQuestions, setTestedQuestions] = useState(0);
   const [conflicted, setConflicted] = useState(false);
   const [reviewed, setReviewed] = useState<AssistantDraft | null>(null);
   const [publishing, setPublishing] = useState(false);
@@ -269,7 +270,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     requestAnimationFrame(() => {
       simulatorRef.current?.scrollIntoView({ block: 'start' });
       simulatorRef.current
-        ?.querySelector<HTMLTextAreaElement>('textarea')
+        ?.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input')
         ?.focus({ preventScroll: true });
     });
   }
@@ -546,17 +547,76 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     JSON.stringify(companyConfiguration) ===
       JSON.stringify(settings.draft.companyConfiguration ?? null),
   );
-  const testedCurrentDraft = Boolean(
-    savedMatchesEditor &&
-    testedDraft?.revision === settings?.draft?.revision &&
-    testedDraft?.session === getSessionGeneration(),
-  );
-
   const draftIsPublished = Boolean(
     savedMatchesEditor &&
     settings?.draft &&
     settings.publishedProfile?.draftRevision === settings.draft.revision,
   );
+
+  // Ficha resumida usada pelo trilho "Conversar": só campos reais do rascunho.
+  const briefDraft = settings?.draft?.companyConfiguration ?? null;
+  const briefLive = configuratorState?.configuration ?? null;
+  const briefAnswers = [
+    Boolean(briefDraft?.businessSummary ?? briefLive?.businessSummary),
+    (briefDraft?.catalogEntries ?? briefLive?.proposedCatalogEntries ?? []).length > 0,
+    Boolean(settings?.draft?.objectiveText ?? briefLive?.objectiveText),
+    (briefDraft?.pricingPolicy ?? briefLive?.pricingPolicy ?? 'PENDING') !== 'PENDING',
+    Boolean(briefDraft?.requiredCustomerData ?? briefLive?.requiredCustomerData),
+    Boolean(briefDraft?.handoffRules ?? briefLive?.handoffRules),
+    Boolean(
+      (() => {
+        const policy = briefDraft?.commercialPolicy ?? briefLive?.commercialPolicy ?? null;
+        return Boolean(policy && (policy.discount || policy.installments || policy.deposit));
+      })(),
+    ),
+  ];
+  const briefAnswered = briefAnswers.filter(Boolean).length;
+  const published = settings?.publishedProfile;
+  const draftChanges = settings?.draft
+    ? [
+        settings.draft.assistantName !== (published?.assistantName ?? ''),
+        settings.draft.personality !== (published?.personality ?? ''),
+        settings.draft.objectiveText !== (published?.objectiveText ?? ''),
+        (settings.draft.instructionsText ?? '') !== (published?.instructionsText ?? ''),
+        JSON.stringify(settings.draft.companyConfiguration ?? null) !==
+          JSON.stringify(published?.companyConfiguration ?? null),
+      ].filter(Boolean).length
+    : 0;
+  const testedForDraft = Boolean(
+    testedDraft &&
+    testedDraft.revision === settings?.draft?.revision &&
+    testedDraft.session === getSessionGeneration(),
+  );
+  const testedCount = testedForDraft ? testedQuestions : 0;
+  const displayName =
+    assistantName.trim() || settings?.draft?.assistantName || published?.assistantName || '';
+  const versionMeta = settings?.publishedVersion
+    ? draftChanges
+      ? `Versão ${settings.publishedVersion} · ${draftChanges} ${draftChanges === 1 ? 'alteração' : 'alterações'} no rascunho`
+      : `Versão ${settings.publishedVersion} no ar`
+    : 'Ainda não publicado';
+  const conversarState = briefAnswered === 7 ? 'done' : 'current';
+  const testarState = testedCount >= 3 ? 'done' : briefAnswered === 7 ? 'current' : 'todo';
+  const publicarState =
+    settings?.publishedVersion && !draftChanges ? 'done' : briefAnswered === 7 ? 'current' : 'todo';
+  const simulatorSuggestions = (() => {
+    const entries = briefDraft?.catalogEntries ?? briefLive?.proposedCatalogEntries ?? [];
+    const questions: string[] = [];
+    for (const entry of entries) {
+      if (entry.priceCents !== null && questions.length < 2)
+        questions.push(`Quanto custa ${entry.name}?`);
+      else if (entry.priceCents === null && !questions.includes(`Como funciona ${entry.name}?`))
+        questions.push(`Como funciona ${entry.name}?`);
+      if (questions.length >= 3) break;
+    }
+    if ((briefDraft?.commercialPolicy ?? briefLive?.commercialPolicy)?.discount?.offered)
+      questions.push('Tem desconto no Pix?');
+    const installments = (briefDraft?.commercialPolicy ?? briefLive?.commercialPolicy)
+      ?.installments;
+    if (installments?.offered && (installments.maxInstallments ?? 0) > 1)
+      questions.push(`Parcela em ${installments.maxInstallments}x?`);
+    return questions.slice(0, 5);
+  })();
 
   const saveDraft = useRef<() => void>(() => {});
   saveDraft.current = () => void save();
@@ -591,15 +651,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     publicationMessageRef.current?.focus();
   }, [publicationMessage]);
   const savedAgo = savedAt ? timeAgo(clock - savedAt) : null;
-  const saveStatus = saving
-    ? 'Salvando…'
-    : saveFailed
-      ? 'Não salvou'
-      : dirty
-        ? 'Alterações não salvas'
-        : savedAgo
-          ? `Salvo ${savedAgo}`
-          : 'Salvo agora';
 
   async function confirmPublication(expectedVersion?: number) {
     const updated = await apiFetch(endpoint, { signal: controller.current!.signal });
@@ -1061,21 +1112,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       onCheckPublication={() => void checkPublication()}
     />
   );
-  const companyComplete = Boolean(
-    configuratorState && companyBriefComplete(configuratorState.configuration),
-  );
-  const setupReady = Boolean(
-    companyComplete &&
-    valid &&
-    !configuratorState?.missingFields.some((key) => ['identity', 'personality'].includes(key)),
-  );
-  const step = !setupReady
-    ? 1
-    : !savedMatchesEditor
-      ? 2
-      : draftIsPublished || testedCurrentDraft
-        ? 4
-        : 3;
   const journeyBusy = !settings.canEdit || loading || saving || publishing || configuratorBusy;
   const studio = Boolean(settings.capabilities?.configurator);
   const closePanel = () => setPanel(null);
@@ -1083,7 +1119,11 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   return (
     <Page
       title="Meu Assistente"
-      description="Responda à entrevista, teste e publique quando estiver pronto."
+      description={
+        displayName
+          ? `Converse com a ${displayName} para ela aprender sobre a empresa. Teste e publique quando estiver pronto.`
+          : 'Converse com o assistente para ele aprender sobre a empresa. Teste e publique quando estiver pronto.'
+      }
       actions={
         <div className="assistant-toolbar" data-tour="assistant-toolbar">
           <span
@@ -1092,28 +1132,30 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             role="status"
             aria-live="polite"
             aria-label="Estado do rascunho"
+            title={savedAgo ? `Salvo ${savedAgo}` : undefined}
           >
-            <i aria-hidden="true" />
-            {saveStatus}
+            <Icon name={saveFailed ? 'alert' : 'check'} aria-hidden="true" />
+            {saveFailed
+              ? 'Não salvou'
+              : saving
+                ? 'Salvando…'
+                : dirty
+                  ? 'Alterações não salvas'
+                  : 'Rascunho salvo'}
           </span>
-          <Button
-            variant="ghost"
-            disabled={configuratorBusy}
-            onClick={() => openCatalog()}
-            aria-label="Adicionar serviço"
-          >
-            <Icon name="plus" />
-            Adicionar serviço
-          </Button>
-          {studio ? (
-            <Button variant="soft" disabled={configuratorBusy} onClick={() => setPanel('company')}>
-              <Icon name="building" />
-              Dados da empresa
+          {!(studio && settings.canEdit) ? (
+            <Button
+              variant="ghost"
+              disabled={configuratorBusy}
+              onClick={() => setPanel('advanced')}
+            >
+              <Icon name="sliders" />
+              Mais ajustes
             </Button>
           ) : null}
-          <Button variant="soft" disabled={configuratorBusy} onClick={() => setPanel('advanced')}>
+          <Button variant="ghost" disabled={configuratorBusy} onClick={() => setPanel('company')}>
             <Icon name="sliders" />
-            Mais ajustes
+            Ver ficha
           </Button>
           {settings.canEdit ? (
             <Button
@@ -1132,40 +1174,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         <h2 id="assistant-title" className="sr-only">
           Meu Assistente
         </h2>
-        {settings.capabilities?.publishing ? (
-          <div
-            className="assistant-publication-status"
-            role="status"
-            aria-label="Status da publicação"
-            aria-live="polite"
-          >
-            <strong>
-              {publishing
-                ? 'Ativando configuração…'
-                : publicationUnconfirmed
-                  ? 'Confirmação pendente'
-                  : settings.publishedVersion
-                    ? `Versão ${settings.publishedVersion} ativa no WhatsApp`
-                    : 'Nenhuma versão ativa no WhatsApp'}
-            </strong>
-            <small>
-              {publishing
-                ? 'Aguardando confirmação do servidor.'
-                : publicationUnconfirmed
-                  ? 'Consulte o servidor para confirmar a versão ativa.'
-                  : draftIsPublished
-                    ? 'Vale a partir da próxima mensagem. Conversas assumidas por pessoas continuam com a equipe.'
-                    : settings.publishedVersion
-                      ? 'Você tem alterações no rascunho. Revise e publique para aplicá-las.'
-                      : 'Salve o rascunho, revise e publique para começar.'}
-            </small>
-            {publicationUnconfirmed ? (
-              <Button variant="soft" disabled={publishing} onClick={() => void checkPublication()}>
-                Consultar publicação
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
         {studio ? (
           <>
             <ol
@@ -1175,64 +1183,37 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             >
               {[
                 {
-                  label: 'Configurar',
-                  status: setupReady
-                    ? 'Dados definidos'
-                    : companyComplete
-                      ? 'Personalização pendente'
-                      : 'Dados da empresa',
+                  label: 'Conversar',
+                  meta: `${briefAnswered} de 7 perguntas`,
+                  state: conversarState,
                   action: openConfiguration,
                   disabled: journeyBusy,
-                  completed: setupReady,
-                },
-                {
-                  label: 'Revisar',
-                  status: settings.draft
-                    ? savedMatchesEditor
-                      ? 'Rascunho salvo'
-                      : 'Salvar alterações'
-                    : 'Sem rascunho',
-                  action: () => setPanel('company'),
-                  disabled: journeyBusy,
-                  completed: savedMatchesEditor,
                 },
                 {
                   label: 'Testar',
-                  status: !settings.capabilities?.simulation
-                    ? 'Indisponível'
-                    : savedMatchesEditor
-                      ? testedCurrentDraft
-                        ? 'Testado nesta sessão'
-                        : 'Teste explícito'
-                      : 'Salvar antes',
+                  meta: `${Math.min(testedCount, 3)} de 3 perguntas`,
+                  state: testarState,
                   action: openSimulator,
-                  disabled:
-                    journeyBusy || !settings.capabilities?.simulation || !savedMatchesEditor,
-                  completed: testedCurrentDraft,
+                  disabled: journeyBusy || !settings.capabilities?.simulation,
                 },
                 {
                   label: 'Publicar',
-                  status: publicationUnconfirmed
-                    ? 'Confirmar no servidor'
-                    : draftIsPublished && savedMatchesEditor
-                      ? 'Publicado'
-                      : 'Revisar e autorizar',
+                  meta: versionMeta,
+                  state: publicarState,
                   action: openAdvanced,
                   disabled: journeyBusy || !settings.capabilities?.publishing,
-                  completed: draftIsPublished && savedMatchesEditor,
                 },
               ].map((item, index) => (
-                <li
-                  key={item.label}
-                  className={step === index + 1 ? 'current' : item.completed ? 'completed' : ''}
-                  aria-current={step === index + 1 ? 'step' : undefined}
-                >
+                <li key={item.label} data-state={item.state}>
+                  {index > 0 ? <span className="sep" aria-hidden="true" /> : null}
                   <button type="button" onClick={item.action} disabled={item.disabled}>
-                    <span aria-hidden="true">{index + 1}</span>
-                    <div>
+                    <span className="n" aria-hidden="true">
+                      {item.state === 'done' ? <Icon name="check" /> : index + 1}
+                    </span>
+                    <span className="copy">
                       <strong>{item.label}</strong>
-                      <small>{item.status}</small>
-                    </div>
+                      <small>{item.meta}</small>
+                    </span>
                   </button>
                 </li>
               ))}
@@ -1244,7 +1225,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                 aria-selected={mobileView === 'chat'}
                 onClick={() => setMobileView('chat')}
               >
-                Configurar
+                Conversar
               </button>
               <button
                 type="button"
@@ -1256,6 +1237,41 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               </button>
             </div>
           </>
+        ) : null}
+        {settings.capabilities?.publishing ? (
+          <div
+            className="assistant-publication-status"
+            data-version={settings.publishedVersion ? 'published' : 'draft'}
+            role="status"
+            aria-label="Status da publicação"
+            aria-live="polite"
+          >
+            <strong>
+              {publishing
+                ? 'Ativando configuração…'
+                : publicationUnconfirmed
+                  ? 'Confirmação pendente'
+                  : settings.publishedVersion
+                    ? `Versão ${settings.publishedVersion}`
+                    : 'Ainda não publicado'}
+            </strong>
+            <small>
+              {publishing
+                ? 'Aguardando confirmação do servidor.'
+                : publicationUnconfirmed
+                  ? 'Consulte o servidor para confirmar a versão ativa.'
+                  : draftIsPublished
+                    ? 'Vale a partir da próxima mensagem. Conversas assumidas por pessoas continuam com a equipe.'
+                    : settings.publishedVersion
+                      ? 'Você tem alterações no rascunho. Revise e publique para aplicá-las.'
+                      : 'Os clientes só falam com o assistente depois que você publicar.'}
+            </small>
+            {publicationUnconfirmed ? (
+              <Button variant="soft" disabled={publishing} onClick={() => void checkPublication()}>
+                Consultar publicação
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         <div className="assistant-workspace" data-mobile-view={studio ? mobileView : 'both'}>
           <div
@@ -1288,7 +1304,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                   setCompanyConfiguration(settings.draft?.companyConfiguration ?? null);
                   setNotice('');
                 }}
-                onOpenAdvanced={openAdvanced}
+                onOpenAdvanced={() => setPanel('advanced')}
                 onTest={openSimulator}
               />
             ) : studio ? (
@@ -1315,8 +1331,11 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               key={getSessionGeneration()}
               revision={settings.draft?.revision ?? 0}
               assistantName={assistantName.trim() || 'Seu assistente'}
+              {...(companyName ? { companyName } : {})}
               personality={personality}
               objectiveText={objectiveText}
+              suggestions={simulatorSuggestions}
+              testedCount={testedCount}
               publicationStatus={
                 settings.publishedProfile &&
                 settings.draft &&
@@ -1337,9 +1356,12 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               savingDraft={saving}
               saveError={error}
               onSaveDraft={() => void save()}
-              onTested={(testedRevision) =>
-                setTestedDraft({ revision: testedRevision, session: getSessionGeneration() })
-              }
+              onTested={(testedRevision) => {
+                setTestedDraft({ revision: testedRevision, session: getSessionGeneration() });
+                setTestedQuestions((count) =>
+                  testedDraft && testedDraft.revision !== testedRevision ? 1 : count + 1,
+                );
+              }}
               canUseAi={Boolean(
                 settings.canEdit &&
                 settings.capabilities?.simulation &&
@@ -1404,8 +1426,21 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         ) : null}
         <section className="assistant-services" aria-labelledby="assistant-services-title">
           <header>
-            <h3 id="assistant-services-title">Serviços</h3>
-            <p>O que a IA pode oferecer, com preço e condição que você aprovou.</p>
+            <div>
+              <h3 id="assistant-services-title">Serviços</h3>
+              <p>O que a IA pode oferecer, com preço e condição que você aprovou.</p>
+            </div>
+            {studio && settings.canEdit ? (
+              <Button
+                variant="soft"
+                disabled={configuratorBusy}
+                onClick={() => openCatalog()}
+                aria-label="Adicionar serviço"
+              >
+                <Icon name="plus" />
+                Adicionar serviço
+              </Button>
+            ) : null}
           </header>
           {highlightService ? (
             <p className="sr-only" role="status">

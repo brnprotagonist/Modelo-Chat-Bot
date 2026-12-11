@@ -64,15 +64,10 @@
 
 /* Regra do produto, dita sem toggle falso: comprovante não confirma sozinho. */
 .pagamento-proof {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--ui-space-3);
-  margin-top: var(--ui-space-5);
-  padding-top: var(--ui-space-4);
-  border-top: 1px solid var(--ui-line-soft);
+  align-items: center;
 }
 
-.pagamento-proof-icon {
+.profile-page .perfil-proof-mark {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
@@ -83,7 +78,7 @@
   color: var(--ui-brand-ink);
 }
 
-.pagamento-proof-icon .ui-icon {
+.profile-page .perfil-proof-mark .ui-icon {
   width: 18px;
   height: 18px;
 }

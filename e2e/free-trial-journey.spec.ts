@@ -63,7 +63,7 @@ async function signUpAndCreateCompany(page: Page, label: string) {
   const companyName = `Teste grátis ${label} ${Date.now()} ${sequence}`;
   await page.goto('/');
   await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Teste Grátis');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill(password);
@@ -103,7 +103,7 @@ async function saveDraft(page: Page, assistantName: string) {
 
 async function testAssistant(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) <= 980) {
-    await page.getByRole('button', { name: 'Testar', exact: true }).click();
+    await page.getByRole('tab', { name: 'Testar', exact: true }).click();
   }
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();
@@ -253,7 +253,7 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
   await expect(firstSteps(page).getByText('Tudo pronto')).toBeVisible();
   await expect(firstSteps(page).locator('li[data-done="true"]')).toHaveCount(6);
 
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
   await page.getByRole('tab', { name: 'Assinatura', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Assinatura' });
   const endsAt = new Date(tenant.rows[0]!.trial_started_at!.getTime() + 7 * 24 * 60 * 60 * 1000);

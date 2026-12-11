@@ -65,7 +65,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page) {
   // A Pendência semeada abre o aviso de cliente esperando; esta spec testa Conversas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Ver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois' }).click();
   });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
@@ -169,7 +169,9 @@ test('devolve para a IA com orçamento aberto sem fechar o orçamento', async ({
       .toBe('AI_ACTIVE');
     await expect(chat.getByText('Resolva o orçamento')).toHaveCount(0);
     await expect(page.getByTestId('conversation-state-title')).toContainText('Pendência aberta');
-    await expect(chat).toContainText('A IA segue atendendo o resto');
+    await expect(page.getByLabel('Contexto comercial')).toContainText(
+      'a IA continua atendendo o resto',
+    );
 
     const quote = await pool.query<{ status: string }>(
       `SELECT status FROM actionable_pendencies
@@ -225,9 +227,9 @@ test('nunca mostra o nome do enum do estado da conversa', async ({ page }) => {
 
     const screen = page.locator('.conversations-screen');
     await expect(page.getByTestId('conversation-state-title')).toContainText('Você está atendendo');
-    await expect(page.getByLabel('Contexto comercial').locator('.conv-state-line')).toHaveText(
-      'Você está atendendo',
-    );
+    await expect(
+      page.getByLabel('Contexto comercial').locator('.conv-kv').filter({ hasText: 'Atendimento' }),
+    ).toContainText('Você está atendendo');
     await expect(screen).toContainText('Você está atendendo');
     await expect(screen).not.toContainText('AI_ACTIVE');
     await expect(screen).not.toContainText('HUMAN_ACTIVE');

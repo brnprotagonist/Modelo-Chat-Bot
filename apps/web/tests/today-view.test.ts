@@ -83,18 +83,17 @@ function render(
 }
 
 describe('TodayView', () => {
-  it('mostra as seis métricas do período com os números recebidos', () => {
+  it('mostra as cinco métricas do período com os números recebidos', () => {
     const markup = render();
-    expect(markup.match(/data-testid="today-metric"/g)?.length).toBe(6);
+    expect(markup.match(/data-testid="today-metric"/g)?.length).toBe(5);
     expect(markup).toContain('Conversas');
     expect(markup).toContain('>3<');
     expect(markup).toContain('Vendas');
     expect(markup).toContain('Comprou');
     expect(markup).toContain('66,7%');
-    expect(markup).toContain('Resposta da IA');
+    expect(markup).toContain('Tempo de resposta');
     expect(markup).toContain('8 s');
-    expect(markup).toContain('Resposta humana');
-    expect(markup).toContain('24 min');
+    expect(markup).toContain('Você: 24 min');
     expect(markup).toContain('Pendências abertas');
   });
 

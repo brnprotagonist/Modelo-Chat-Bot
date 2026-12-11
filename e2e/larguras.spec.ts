@@ -270,7 +270,10 @@ test.beforeAll(async ({ browser }) => {
   const invitePage = await invite.newPage();
   const invitee = `larguras-convite-${STAMP}@example.test`;
   await signIn(invitePage, SEED.email, SEED.password);
-  await invitePage.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await invitePage
+    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('link', { name: 'Perfil da empresa', exact: true })
+    .click();
   await invitePage.getByRole('tab', { name: 'Equipe', exact: true }).click();
   const form = invitePage.locator('form.team-invite-form');
   await form.getByLabel('E-mail do integrante').fill(invitee);
@@ -329,16 +332,16 @@ test.describe('telas de acesso', () => {
       await page.setViewportSize({ width, height: width < 1000 ? 820 : 1000 });
 
       await page.goto('/');
-      await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
       await capture(page, { name: 'acesso-login', kind: 'acesso' }, width, false, true);
 
-      await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
+      await page.getByRole('button', { name: 'Esqueci a senha' }).click();
       await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toBeVisible();
       await capture(page, { name: 'acesso-redefinir', kind: 'acesso' }, width, false, true);
 
       await page.goto('/');
       await page.getByRole('button', { name: 'Criar conta' }).click();
-      await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
       await capture(page, { name: 'acesso-cadastro', kind: 'acesso' }, width, false, true);
 
       await page.getByLabel('Seu nome').fill(FRESH.name);

@@ -114,10 +114,12 @@ function temperatureLabel(temperature: Temperature | undefined) {
   return 'Contato';
 }
 
-function temperatureTone(temperature: Temperature | undefined) {
-  if (temperature === 'QUENTE') return 'warning' as const;
-  if (temperature === 'MORNO') return 'info' as const;
-  return 'neutral' as const;
+/** Rótulo curto do painel do cliente, como no design. */
+function temperatureShortLabel(temperature: Temperature | undefined) {
+  if (temperature === 'QUENTE') return 'Quente';
+  if (temperature === 'MORNO') return 'Morno';
+  if (temperature === 'FRIO') return 'Frio';
+  return '—';
 }
 
 /** Etapas do funil (CONTEXT.md) para a cor de `[data-stage]`; rótulo desconhecido fica neutro. */
@@ -137,13 +139,28 @@ function stageTone(stage: string | undefined) {
   return stage ? stageToneByLabel[stage] : undefined;
 }
 
+/** Etapas fixas do funil para o filtro da lista (CONTEXT.md). */
+const STAGE_OPTIONS = [
+  'Novo',
+  'Em atendimento',
+  'Aguardando orçamento',
+  'Orçamento enviado',
+  'Aguardando pagamento',
+  'Comprovante enviado',
+  'Comprou',
+  'Sem interesse',
+] as const;
+
 /** Ícones de traço só desta tela; decorativos, o texto ao lado dá o sentido. */
 const glyphs = {
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4.5 4.5',
   left: 'm14.5 5.5-7 6.5 7 6.5',
   right: 'm9.5 5.5 7 6.5-7 6.5',
+  close: 'm6 6 12 12M18 6 6 18',
   panelLeft: 'M4 5h16v14H4zM10 5v14',
   panelRight: 'M4 5h16v14H4zM14 5v14',
+  check: 'm5 12.5 4.5 4.5L19 7.5',
+  kanban: 'M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v6h-4z',
   whatsapp:
     'M12 3a9 9 0 0 0-7.7 13.6L3 21l4.5-1.2A9 9 0 1 0 12 3ZM9.2 9.4c.4 2.2 1.8 3.6 4 4l1-1.2 1.7.9v1.4c0 .7-.6 1.2-1.3 1.1-3.5-.5-6.1-3.1-6.6-6.6-.1-.7.4-1.3 1.1-1.3h1.5l.9 1.7-1.3 1Z',
 } as const;
@@ -175,6 +192,12 @@ function daySeparator(sentAt: string, now: number) {
   if (days === 0) return 'Hoje';
   if (days === 1) return 'Ontem';
   return formatDate(sentAt);
+}
+
+/** Horário de hoje, "Ontem" ou a data, como o design mostra na linha da lista. */
+function listDayLabel(sentAt: string, now: number) {
+  const day = daySeparator(sentAt, now);
+  return day === 'Hoje' ? shortTime.format(new Date(sentAt)) : day;
 }
 
 function interestFromOpportunity(opportunity: OpportunitySummary | null) {
@@ -258,6 +281,83 @@ function deliveryStatusLabel(
   if (status === 'DELIVERED') return 'Entregue';
   if (status === 'SENT') return 'Enviada';
   return 'Aceita pelo WhatsApp';
+}
+
+/** Iniciais e tom decorativo do avatar: cor não é dado, só o desenho do design. */
+function initialsOf(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  const first = parts[0]!.charAt(0);
+  const last = parts.length > 1 ? parts[parts.length - 1]!.charAt(0) : '';
+  return (first + last).toUpperCase();
+}
+
+function avatarTone(seed: string) {
+  let hash = 0;
+  for (const char of seed) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return 1 + (hash % 5);
+}
+
+function Avatar({ name, seed, size }: { name: string; seed?: string; size?: 'lg' | 'sm' }) {
+  return (
+    <span
+      className="conv-avatar"
+      data-tone={avatarTone(seed ?? name)}
+      data-size={size}
+      aria-hidden="true"
+    >
+      {initialsOf(name)}
+    </span>
+  );
+}
+
+/** Barras de temperatura do design; o texto ao lado diz o valor. */
+function Temperature({ temperature }: { temperature: Temperature | undefined }) {
+  if (!temperature) return <span className="conv-kv-value">—</span>;
+  return (
+    <span className="conv-temperature-kv" data-temp={temperature.toLowerCase()}>
+      <i aria-hidden="true">
+        <b />
+        <b />
+        <b />
+      </i>
+      {temperatureShortLabel(temperature)}
+    </span>
+  );
+}
+
+/** Chip de atendimento do design: ponto colorido e texto, sem pílula. */
+function ControlChip({ state, gate }: { state: ConversationStateView; gate?: AiGate | null }) {
+  if (state.kind === 'pendencia') {
+    return (
+      <span className="conv-ai-chip" data-state="pendencia">
+        <span className="conv-attn-dot" aria-hidden="true" />
+        Pendência aberta
+      </span>
+    );
+  }
+  if (state.kind === 'humano') {
+    return (
+      <span className="conv-ai-chip" data-state="humano">
+        <span className="conv-state-dot" aria-hidden="true" />
+        Você atendendo
+      </span>
+    );
+  }
+  if (aiGateText(gate)) {
+    return (
+      <span className="conv-ai-chip" data-state="pausada">
+        <span className="conv-state-dot" aria-hidden="true" />
+        IA pausada
+      </span>
+    );
+  }
+  return (
+    <span className="conv-ai-chip" data-state="ia">
+      <span className="conv-live-pulse" aria-hidden="true" />
+      IA atendendo
+    </span>
+  );
 }
 
 function ProtectedMediaPreview({
@@ -372,53 +472,23 @@ function stateCopy(state: ConversationStateView, gate?: AiGate | null) {
   if (state.kind === 'pendencia') {
     return {
       title: 'Pendência aberta · responda pelo WhatsApp',
-      text: 'A IA segue atendendo o resto; este assunto espera você. Responda pelo app do WhatsApp Business.',
+      text: 'Este assunto espera você; a IA segue atendendo o resto.',
       side:
         state.waitingMinutes <= 0
           ? 'Aguardando você agora'
           : `Aguardando você há ${formatElapsedMinutes(state.waitingMinutes)}`,
     };
   }
-  const minutes = Math.max(1, Math.ceil(state.remainingMs / 60_000));
+  const minutes = Math.max(0, Math.floor(state.remainingMs / 60_000));
   const seconds = Math.ceil(state.remainingMs / 1_000) % 60;
   return {
-    title: `Você está atendendo · a IA volta em ${minutes} min`,
-    text: 'Cada mensagem sua no app reinicia os 15 minutos.',
+    title: `Você está atendendo · a IA volta em ${minutes}:${String(seconds).padStart(2, '0')}`,
+    text: 'Você respondeu pelo WhatsApp. A IA retoma sozinha.',
     side: `${minutes}:${String(seconds).padStart(2, '0')}`,
   };
 }
 
-/** Rótulos do estado de controle para o dono (#A-01). O nome do enum do backend
- * fica só para depuração: a tela nunca mostra `AI_ACTIVE` nem `HUMAN_ACTIVE`. */
-const controlStateLabels: Record<string, string> = {
-  AI_ACTIVE: 'IA atendendo',
-  HUMAN_ACTIVE: 'Você está atendendo',
-};
-
-function controlStateLabel(state: string | null | undefined): string {
-  if (!state) return 'Estado não informado';
-  return controlStateLabels[state] ?? 'Estado não informado';
-}
-
-/** Rótulo da tela para o estado já traduzido em `ConversationStateView`. */
-function stateLabel(state: ConversationStateView, gate?: AiGate | null) {
-  if (state.kind === 'pendencia') return 'Pendência aberta';
-  if (state.kind === 'ia' && aiGateText(gate)) return 'IA pausada';
-  return controlStateLabel(state.kind === 'humano' ? 'HUMAN_ACTIVE' : 'AI_ACTIVE');
-}
-
-function stateBadge(state: ConversationStateView, gate?: AiGate | null) {
-  if (state.kind === 'ia') {
-    const paused = aiGateText(gate);
-    return paused ? (
-      <Badge tone="neutral">IA pausada</Badge>
-    ) : (
-      <Badge tone="brand">{stateLabel(state)}</Badge>
-    );
-  }
-  if (state.kind === 'pendencia') return <Badge tone="warning">{stateLabel(state)}</Badge>;
-  return <Badge tone="success">{stateLabel(state)}</Badge>;
-}
+type ListFilter = 'all' | 'pending' | 'ai' | 'human' | 'hot';
 
 function ConversationList({
   conversations,
@@ -428,7 +498,6 @@ function ConversationList({
   now,
   gate,
   onOpen,
-  onCollapse,
 }: {
   conversations: Conversation[];
   selectedId: string | null;
@@ -438,9 +507,9 @@ function ConversationList({
   /** Portão da cobrança: com a IA pausada a lista não promete resposta. */
   gate?: AiGate | null;
   onOpen: (id: string) => void;
-  onCollapse: () => void;
 }) {
-  const [filter, setFilter] = useState<'all' | 'pending' | 'ai' | 'human' | 'hot'>('all');
+  const [filter, setFilter] = useState<ListFilter>('all');
+  const [stage, setStage] = useState<string>('todas');
   const [query, setQuery] = useState('');
   const stateFor = (conversation: Conversation) =>
     conversationStateView(
@@ -449,7 +518,7 @@ function ConversationList({
       now,
     );
   const isPending = (conversation: Conversation) => pendingConversationIds.has(conversation.id);
-  const filters: Array<[typeof filter, string, number]> = [
+  const filters: Array<[ListFilter, string, number]> = [
     ['all', 'Todos', conversations.length],
     ['pending', 'Pendência', conversations.filter(isPending).length],
     ['ai', 'IA atendendo', conversations.filter((item) => stateFor(item).kind === 'ia').length],
@@ -472,10 +541,11 @@ function ConversationList({
       (filter === 'pending' && isPending(conversation)) ||
       (filter === 'human' && state.kind === 'humano') ||
       (filter === 'ai' && state.kind === 'ia');
+    const matchesStage = stage === 'todas' || conversation.contact.stage === stage;
     const haystack = `${contactLabel(conversation.contact)} ${
       conversation.lastMessage?.body ?? ''
     }`.toLowerCase();
-    return matchesFilter && haystack.includes(query.toLowerCase());
+    return matchesFilter && matchesStage && haystack.includes(query.toLowerCase());
   });
 
   return (
@@ -485,30 +555,19 @@ function ConversationList({
       data-tour="conversations-list"
     >
       <div className="conv-list-tools">
-        <div className="conv-list-tools-head">
-          <span className="conv-pane-title">Conversas</span>
-          <button
-            className="conv-icon-button conv-collapse-left"
-            type="button"
-            aria-label="Recolher painel de conversas ( [ )"
-            title="Recolher lista ( [ )"
-            onClick={onCollapse}
-          >
-            <Glyph name="left" />
-          </button>
-        </div>
         <label className="conv-search">
           <Glyph name="search" />
-          <span className="sr-only">Buscar conversas</span>
+          <span className="sr-only">Buscar conversa</span>
           <input
             aria-label="Buscar conversas"
             type="search"
             placeholder="Buscar conversa"
             value={query}
+            autoComplete="off"
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        <div className="conversation-filters" role="group" aria-label="Filtros de conversas">
+        <div className="conv-chips" role="group" aria-label="Filtros de conversas">
           {filters.map(([value, label, count]) => (
             <button
               className="conv-chip"
@@ -517,11 +576,26 @@ function ConversationList({
               aria-pressed={filter === value}
               onClick={() => setFilter(value)}
             >
-              {label}
-              <span className="conv-chip-count">{count}</span>
+              {label} <span className="conv-chip-count">{count}</span>
             </button>
           ))}
         </div>
+        <label className="sr-only" htmlFor="conv-stage">
+          Filtrar por Etapa
+        </label>
+        <select
+          className="conv-select"
+          id="conv-stage"
+          value={stage}
+          onChange={(event) => setStage(event.target.value)}
+        >
+          <option value="todas">Todas as Etapas</option>
+          {STAGE_OPTIONS.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
       </div>
       <div className="conv-list">
         {visible.length === 0 ? (
@@ -529,7 +603,7 @@ function ConversationList({
             <span>
               {conversations.length === 0
                 ? 'Nenhuma conversa ainda.'
-                : 'Nenhuma conversa neste filtro.'}
+                : 'Nenhuma conversa com esse filtro.'}
             </span>
             {conversations.length > 0 ? (
               <Button
@@ -537,10 +611,11 @@ function ConversationList({
                 variant="soft"
                 onClick={() => {
                   setFilter('all');
+                  setStage('todas');
                   setQuery('');
                 }}
               >
-                Limpar busca e filtros
+                Limpar filtros
               </Button>
             ) : null}
           </div>
@@ -549,6 +624,7 @@ function ConversationList({
             const state = stateFor(conversation);
             const opportunity = conversation.opportunity;
             const active = selectedId === conversation.id;
+            const name = contactLabel(conversation.contact);
             return (
               <button
                 className={`conv-item conversation-card${active ? ' is-active' : ''}`}
@@ -558,15 +634,13 @@ function ConversationList({
                 data-attn={isPending(conversation) ? '' : undefined}
                 onClick={() => onOpen(conversation.id)}
               >
-                <span className="conv-avatar" aria-hidden="true">
-                  {contactLabel(conversation.contact).slice(0, 2).toUpperCase()}
-                </span>
+                <Avatar name={name} seed={conversation.id} />
                 <span className="conv-copy">
                   <span className="conv-top">
-                    <strong>{contactLabel(conversation.contact)}</strong>
+                    <strong>{name}</strong>
                     <time>
                       {conversation.lastMessage
-                        ? shortTime.format(new Date(conversation.lastMessage.sentAt))
+                        ? listDayLabel(conversation.lastMessage.sentAt, now)
                         : ''}
                     </time>
                   </span>
@@ -582,13 +656,17 @@ function ConversationList({
                         {conversation.contact.stage}
                       </Badge>
                     ) : null}
-                    {stateBadge(state, gate)}
+                    <ControlChip state={state} gate={gate} />
                     {opportunity ? (
-                      <span className="conv-temperature">
-                        <span
-                          className={`conv-temperature-dot ${opportunity.temperature.toLowerCase()}`}
-                          aria-hidden="true"
-                        />
+                      <span
+                        className="conv-temperature"
+                        data-temp={opportunity.temperature.toLowerCase()}
+                      >
+                        <i aria-hidden="true">
+                          <b />
+                          <b />
+                          <b />
+                        </i>
                         {temperatureLabel(opportunity.temperature)}
                       </span>
                     ) : null}
@@ -599,10 +677,6 @@ function ConversationList({
           })
         )}
       </div>
-      <p className="conv-list-foot">
-        {visible.length} de {conversations.length}{' '}
-        {conversations.length === 1 ? 'conversa' : 'conversas'}
-      </p>
     </section>
   );
 }
@@ -614,6 +688,7 @@ export function ConversationChat({
   state,
   view,
   gate,
+  detailsOpen = true,
   hasOpenPendency = false,
   onBackToList,
   onShowContact,
@@ -625,6 +700,8 @@ export function ConversationChat({
   state: ConversationStateView;
   view: 'list' | 'chat' | 'context';
   gate?: AiGate | null;
+  /** O painel do cliente está aberto: o botão do cabeçalho fecha em vez de abrir. */
+  detailsOpen?: boolean;
   /** Há pendência aberta nesta conversa mesmo com a IA no controle. */
   hasOpenPendency?: boolean;
   onBackToList: () => void;
@@ -691,6 +768,8 @@ export function ConversationChat({
     return () => window.cancelAnimationFrame(frame);
   }, [conversationId, view]);
 
+  const name = detail ? contactLabel(detail.contact) : '';
+
   return (
     <section
       className="conv-pane conv-pane-chat"
@@ -708,35 +787,25 @@ export function ConversationChat({
         </button>
         {detail ? (
           <>
-            <span className="conv-avatar" aria-hidden="true">
-              {contactLabel(detail.contact).slice(0, 2).toUpperCase()}
-            </span>
+            <Avatar name={name} seed={detail.id} />
             <div className="conv-chat-id">
               <strong role="heading" aria-level={2}>
-                {contactLabel(detail.contact)}
+                {name}
               </strong>
               <span>
                 {detail.contact.whatsappUserId} · <span className="conv-wa">WhatsApp</span>
               </span>
             </div>
-            <div className="conv-chat-tools">
-              <button
-                className="conv-text-button conv-contact-toggle"
-                type="button"
-                onClick={onShowContact}
-              >
-                Ver contato
-              </button>
-              <button
-                className="conv-icon-button conv-collapse-right"
-                type="button"
-                aria-label="Recolher painel de detalhes ( ] )"
-                title="Recolher painel de detalhes ( ] )"
-                onClick={onCollapseDetails}
-              >
-                <Glyph name="panelRight" />
-              </button>
-            </div>
+            <button
+              className="conv-icon-button conv-details-toggle"
+              type="button"
+              aria-label="Ver contato"
+              title="Detalhes do cliente"
+              aria-pressed={detailsOpen}
+              onClick={detailsOpen ? onCollapseDetails : onShowContact}
+            >
+              <Glyph name="panelRight" />
+            </button>
           </>
         ) : (
           <strong className="conv-chat-placeholder">Conversas</strong>
@@ -763,15 +832,25 @@ export function ConversationChat({
                 />
               </svg>
             </span>
+          ) : state.kind === 'pendencia' ? (
+            <span className="conv-attn-dot" aria-hidden="true" />
           ) : (
-            <span className="conv-state-mark" aria-hidden="true" />
+            <span className="conv-live-pulse" aria-hidden="true" />
           )}
           <div className="conv-state-copy">
-            <strong data-testid="conversation-state-title">{copy.title}</strong>
-            <span className="conv-state-side" data-testid="conversation-state-side">
-              {copy.side}
+            <strong data-testid="conversation-state-title">
+              {state.kind === 'humano' ? (
+                <>
+                  Você está atendendo · a IA volta em{' '}
+                  <span data-testid="conversation-state-side">{copy.side}</span>
+                </>
+              ) : (
+                copy.title
+              )}
+            </strong>
+            <span data-testid={state.kind === 'pendencia' ? 'conversation-state-side' : undefined}>
+              {state.kind === 'pendencia' ? copy.side : copy.text}
             </span>
-            <span>{copy.text}</span>
           </div>
           {state.kind !== 'ia' || hasOpenPendency ? (
             <Button
@@ -803,8 +882,8 @@ export function ConversationChat({
           <div className="conv-feedback">
             <EmptyState
               icon="chat"
-              title="Selecione uma conversa"
-              description="Escolha uma conversa na lista para ler o histórico e o contexto comercial."
+              title="Nenhuma conversa aberta"
+              description="Escolha uma conversa na lista."
               action={
                 <Button variant="soft" onClick={onBackToList}>
                   Ver a lista
@@ -900,16 +979,34 @@ export function ConversationChat({
                         {messageTypeLabel(message.type)} · conteúdo indisponível.
                       </p>
                     ) : null}
-                    {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
-                      <span
-                        className={`conv-delivery ${
-                          message.deliveryStatus === 'FAILED' ? 'failed' : ''
-                        }`}
-                      >
-                        {deliveryStatusLabel(message.deliveryStatus, message.deliveryErrorCodes)}
-                      </span>
-                    ) : null}
-                    <time>{shortTime.format(new Date(message.sentAt))}</time>
+                    <div className="conv-bubble-meta">
+                      <time>{shortTime.format(new Date(message.sentAt))}</time>
+                      {message.direction === 'OUTBOUND' && message.deliveryStatus ? (
+                        message.deliveryStatus === 'FAILED' ? (
+                          <span className="conv-delivery failed">
+                            {deliveryStatusLabel(
+                              message.deliveryStatus,
+                              message.deliveryErrorCodes,
+                            )}
+                          </span>
+                        ) : (
+                          <span
+                            className="conv-delivery"
+                            role="img"
+                            aria-label={deliveryStatusLabel(
+                              message.deliveryStatus,
+                              message.deliveryErrorCodes,
+                            )}
+                            title={deliveryStatusLabel(
+                              message.deliveryStatus,
+                              message.deliveryErrorCodes,
+                            )}
+                          >
+                            <Glyph name="check" />
+                          </span>
+                        )
+                      ) : null}
+                    </div>
                   </article>
                 </Fragment>
               ))
@@ -954,20 +1051,19 @@ function CustomerDetails({
     .slice(0, 3)
     .map((fact) => `${fact.label}: ${fact.value}`)
     .join(' · ');
-  const stateLine = stateLabel(state, gate);
   const pausedHint = state.kind === 'ia' ? aiGateHint(gate) : null;
   return (
     <aside className="conv-pane conv-pane-details" aria-label="Contexto comercial">
       <div className="conv-pane-head">
         <h2 className="conv-pane-title">Cliente</h2>
         <button
-          className="conv-icon-button conv-collapse-details"
+          className="conv-icon-button"
           type="button"
           aria-label="Recolher painel de detalhes ( ] )"
-          title="Recolher painel de detalhes ( ] )"
+          title="Fechar detalhes"
           onClick={onClose}
         >
-          <Glyph name="right" />
+          <Glyph name="close" />
         </button>
       </div>
       {!conversation ? (
@@ -976,41 +1072,39 @@ function CustomerDetails({
         </div>
       ) : (
         <div className="conv-details-body">
-          <div className="conv-details-contact">
-            <span className="conv-avatar conv-avatar-lg" aria-hidden="true">
-              {contactLabel(conversation.contact).slice(0, 2).toUpperCase()}
-            </span>
-            <div className="conv-details-id">
-              <strong>{contactLabel(conversation.contact)}</strong>
-              <span className="conv-details-phone">{conversation.contact.whatsappUserId}</span>
+          <div className="conv-details-id">
+            <Avatar name={contactLabel(conversation.contact)} seed={conversation.id} size="lg" />
+            <div>
+              <h3>{contactLabel(conversation.contact)}</h3>
+              <span>{conversation.contact.whatsappUserId}</span>
             </div>
           </div>
-          <div className="conv-detail-block">
-            <span className="conv-detail-label">Etapa</span>
+          <div className="conv-kv">
+            <span className="conv-eyebrow">Etapa</span>
             <div className="conv-detail-tags">
-              <Badge stage={stageTone(conversation.contact.stage)}>
-                {conversation.contact.stage ?? 'Novo'}
-              </Badge>
+              {conversation.contact.stage ? (
+                <Badge stage={stageTone(conversation.contact.stage)}>
+                  {conversation.contact.stage}
+                </Badge>
+              ) : (
+                <span className="conv-kv-value">—</span>
+              )}
             </div>
           </div>
-          <div className="conv-detail-block">
-            <span className="conv-detail-label">Temperatura</span>
+          <div className="conv-kv">
+            <span className="conv-eyebrow">Temperatura</span>
+            <div>
+              <Temperature temperature={opportunity?.temperature} />
+            </div>
+          </div>
+          <div className="conv-kv">
+            <span className="conv-eyebrow">Atendimento</span>
             <div className="conv-detail-tags">
-              <Badge tone={temperatureTone(opportunity?.temperature)}>
-                {temperatureLabel(opportunity?.temperature)}
-              </Badge>
-            </div>
-          </div>
-          <div className="conv-detail-block">
-            <span className="conv-detail-label">Atendimento</span>
-            <div className="conv-state-line">
-              <span className="conv-state-mark" aria-hidden="true" />
-              <span>{stateLine}</span>
+              <ControlChip state={state} gate={gate} />
             </div>
             {state.kind === 'pendencia' ? (
               <p className="conv-detail-hint">
-                A IA fica silenciosa enquanto a pendência está aberta. Cada mensagem sua no app
-                reinicia os 15 min.
+                Este assunto espera você; a IA continua atendendo o resto.
               </p>
             ) : state.kind === 'humano' ? (
               <p className="conv-detail-hint">
@@ -1021,37 +1115,33 @@ function CustomerDetails({
               <p className="conv-detail-hint">{pausedHint}</p>
             ) : null}
           </div>
-          {interest ? (
-            <div className="conv-detail-block">
-              <span className="conv-detail-label">Interesse</span>
-              <p>{interest}</p>
-            </div>
-          ) : null}
-          <div className="conv-detail-block context-summary">
-            <span className="conv-detail-label">Resumo</span>
-            <p>
-              {opportunity?.ownerSummary?.trim() ||
-                summaryText ||
-                'Sem resumo comercial suficiente.'}
-            </p>
+          <div className="conv-kv">
+            <span className="conv-eyebrow">Interesse</span>
+            <span className="conv-kv-value">{interest ?? '—'}</span>
           </div>
-          <details className="conv-detail-block conv-detail-reason">
-            <summary>Por que esta classificação</summary>
-            <p>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</p>
-          </details>
-          <div className="conv-detail-block conv-next-action">
-            <span className="conv-detail-label">Próxima ação</span>
-            <p>{opportunity?.nextBestAction || 'Nenhuma ação pendente.'}</p>
+          <div className="conv-kv">
+            <span className="conv-eyebrow">Resumo da IA</span>
+            <p>{opportunity?.ownerSummary?.trim() || summaryText || '—'}</p>
+          </div>
+          <div className="conv-kv">
+            <span className="conv-eyebrow">Próxima ação</span>
+            <p>{opportunity?.nextBestAction || '—'}</p>
           </div>
           {crmEnabled && state.kind !== 'ia' ? (
             <button
               className="conv-details-action"
               type="button"
+              aria-label="Abrir no CRM"
               onClick={() => onOpenCrmContact(conversation.contact.whatsappUserId)}
             >
-              Abrir no CRM
+              <Glyph name="kanban" />
+              <span aria-hidden="true">Abrir card no CRM</span>
             </button>
           ) : null}
+          <details className="conv-detail-reason">
+            <summary>Por que esta classificação</summary>
+            <p>{opportunity?.classificationReason ?? 'Sem classificação ainda.'}</p>
+          </details>
         </div>
       )}
     </aside>
@@ -1062,10 +1152,15 @@ function WorkspaceSkeleton() {
   return (
     <div className="conv-workspace" aria-busy="true" aria-label="Carregando conversas">
       <section className="conv-pane conv-pane-list">
+        <div className="conv-skeleton-tools">
+          <Skeleton height="40px" radius="10px" />
+          <Skeleton height="32px" radius="999px" />
+          <Skeleton height="38px" radius="10px" />
+        </div>
         <div className="conv-skeleton-list">
           {Array.from({ length: 6 }, (_, index) => (
             <div className="conv-skeleton-row" key={index}>
-              <Skeleton width="32px" height="32px" radius="9px" />
+              <Skeleton width="34px" height="34px" radius="50%" />
               <span className="conv-skeleton-copy">
                 <Skeleton width="60%" height="12px" />
                 <SkeletonText lines={2} lineHeight="10px" />
@@ -1077,15 +1172,15 @@ function WorkspaceSkeleton() {
       <section className="conv-pane conv-pane-chat">
         <div className="conv-skeleton-chat">
           <Skeleton width="45%" height="18px" />
-          <Skeleton height="54px" radius="9px" />
-          <Skeleton width="70%" height="52px" radius="10px" />
-          <Skeleton width="64%" height="52px" radius="10px" />
-          <Skeleton width="72%" height="52px" radius="10px" />
+          <Skeleton height="52px" radius="12px" />
+          <Skeleton width="70%" height="52px" radius="14px" />
+          <Skeleton width="64%" height="52px" radius="14px" />
+          <Skeleton width="72%" height="52px" radius="14px" />
         </div>
       </section>
       <aside className="conv-pane conv-pane-details">
         <div className="conv-skeleton-chat">
-          <Skeleton width="48px" height="48px" radius="14px" />
+          <Skeleton width="52px" height="52px" radius="50%" />
           <Skeleton width="70%" height="14px" />
           <SkeletonText lines={3} lineHeight="10px" />
           <SkeletonText lines={4} lineHeight="10px" />
@@ -1330,7 +1425,22 @@ export function ConversationsPage({
   if (loading && conversations.length === 0) {
     return (
       <div className="conversations-screen">
-        <Page title="Atendimento" description={description}>
+        <Page
+          title="Atendimento"
+          description={description}
+          actions={
+            <button
+              className="conv-icon-button conv-list-toggle"
+              type="button"
+              aria-label="Mostrar a lista"
+              title="Lista ( [ )"
+              aria-pressed={leftOpen}
+              onClick={toggleLeft}
+            >
+              <Glyph name="panelLeft" />
+            </button>
+          }
+        >
           <WorkspaceSkeleton />
         </Page>
       </div>
@@ -1357,11 +1467,11 @@ export function ConversationsPage({
         <Page title="Atendimento" description="As conversas do WhatsApp aparecem aqui.">
           <EmptyState
             icon="chat"
-            title="Nenhuma conversa ainda"
-            description="Quando um cliente escrever para o WhatsApp da empresa, a conversa aparece aqui com o histórico e o contexto comercial."
+            title="Ainda sem conversas"
+            description="Quando um cliente mandar mensagem, a conversa aparece aqui. Veja como a IA responde:"
             action={
-              <Button variant="soft" onClick={() => (window.location.hash = '#perfil/whatsapp')}>
-                Conectar o WhatsApp
+              <Button variant="soft" onClick={() => (window.location.hash = '#assistente')}>
+                Testar
               </Button>
             }
           />
@@ -1376,16 +1486,16 @@ export function ConversationsPage({
         title="Atendimento"
         description={description}
         actions={
-          <>
-            <Button variant="ghost" onClick={toggleLeft} aria-pressed={leftOpen}>
-              <Glyph name="panelLeft" />
-              Lista
-            </Button>
-            <Button variant="ghost" onClick={toggleRight} aria-pressed={rightOpen}>
-              <Glyph name="panelRight" />
-              Detalhes
-            </Button>
-          </>
+          <button
+            className="conv-icon-button conv-list-toggle"
+            type="button"
+            aria-label="Mostrar a lista"
+            title="Lista ( [ )"
+            aria-pressed={leftOpen}
+            onClick={toggleLeft}
+          >
+            <Glyph name="panelLeft" />
+          </button>
         }
       >
         {panelError ? (
@@ -1427,19 +1537,7 @@ export function ConversationsPage({
               onOpen(id);
               setMobileView('chat');
             }}
-            onCollapse={toggleLeft}
           />
-          <button
-            className="conv-rail conv-rail-left"
-            type="button"
-            aria-label="Abrir painel de conversas"
-            title="Abrir lista ( [ )"
-            hidden={leftOpen}
-            onClick={() => setLeftOpen(true)}
-          >
-            <Glyph name="panelLeft" />
-            <span>Conversas</span>
-          </button>
           <ConversationChat
             key={getSessionGeneration() + ':' + selectedId}
             detail={currentDetail?.id === selectedId ? currentDetail : null}
@@ -1448,22 +1546,12 @@ export function ConversationsPage({
             state={selectedState}
             view={mobileView}
             gate={gate}
+            detailsOpen={narrow ? mobileView === 'context' : rightOpen}
             hasOpenPendency={selected ? pendingConversationIds.has(selected.id) : false}
             onBackToList={() => setMobileView('list')}
             onShowContact={openDetailsView}
             onCollapseDetails={closeDetails}
           />
-          <button
-            className="conv-rail conv-rail-right"
-            type="button"
-            aria-label="Abrir painel de detalhes"
-            title="Abrir detalhes ( ] )"
-            hidden={rightOpen}
-            onClick={() => setRightOpen(true)}
-          >
-            <Glyph name="panelRight" />
-            <span>Detalhes</span>
-          </button>
           <CustomerDetails
             conversation={selected}
             state={selectedState}

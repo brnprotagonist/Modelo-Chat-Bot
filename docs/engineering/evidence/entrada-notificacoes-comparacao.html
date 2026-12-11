@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Notificações e entrada: design × painel</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #f6f4fb;
+        font-family: system-ui, sans-serif;
+        color: #17212b;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 20px;
+      }
+      p.lead {
+        margin: 0 0 22px;
+        color: #4f5e6b;
+        font-size: 13px;
+      }
+      h2 {
+        margin: 26px 0 10px;
+        font-size: 15px;
+        letter-spacing: -0.01em;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        align-items: start;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        margin-bottom: 6px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #626f7c;
+      }
+      img {
+        display: block;
+        width: 100%;
+        border-radius: 12px;
+        box-shadow: 0 0 0 1px rgb(23 33 43 / 8%);
+        background: #fff;
+      }
+      .stack img + img {
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Notificações e entrada: design × painel</h1>
+    <p class="lead">
+      Esquerda: docs/design/claude-design-20261210. Direita: painel React. Mesmas rotas e larguras.
+    </p>
+
+    <h2>Ativar notificações · 1280 px</h2>
+    <div class="row">
+      <figure>
+        <figcaption>Design</figcaption>
+        <img src="design-notificacoes-1280.png" alt="Design da tela de notificações" />
+      </figure>
+      <figure>
+        <figcaption>Painel</figcaption>
+        <img src="notificacoes-1280.png" alt="Painel: ativar notificações" />
+      </figure>
+    </div>
+
+    <h2>Ativar notificações · 390 px</h2>
+    <div class="row">
+      <figure>
+        <figcaption>Design</figcaption>
+        <img src="design-notificacoes-390.png" alt="Design da tela de notificações no celular" />
+      </figure>
+      <figure>
+        <figcaption>Painel</figcaption>
+        <img src="notificacoes-celular-390.png" alt="Painel: ativar notificações no celular" />
+      </figure>
+    </div>
+
+    <h2>Entrar · 1440 px (design) × 1280 px (painel, largura da evidência)</h2>
+    <div class="row">
+      <figure>
+        <figcaption>Design</figcaption>
+        <img src="design-entrar-1440.png" alt="Design da tela de entrada" />
+      </figure>
+      <figure>
+        <figcaption>Painel</figcaption>
+        <img src="acesso-login-1280.png" alt="Painel: entrar" />
+      </figure>
+    </div>
+
+    <h2>Entrar · 390 px</h2>
+    <div class="row">
+      <figure>
+        <figcaption>Design</figcaption>
+        <img src="design-entrar-390.png" alt="Design da tela de entrada no celular" />
+      </figure>
+      <figure>
+        <figcaption>Painel</figcaption>
+        <img src="acesso-login-390.png" alt="Painel: entrar no celular" />
+      </figure>
+    </div>
+
+    <h2>Tour guiado · painel (o design chama de tour na prática)</h2>
+    <div class="row">
+      <figure>
+        <figcaption>1440 px</figcaption>
+        <img src="tour-1440.png" alt="Tour guiado no painel" />
+      </figure>
+      <figure>
+        <figcaption>390 px</figcaption>
+        <img src="tour-390.png" alt="Tour guiado no celular" />
+      </figure>
+    </div>
+  </body>
+</html>

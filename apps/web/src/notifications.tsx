@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { apiFetch } from './api.js';
 import { Button, Icon, Page } from './ui/index.js';
 import {
   disablePushNotifications,
@@ -11,19 +12,11 @@ import {
 } from './notifications-client.js';
 import './notifications.css';
 
-const IOS_STEPS = [
-  'Abra o painel no Safari do iPhone.',
-  'Toque em Compartilhar.',
-  'Escolha "Adicionar à Tela de Início".',
-  'Abra o painel pelo ícone na tela de início.',
-  'Toque em "Ativar notificações" e permita o aviso.',
-];
-
 /** Sino decorativo: o texto do botão já dá o sentido. */
 function BellIcon() {
   return (
     <svg
-      className="ui-icon notifications-bell"
+      className="ui-icon"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -35,6 +28,71 @@ function BellIcon() {
       <path d="M18 8a6 6 0 1 0-12 0c0 6-2 7.5-2 7.5h16S18 14 18 8M10 19.5a2.2 2.2 0 0 0 4 0" />
     </svg>
   );
+}
+
+/** Ícone de compartilhar dentro do passo a passo, como no design. */
+function ShareIcon() {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3v12M8 7l4-4 4 4M6 13v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6" />
+    </svg>
+  );
+}
+
+/** Quadrado com mais, também dentro do passo a passo. */
+function SquarePlusIcon() {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="4" />
+      <path d="M12 8v8M8 12h8" />
+    </svg>
+  );
+}
+
+/** O exemplo do aviso usa o cliente real que está esperando agora. */
+const exampleDetails = {
+  quote: 'Aguardando o valor do orçamento',
+  payment: 'Comprovante para conferir',
+} as const;
+
+type WaitingExample = { name: string; detail: string };
+
+function readWaitingExample(body: {
+  quotesAwaitingValue?: { items?: Array<{ contact?: { name?: string | null } }> };
+  paymentsAwaitingVerification?: {
+    items?: Array<{ contact?: { name?: string | null } }>;
+  };
+  humanAttention?: { items?: Array<{ conversationId?: string | null }> };
+}): WaitingExample | null {
+  const quote = body.quotesAwaitingValue?.items?.[0];
+  if (quote) {
+    const name = quote.contact?.name?.trim();
+    if (name) return { name, detail: exampleDetails.quote };
+  }
+  const payment = body.paymentsAwaitingVerification?.items?.[0];
+  if (payment) {
+    const name = payment.contact?.name?.trim();
+    if (name) return { name, detail: exampleDetails.payment };
+  }
+  return null;
 }
 
 function messageFor(result: PushSetupResult): string {
@@ -67,6 +125,7 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [waiting, setWaiting] = useState<WaitingExample | null>(null);
 
   const refresh = useCallback(async () => {
     setIosInstall(requiresIosInstall());
@@ -86,9 +145,20 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
     }
   }, []);
 
+  const loadWaiting = useCallback(async () => {
+    try {
+      const response = await apiFetch('/api/action-center');
+      if (!response.ok) return;
+      setWaiting(readWaitingExample(await response.json()));
+    } catch {
+      // O exemplo é enfeite: sem dado real, o aviso mostra o texto genérico.
+    }
+  }, []);
+
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    void loadWaiting();
+  }, [refresh, loadWaiting]);
 
   async function activate() {
     if (busy) return;
@@ -142,21 +212,36 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
         </Button>
       }
     >
-      <div className="notifications-grid">
+      <div className="notifications-layout">
         <section className="notifications-block" aria-labelledby="notifications-iphone">
           <header className="notifications-block-head">
             <div>
               <h2 id="notifications-iphone">No iPhone</h2>
-              <p>iOS 16.4 ou mais recente. O iPhone só avisa com o painel na Tela de Início.</p>
+              <p>O iPhone só avisa se o painel estiver na Tela de Início.</p>
             </div>
-            <span className="notifications-block-icon" aria-hidden="true">
-              <Icon name="phone" />
-            </span>
+            <Icon name="phone" />
           </header>
           <ol className="notifications-steps">
-            {IOS_STEPS.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
+            <li>
+              <span>
+                Abra o painel no <strong>Safari</strong>.
+              </span>
+            </li>
+            <li>
+              <span>
+                Toque em <strong>Compartilhar</strong> <ShareIcon />
+              </span>
+            </li>
+            <li>
+              <span>
+                Escolha <strong>Adicionar à Tela de Início</strong> <SquarePlusIcon />
+              </span>
+            </li>
+            <li>
+              <span>
+                Abra a Pulso pela Tela de Início e toque em <strong>Ativar notificações</strong>.
+              </span>
+            </li>
           </ol>
         </section>
 
@@ -164,47 +249,66 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
           <header className="notifications-block-head">
             <div>
               <h2 id="notifications-device">Android e computador</h2>
-              <p>Funciona direto no navegador, sem instalar nada.</p>
+              <p>Funciona direto no navegador.</p>
             </div>
-            <span className="notifications-block-icon" aria-hidden="true">
-              <BellIcon />
-            </span>
+            <BellIcon />
           </header>
 
           <div className="notifications-state" aria-busy={loading}>
             {subscribed ? (
-              <>
-                <div className="notifications-status">
-                  <span className="notifications-status-icon" aria-hidden="true">
-                    <Icon name="check" />
-                  </span>
-                  <div className="notifications-status-copy">
-                    <strong>Notificações ativadas</strong>
-                    <span>Avisamos quando um cliente espera por você.</span>
-                  </div>
+              <div className="notifications-status">
+                <span className="notifications-status-icon" aria-hidden="true">
+                  <Icon name="check" />
+                </span>
+                <div>
+                  <strong>Notificações ativadas</strong>
+                  <span>Avisamos quando alguém esperar por você.</span>
                 </div>
-                <Button type="button" onClick={() => void deactivate()} disabled={busy}>
-                  {busy ? 'Desativando…' : 'Desativar neste aparelho'}
-                </Button>
-              </>
+              </div>
             ) : (
-              <>
-                <p className="notifications-lead">
-                  O aviso chega na hora em que a pendência abre e mais uma vez, 15 minutos depois,
-                  se ela continuar aberta.
-                </p>
-                <Button
-                  variant="primary"
-                  type="button"
-                  onClick={() => void activate()}
-                  disabled={activationBlocked}
-                >
-                  <BellIcon />
-                  {busy ? 'Ativando…' : 'Ativar notificações'}
-                </Button>
-              </>
+              <Button
+                variant="primary"
+                type="button"
+                onClick={() => void activate()}
+                disabled={activationBlocked}
+              >
+                <BellIcon />
+                {busy ? 'Ativando…' : 'Ativar notificações'}
+              </Button>
             )}
+            {subscribed ? (
+              <button
+                className="notifications-off"
+                type="button"
+                onClick={() => void deactivate()}
+                disabled={busy}
+              >
+                {busy ? 'Desativando…' : 'Desativar neste aparelho'}
+              </button>
+            ) : null}
           </div>
+
+          <span className="notifications-eyebrow">Como chega</span>
+          <div className="notifications-lock">
+            <div className="notifications-preview">
+              <img src="/pulso-mark.svg" alt="" width={38} height={38} />
+              <div>
+                <small>
+                  <span>Pulso</span>
+                  <span>agora</span>
+                </small>
+                <strong>
+                  {waiting ? `${waiting.name} está esperando você` : 'Aviso de cliente esperando'}
+                </strong>
+                <span>
+                  {waiting ? waiting.detail : 'O nome e o assunto do cliente aparecem aqui.'}
+                </span>
+              </div>
+            </div>
+          </div>
+          <span className="notifications-hint">
+            Toque no aviso para ver: o painel abre direto no cliente.
+          </span>
 
           {!supported ? (
             <p className="notifications-hint" role="status">
@@ -223,14 +327,6 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
               lado.
             </p>
           ) : null}
-
-          <div className="notifications-how">
-            <span className="notifications-eyebrow">Como chega</span>
-            <p className="notifications-hint">
-              O aviso mostra o nome do cliente e o assunto que espera por você. Tocar no aviso abre
-              o painel direto nesse cliente.
-            </p>
-          </div>
 
           {notice ? (
             <p className="notifications-notice" role="status">

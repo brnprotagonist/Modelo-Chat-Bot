@@ -95,7 +95,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page) {
   // A Pendência do seed abre o aviso de cliente esperando; esta spec testa as telas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Ver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois' }).click();
   });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
@@ -213,7 +213,7 @@ test('a falha da lista de conversas aparece uma vez só', async ({ page }) => {
 test('os links do login têm a mesma cor e o mesmo sublinhado', async ({ page }) => {
   await page.goto('/');
   const links = [
-    page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }),
+    page.getByRole('button', { name: 'Esqueci a senha' }),
     page.getByRole('button', { name: 'Criar conta' }),
     page.getByRole('link', { name: 'Política de privacidade' }),
   ];

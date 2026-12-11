@@ -23,7 +23,7 @@ function profileTrigger(page: Page) {
 async function signOut(page: Page) {
   await profileTrigger(page).click();
   await page.getByRole('menuitem', { name: 'Sair da conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
 }
 
 async function signIn(page: Page, email: string, password: string) {
@@ -52,7 +52,7 @@ test('cadastro, login, senha nova e Minha conta na mesma conta', async ({
 
   await page.goto('/');
   await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Jornada');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha', { exact: true }).fill(PASSWORD);
@@ -77,7 +77,7 @@ test('cadastro, login, senha nova e Minha conta na mesma conta', async ({
   await expect(page.getByRole('heading', { name: companyName })).toBeVisible();
 
   await signOut(page);
-  await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
+  await page.getByRole('button', { name: 'Esqueci a senha' }).click();
   await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toBeVisible();
   await page.getByLabel('E-mail').fill(email);
   await page.getByRole('button', { name: 'Enviar código' }).click();

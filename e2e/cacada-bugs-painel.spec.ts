@@ -72,7 +72,7 @@ test('falha ao carregar o CRM mostra erro com Tentar de novo', async ({ page }) 
   await expect(page.getByText('Não foi possível carregar o CRM')).toBeVisible();
   await page.unroute('**/api/crm');
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
-  await expect(page.getByText('Pagamentos para conferir')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Quadro de contatos por Etapa' })).toBeVisible();
 });
 
 test('a conversa com IA no controle não mostra o aviso de pendência humana', async ({ page }) => {

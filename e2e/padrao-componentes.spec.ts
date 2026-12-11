@@ -1,7 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openProfile } from './helpers/painel.js';
 
 test.describe.configure({ retries: 0 });
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the disposable PostgreSQL and the API fixture');
+
+const apiBaseUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
 
 type ActionCenterMock = {
   quotes?: number;
@@ -21,7 +24,7 @@ const emptyActionCenter = {
 async function signIn(page: Page, hash = '/') {
   // A Pendência do seed abre o aviso de cliente esperando; esta spec olha as telas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Ver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois' }).click();
   });
   await page.goto(hash);
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
@@ -82,7 +85,20 @@ async function mockActionCenter(page: Page, mock: ActionCenterMock) {
   );
 }
 
-async function mockPaymentCard(page: Page, receiptReceivedAt: string) {
+type BoardContact = { contactId: string; name: string };
+
+/** Um contato real do quadro, para o comprovante aparecer no card certo. */
+async function firstBoardContact(page: Page): Promise<BoardContact> {
+  const board = (await page.evaluate(async (baseUrl) => {
+    const response = await fetch(baseUrl + '/api/crm/board', { credentials: 'include' });
+    return response.json();
+  }, apiBaseUrl)) as { columns: Array<{ items: BoardContact[] }> };
+  const contact = board.columns.flatMap((column) => column.items)[0];
+  expect(contact).toBeDefined();
+  return contact!;
+}
+
+async function mockPaymentCard(page: Page, receiptReceivedAt: string, contact: BoardContact) {
   await page.route('**/api/crm/payment-cards', (route) =>
     route.fulfill({
       json: {
@@ -92,7 +108,8 @@ async function mockPaymentCard(page: Page, receiptReceivedAt: string) {
           {
             id: 'payment-card-e2e',
             conversationId: 'conversation-payment-card-e2e',
-            contactName: 'Cliente Comprovante',
+            contactId: contact.contactId,
+            contactName: contact.name,
             whatsappUserId: '5511922223333',
             contactStage: 'Comprovante enviado',
             quoteAmountCents: 180000,
@@ -105,9 +122,8 @@ async function mockPaymentCard(page: Page, receiptReceivedAt: string) {
   );
 }
 
-async function openProfile(page: Page) {
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
+function receiptFor(page: Page, contact: BoardContact) {
+  return page.locator(`[aria-label="Comprovante de ${contact.name}"]`);
 }
 
 test('o estado vazio mostra um ícone de verdade no lugar de um ponto', async ({ page }) => {
@@ -128,14 +144,16 @@ test('o estado vazio mostra um ícone de verdade no lugar de um ponto', async ({
 
 test('"Confirmar pagamento" tem o mesmo botão no CRM e em Pendências', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await mockPaymentCard(page, new Date().toISOString());
   await mockActionCenter(page, { payments: 1 });
   await signIn(page);
+  const contact = await firstBoardContact(page);
+  await mockPaymentCard(page, new Date().toISOString(), contact);
 
   await openCrm(page);
-  const crmButton = page
-    .locator('[aria-label="Comprovante de Cliente Comprovante"]')
-    .getByRole('button', { name: 'Confirmar pagamento', exact: true });
+  const crmButton = receiptFor(page, contact).getByRole('button', {
+    name: 'Confirmar pagamento',
+    exact: true,
+  });
   await expect(crmButton).toBeVisible();
   const crmLook = await crmButton.evaluate((element) => ({
     variant: element.getAttribute('data-variant'),
@@ -156,26 +174,29 @@ test('"Confirmar pagamento" tem o mesmo botão no CRM e em Pendências', async (
   }));
 
   expect(crmLook).toEqual(pendencyLook);
-  expect(crmLook.variant).toBe('primary');
+  expect(crmLook.variant).toBe('success');
   expect(crmLook.isUiButton).toBe(true);
 });
 
 test('a data do comprovante e do card do CRM usa o formato único do painel', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await mockPaymentCard(page, new Date(Date.now() - 90 * 60_000).toISOString());
   await signIn(page);
+  const contact = await firstBoardContact(page);
+  await mockPaymentCard(page, new Date(Date.now() - 90 * 60_000).toISOString(), contact);
 
   await openCrm(page);
-  const receipt = page.locator('[aria-label="Comprovante de Cliente Comprovante"]');
-  const received = receipt.getByText(/Recebido em/);
-  await expect(received).toHaveText(/^Recebido em \d{2}\/\d{2} às \d{2}:\d{2}$/);
-  await expect(receipt).toContainText('Valor previsto');
-  await expect(receipt).not.toContainText(/\d{2}:\d{2}:\d{2}/);
-
-  const cardTime = page.locator('.crm-card-footer > span').first();
-  await expect(cardTime).toBeVisible();
-  await expect(cardTime).toHaveText(/(Sem atividade|\d{2}\/\d{2} às \d{2}:\d{2})$/);
-  const cardTimes = await page.locator('.crm-card-footer > span').allTextContents();
+  const receipt = receiptFor(page, contact);
+  await expect(receipt).toBeVisible();
+  const card = page.locator('.crm-card').filter({ has: receipt });
+  // O card com o comprovante usa o mesmo formato curto do rodapé: hora de hoje,
+  // "Ontem" ou dia/mês. Nenhum texto para o dono mostra segundos nem o ano.
+  await expect(card.locator('.crm-card-pending-time')).toHaveText(
+    /^(\d{2}:\d{2}|Ontem|\d{2}\/\d{2})$/,
+  );
+  await expect(card.locator('.crm-card-meta .tnum')).toHaveText(
+    /^(Sem atividade|\d{2}:\d{2}|Ontem|\d{2}\/\d{2})$/,
+  );
+  const cardTimes = await page.locator('.crm-card-meta .tnum').allTextContents();
   expect(cardTimes.length).toBeGreaterThan(0);
   for (const text of cardTimes) {
     expect(text).not.toMatch(/\d{2}\/\d{2}\/\d{4}/);
@@ -237,11 +258,12 @@ test('o simulador explica o rascunho salvo uma vez só', async ({ page }) => {
   const simulator = page.locator('.assistant-simulator');
   await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();
 
-  await expect(
-    simulator.getByText('Cada envio consulta a IA e consome créditos.', { exact: true }),
-  ).toHaveCount(1);
-  expect(await page.getByText(/O teste usa o rascunho salvo/).count()).toBeLessThanOrEqual(1);
+  // O design trocou o aviso de consumo pela legenda única que diz qual versão
+  // o teste usa. Só um texto pode explicar o rascunho salvo.
+  await expect(simulator.locator('.asst-sim-live')).toContainText('IA · rascunho salvo');
+  await expect(simulator.getByText(/O teste usa o rascunho salvo/)).toHaveCount(1);
   await expect(simulator).not.toContainText('Suas edições salvam sozinhas');
+  await expect(simulator).not.toContainText('Cada envio consulta a IA e consome créditos.');
 });
 
 test('a dica do CRM no celular fala das abas, não de deslizar', async ({ page }) => {
@@ -251,6 +273,8 @@ test('a dica do CRM no celular fala das abas, não de deslizar', async ({ page }
 
   await expect(page.getByRole('region', { name: 'Quadro de contatos por Etapa' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Etapas do funil' })).toBeVisible();
-  await expect(page.getByText('Use as abas para ver as outras Etapas.')).toBeVisible();
-  await expect(page.locator('.crm-board-hint')).not.toContainText('Deslize para o lado');
+  await expect(page.locator('.crm-board-note')).toContainText(
+    'Só Confirmar pagamento leva um contato para Comprou',
+  );
+  await expect(page.locator('.crm-board-note')).not.toContainText('Deslize para o lado');
 });

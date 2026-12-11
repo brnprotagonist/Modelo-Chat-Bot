@@ -124,15 +124,26 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   const checked = connectionCheckLabel(view.checkedAt, now);
   const showProblem = view.state === 'attention' || view.state === 'disconnected';
   const canSwap = canSwapWhatsappNumber(profile, whatsapp);
+  // Título do design: "WhatsApp conectado"; o selo continua com o estado curto.
+  const headline = {
+    connected: 'WhatsApp conectado',
+    attention: 'WhatsApp com atenção',
+    disconnected: 'WhatsApp desconectado',
+    never: 'WhatsApp não conectado',
+  }[view.state];
+  const number = whatsappNumberLabel(view.state, profile.whatsapp.number);
   return (
     <Section title="Conexão do WhatsApp">
-      <div className="whatsapp-status" data-state={view.state}>
-        <span className="whatsapp-status-icon" data-tone={tone} aria-hidden="true">
+      <div className="status-big" data-state={view.state}>
+        <span className="status-icon" data-tone={tone} aria-hidden="true">
           <Icon name="chat" />
         </span>
         <div className="whatsapp-status-copy">
-          <strong>{whatsappNumberLabel(view.state, profile.whatsapp.number)}</strong>
-          <span data-testid="whatsapp-checked-at">{checked ?? 'Ainda sem verificação'}</span>
+          <strong>{headline}</strong>
+          <span data-testid="whatsapp-checked-at">
+            {number}
+            {checked ? ` · ${checked}` : ''}
+          </span>
         </div>
         <Badge tone={tone}>{label}</Badge>
       </div>

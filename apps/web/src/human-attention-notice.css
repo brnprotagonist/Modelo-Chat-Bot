@@ -1,6 +1,8 @@
 /* "Clientes esperando você" no design de 10/12: pílula de aviso no topo do
- * painel e, no pop-up, um item por cliente com a ação na própria linha.
- * Só tokens `--ui-*`; movimento entre 140 e 220 ms e nada em reduced motion.
+ * painel e, no pop-up, um bloco por cliente com o assunto, a fala dele e a
+ * decisão na própria linha. Só tokens `--ui-*`; movimento entre 140 e 220 ms e
+ * nada em reduced motion. O pop-up em si é o `ui/popup` compartilhado: aqui só
+ * entram as regras que dependem deste conteúdo.
  */
 
 /* ---------- pílula no topo ---------- */
@@ -96,7 +98,35 @@
   }
 }
 
-/* ---------- lista dentro do pop-up ---------- */
+/* ---------- cabeçalho do pop-up ---------- */
+
+.human-attention-popup {
+  width: min(660px, calc(100vw - 32px));
+}
+
+.human-attention-popup::backdrop {
+  backdrop-filter: blur(6px) saturate(1.15);
+}
+
+.human-attention-popup .ui-popup-head {
+  gap: 14px;
+  padding: 22px 24px 14px;
+  background:
+    radial-gradient(70% 120% at 0% 0%, rgb(201 138 30 / 18%), transparent 70%),
+    radial-gradient(45% 100% at 100% 0%, rgb(139 116 203 / 12%), transparent 70%), var(--ui-surface);
+}
+
+.human-attention-popup .ui-popup-badge {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #e3a744, #b8771f 55%, #8a5413);
+  box-shadow:
+    0 10px 20px -8px rgb(168 106 28 / 60%),
+    inset 0 1px 0 rgb(255 255 255 / 28%);
+}
+
+/* ---------- conteúdo ---------- */
 
 .human-attention-popup .ui-popup-content {
   gap: 0;
@@ -104,13 +134,8 @@
 }
 
 .human-attention-popup .ui-popup-content > .human-attention-error,
-.human-attention-popup .ui-popup-content > .human-attention-notice,
-.human-attention-popup .ui-popup-content > .human-attention-hint {
-  margin: var(--ui-space-4) var(--ui-space-5) 0;
-}
-
-.human-attention-popup .ui-popup-content > .human-attention-hint {
-  margin-bottom: var(--ui-space-4);
+.human-attention-popup .ui-popup-content > .human-attention-notice {
+  margin: var(--ui-space-4) var(--ui-space-5);
 }
 
 .human-attention-list {
@@ -122,9 +147,9 @@
 
 .human-attention-item {
   display: grid;
-  gap: var(--ui-space-3);
+  gap: 12px;
   min-width: 0;
-  padding: var(--ui-space-4) var(--ui-space-5);
+  padding: 18px 24px;
   transition:
     background-color var(--ui-duration-enter) var(--ui-ease),
     opacity var(--ui-duration-enter) var(--ui-ease);
@@ -148,7 +173,7 @@
 .human-attention-head {
   display: flex;
   align-items: flex-start;
-  gap: var(--ui-space-3);
+  gap: 12px;
   min-width: 0;
 }
 
@@ -175,6 +200,7 @@
 
 .human-attention-id strong {
   font-size: 14.5px;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -205,58 +231,123 @@
   overflow-wrap: anywhere;
 }
 
-.human-attention-actions {
+/* Balão da fala do cliente e bloco do comprovante. */
+.human-attention-quote {
+  padding: 10px 12px;
+  border-radius: 4px 12px 12px 12px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.human-attention-quote b {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.human-attention-receipt {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--ui-space-2);
-  min-width: 0;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
-.human-attention-actions > .text-button {
-  padding: 4px 2px;
+.human-attention-amount {
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pedido do cliente × sua política, lado a lado como no design. */
+.human-attention-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.human-attention-compare > div {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+}
+
+.human-attention-compare > div:first-child {
+  background: var(--ui-warning-soft);
+}
+
+.human-attention-compare span {
+  color: var(--ui-muted-strong);
   font-size: var(--ui-text-xs);
-  font-weight: 650;
+  font-weight: 600;
 }
 
-.human-attention-actions > .text-button:hover {
-  text-decoration: underline;
+.human-attention-compare strong {
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
-.human-attention-actions > .text-button:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
-  outline-offset: 2px;
-  border-radius: 6px;
+.human-attention-compare > div:first-child strong {
+  color: var(--ui-warning-ink);
 }
+
+/* ---------- formulários ---------- */
 
 .human-attention-form {
   display: grid;
   gap: 10px;
-  flex: 1 1 100%;
   min-width: 0;
 }
 
 .human-attention-form textarea.ui-field-control {
-  min-height: 72px;
+  min-height: 70px;
 }
 
 .human-attention-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--ui-space-2);
+  align-items: flex-end;
+  gap: 8px;
   min-width: 0;
 }
 
 .human-attention-row > .ui-field {
   flex: 1 1 180px;
   min-width: 0;
+  max-width: none;
 }
 
-.human-attention-row .ui-field-control {
+.human-attention-row > .ui-field:nth-child(2) {
+  flex-basis: 220px;
+}
+
+.human-attention-affix {
+  position: relative;
+  display: flex;
+  align-items: center;
   min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
+}
+
+.human-attention-affix > .ui-field-control {
+  padding-left: 38px;
+  font-variant-numeric: tabular-nums;
+}
+
+.human-attention-affix-mark {
+  position: absolute;
+  left: 12px;
+  color: var(--ui-muted);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .human-attention-foot {
@@ -264,7 +355,13 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-space-2);
+  gap: 8px;
+}
+
+.human-attention-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .human-attention-check {
@@ -304,6 +401,38 @@
   background: var(--ui-surface-soft);
 }
 
+/* "Ver conversa": link do design no pé do bloco. */
+.human-attention-link {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-brand-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.human-attention-link svg {
+  width: 14px;
+  height: 14px;
+}
+
+.human-attention-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.human-attention-link:focus-visible {
+  outline: 2px solid var(--ui-brand);
+  outline-offset: 2px;
+}
+
 /* ---------- progresso no rodapé ---------- */
 
 .human-attention-progress {
@@ -336,13 +465,23 @@
 
 /* ---------- celular ---------- */
 
+@media (max-width: 640px) {
+  .human-attention-item {
+    padding: 18px 16px;
+  }
+
+  .human-attention-compare strong {
+    font-size: 18px;
+  }
+
+  .human-attention-popup .ui-popup-head {
+    padding: 26px var(--ui-space-4) 14px;
+  }
+}
+
 @media (max-width: 560px) {
   .human-attention-banner {
     border-radius: var(--ui-radius-lg);
-  }
-
-  .human-attention-item {
-    padding: var(--ui-space-4);
   }
 
   .human-attention-head {
@@ -353,13 +492,12 @@
     justify-items: start;
   }
 
-  .human-attention-actions > .ui-button,
-  .human-attention-actions > .text-button {
+  .human-attention-buttons,
+  .human-attention-buttons > .ui-button {
     flex: 1 1 auto;
   }
 
-  .human-attention-form .human-attention-foot .ui-button {
-    flex: 1 1 auto;
+  .human-attention-foot .ui-button {
     min-height: 44px;
   }
 

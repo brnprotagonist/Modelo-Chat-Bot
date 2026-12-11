@@ -37,7 +37,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   const testStep = page
     .getByRole('list', { name: 'Etapas da configuração' })
     .getByRole('button', { name: /^Testar\b/ });
-  await expect(testStep).not.toContainText('Testado nesta sessão');
+  await expect(testStep).toContainText('0 de 3 perguntas');
   const log = simulator.getByRole('log', { name: 'Conversa de teste' });
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
   await expect(simulator.getByRole('button', { name: 'Prévia gratuita' })).toHaveCount(0);
@@ -52,7 +52,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   expect((await response).status()).toBe(200);
   await expect(log).toContainText('Oi! Para começarmos, me conte o que você precisa.');
   expect(calls).toHaveLength(1);
-  await expect(testStep).toContainText('Testado nesta sessão');
+  await expect(testStep).toContainText('1 de 3 perguntas');
   expect(calls[0]!.messages).toHaveLength(1);
   await expect(simulator).toContainText('testes restantes nesta hora');
   await input.fill('Pode me explicar o próximo passo?');
@@ -71,29 +71,30 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   await page
     .getByLabel('Objetivo do assistente')
     .fill('Entender a necessidade e encaminhar para uma pessoa da equipe.');
-  await page.keyboard.press('Escape');
-  await expect(testStep).not.toContainText('Testado nesta sessão');
-  await expect(simulator.getByRole('button', { name: 'Salvar rascunho para testar' })).toHaveCount(
-    0,
-  );
   const save = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
   );
+  await page.locator('.ui-popup-footer').getByRole('button', { name: 'Salvar rascunho' }).click();
   expect((await save).status()).toBe(200);
+  await page.keyboard.press('Escape');
+  await expect(testStep).toContainText('0 de 3 perguntas');
+  await expect(simulator.getByRole('button', { name: 'Salvar rascunho para testar' })).toHaveCount(
+    0,
+  );
   await input.fill('Testar a versão atualizada.');
   await expect(input).toHaveValue('Testar a versão atualizada.');
   expect(calls).toHaveLength(2);
-  await expect(testStep).not.toContainText('Testado nesta sessão');
+  await expect(testStep).toContainText('0 de 3 perguntas');
   response = page.waitForResponse(endpoint + '/simulations');
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
   expect((await response).status()).toBe(200);
   expect(calls).toHaveLength(3);
-  await expect(testStep).toContainText('Testado nesta sessão');
+  await expect(testStep).toContainText('1 de 3 perguntas');
   expect(calls[2]!.revision).toBeGreaterThan(calls[0]!.revision);
   expect(calls[2]!.messages).toHaveLength(1);
 
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole('button', { name: 'Testar', exact: true }).click();
+  await page.getByRole('tab', { name: 'Testar', exact: true }).click();
   await expect(simulator).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({
@@ -193,22 +194,22 @@ test('journey links configuration review test and publication without automatic 
       calls.push(request.method() + ' ' + new URL(request.url()).pathname);
   });
   const steps = page.getByRole('list', { name: 'Etapas da configuração' });
-  await expect(steps.getByRole('button')).toHaveCount(4);
-  const configure = steps.getByRole('button', { name: /^Configurar\b/ });
-  const review = steps.getByRole('button', { name: /^Revisar\b/ });
-  const tryDraft = steps.getByRole('button', { name: /^Testar\b/ });
-  const publish = steps.getByRole('button', { name: /^Publicar\b/ });
-  await configure.click();
+  await expect(steps.getByRole('button')).toHaveCount(3);
+  const conversar = steps.getByRole('button', { name: /^Conversar\b/ });
+  const testar = steps.getByRole('button', { name: /^Testar\b/ });
+  const publicar = steps.getByRole('button', { name: /^Publicar\b/ });
+  await conversar.click();
   await expect(page.getByLabel('Mensagem para a configuradora')).toBeFocused();
-  await review.click();
+  const company = page.getByRole('button', { name: 'Ver ficha', exact: true });
+  await company.click();
   await expect(page.getByRole('dialog', { name: 'Dados da empresa' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(review).toBeFocused();
-  await tryDraft.click();
+  await expect(company).toBeFocused();
+  await testar.click();
   await expect(
     simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true }),
   ).toBeFocused();
-  await publish.click();
+  await publicar.click();
   await expect(page.getByRole('dialog', { name: 'Revisar e publicar' })).toBeVisible();
   await page.keyboard.press('Escape');
   expect(calls).toEqual([]);
@@ -224,7 +225,7 @@ test('journey links configuration review test and publication without automatic 
     expect(box).not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(44);
   }
-  await tryDraft.click();
+  await testar.click();
   await expect(simulator).toBeVisible();
   expect(calls).toEqual([]);
   await page.screenshot({
@@ -258,7 +259,7 @@ test('invalid simulation responses never mark a draft as tested', async ({ page 
     .fill('Testar sem aceitar resposta de outra revisão.');
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
   await expect(simulator.getByRole('alert')).toBeVisible();
-  await expect(testStep).not.toContainText('Testado nesta sessão');
+  await expect(testStep).toContainText('0 de 3 perguntas');
   await expect(simulator.getByRole('log')).not.toContainText('Resposta fora desta revisão.');
 });
 
@@ -309,7 +310,7 @@ test('a cancelled response cannot mark the saved revision after an edit is rever
     await expect(
       simulator.getByRole('button', { name: 'Enviar teste', exact: true }),
     ).toBeEnabled();
-    await expect(testStep).not.toContainText('Testado nesta sessão');
+    await expect(testStep).toContainText('0 de 3 perguntas');
     await expect(simulator.getByRole('log')).not.toContainText('Resposta cancelada.');
   } finally {
     release();

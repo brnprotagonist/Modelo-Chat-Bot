@@ -4,7 +4,6 @@ import {
   AccessCodeStep,
   AccessError,
   AccessIdentity,
-  AccessLink,
   AccessPasswordField,
   AccessShell,
   AccessSubmit,
@@ -158,11 +157,42 @@ export function SignupPage({
   }
 
   return (
-    <AccessShell titleId={step === 'verify' ? 'email-code-title' : 'signup-title'}>
+    <AccessShell
+      titleId={step === 'verify' ? 'email-code-title' : 'signup-title'}
+      title={step === 'account' ? 'Crie sua conta' : undefined}
+      subtitle={
+        step === 'account'
+          ? 'Em poucos minutos sua vendedora está atendendo no WhatsApp.'
+          : undefined
+      }
+      tabs={
+        step === 'account'
+          ? {
+              active: 'criar' as const,
+              onSelect: (tab) => {
+                if (tab === 'entrar') onBackToLogin();
+              },
+            }
+          : undefined
+      }
+    >
       {step === 'account' ? (
         <>
-          <h1 id="signup-title">Criar conta</h1>
-          <p>Comece grátis: você só paga na hora de conectar o WhatsApp.</p>
+          <span className="access-trial">
+            <svg
+              className="ui-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z" />
+            </svg>
+            7 dias grátis · sem cartão
+          </span>
           <form className="access-form" onSubmit={createAccount}>
             <AccessTextField name="name" label="Seu nome" autoComplete="name" autoFocus />
             <AccessTextField name="email" label="E-mail" type="email" autoComplete="email" />
@@ -185,7 +215,6 @@ export function SignupPage({
               busyLabel="Criando…"
               disabled={turnstileRequired && !turnstileToken}
             />
-            <AccessLink onClick={onBackToLogin}>Já tenho conta</AccessLink>
           </form>
         </>
       ) : step === 'verify' ? (
