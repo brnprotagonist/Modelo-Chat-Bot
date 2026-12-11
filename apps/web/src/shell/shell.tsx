@@ -8,7 +8,9 @@ import {
   type ReactNode,
 } from 'react';
 import { FirstSteps } from '../first-steps.js';
+import { notificationsHash } from '../notifications-client.js';
 import { ProfileMenu } from '../profile-menu.js';
+import { tourReplayEvent } from '../tour.js';
 import {
   ATTENDANCE_SUBITEMS,
   MOBILE_BAR_PAGES,
@@ -21,27 +23,54 @@ import {
 } from './navigation.js';
 import './shell.css';
 
+/** Os traços são os mesmos do design (`ICON` em docs/design/claude-design-20261210). */
 const icons: Record<PanelPage, ReactNode> = {
-  hoje: <path d="M4 11.5 12 4l8 7.5M6 10v9h12v-9M10 19v-5h4v5" />,
-  conversas: <path d="M4 5h16v11H9l-5 4V5Zm4 4h8M8 12h5" />,
-  pendencias: <path d="M12 4a5 5 0 0 0-5 5v4l-2 3h14l-2-3V9a5 5 0 0 0-5-5Zm-2 14a2 2 0 0 0 4 0" />,
-  crm: <path d="M4 6h16M7 6v13m5-13v8m5-8v11M4 19h16" />,
-  assistente: (
-    <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm6 11 .8 2.2L21 17l-2.2.8L18 20l-.8-2.2L15 17l2.2-.8L18 14Z" />
+  hoje: (
+    <>
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9.5V20h14V9.5" />
+      <path d="M10 20v-5h4v5" />
+    </>
   ),
-  perfil: <path d="M4 20V7l8-3 8 3v13M9 20v-5h6v5M8 9h2m4 0h2" />,
+  conversas: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />,
+  pendencias: (
+    <>
+      <path d="M12 3 2 21h20Z" />
+      <path d="M12 10v5M12 18h.01" />
+    </>
+  ),
+  crm: (
+    <>
+      <rect x="3" y="4" width="5" height="16" rx="1.5" />
+      <rect x="10" y="4" width="5" height="10" rx="1.5" />
+      <rect x="17" y="4" width="4" height="13" rx="1.5" />
+    </>
+  ),
+  assistente: (
+    <>
+      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z" />
+      <path d="M19 15l.7 1.8L21.5 18l-1.8.7L19 20.5l-.7-1.8-1.8-.7 1.8-.7Z" />
+    </>
+  ),
+  perfil: (
+    <>
+      <path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />
+      <path d="M16 9h2a2 2 0 0 1 2 2v10" />
+      <path d="M8 7h4M8 11h4M8 15h4M2 21h20" />
+    </>
+  ),
 };
 
-function NavIcon({ page }: { page: PanelPage }) {
+export function NavIcon({ page, size = 19 }: { page: PanelPage; size?: number }) {
   return (
     <svg
       className="app-nav-icon"
-      width="19"
-      height="19"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -133,11 +162,12 @@ export function SideMenu({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.7"
+            strokeWidth="1.8"
             strokeLinecap="round"
+            strokeLinejoin="round"
             aria-hidden="true"
           >
-            <path d="m14 7-5 5 5 5" />
+            <path d="m15 18-6-6 6-6" />
           </svg>
           <span className="sr-only">
             {menuState === 'expanded' ? 'Recolher menu' : 'Expandir menu'}
@@ -222,7 +252,12 @@ export function SideMenu({
           data-tone={whatsappStatus.tone}
           data-testid="whatsapp-footer"
         >
-          <span className="status-dot" aria-hidden="true" />
+          <span
+            className={
+              whatsappStatus.tone === 'success' ? 'app-status-pulse' : 'app-status-dot'
+            }
+            aria-hidden="true"
+          />
           <span className="app-sidebar-status-copy">
             <strong>{statusLabel}</strong>
             {statusDetail.length ? statusDetail.join(' · ') : null}
@@ -291,7 +326,7 @@ export function AppHeader({
             </span>
           </button>
         ) : null}
-        <ProfileMenu user={user} role={userRole} onSignOut={onSignOut} />
+        <ProfileMenu user={user} role={userRole} companyName={companyName} onSignOut={onSignOut} />
       </div>
     </header>
   );
@@ -305,21 +340,21 @@ export function MobileNavigation({
   page,
   crmEnabled,
   onNavigate,
+  onSignOut,
   pendencyCount,
 }: {
   page: PanelPage;
   crmEnabled: boolean;
   onNavigate: (page: PanelPage) => void;
+  onSignOut: () => Promise<void>;
   pendencyCount: number;
 }) {
   const sheetLabelId = useId();
   const sheetRef = useRef<HTMLElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
-  const restItems = useMemo(
-    () => navItemsFor(crmEnabled).filter((item) => !MOBILE_BAR_PAGES.includes(item.page)),
-    [crmEnabled],
-  );
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
   const barItems = useMemo(
     () => navItemsFor(crmEnabled).filter((item) => MOBILE_BAR_PAGES.includes(item.page)),
     [crmEnabled],
@@ -327,7 +362,7 @@ export function MobileNavigation({
 
   useEffect(() => {
     if (!moreOpen) return;
-    sheetRef.current?.querySelector<HTMLElement>('a, button')?.focus();
+    sheetRef.current?.querySelector<HTMLElement>('.mobile-more-item')?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -366,6 +401,20 @@ export function MobileNavigation({
     });
   };
 
+  const openTour = () => {
+    setMoreOpen(false);
+    window.dispatchEvent(new Event(tourReplayEvent));
+  };
+
+  const leaveAccount = () => {
+    setSignOutError('');
+    setSigningOut(true);
+    void onSignOut()
+      .then(() => setMoreOpen(false))
+      .catch(() => setSignOutError('Não foi possível sair. Tente novamente.'))
+      .finally(() => setSigningOut(false));
+  };
+
   const barActive = barItems.some((item) => isPageActive(page, item.page));
 
   return (
@@ -379,7 +428,7 @@ export function MobileNavigation({
             aria-current={isPageActive(page, item.page) ? 'page' : undefined}
             onClick={(event) => navTo(event, item.page, onNavigate)}
           >
-            <NavIcon page={item.page} />
+            <NavIcon page={item.page} size={22} />
             <span>{item.short ?? item.label}</span>
             {item.page === 'conversas' && pendencyCount > 0 ? (
               <span className="mobile-nav-badge" aria-hidden="true" data-badge={pendencyCount} />
@@ -401,11 +450,15 @@ export function MobileNavigation({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.7"
+            strokeWidth="1.8"
             strokeLinecap="round"
+            strokeLinejoin="round"
             aria-hidden="true"
           >
-            <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
+            <rect x="4" y="4" width="6" height="6" rx="1.5" />
+            <rect x="14" y="4" width="6" height="6" rx="1.5" />
+            <rect x="4" y="14" width="6" height="6" rx="1.5" />
+            <rect x="14" y="14" width="6" height="6" rx="1.5" />
           </svg>
           <span>Mais</span>
         </button>
@@ -421,23 +474,104 @@ export function MobileNavigation({
             aria-modal="true"
             onClick={(event) => event.stopPropagation()}
           >
-            {restItems.map((item) => (
-              <a
-                key={item.page}
-                className={
-                  isPageActive(page, item.page) ? 'mobile-more-item active' : 'mobile-more-item'
-                }
-                href={`#${item.page}`}
-                aria-current={isPageActive(page, item.page) ? 'page' : undefined}
-                onClick={(event) => navTo(event, item.page, go)}
+            <header className="mobile-more-head">
+              <h2>Mais</h2>
+              <button
+                className="mobile-more-close"
+                type="button"
+                aria-label="Fechar"
+                onClick={closeMore}
               >
-                <NavIcon page={item.page} />
-                <span>{item.label}</span>
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+                <span className="sr-only">Fechar</span>
+              </button>
+            </header>
+            <div className="mobile-more-list">
+              <a
+                className={
+                  isPageActive(page, 'perfil') ? 'mobile-more-item active' : 'mobile-more-item'
+                }
+                href="#perfil"
+                aria-current={isPageActive(page, 'perfil') ? 'page' : undefined}
+                onClick={(event) => navTo(event, 'perfil', go)}
+              >
+                <NavIcon page="perfil" size={19} />
+                <span>Perfil da empresa</span>
               </a>
-            ))}
-            <button className="secondary mobile-more-close" type="button" onClick={closeMore}>
-              Fechar
-            </button>
+              <a className="mobile-more-item" href={notificationsHash} onClick={closeMore}>
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4Z" />
+                  <path d="M10 21h4" />
+                </svg>
+                <span>Ativar notificações</span>
+              </a>
+              <button className="mobile-more-item" type="button" onClick={openTour}>
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M9.5 9a2.5 2.5 0 1 1 4 2c-.9.6-1.5 1.1-1.5 2.2v.3" />
+                  <path d="M12 17h.01" />
+                </svg>
+                <span>Fazer o tour</span>
+              </button>
+              <button
+                className="mobile-more-item"
+                type="button"
+                disabled={signingOut}
+                onClick={leaveAccount}
+              >
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M15 4h4v16h-4" />
+                  <path d="M11 8l-4 4 4 4M7 12h9" />
+                </svg>
+                <span>{signingOut ? 'Saindo…' : 'Sair'}</span>
+              </button>
+              {signOutError ? (
+                <p className="mobile-more-error" role="alert">
+                  {signOutError}
+                </p>
+              ) : null}
+            </div>
           </section>
         </div>
       ) : null}
@@ -516,6 +650,7 @@ export function AppShell({
         page={page}
         crmEnabled={crmEnabled}
         onNavigate={onNavigate}
+        onSignOut={onSignOut}
         pendencyCount={pendencyCount}
       />
     </div>

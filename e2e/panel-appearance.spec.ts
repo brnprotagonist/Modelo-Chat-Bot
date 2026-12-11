@@ -377,12 +377,10 @@ test('mobile keeps the same names in the more menu', async ({ page }) => {
     .getByRole('navigation', { name: 'Navegação mobile' })
     .getByRole('button', { name: 'Mais', exact: true })
     .click();
-  await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('button')).toHaveText([
-    'Fechar',
-  ]);
-  await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('link')).toHaveText([
-    'Perfil da empresa',
-  ]);
+  const more = page.getByRole('dialog', { name: 'Mais opções' });
+  await expect(more.getByRole('heading', { name: 'Mais', exact: true })).toBeVisible();
+  await expect(more.getByRole('link')).toHaveText(['Perfil da empresa', 'Ativar notificações']);
+  await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
 });
 
 test('preserves the selected area through reload and browser history', async ({ page }) => {

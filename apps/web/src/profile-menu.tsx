@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { apiFetch } from './api.js';
 import { firstStepsReopenEvent } from './first-steps.js';
 import { notificationsHash } from './notifications-client.js';
@@ -15,13 +15,76 @@ export async function signOutOfPanel() {
   if (!response.ok) throw new Error('sign_out_failed');
 }
 
+/** Traços do mesmo conjunto do design, para o menu do perfil. */
+const menuIcons: Record<string, ReactNode> = {
+  building: (
+    <>
+      <path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />
+      <path d="M16 9h2a2 2 0 0 1 2 2v10" />
+      <path d="M8 7h4M8 11h4M8 15h4M2 21h20" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </>
+  ),
+  flag: (
+    <>
+      <path d="M5 21V4" />
+      <path d="M5 4h11l-1.5 4L16 12H5" />
+    </>
+  ),
+  bell: (
+    <>
+      <path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4Z" />
+      <path d="M10 21h4" />
+    </>
+  ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9a2.5 2.5 0 1 1 4 2c-.9.6-1.5 1.1-1.5 2.2v.3" />
+      <path d="M12 17h.01" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M15 4h4v16h-4" />
+      <path d="M11 8l-4 4 4 4M7 12h9" />
+    </>
+  ),
+};
+
+function MenuIcon({ name }: { name: keyof typeof menuIcons }) {
+  return (
+    <svg
+      className="profile-menu-icon"
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {menuIcons[name]}
+    </svg>
+  );
+}
+
 export function ProfileMenu({
   user,
   role,
+  companyName,
   onSignOut,
 }: {
   user: { name: string | null; email: string };
   role?: string;
+  companyName?: string;
   onSignOut: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -36,6 +99,7 @@ export function ProfileMenu({
       .slice(0, 2)
       .map((part) => part.slice(0, 1).toUpperCase())
       .join('') || displayName.slice(0, 1).toUpperCase();
+  const subtitle = [role, companyName].filter(Boolean).join(' · ');
 
   useEffect(() => {
     if (!open) return;
@@ -79,7 +143,7 @@ export function ProfileMenu({
         </span>
         <span className="profile-menu-identity">
           <strong>{displayName}</strong>
-          {role ? <span>{role}</span> : null}
+          {subtitle ? <span>{subtitle}</span> : null}
         </span>
         <span className="profile-menu-chevron desktop-only" aria-hidden="true">
           <svg
@@ -98,20 +162,19 @@ export function ProfileMenu({
       </button>
       {open ? (
         <div className="profile-menu-popover" role="menu" aria-label="Conta">
-          <p className="profile-menu-email">{user.email}</p>
-          <button
-            type="button"
-            role="menuitem"
+          <div className="profile-menu-head">
+            <strong>{displayName}</strong>
+            {subtitle ? <span>{subtitle}</span> : null}
+          </div>
+          <a
             className="profile-menu-item"
-            autoFocus
-            onClick={() => {
-              window.dispatchEvent(new Event(firstStepsReopenEvent));
-              setOpen(false);
-              if (window.location.hash !== '#hoje') window.location.hash = '#hoje';
-            }}
+            role="menuitem"
+            href="#perfil"
+            onClick={() => setOpen(false)}
           >
-            Primeiros passos
-          </button>
+            <MenuIcon name="building" />
+            Perfil da empresa
+          </a>
           <button
             type="button"
             role="menuitem"
@@ -121,7 +184,21 @@ export function ProfileMenu({
               setOpen(false);
             }}
           >
+            <MenuIcon name="user" />
             Minha conta
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-menu-item"
+            onClick={() => {
+              window.dispatchEvent(new Event(firstStepsReopenEvent));
+              setOpen(false);
+              if (window.location.hash !== '#hoje') window.location.hash = '#hoje';
+            }}
+          >
+            <MenuIcon name="flag" />
+            Primeiros passos
           </button>
           <button
             type="button"
@@ -132,6 +209,7 @@ export function ProfileMenu({
               setOpen(false);
             }}
           >
+            <MenuIcon name="bell" />
             Ativar notificações
           </button>
           <button
@@ -143,6 +221,7 @@ export function ProfileMenu({
               window.dispatchEvent(new Event(tourReplayEvent));
             }}
           >
+            <MenuIcon name="help" />
             Rever o tour
           </button>
           <span className="profile-menu-sep" aria-hidden="true" />
@@ -153,6 +232,7 @@ export function ProfileMenu({
             disabled={signingOut}
             onClick={() => void signOut()}
           >
+            <MenuIcon name="logout" />
             {signingOut ? 'Saindo…' : 'Sair da conta'}
           </button>
           {error ? (
