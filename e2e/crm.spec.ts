@@ -153,9 +153,13 @@ async function expectFlatColumn(page: Page) {
 test('o funil fica numa linha, rola só para o lado e não corta Etapa em 1440 px', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.setViewportSize({ width: 1280, height: 1000 });
   await signIn(page);
   await openCrm(page);
+  expect(await overflow(page)).toBe(false);
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect.poll(() => page.locator('.crm .crm-col').count()).toBeGreaterThan(0);
 
   const pageBox = await page.locator('.crm .ui-page').boundingBox();
   const mainBox = await page.locator('.app-main-inner').boundingBox();
@@ -167,7 +171,6 @@ test('o funil fica numa linha, rola só para o lado e não corta Etapa em 1440 p
   expect(await overflow(page)).toBe(false);
 
   const board = page.getByRole('region', { name: 'Quadro de contatos por Etapa', exact: true });
-  const frame = page.locator('.crm-board-frame');
   const boardBox = (await board.boundingBox())!;
 
   // Uma única linha na ordem do funil: todas as colunas começam no mesmo topo.
@@ -190,22 +193,10 @@ test('o funil fica numa linha, rola só para o lado e não corta Etapa em 1440 p
   expect(metrics.snap).toContain('x');
   expect(await overflow(page)).toBe(false);
 
-  // Setas e sombra só aparecem quando há mais Etapas naquela direção.
-  const previous = page.getByRole('button', { name: 'Ver Etapas anteriores', exact: true });
-  const next = page.getByRole('button', { name: 'Ver próximas Etapas', exact: true });
-  await expect(previous).toBeHidden();
-  await expect(next).toBeVisible();
-  await expect(frame).toHaveAttribute('data-more-left', 'false');
-  await expect(frame).toHaveAttribute('data-more-right', 'true');
-
-  // A seta anda uma coluna.
-  const beforeArrow = await board.evaluate((element) => element.scrollLeft);
-  await next.click();
-  await expect
-    .poll(() => board.evaluate((element) => element.scrollLeft))
-    .toBeGreaterThan(beforeArrow);
-  await expect(previous).toBeVisible();
-  await expect(frame).toHaveAttribute('data-more-left', 'true');
+  // Como no design, o quadro rola direto, sem setas nem sombra de borda.
+  await expect(page.getByRole('button', { name: 'Ver próximas Etapas', exact: true })).toHaveCount(
+    0,
+  );
 
   // Teclado: com o quadro em foco, ArrowRight rola para o lado.
   await board.focus();
@@ -215,25 +206,28 @@ test('o funil fica numa linha, rola só para o lado e não corta Etapa em 1440 p
     .poll(() => board.evaluate((element) => element.scrollLeft))
     .toBeGreaterThan(beforeKey);
 
-  // No fim da linha a última Etapa aparece inteira e a seta de próximas some.
+  // No fim da linha a última Etapa aparece inteira.
   await board.evaluate((element) => {
+    element.style.scrollBehavior = 'auto';
     element.scrollLeft = element.scrollWidth;
+    element.style.scrollBehavior = '';
   });
-  await expect(next).toBeHidden();
-  await expect(frame).toHaveAttribute('data-more-right', 'false');
-  const last = (await page
-    .getByRole('region', { name: 'Etapa ' + stages.at(-1)!, exact: true })
-    .boundingBox())!;
+  const lastStage = page.getByRole('region', { name: 'Etapa ' + stages.at(-1)!, exact: true });
+  await expect
+    .poll(async () => {
+      const box = await lastStage.boundingBox();
+      return box ? Math.round(box.x + box.width) : Number.POSITIVE_INFINITY;
+    })
+    .toBeLessThanOrEqual(boardBox.x + boardBox.width + 1);
+  const last = (await lastStage.boundingBox())!;
   expect(last.x).toBeGreaterThanOrEqual(boardBox.x - 1);
-  expect(last.x + last.width).toBeLessThanOrEqual(boardBox.x + boardBox.width + 1);
 
   // Com menos movimento pedido, a animação de rolagem desliga.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect(await board.evaluate((element) => getComputedStyle(element).scrollBehavior)).toBe('auto');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-  // A captura mostra o começo do funil: a primeira Etapa, a seta de próximas
-  // e a sombra da direita.
+  // A captura mostra o começo do funil: da primeira Etapa em diante.
   await board.evaluate((element) => {
     element.style.scrollBehavior = 'auto';
     element.scrollLeft = 0;
@@ -241,7 +235,6 @@ test('o funil fica numa linha, rola só para o lado e não corta Etapa em 1440 p
     element.blur();
   });
   await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBe(0);
-  await expect(next).toBeVisible();
   await page.screenshot({ path: 'docs/engineering/evidence/crm-1440.png', fullPage: true });
 });
 
@@ -316,49 +309,41 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
   // A coluna ocupa a largura do quadro: uma Etapa por tela, com as abas por cima.
   const board = page.getByRole('region', { name: 'Quadro de contatos por Etapa', exact: true });
   const boardBox = await board.boundingBox();
-  const columnBox = await page.locator('.crm .crm-col').first().boundingBox();
+  const columnBox = await page.locator('.crm .crm-col[data-active]').boundingBox();
   expect(boardBox).not.toBeNull();
   expect(columnBox).not.toBeNull();
   expect(Math.abs(columnBox!.width - boardBox!.width)).toBeLessThan(20);
 
   const tabs = page.getByRole('navigation', { name: 'Etapas do funil' });
-  await expect(tabs.getByRole('button')).toHaveCount(8);
+  await expect(tabs.getByRole('tab')).toHaveCount(8);
 
   await expectFlatColumn(page);
   expect(await overflow(page)).toBe(false);
 
-  // O quadro rola na horizontal, sem rolagem vertical e sem cortar a coluna.
+  // O quadro não rola: só a Etapa ativa aparece, e a página não cresce para o lado.
   const metrics = await board.evaluate((element) => ({
     scrollWidth: element.scrollWidth,
     clientWidth: element.clientWidth,
-    scrollHeight: element.scrollHeight,
-    clientHeight: element.clientHeight,
   }));
-  expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
-  expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+  await expect(page.locator('.crm .crm-col:visible')).toHaveCount(1);
 
   await page.screenshot({ path: 'docs/engineering/evidence/crm-390.png', fullPage: true });
 
-  // Teclado no celular: ArrowRight rola o quadro para o lado.
-  await board.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
-  await expect(
-    page.getByRole('button', { name: 'Ver Etapas anteriores', exact: true }),
-  ).toBeVisible();
-
-  // As abas trazem a Etapa escolhida para a borda do quadro.
-  await tabs.getByRole('button', { name: /^Comprou/ }).click();
-  await expect(tabs.getByRole('button', { name: /^Comprou/ })).toHaveAttribute(
-    'aria-current',
-    'true',
+  // As abas trocam a Etapa visível, como no design.
+  await tabs.getByRole('tab', { name: /^Comprou/ }).click();
+  await expect(tabs.getByRole('tab', { name: /^Comprou/ })).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.crm .crm-col[data-active]')).toHaveAttribute(
+    'aria-label',
+    'Etapa Comprou',
   );
-  await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect(await page.locator('.crm .crm-col:visible').count()).toBe(1);
   expect(await overflow(page)).toBe(false);
 
   // 320 px: o cartão continua legível e o documento não cresce.
   await page.setViewportSize({ width: 320, height: 812 });
-  await expect(page.locator('.crm-card').first()).toBeVisible();
+  await tabs.getByRole('tab', { name: /^Novo/ }).click();
+  await expect(page.locator('.crm .crm-col[data-active] .crm-card').first()).toBeVisible();
   expect(await overflow(page)).toBe(false);
 });
 
