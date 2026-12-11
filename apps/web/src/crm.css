@@ -32,6 +32,7 @@
 
 .crm .ui-page-actions {
   flex: 0 0 auto;
+  flex-wrap: nowrap;
 }
 
 .crm h1,
@@ -167,7 +168,8 @@
 .crm label.crm-search {
   position: relative;
   margin: 0;
-  flex: 0 1 300px;
+  flex: 0 0 300px;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -1174,6 +1176,7 @@
   .crm .ui-page-actions {
     width: 100%;
     gap: var(--ui-space-2);
+    flex-wrap: wrap;
   }
 
   .crm label.crm-search {

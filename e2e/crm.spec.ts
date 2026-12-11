@@ -153,9 +153,13 @@ async function expectFlatColumn(page: Page) {
 test('o funil fica numa linha, rola só para o lado e não corta Etapa em 1440 px', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.setViewportSize({ width: 1280, height: 1000 });
   await signIn(page);
   await openCrm(page);
+  expect(await overflow(page)).toBe(false);
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect.poll(() => page.locator('.crm .crm-col').count()).toBeGreaterThan(0);
 
   const pageBox = await page.locator('.crm .ui-page').boundingBox();
   const mainBox = await page.locator('.app-main-inner').boundingBox();
