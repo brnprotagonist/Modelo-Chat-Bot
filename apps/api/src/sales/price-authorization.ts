@@ -436,7 +436,7 @@ const notCountPatterns: readonly RegExp[] = [
   /\b\d{1,2}\s*(?:h|hs)\b/gu,
   /\b\d{1,4}\s*(?:x|vezes)\b/gu,
   /\b\d{1,3}\s*(?:%|por\s*cento)\b/gu,
-  /\b(?:dia|às|as)\s+\d{1,2}\b/gu,
+  /\b(?:dia)\s+\d{1,2}\b/gu,
   /\b\d{1,4}\s*(?:horas?|minutos?|segundos?|dias?|semanas?|meses|anos?|parcelas?)\b/gu,
 ];
 
