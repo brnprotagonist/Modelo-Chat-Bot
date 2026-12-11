@@ -192,9 +192,7 @@ test('conecta e desconecta o Google Agenda pela aba Integrações', async ({ pag
 
   await signIn(page);
   const card = await openIntegrations(page);
-  await expect(card).toContainText(
-    'A IA consulta horários livres e cria reservas na sua agenda principal',
-  );
+  await expect(card).toContainText('A IA consulta vagas e marca turmas e visitas.');
   // O aviso vem antes do CTA: sem ele, o "app não verificado" do Google
   // pareceria uma conexão quebrada ou insegura.
   await expect(card.getByTestId('google-agenda-guidance')).toBeVisible();

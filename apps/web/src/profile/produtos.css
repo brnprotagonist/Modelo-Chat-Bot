@@ -2,12 +2,16 @@
  * O catálogo já é um bloco do design de 10/12; a aba só o encaixa sem criar
  * cartão dentro de cartão e sem mudar nenhum preço ou dado. */
 
-.perfil-produtos {
+.profile-page .perfil-body > .perfil-produtos {
   display: grid;
-  gap: var(--ui-space-4);
+  gap: 14px;
   width: 100%;
-  max-width: 980px;
+  max-width: none;
   min-width: 0;
+  padding: 22px;
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-card);
 }
 
 /* A moldura do `AssistantCatalog` vira a própria aba: fundo e borda do Perfil
@@ -24,8 +28,9 @@
 }
 
 .perfil-produtos .assistant-catalog-head h3 {
-  margin: 0 0 var(--ui-space-1);
-  font-size: var(--ui-title-2);
+  margin: 0 0 3px;
+  font-size: 16px;
+  font-weight: 750;
   letter-spacing: -0.02em;
 }
 

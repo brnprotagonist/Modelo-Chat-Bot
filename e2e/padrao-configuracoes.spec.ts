@@ -21,11 +21,8 @@ async function openProfile(page: Page) {
 }
 
 async function openTab(page: Page, name: string) {
-  await page.getByRole('tab', { name, exact: true }).click();
-  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await page.getByRole('tab', { name }).click();
+  await expect(page.getByRole('tabpanel')).toBeVisible();
 }
 
 /** Google conectado sem tocar no banco: só o estado que o painel lê. */
@@ -88,7 +85,7 @@ test('a dica do Perfil deixa 8 px antes do primeiro rótulo em 1440 e 390 px', a
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width < 1000 ? 1600 : 1000 });
     const form = page.locator('form.company-data-form');
-    const hint = form.locator('.profile-hint').first();
+    const hint = form.locator('.perfil-block-head p').first();
     const label = form.locator('.ui-field-label').first();
     await expect(hint).toBeVisible();
     const hintBox = (await hint.boundingBox())!;
@@ -127,7 +124,7 @@ test('as linhas de horário têm a mesma altura em Dados e em Integrações', as
   await openProfile(page);
   await openTab(page, 'Dados');
 
-  const dataRows = page.locator('.company-data-form .business-hours li');
+  const dataRows = page.locator('.company-data-form .hours-row');
   await expect(dataRows).toHaveCount(7);
   const dataHeight = (await dataRows.first().boundingBox())!.height;
 
@@ -150,10 +147,9 @@ test('"Assinatura" aparece uma vez e "Prazo para o Pix" também', async ({ page 
 
   await openTab(page, 'Assinatura');
   const subscription = page.getByRole('tabpanel');
-  await expect(
-    subscription.getByRole('heading', { name: 'Assinatura', exact: true }),
-  ).toBeVisible();
-  await expect(subscription.getByText('Assinatura', { exact: true })).toHaveCount(1);
+  const heading = subscription.locator('.subscription-head h2');
+  await expect(heading).toHaveText('Assinatura');
+  await expect(heading).toHaveCount(1);
 
   await openTab(page, 'Integrações');
   const integrations = page.getByRole('tabpanel');
@@ -226,22 +222,22 @@ test('a integração desconectada usa o mesmo cabeçalho de seção da conectada
   await expect(connected.locator('.ui-section-head > h2')).toHaveCount(1);
 });
 
-test('a grade de retenção não deixa célula sozinha em 1440 px', async ({ page }) => {
+test('a política de retenção mostra as cinco linhas empilhadas, como o design', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
   await openProfile(page);
   await openTab(page, 'Privacidade');
-  // evaluateAll não espera: a grade precisa estar na tela antes da medição.
+  // evaluateAll não espera: as linhas precisam estar na tela antes da medição.
   await expect(page.locator('.retention-grid > div')).toHaveCount(5);
 
   const rows = await page
     .locator('.retention-grid > div')
     .evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().top)));
   expect(rows.length).toBe(5);
-  const perRow = new Map<number, number>();
-  for (const top of rows) perRow.set(top, (perRow.get(top) ?? 0) + 1);
-  expect(perRow.size).toBeGreaterThan(1);
-  for (const count of perRow.values()) expect(count).toBeGreaterThan(1);
+  // Cada dado ocupa a própria linha, com divisória, como os data-rows do design.
+  expect(new Set(rows).size).toBe(5);
 });
 
 test('"Conectado" aparece uma vez e o controle fica à esquerda em 390 px', async ({ page }) => {

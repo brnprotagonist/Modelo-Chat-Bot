@@ -133,13 +133,10 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
   return (
     <>
       <Section
-        title="Chaves Pix"
+        title="Como seus clientes pagam"
         meta={view.paymentMethods.length ? `${view.paymentMethods.length} de 5` : undefined}
       >
-        <p className="profile-hint">
-          A IA usa somente a chave padrão quando as regras de atendimento autorizarem a cobrança via
-          Pix.
-        </p>
+        <p className="profile-hint">A IA passa esses dados quando o cliente fecha.</p>
         {view.canManagePaymentMethods ? (
           <>
             <form className="profile-form pagamento-form" onSubmit={addPaymentMethod}>
@@ -212,6 +209,7 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
             <div className="team-list profile-list pagamento-keys">
               {view.paymentMethods.length === 0 ? (
                 <EmptyState
+                  flat
                   title="Nenhuma chave Pix cadastrada"
                   description="A IA não envia dados de pagamento até uma chave ser configurada. Preencha o formulário acima."
                 />
@@ -259,17 +257,19 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
             Somente o proprietário pode alterar as chaves de pagamento.
           </p>
         )}
+      </Section>
 
-        <div className="pagamento-proof">
-          <span className="pagamento-proof-icon" aria-hidden="true">
-            <Icon name="shield" />
-          </span>
-          <div className="pagamento-proof-copy">
+      <div className="perfil-block">
+        <div className="toggle-row pagamento-proof">
+          <div className="toggle-row-copy pagamento-proof-copy">
             <strong>Comprovantes passam por você</strong>
             <span>A IA pede o comprovante e abre uma pendência. Só você confirma uma venda.</span>
           </div>
+          <span className="perfil-proof-mark" aria-hidden="true">
+            <Icon name="shield" />
+          </span>
         </div>
-      </Section>
+      </div>
 
       <Section title="Texto de Pagamento não identificado">
         <p className="profile-hint">

@@ -11,9 +11,9 @@
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--ui-radius);
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
   background: var(--ui-success-soft);
   color: var(--ui-success-ink);
 }
@@ -32,6 +32,12 @@
   display: grid;
   gap: 2px;
   min-width: 0;
+}
+
+.google-agenda-status-copy strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
 }
 
 .google-agenda-status-copy span {
