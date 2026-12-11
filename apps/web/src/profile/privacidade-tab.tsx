@@ -15,35 +15,45 @@ export function PrivacidadeTab(props: { retention: SettingsView['retention'] }) 
         <p className="privacidade-intro">
           Os dados das conversas são da sua empresa. Seguimos a LGPD.
         </p>
-        <h3 className="privacidade-policy">Política de retenção</h3>
-        <dl className="retention-grid">
-          <div>
-            <dt>Mídia bruta</dt>
-            <dd>
-              {retention.rawMediaDaysAfterOpportunityClose} dias após o encerramento da negociação
-            </dd>
+        <span className="eyebrow privacidade-policy">Política de retenção</span>
+        <div className="data-rows retention-grid">
+          <div className="data-row">
+            <div>
+              <strong>Mídia bruta</strong>
+              <br />
+              <span>Após o encerramento da negociação</span>
+            </div>
+            <span className="right">{retention.rawMediaDaysAfterOpportunityClose} dias</span>
           </div>
-          <div>
-            <dt>Mensagens e transcrições</dt>
-            <dd>
-              {retention.messagesDaysAfterOpportunityClose} dias após o encerramento da negociação
-            </dd>
+          <div className="data-row">
+            <div>
+              <strong>Mensagens e transcrições</strong>
+              <br />
+              <span>Após o encerramento da negociação</span>
+            </div>
+            <span className="right">{retention.messagesDaysAfterOpportunityClose} dias</span>
           </div>
-          <div>
-            <dt>Memória comercial estruturada</dt>
-            <dd>
-              {retention.commercialMemoryMonthsAfterLastActivity} meses desde a última atividade
-            </dd>
+          <div className="data-row">
+            <div>
+              <strong>Memória comercial estruturada</strong>
+              <br />
+              <span>Desde a última atividade</span>
+            </div>
+            <span className="right">{retention.commercialMemoryMonthsAfterLastActivity} meses</span>
           </div>
-          <div>
-            <dt>Logs técnicos comuns</dt>
-            <dd>{retention.technicalLogsDays} dias</dd>
+          <div className="data-row">
+            <div>
+              <strong>Logs técnicos comuns</strong>
+            </div>
+            <span className="right">{retention.technicalLogsDays} dias</span>
           </div>
-          <div>
-            <dt>Auditoria comercial crítica</dt>
-            <dd>{retention.criticalAuditMonths} meses, salvo obrigação superior</dd>
+          <div className="data-row">
+            <div>
+              <strong>Auditoria comercial crítica</strong>
+            </div>
+            <span className="right">{retention.criticalAuditMonths} meses</span>
           </div>
-        </dl>
+        </div>
       </Section>
     </div>
   );

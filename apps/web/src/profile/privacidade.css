@@ -23,7 +23,7 @@
 }
 
 .privacidade-policy {
-  margin: var(--ui-space-5) 0 0;
+  margin: 0;
   color: var(--ui-muted-strong);
   font-size: var(--ui-text-xs);
   font-weight: 750;

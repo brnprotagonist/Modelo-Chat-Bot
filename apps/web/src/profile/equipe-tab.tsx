@@ -189,12 +189,10 @@ export function EquipeTab(props: {
 
   return (
     <Section
-      title="Acessos e permissões"
+      title="Equipe"
       meta={`${view.team.length} ${view.team.length === 1 ? 'integrante' : 'integrantes'}`}
     >
-      <p className="profile-hint">
-        Quem pode ver e resolver pelo painel. O proprietário tem acesso total.
-      </p>
+      <p className="profile-hint">Quem pode ver e resolver pelo painel.</p>
       {view.canManageTeam ? (
         <>
           <form className="team-invite-form profile-form equipe-invite" onSubmit={inviteMember}>

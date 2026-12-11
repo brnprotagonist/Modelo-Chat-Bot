@@ -239,8 +239,14 @@
 /* Dados: grade do design e horário com interruptor + horários. */
 .profile-page .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+}
+
+@media (max-width: 560px) {
+  .profile-page .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .profile-page .hours {
@@ -772,33 +778,17 @@
   gap: var(--ui-space-1);
 }
 
-/* Privacidade: blocos de leitura em fundo suave. Três colunas em tela larga
- * fecham a grade em 3 + 2, sem a quinta célula órfã. */
+/* Privacidade: linhas de leitura com divisória, como os data-rows do design. */
 .retention-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: var(--ui-space-2);
-  margin: var(--ui-space-3) 0 0;
+  margin-top: 0;
 }
 
-.retention-grid > div {
+.retention-grid .data-row {
   min-width: 0;
-  padding: var(--ui-space-3);
-  border: 0;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface-soft);
 }
 
-.retention-grid dt {
-  font-size: var(--ui-text-sm);
-  font-weight: 700;
-}
-
-.retention-grid dd {
-  margin: var(--ui-space-1) 0 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-sm);
-  line-height: 1.45;
+.retention-grid .right {
+  white-space: nowrap;
 }
 
 /* Meu Assistente: versão ativa, anteriores e rascunho salvo. */

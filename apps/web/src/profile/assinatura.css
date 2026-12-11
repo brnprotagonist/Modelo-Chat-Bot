@@ -11,6 +11,18 @@
   min-width: 0;
 }
 
+/* Bloco do design: cabe�alho e estado no mesmo cart�o branco do Perfil. */
+.profile-page .perfil-body > .assinatura-tab,
+.profile-page .perfil-body > .subscription-panel {
+  display: grid;
+  gap: 14px;
+  max-width: none;
+  padding: 22px;
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-card);
+}
+
 .subscription-panel {
   display: grid;
   gap: var(--ui-space-4);

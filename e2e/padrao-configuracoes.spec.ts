@@ -222,22 +222,22 @@ test('a integração desconectada usa o mesmo cabeçalho de seção da conectada
   await expect(connected.locator('.ui-section-head > h2')).toHaveCount(1);
 });
 
-test('a grade de retenção não deixa célula sozinha em 1440 px', async ({ page }) => {
+test('a política de retenção mostra as cinco linhas empilhadas, como o design', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
   await openProfile(page);
   await openTab(page, 'Privacidade');
-  // evaluateAll não espera: a grade precisa estar na tela antes da medição.
+  // evaluateAll não espera: as linhas precisam estar na tela antes da medição.
   await expect(page.locator('.retention-grid > div')).toHaveCount(5);
 
   const rows = await page
     .locator('.retention-grid > div')
     .evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().top)));
   expect(rows.length).toBe(5);
-  const perRow = new Map<number, number>();
-  for (const top of rows) perRow.set(top, (perRow.get(top) ?? 0) + 1);
-  expect(perRow.size).toBeGreaterThan(1);
-  for (const count of perRow.values()) expect(count).toBeGreaterThan(1);
+  // Cada dado ocupa a própria linha, com divisória, como os data-rows do design.
+  expect(new Set(rows).size).toBe(5);
 });
 
 test('"Conectado" aparece uma vez e o controle fica à esquerda em 390 px', async ({ page }) => {
