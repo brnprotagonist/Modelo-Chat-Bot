@@ -1079,6 +1079,7 @@ export function App() {
               <AccessNotice message={authNotice} />
               <AccessSubmit busy={submitting} label="Entrar" busyLabel="Entrando…" />
               <AccessLink
+                inline
                 onClick={() => {
                   setAuthMode('forgot');
                   setPasswordResetEmail(null);
@@ -1088,7 +1089,12 @@ export function App() {
               >
                 Esqueci a senha
               </AccessLink>
-              <AccessLink onClick={openSignup}>Criar conta</AccessLink>
+              <p className="access-switch">
+                Ainda não tem conta?{' '}
+                <AccessLink inline onClick={openSignup}>
+                  Criar conta
+                </AccessLink>
+              </p>
             </form>
             <AccessLegalFooter />
           </>

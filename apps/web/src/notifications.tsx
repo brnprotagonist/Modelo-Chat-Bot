@@ -68,7 +68,10 @@ function SquarePlusIcon() {
 }
 
 /** O exemplo do aviso usa o cliente real que está esperando agora. */
-const exampleKinds = { quote: 'Orçamento', payment: 'Comprovante', human: 'Atendimento' } as const;
+const exampleDetails = {
+  quote: 'Aguardando o valor do orçamento',
+  payment: 'Comprovante para conferir',
+} as const;
 
 type WaitingExample = { name: string; detail: string };
 
@@ -82,12 +85,12 @@ function readWaitingExample(body: {
   const quote = body.quotesAwaitingValue?.items?.[0];
   if (quote) {
     const name = quote.contact?.name?.trim();
-    if (name) return { name, detail: `${exampleKinds.quote} esperando uma pessoa` };
+    if (name) return { name, detail: exampleDetails.quote };
   }
   const payment = body.paymentsAwaitingVerification?.items?.[0];
   if (payment) {
     const name = payment.contact?.name?.trim();
-    if (name) return { name, detail: `${exampleKinds.payment} para conferir` };
+    if (name) return { name, detail: exampleDetails.payment };
   }
   return null;
 }

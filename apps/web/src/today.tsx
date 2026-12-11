@@ -566,7 +566,7 @@ function NeedsGrid({
           {returnError}
         </p>
       ) : null}
-      <div className="today-needs-grid">
+      <div className="today-needs-grid" data-tour="today-queue">
         {NEED_GROUPS.map((group) => {
           const items = needs.filter((item) => item.kind === group.kind);
           return (

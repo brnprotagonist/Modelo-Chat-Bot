@@ -129,7 +129,7 @@ test('convite: senha com menos de 8 caracteres é recusada e o olho funciona', a
 }) => {
   const invitee = `formulario-convite-${Date.now()}@example.test`;
   await signIn(page);
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
   await page.getByRole('tab', { name: 'Equipe', exact: true }).click();
   const inviteForm = page.locator('form.team-invite-form');
   await inviteForm.getByLabel('E-mail do integrante').fill(invitee);

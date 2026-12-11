@@ -786,6 +786,21 @@
   background: transparent;
 }
 
+/* "Ainda não tem conta? Criar conta" e o "Esqueci a senha" do design. */
+.access-form > .access-link-inline {
+  align-self: flex-end;
+  color: var(--ui-brand-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.access-switch {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 13.5px;
+  text-align: center;
+}
+
 /* ---------- senha ---------- */
 
 .access-password {

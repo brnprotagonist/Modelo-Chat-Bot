@@ -8,11 +8,14 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-2);
+  gap: 8px;
   min-width: 0;
-  padding: 10px;
+  padding: 12px;
   border-radius: var(--ui-radius-sm);
-  background: linear-gradient(180deg, var(--ui-brand-tint), var(--ui-surface) 78%);
+  background: var(--ui-surface);
+  box-shadow:
+    var(--ui-shadow-sm),
+    inset 0 0 0 1px var(--ui-line-soft);
   overflow: hidden;
   font-family: var(--ui-font);
   color: var(--ui-text);
@@ -34,12 +37,13 @@
   align-items: center;
   gap: 6px;
   font-size: var(--ui-text-sm);
-  font-weight: 700;
+  font-weight: 750;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
 .first-steps-dot {
+  display: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -48,29 +52,26 @@
 }
 
 .first-steps-count {
-  font-size: var(--ui-text-2xs);
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
   color: var(--ui-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .first-steps-track {
-  height: 5px;
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--ui-brand) 12%, var(--ui-surface));
+  height: 6px;
+  border-radius: 6px;
+  background: var(--ui-surface-soft);
   overflow: hidden;
 }
 
 .first-steps-fill {
   display: block;
   height: 100%;
-  border-radius: 99px;
-  background: linear-gradient(
-    90deg,
-    var(--ui-brand),
-    color-mix(in srgb, var(--ui-brand) 65%, var(--ui-success))
-  );
-  transition: width 900ms var(--ui-ease-out);
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--ui-brand), #8a73c9);
+  transition: width 600ms var(--ui-ease-out);
 }
 
 .first-steps-list {
@@ -79,25 +80,29 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 1px;
 }
 
 .first-steps-item a {
   display: flex;
-  align-items: flex-start;
-  gap: var(--ui-space-2);
-  min-height: 26px;
-  padding: 3px 4px;
-  border-radius: var(--ui-radius-xs);
-  color: var(--ui-muted);
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  color: var(--ui-muted-strong);
   text-decoration: none;
-  font-size: var(--ui-text-xs);
+  font-size: 12.5px;
+  font-weight: 600;
   line-height: 1.3;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease);
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    color var(--ui-duration-fast) var(--ui-ease);
 }
 
 .first-steps-item a:hover {
-  background: color-mix(in srgb, var(--ui-brand) 8%, transparent);
+  background: var(--ui-surface-soft);
+  color: var(--ui-text);
 }
 
 .first-steps-item a:focus-visible {
@@ -107,18 +112,17 @@
 
 .first-steps-check {
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 1px;
+  width: 18px;
+  height: 18px;
   display: grid;
   place-items: center;
-  border: 1.5px solid var(--ui-line);
   border-radius: 50%;
-  background: var(--ui-surface);
-  color: transparent;
+  box-shadow: inset 0 0 0 1.5px #c6ced6;
+  background: transparent;
+  color: #fff;
   transition:
     background-color 250ms var(--ui-ease),
-    border-color 250ms var(--ui-ease),
+    box-shadow 250ms var(--ui-ease),
     color 250ms var(--ui-ease);
 }
 
@@ -138,24 +142,27 @@
   color: var(--ui-muted);
 }
 
+/* Feito: riscado e discreto, como o `.step-item[data-done]` do design. */
 .first-steps-item.is-done a {
-  color: var(--ui-muted-strong);
+  color: var(--ui-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--ui-muted) 50%, transparent);
 }
 
 .first-steps-item.is-done .first-steps-check {
-  border-color: var(--ui-brand);
-  background: var(--ui-brand);
-  color: var(--ui-surface);
+  background: var(--ui-success);
+  box-shadow: none;
+  color: #fff;
 }
 
+/* O passo da vez fica destacado com o fundo lilás claro. */
 .first-steps-item.is-current a {
+  background: var(--ui-brand-tint);
   color: var(--ui-brand-ink);
-  font-weight: 650;
 }
 
 .first-steps-item.is-current .first-steps-check {
-  border-color: var(--ui-brand);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-brand) 12%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--ui-brand);
 }
 
 .first-steps-item.is-done {
