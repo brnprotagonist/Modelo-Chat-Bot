@@ -919,6 +919,57 @@ export function createSalesStore(pool: Pool) {
         const reservation = reservationContext?.rows[0] ?? null;
         if (!quote && !reservation) return null;
 
+        // Um pagamento, uma Pendência: a alegação por texto e o comprovante em
+        // imagem do mesmo pagamento são o mesmo registro. Com uma verificação
+        // aberta para ESTA reserva (ou ESTE orçamento), a evidência nova se
+        // anexa a ela em vez de abrir uma segunda (jornada real de 11/12/2026,
+        // release r12: texto às 20:24:56 e imagem às 20:25:11 abriram duas
+        // verificações do mesmo Pix).
+        //
+        // O contato sozinho não basta: com duas reservas aguardando Pix, o
+        // comprovante da segunda não pode se anexar à verificação da primeira —
+        // confirmar a primeira cancelaria o pagamento da segunda (revisão de
+        // 11/12/2026).
+        const openVerification = await client.query<{ id: string }>(
+          `UPDATE payment_verifications
+           SET receipt_received_at = GREATEST(receipt_received_at, $4),
+               updated_at = now()
+           WHERE id = (
+             SELECT id FROM payment_verifications
+             WHERE tenant_id = $1 AND contact_id = $2 AND conversation_id = $3
+               AND status = 'PENDING_VERIFICATION'
+               AND (
+                 ($5::uuid IS NOT NULL AND quote_request_id = $5)
+                 OR ($5::uuid IS NULL AND $6::uuid IS NOT NULL AND calendar_reservation_id = $6)
+               )
+             ORDER BY created_at
+             LIMIT 1
+             FOR UPDATE
+           )
+           RETURNING id`,
+          [
+            job.tenantId,
+            quote?.contact_id ?? reservation!.contact_id,
+            job.conversationId,
+            message.sent_at,
+            quote?.quote_request_id ?? null,
+            reservation?.calendar_reservation_id ?? null,
+          ],
+        );
+        if (openVerification.rows[0]) {
+          const verificationId = openVerification.rows[0].id;
+          await ensureActionablePendency(client, {
+            tenantId: job.tenantId,
+            kind: 'PAYMENT_VERIFICATION',
+            dedupeKey: verificationId,
+            targetType: 'PAYMENT_VERIFICATION',
+            targetId: verificationId,
+            conversationId: job.conversationId,
+            requiredPermission: 'APROVAR_PAGAMENTOS',
+          });
+          return verificationId;
+        }
+
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO payment_verifications (
              tenant_id, contact_id, conversation_id, opportunity_id,

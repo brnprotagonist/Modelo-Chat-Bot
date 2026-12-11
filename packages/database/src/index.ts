@@ -1706,10 +1706,16 @@ export function createDatabase(
           opportunity_result: 'WON' | 'LOST' | null;
           contact_id: string;
           conversation_id: string;
+          quote_request_id: string | null;
+          calendar_reservation_id: string | null;
+          expected_amount_cents: string | null;
         }>(
           `SELECT payment_verifications.status, payment_verifications.opportunity_id,
                   opportunities.result AS opportunity_result,
-                  payment_verifications.contact_id, payment_verifications.conversation_id
+                  payment_verifications.contact_id, payment_verifications.conversation_id,
+                  payment_verifications.quote_request_id,
+                  payment_verifications.calendar_reservation_id,
+                  payment_verifications.expected_amount_cents::text AS expected_amount_cents
            FROM payment_verifications
            JOIN opportunities
              ON opportunities.tenant_id = payment_verifications.tenant_id
@@ -1864,13 +1870,35 @@ export function createDatabase(
             )
             .catch(() => undefined);
         }
-        await client.query(
+        // Um pagamento pago fecha as outras verificações abertas do MESMO
+        // pagamento: mesmo contato e a mesma reserva ou o mesmo orçamento
+        // (jornada real de 11/12/2026, release r12). Sem isso o painel mantinha
+        // uma Pendência cujos botões só mandariam mensagem errada ou duplicada
+        // ao cliente.
+        //
+        // Só a reserva ou o orçamento identificam o pagamento. Nunca o valor
+        // nem a conversa sozinhos: dois clientes que pagam R$ 150,00 são dois
+        // pagamentos, e duas reservas do mesmo contato também. Confirmar um não
+        // pode cancelar o comprovante do outro (revisão de 11/12/2026).
+        const superseded = await client.query<{ id: string }>(
           `UPDATE payment_verifications
            SET status = 'CANCELLED', updated_at = now(),
                decision_note = 'Superseded by confirmed payment verification'
-           WHERE tenant_id = $1 AND opportunity_id = $2 AND id <> $3
-             AND status = 'PENDING_VERIFICATION'`,
-          [tenantId, row.opportunity_id, verificationId],
+           WHERE tenant_id = $1 AND id <> $2
+             AND status = 'PENDING_VERIFICATION'
+             AND contact_id = $3
+             AND (
+               ($4::uuid IS NOT NULL AND calendar_reservation_id = $4)
+               OR ($5::uuid IS NOT NULL AND quote_request_id = $5)
+             )
+           RETURNING id`,
+          [
+            tenantId,
+            verificationId,
+            row.contact_id,
+            row.calendar_reservation_id,
+            row.quote_request_id,
+          ],
         );
         await client.query(
           `INSERT INTO audit_events (
@@ -1879,6 +1907,17 @@ export function createDatabase(
           [tenantId, authSubject, verificationId, correlationId],
         );
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        // A verificação irmã fecha como resolvida e sem mensagem ao cliente:
+        // o pagamento confirmado já respondeu aquele assunto.
+        for (const supersededId of superseded.rows.map((item) => item.id)) {
+          await closeActionablePendencies(client, {
+            tenantId,
+            status: 'RESOLVED',
+            kind: 'PAYMENT_VERIFICATION',
+            targetId: supersededId,
+            startHumanWindow: false,
+          });
+        }
         await closeActionablePendencies(client, {
           tenantId,
           status: 'RESOLVED',

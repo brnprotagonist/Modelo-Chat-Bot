@@ -157,6 +157,30 @@ describe('createPanelResource', () => {
     resource.stop();
   });
 
+  it('uses the interval given by the resource', async () => {
+    vi.useFakeTimers();
+    const page = createVisibility();
+    const load = vi.fn(async () => 'value');
+    const resource = createPanelResource<string>({
+      key: () => 'A',
+      load,
+      onData: () => {},
+      intervalMs: 60_000,
+      visibility: page.visibility,
+    });
+
+    resource.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(load).toHaveBeenCalledTimes(2);
+    resource.stop();
+  });
+
   it('keeps data on failure and clears through the next successful run', async () => {
     const onData = vi.fn();
     const onError = vi.fn();

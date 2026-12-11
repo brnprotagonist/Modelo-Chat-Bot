@@ -2,6 +2,7 @@ import { POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
+import { sameQuoteItem } from './price-authorization.js';
 
 /**
  * Handoff do worker comercial.
@@ -272,11 +273,11 @@ export function handoffPendencyForDecision(
   // Um pedido em espera de OUTRO item não cobre este: o assunto novo precisa da
   // própria Pendência. Sem item de um dos lados não há como separar os assuntos,
   // e o pedido existente continua valendo.
-  const decisionItem = decision.quote_request?.item?.trim().toLowerCase() ?? null;
-  const openedItem = options?.quoteRequestItem?.trim().toLowerCase() ?? null;
+  const decisionItem = decision.quote_request?.item?.trim() ?? null;
+  const openedItem = options?.quoteRequestItem?.trim() ?? null;
   const quoteRequestCoversDecision =
     options?.quoteRequestOpened === true &&
-    (decisionItem === null || openedItem === null || decisionItem === openedItem);
+    (decisionItem === null || openedItem === null || sameQuoteItem(decisionItem, openedItem));
   if (closedReason === 'UNCATALOGUED_QUOTE' && !quoteRequestCoversDecision) {
     return {
       kind: 'HUMAN_REQUEST',

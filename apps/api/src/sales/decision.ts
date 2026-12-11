@@ -20,6 +20,7 @@ import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import {
   catalogPriceAnswerForInbound,
   checkCommercialValues,
+  currentCustomerTurnText,
   hasCommercialValue,
   sentQuoteRepeatReply,
   withoutApprovedQuoteConditions,
@@ -475,6 +476,170 @@ export function quoteRequestSummary(decision: SalesTurnDecision): string | null 
 export function isWaitingMessageReply(replyParts: readonly string[]): boolean {
   if (replyParts.length !== 1) return false;
   return Object.values(PENDING_SUBJECT_WAITING_MESSAGES).includes(replyParts[0]!);
+}
+
+/**
+ * Palavras de uma mensagem que só confirma ou agradece o que a empresa já
+ * respondeu ("Fica sim, obrigado!", "Ok, combinado", "Perfeito, valeu!").
+ * Nenhuma delas pede algo novo, então nenhuma precisa de uma pessoa.
+ */
+const acknowledgementWords = new Set([
+  'sim',
+  'ok',
+  'okay',
+  'okey',
+  'beleza',
+  'blz',
+  'combinado',
+  'combinada',
+  'combinamos',
+  'perfeito',
+  'perfeita',
+  'certinho',
+  'certo',
+  'certa',
+  'otimo',
+  'otima',
+  'excelente',
+  'maravilha',
+  'show',
+  'top',
+  'legal',
+  'bacana',
+  'joia',
+  'tranquilo',
+  'tranquila',
+  'sossegado',
+  'fechado',
+  'bom',
+  'boa',
+  'tudo',
+  'bem',
+  'isso',
+  'mesmo',
+  'mesma',
+  'claro',
+  'de',
+  'acordo',
+  'ta',
+  'valeu',
+  'vlw',
+  'flw',
+  'falou',
+  'obrigado',
+  'obrigada',
+  'agradeco',
+  'agradecido',
+  'agradecida',
+  'muito',
+  'demais',
+  'fica',
+  'fico',
+  'ficamos',
+  'no',
+  'aguardo',
+  'aguardando',
+  'abraco',
+  'ate',
+  'logo',
+  'qualquer',
+  'coisa',
+  'chama',
+  'chamo',
+  'por',
+  'pela',
+  'pelo',
+  'ajuda',
+  'atencao',
+  'informacao',
+  'informacoes',
+  'retorno',
+  'mensagem',
+  'resposta',
+  'nada',
+  'disponha',
+  'viu',
+  'gente',
+  'pessoal',
+  'senhor',
+  'senhora',
+  'voce',
+  'voces',
+  'vc',
+  'vcs',
+  'ai',
+  'entao',
+  'ne',
+  'a',
+  'o',
+  'e',
+  'eu',
+]);
+
+/** Resposta curta e neutra a um reconhecimento: não confirma nem decide nada. */
+export const ACKNOWLEDGEMENT_REPLY = 'Ótimo! Qualquer coisa, é só me chamar por aqui.';
+
+/**
+ * Palavras que fecham o assunto. Sem uma delas, "sim", "ok" e "beleza" podem
+ * ser a resposta a uma pergunta e não um reconhecimento do que já foi
+ * respondido (revisão de 11/12/2026).
+ */
+const closingAcknowledgementWords = new Set([
+  'obrigado',
+  'obrigada',
+  'agradeco',
+  'agradecido',
+  'agradecida',
+  'valeu',
+  'vlw',
+  'abraco',
+  'falou',
+  'flw',
+  'disponha',
+]);
+
+/**
+ * Mensagem que só agradece ou encerra o que já foi respondido. Ela nunca abre
+ * Handoff: depois de o dono responder a remarcação pelo painel, "Fica sim,
+ * obrigado!" recebeu de novo "Já deixei seu pedido com o responsável" e uma
+ * Pendência repetida (jornada real r5 de 11/12/2026). Reconhecer não é pedir.
+ *
+ * Só um agradecimento ou fechamento conta: "Sim" e "Ok, aguardo" podem ser a
+ * resposta a uma pergunta em aberto (revisão de 11/12/2026).
+ */
+export function isPlainAcknowledgement(text: string): boolean {
+  const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+  if (!normalized || normalized.includes('?') || /\d/u.test(normalized)) return false;
+  const words = normalized.split(/[^\p{L}]+/u).filter(Boolean);
+  return (
+    words.length > 0 &&
+    words.length <= 12 &&
+    words.every((word) => acknowledgementWords.has(word)) &&
+    words.some((word) => closingAcknowledgementWords.has(word))
+  );
+}
+
+/** Última mensagem do cliente na conversa, com a mídia que veio nela. */
+function lastInboundMessage(context: ContextPack): ContextPack['recent_messages'][number] | null {
+  return (
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND') ??
+    null
+  );
+}
+
+/**
+ * A empresa já respondeu o cliente antes deste turno? Um reconhecimento só
+ * fecha uma conversa que teve resposta: a resposta do dono pelo painel (ou a
+ * linha de Handoff da IA para o assunto em espera) vem antes do agradecimento.
+ * Pergunta em aberto e primeiro contato continuam sem reconhecimento.
+ */
+function answeredBeforeThisTurn(context: ContextPack): boolean {
+  const inbound = lastInboundMessage(context);
+  const index = inbound ? context.recent_messages.lastIndexOf(inbound) : -1;
+  if (index <= 0) return false;
+  return context.recent_messages
+    .slice(0, index)
+    .some((message) => message.direction === 'OUTBOUND');
 }
 
 /** Troca a resposta pela espera fixa e impede nova Pendência neste turno. */
@@ -1394,6 +1559,37 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       missing_required_fields: [],
     };
     console.warn(JSON.stringify({ event: 'sales_decision_sent_quote_repeated' }));
+  }
+  // Um reconhecimento não pede nada e não abre Handoff: o cliente confirma a
+  // resposta que o dono já deu ("Fica sim, obrigado!") e recebe de volta só uma
+  // despedida curta, sem Pendência repetida nem nova promessa (jornada real r5
+  // de 11/12/2026). O assunto em espera continua com o dono; a IA não confirma
+  // nem decide nada sobre ele.
+  //
+  // A regra é estreita de propósito (revisão de 11/12/2026): só vale para texto
+  // puro, sem mídia, depois de uma resposta da empresa — nunca para comprovante
+  // ou qualquer caminho de pagamento. Legenda "Obrigado!" numa imagem de
+  // comprovante é evidência de pagamento, não despedida: a Pendência de
+  // conferência precisa nascer.
+  const acknowledgementInbound = lastInboundMessage(context);
+  const acknowledgementWithoutHandoff =
+    decision.handoff.reason_code !== 'PAYMENT_RECEIPT' &&
+    acknowledgementInbound?.media == null &&
+    answeredBeforeThisTurn(context) &&
+    isPlainAcknowledgement(currentCustomerTurnText(context));
+  if (
+    (decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true) &&
+    acknowledgementWithoutHandoff
+  ) {
+    decision = {
+      ...decision,
+      reply_parts: [ACKNOWLEDGEMENT_REPLY],
+      proposed_action: 'REPLY_ONLY',
+      handoff: { requested: false, reason: null, reason_code: null },
+      agendaAction: undefined,
+      missing_required_fields: [],
+    };
+    console.warn(JSON.stringify({ event: 'sales_decision_acknowledgement_without_handoff' }));
   }
   // Comprovante com reserva provisória aberta: o horário continua preso e o
   // cliente recebe o texto que garante a vaga (#462, jornada de 02/12/2026).

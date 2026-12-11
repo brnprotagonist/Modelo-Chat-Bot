@@ -368,32 +368,138 @@ function sameWords(left: readonly string[], right: readonly string[]): boolean {
 }
 
 /**
- * O pedido do turno repete o escopo do orçamento já enviado somente quando o
- * item é o mesmo, sem palavra a mais de nenhum dos lados, e a quantidade é a
- * mesma.
- *
- * A regra é conservadora de propósito (revisão de 11/12/2026): "PGR e PCMSO",
- * "Laudo PGR" e "PCMSO e PGR completo" com orçamento de "PGR" abrem pedido
- * novo, e "Laudo" não usa o valor de "Laudo de insalubridade", porque o pedido
- * genérico pode nomear outro item ou outro laudo do catálogo. A única
- * abreviação aceita é o nome do item sem o qualificador entre parênteses que o
- * próprio orçamento traz ("PGR" para "PGR (Programa de Gerenciamento de
- * Riscos)"): o qualificador explica o mesmo nome, não outro escopo.
+ * O texto que o cliente escreveu no turno atual: mensagens INBOUND depois da
+ * última resposta enviada. É a única fonte para decidir se ele escreveu uma
+ * quantidade; o que o modelo preencheu em `quote_request` não conta.
  */
-function sameQuoteScope(request: QuoteRequestDetails, quote: ApprovedQuote): boolean {
-  const requestedWords = scopeWords(request.item);
-  const quotedWords = scopeWords(quote.item);
-  if (requestedWords.length === 0 || quotedWords.length === 0) return false;
-  const quotedBaseWords = scopeWords((quote.item ?? '').replace(/\([^)]*\)/g, ' '));
-  if (!sameWords(requestedWords, quotedWords) && !sameWords(requestedWords, quotedBaseWords)) {
+export function currentCustomerTurnText(context: ContextPack): string {
+  const messages = context.recent_messages;
+  let lastOutbound = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.direction === 'OUTBOUND') {
+      lastOutbound = index;
+      break;
+    }
+  }
+  const turn = messages
+    .slice(lastOutbound + 1)
+    .filter((message) => message.direction === 'INBOUND')
+    .map((message) => message.body ?? '')
+    .join('\n');
+  if (turn) return turn;
+  // Ordem de `sent_at` fora do comum (o teste usa carimbo antigo): o turno do
+  // cliente é a última mensagem INBOUND da lista.
+  return [...messages].reverse().find((message) => message.direction === 'INBOUND')?.body ?? '';
+}
+
+/** Qualificadores entre parênteses do nome do item ("PGR (NR-35)" → "nr 35"). */
+function itemQualifiers(value: string | null | undefined): string[] {
+  return [...(value ?? '').matchAll(/\(([^)]*)\)/g)]
+    .map((match) => scopeWords(match[1] ?? '').join(' '))
+    .filter(Boolean);
+}
+
+/**
+ * Mesmo item de orçamento, comparando o nome sem o qualificador entre
+ * parênteses dos dois lados ("PGR" e "PGR (Programa de Gerenciamento de
+ * Riscos)" são o mesmo item). Qualificadores diferentes ("NR-35" e "NR-10")
+ * continuam sendo itens diferentes, e um nome com palavra a mais ("PGR e
+ * PCMSO", "Laudo PGR") nunca casa com o nome sozinho: pode ser outro escopo.
+ */
+export function sameQuoteItem(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  const leftWords = scopeWords((left ?? '').replace(/\([^)]*\)/g, ' '));
+  const rightWords = scopeWords((right ?? '').replace(/\([^)]*\)/g, ' '));
+  if (leftWords.length === 0 || rightWords.length === 0) return false;
+  const leftQualifiers = itemQualifiers(left);
+  const rightQualifiers = itemQualifiers(right);
+  if (
+    leftQualifiers.length > 0 &&
+    rightQualifiers.length > 0 &&
+    leftQualifiers.join(' ') !== rightQualifiers.join(' ')
+  ) {
     return false;
   }
-  const requestedQuantity = quantityFromText(request.quantity);
-  const quotedQuantity = quantityFromText(quote.quantity);
-  if (requestedQuantity !== null && quotedQuantity !== null) {
-    return requestedQuantity === quotedQuantity;
+  return sameWords(leftWords, rightWords);
+}
+
+/**
+ * Números que claramente não são contagem: dinheiro, data, hora, prazo,
+ * parcela ou porcentagem. Todo o resto pode ser a quantidade do item.
+ */
+const notCountPatterns: readonly RegExp[] = [
+  /R\$\s*[\d.,]+/gu,
+  /\b\d[\d.,]*\s*(?:reais|mil\s+reais)\b/gu,
+  /\b\d{1,2}[/:.]\d{1,2}(?:[/.]\d{2,4})?\b/gu,
+  /\b\d{1,2}\s*(?:h|hs)\b/gu,
+  /\b\d{1,4}\s*(?:x|vezes)\b/gu,
+  /\b\d{1,3}\s*(?:%|por\s*cento)\b/gu,
+  /\b(?:dia)\s+\d{1,2}\b/gu,
+  /\b\d{1,4}\s*(?:horas?|minutos?|segundos?|dias?|semanas?|meses|anos?|parcelas?)\b/gu,
+];
+
+/**
+ * Números que o cliente escreveu no turno e que podem ser a quantidade do item:
+ * dígitos ou por extenso, com unidade ou não, inclusive depois de "somos",
+ * "temos", "equipe de" e "contamos com". Códigos colados em letras ("NR-35") e
+ * os números claramente fora de contagem (dinheiro, data, hora, prazo, parcela,
+ * porcentagem) ficam de fora.
+ */
+export function customerCountValues(text: string): number[] {
+  let remaining = plain(text);
+  for (const pattern of notCountPatterns) remaining = remaining.replace(pattern, ' ');
+  const values: number[] = [];
+  for (const match of remaining.matchAll(/(?<![\p{L}\d.,/+-])(\d{1,6})(?![\d.,%])/gu)) {
+    values.push(Number(match[1]));
   }
-  return plain(request.quantity ?? '').trim() === plain(quote.quantity ?? '').trim();
+  const wordsPattern = new RegExp(
+    String.raw`(?<![\p{L}])(?:${NUMBER_WORD})(?:\s+(?:e\s+)?(?:${NUMBER_WORD}))*(?![\p{L}])`,
+    'gu',
+  );
+  for (const match of remaining.matchAll(wordsPattern)) {
+    const cents = centsFromWords(match[0]);
+    if (cents !== null) values.push(cents / 100);
+  }
+  return values;
+}
+
+/**
+ * O turno escreveu alguma quantidade do item diferente da orçada? Qualquer
+ * número que possa ser contagem conta, inclusive depois de "somos 80
+ * funcionários" (jornada real r5 de 11/12/2026) — o lado seguro é não repetir
+ * o valor de outro escopo e abrir um pedido novo. Sem número nenhum, o valor
+ * enviado cobre a pergunta.
+ */
+export function customerCountDiffers(text: string, quotedQuantity: number | null): boolean {
+  return customerCountValues(text).some((value) => value !== quotedQuantity);
+}
+
+/**
+ * O pedido do turno repete o escopo do orçamento já enviado somente quando o
+ * item é o mesmo (sem o qualificador entre parênteses) e a quantidade não
+ * muda.
+ *
+ * A quantidade é a que o cliente escreveu neste turno, nunca a que o modelo
+ * completou sozinho: no orçamento aprovado sem quantidade, o modelo propôs
+ * `quantity: "1"` e abriu outro pedido para o mesmo PGR (jornada real r5 de
+ * 11/12/2026). Sem quantidade escrita pelo cliente, o que o modelo escreveu é
+ * ignorado. Com qualquer quantidade escrita que não seja a orçada — inclusive
+ * "somos 80 funcionários" — o valor antigo não é repetido.
+ *
+ * A regra do item continua conservadora de propósito (revisão de 11/12/2026):
+ * "PGR e PCMSO", "Laudo PGR" e "PCMSO e PGR completo" com orçamento de "PGR"
+ * abrem pedido novo, e "Laudo" não usa o valor de "Laudo de insalubridade",
+ * porque o pedido genérico pode nomear outro item ou outro laudo do catálogo.
+ */
+function sameQuoteScope(
+  request: QuoteRequestDetails,
+  quote: ApprovedQuote,
+  customerText: string,
+): boolean {
+  if (!sameQuoteItem(request.item, quote.item)) return false;
+  return !customerCountDiffers(customerText, quantityFromText(quote.quantity));
 }
 
 /**
@@ -414,7 +520,9 @@ export function sentQuoteRepeatReply(
   }
   const quote = usableApprovedQuote(context);
   const request = decision.quote_request;
-  if (!quote || !request || !sameQuoteScope(request, quote)) return null;
+  if (!quote || !request || !sameQuoteScope(request, quote, currentCustomerTurnText(context))) {
+    return null;
+  }
   const value = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
     quote.amountCents / 100,
   );
