@@ -104,7 +104,7 @@ const NAV_ITEMS: ReadonlyArray<{ page: DemoPage; label: string; short?: string }
 
 /* ---------- casca ---------- */
 
-function DemoSidebar({ page }: { page: 'hoje' | 'crm' }) {
+function DemoSidebar({ page, pendencyCount }: { page: 'hoje' | 'crm'; pendencyCount: number }) {
   return (
     <aside className="app-sidebar" aria-label="Menu do painel">
       <div className="app-sidebar-top">
@@ -137,7 +137,26 @@ function DemoSidebar({ page }: { page: 'hoje' | 'crm' }) {
             >
               <DemoIcon page={item.page} />
               <span className="app-nav-label">{item.label}</span>
+              {item.page === 'conversas' && pendencyCount > 0 ? (
+                <span className="app-nav-badge" aria-hidden="true" data-badge={pendencyCount} />
+              ) : null}
             </span>
+            {item.page === 'conversas' ? (
+              <div className="app-nav-sub">
+                <span className="app-nav-item">Conversas</span>
+                <span className="app-nav-item">
+                  Pendências
+                  {pendencyCount > 0 ? (
+                    <span
+                      className="count-badge"
+                      data-tone="soft"
+                      aria-hidden="true"
+                      data-badge={pendencyCount}
+                    />
+                  ) : null}
+                </span>
+              </div>
+            ) : null}
           </div>
         ))}
       </nav>
@@ -257,6 +276,9 @@ function DemoNeedRow({ item, onOpenWaiting }: { item: DemoNeed; onOpenWaiting: (
         <Button variant="soft" size="sm" onClick={onOpenWaiting}>
           Resolver
         </Button>
+        <button type="button" className="today-need-link" onClick={onOpenWaiting}>
+          Conversa
+        </button>
       </div>
     </li>
   );
@@ -319,11 +341,17 @@ function DemoHome({
           <div className="today-hero-row">
             <div className="today-hero-copy">
               <h1 className="today-hero-title">
-                Boa tarde, <em>{DEMO_COMPANY.owner}</em>.
+                Boa tarde, {DEMO_COMPANY.owner}.{' '}
+                <em>
+                  {needs.length
+                    ? `${needs.length} ${needs.length === 1 ? 'cliente está esperando' : 'clientes estão esperando'} você.`
+                    : 'Tudo em dia.'}
+                </em>
               </h1>
               <p className="today-hero-sub">
-                A IA atendeu {conversations} conversas hoje.
-                {needs.length ? ` ${needs.length} clientes esperam você.` : ' Tudo em dia.'}
+                {needs.length
+                  ? 'A IA continua atendendo o resto enquanto você decide.'
+                  : 'Sem decisões pendentes. Os números do período estão logo abaixo.'}
               </p>
             </div>
             {needs.length ? (
@@ -1124,7 +1152,7 @@ export function DemoApp({ onExit }: { onExit: () => void }) {
 
   return (
     <div className="app-shell demo-shell" data-testid="demo-app" data-demo-index={step}>
-      <DemoSidebar page={screen} />
+      <DemoSidebar page={screen} pendencyCount={needs.length} />
       <main className="app-main" tabIndex={-1}>
         <div className="app-main-inner">
           <DemoHeader pendencyCount={needs.length} onOpenWaiting={() => setWaitingOpen(true)} />
