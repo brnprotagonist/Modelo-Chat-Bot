@@ -270,7 +270,10 @@ test.beforeAll(async ({ browser }) => {
   const invitePage = await invite.newPage();
   const invitee = `larguras-convite-${STAMP}@example.test`;
   await signIn(invitePage, SEED.email, SEED.password);
-  await invitePage.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await invitePage
+    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('link', { name: 'Perfil da empresa', exact: true })
+    .click();
   await invitePage.getByRole('tab', { name: 'Equipe', exact: true }).click();
   const form = invitePage.locator('form.team-invite-form');
   await form.getByLabel('E-mail do integrante').fill(invitee);

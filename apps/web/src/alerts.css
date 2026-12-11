@@ -1,12 +1,36 @@
 .alert-banners {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 14px;
 }
 
+/* Aviso da empresa com os tokens do design: superfície suave, sem borda dura. */
 .alert-banners .subscription-alert {
+  min-height: 44px;
   margin-bottom: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
   overflow-wrap: anywhere;
+}
+
+.alert-banners .subscription-alert:not(.danger) {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-warning) 18%, transparent);
+}
+
+.alert-banners .subscription-alert.danger {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-danger) 18%, transparent);
+}
+
+.alert-banners .subscription-alert a,
+.alert-banners .subscription-alert button {
+  color: inherit;
 }
 
 .alert-banners .alert-reason-step {
