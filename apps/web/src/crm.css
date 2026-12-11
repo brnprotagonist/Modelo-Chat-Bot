@@ -1099,6 +1099,10 @@
     align-items: flex-start;
   }
 
+  .crm .ui-page-title {
+    font-size: 23px;
+  }
+
   .crm .ui-page-copy {
     flex: 1 1 100%;
   }
