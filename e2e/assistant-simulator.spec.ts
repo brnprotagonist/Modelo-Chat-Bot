@@ -200,7 +200,7 @@ test('journey links configuration review test and publication without automatic 
   const publicar = steps.getByRole('button', { name: /^Publicar\b/ });
   await conversar.click();
   await expect(page.getByLabel('Mensagem para a configuradora')).toBeFocused();
-  const company = page.getByRole('button', { name: 'Dados da empresa', exact: true });
+  const company = page.getByRole('button', { name: 'Ver ficha', exact: true });
   await company.click();
   await expect(page.getByRole('dialog', { name: 'Dados da empresa' })).toBeVisible();
   await page.keyboard.press('Escape');

@@ -1134,14 +1134,14 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             aria-label="Estado do rascunho"
             title={savedAgo ? `Salvo ${savedAgo}` : undefined}
           >
-            <i aria-hidden="true" />
+            <Icon name={saveFailed ? 'alert' : 'check'} aria-hidden="true" />
             {saveFailed
               ? 'Não salvou'
               : saving
                 ? 'Salvando…'
                 : dirty
                   ? 'Alterações não salvas'
-                  : 'Salvo no rascunho'}
+                  : 'Rascunho salvo'}
           </span>
           {!(studio && settings.canEdit) ? (
             <Button
@@ -1155,7 +1155,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
           ) : null}
           <Button variant="ghost" disabled={configuratorBusy} onClick={() => setPanel('company')}>
             <Icon name="sliders" />
-            Dados da empresa
+            Ver ficha
           </Button>
           {settings.canEdit ? (
             <Button

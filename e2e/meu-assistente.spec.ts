@@ -715,7 +715,7 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   await form.getByLabel('Nome do assistente').fill(autosaveName);
   expect((await saved).status()).toBe(200);
   await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText(
-    /Salvo há \d+ s|Salvo agora|Salvo no rascunho/,
+    /Salvo há \d+ s|Salvo agora|Salvo no rascunho|Rascunho salvo/,
   );
   await page.reload();
   await page.getByRole('link', { name: 'Assistente' }).click();

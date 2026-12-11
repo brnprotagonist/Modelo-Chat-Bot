@@ -91,7 +91,7 @@ test.describe('estudar o site da empresa', () => {
       'R$ 150 por sessão de avaliação',
     );
 
-    await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+    await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
     const summary = page.getByRole('region', { name: 'Resumo da configuração' });
     await expect(summary).toContainText('Vindo do site');
     await expect(summary).toContainText('Confirme este preço');

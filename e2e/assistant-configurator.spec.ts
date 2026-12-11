@@ -67,7 +67,7 @@ test('studio resumes the saved assistant and keeps editors behind accessible pan
   ).toBeVisible();
   await expect(page.locator('.assistant-services').getByText('Interpretar sem IA')).toHaveCount(0);
   await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toHaveCount(0);
-  const company = page.getByRole('button', { name: 'Dados da empresa', exact: true });
+  const company = page.getByRole('button', { name: 'Ver ficha', exact: true });
   await company.click();
   const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
   await expect(dialog).toBeVisible();
@@ -125,7 +125,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
       surface,
     );
     await expect(page.locator('.asst-wa')).toBeVisible();
-    await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+    await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
     await expect(dialog).toHaveCSS('color-scheme', theme);
     await expect(dialog.locator('header')).toHaveCSS('background-color', surface);
@@ -252,7 +252,7 @@ test('manual edits survive a new proposal until the owner explicitly applies it'
     'Nome manual preservado',
   );
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   await page.getByRole('button', { name: 'Usar proposta no rascunho', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
@@ -296,7 +296,7 @@ test('manual edits survive a reload and a new proposal until the owner explicitl
   ).toHaveValue(manualObjective);
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   await page.getByRole('button', { name: 'Usar proposta no rascunho', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
@@ -561,7 +561,7 @@ test('reset discards pending price proposals while preserving the published cata
   expect((await proposed).status()).toBe(200);
   // Um rascunho já editado pelo dono só aceita a proposta pelo botão explícito;
   // num rascunho novo a conversa aplica direto. Nos dois casos o item entra.
-  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   const useProposal = page.getByRole('button', {
     name: 'Usar proposta no rascunho',
     exact: true,
@@ -601,7 +601,7 @@ test('os quatro pop-ups do assistente abrem no centro em 1440 px e sobem da base
       title: 'Adicionar serviço',
     },
     {
-      opener: page.getByRole('button', { name: 'Dados da empresa', exact: true }),
+      opener: page.getByRole('button', { name: 'Ver ficha', exact: true }),
       title: 'Dados da empresa',
     },
     {
@@ -691,7 +691,7 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
 
   await page.getByRole('link', { name: 'Assistente' }).click();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
-  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   let summary = page.getByRole('region', { name: 'Resumo da configuração' });
   await expect(summary.getByRole('heading', { level: 3 })).toContainText('7/7 informações');
   await expect(summary).toContainText('Robinson & Robinson Tapeçaria');
@@ -721,7 +721,7 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
   await page.keyboard.press('Escape');
 
   // Sem recarregar a página: o resumo passa a ler o rascunho recém-salvo.
-  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   summary = page.getByRole('region', { name: 'Resumo da configuração' });
   await expect(summary.getByRole('heading', { level: 3 })).toContainText('7/7 informações');
   await expect(summary).toContainText(savedName);
@@ -746,7 +746,7 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
   expect(partial.status()).toBe(200);
   await page.reload();
   await page.getByRole('link', { name: 'Assistente' }).click();
-  await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   summary = page.getByRole('region', { name: 'Resumo da configuração' });
   await expect(summary.getByRole('heading', { level: 3 })).toContainText('5/7 informações');
   await expect(summary.locator('dd').filter({ hasText: 'Pendente' })).toHaveCount(2);
