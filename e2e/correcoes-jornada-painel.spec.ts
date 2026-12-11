@@ -65,7 +65,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page) {
   // A Pendência semeada abre o aviso de cliente esperando; esta spec testa Conversas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Ver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois' }).click();
   });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');

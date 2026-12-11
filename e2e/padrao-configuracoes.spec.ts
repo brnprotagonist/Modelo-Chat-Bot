@@ -6,7 +6,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the disposable PostgreSQL an
 async function signIn(page: Page) {
   // A Pendência do seed abre o aviso de cliente esperando; esta spec olha as telas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Ver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois' }).click();
   });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');

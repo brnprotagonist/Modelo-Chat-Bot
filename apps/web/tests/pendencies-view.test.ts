@@ -69,20 +69,19 @@ describe('PendenciesView', () => {
     const markup = render();
     expect(markup).toContain('role="region"');
     expect(markup).toContain('aria-label="Pendências"');
-    // Agrupamento por tempo de espera, do mais antigo para o mais novo.
-    expect(markup).toContain('Esperando há mais de 30 minutos');
-    expect(markup).toContain('Esperando há menos de 30 minutos');
-    expect(markup).toContain('Do mais antigo para o mais novo');
-    expect(markup).toContain('3 pendências');
-    expect(markup).toContain('Orçamento aguardando valor');
+    // Cabeçalho do design: título do Atendimento e a contagem da espera.
+    expect(markup).toContain('Atendimento');
+    expect(markup).toContain('Você tem 3 clientes esperando. Do mais antigo para o mais novo.');
+    expect(markup).toContain('Portão basculante 3,20 m');
     expect(markup).toContain('Carla Menezes');
-    expect(markup).toContain('Definir valor');
+    expect(markup).toContain('Enviar orçamento');
     expect(markup).toContain('Pagamento para confirmar');
     expect(markup).toMatch(/R\$\s1\.450,00/);
     expect(markup).toContain('Confirmar pagamento');
     expect(markup).toContain('Pedido de atendimento humano');
     expect(markup).toContain('Marina Alves');
     expect(markup).toContain('Responder pelo WhatsApp');
+    expect(markup).toContain('Ver conversa');
     expect(markup.match(/data-testid="today-queue-item"/g)?.length).toBe(3);
   });
 
@@ -92,7 +91,7 @@ describe('PendenciesView', () => {
     expect(markup).not.toContain('Resposta da IA');
   });
 
-  it('ensina no vazio com a ação de abrir conversas', () => {
+  it('ensina no vazio com a ação de ver conversas', () => {
     const markup = render({
       actionCenter: {
         quotesAwaitingValue: { count: 0, items: [] },
@@ -100,8 +99,8 @@ describe('PendenciesView', () => {
         humanAttention: { count: 0, items: [] },
       },
     });
-    expect(markup).toContain('Nada esperando por você agora');
-    expect(markup).toContain('Abrir conversas');
+    expect(markup).toContain('Nenhuma pendência');
+    expect(markup).toContain('Ver conversas');
     expect(markup.match(/data-testid="today-queue-item"/g) ?? []).toHaveLength(0);
   });
 
@@ -114,15 +113,15 @@ describe('PendenciesView', () => {
       },
       conversations: [],
     });
-    expect(markup).toContain('Ainda sem conversas');
-    expect(markup).toContain('Quando a IA responder ao primeiro cliente');
+    expect(markup).toContain('Nenhuma pendência');
+    expect(markup).toContain('A IA está dando conta');
   });
 
   it('mostra esqueleto enquanto carrega', () => {
     const markup = render({ actionCenter: null, loading: true });
     expect(markup).toContain('aria-busy="true"');
     expect(markup).toContain('Carregando pendência');
-    expect(markup).not.toContain('Nada esperando por você agora');
+    expect(markup).not.toContain('Nenhuma pendência');
   });
 
   it('mostra erro com "Tentar de novo" quando a lista falha', () => {
