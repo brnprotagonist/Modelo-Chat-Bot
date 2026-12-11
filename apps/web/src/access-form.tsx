@@ -278,8 +278,8 @@ const DEMO_SEGMENTS: DemoSegment[] = [
   {
     label: 'Treinamentos',
     icon: bookIcon,
-    avatar: 'BT',
-    title: 'Joy · Blessing Treinamentos',
+    avatar: 'AT',
+    title: 'Joy · Aurora Treinamentos',
     chips: [
       { icon: checkChipIcon, label: 'Pagamento confirmado', detail: 'Comprou · R$ 855,00' },
       { icon: bellIcon, label: 'A IA chamou você', detail: 'Condição fora da política' },

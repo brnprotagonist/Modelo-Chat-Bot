@@ -58,6 +58,7 @@ import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
 import { myAccountHash, signOutOfPanel } from './profile-menu.js';
 import { MyAccountPage, MyAccountStandalone } from './my-account.js';
+import { DemoApp } from './demo/demo-app.js';
 import { NotificationsPage } from './notifications.js';
 import { notificationsHash } from './notifications-client.js';
 import { AppShell } from './shell/shell.js';
@@ -381,7 +382,7 @@ function PasswordResetStep({
   );
 }
 
-export function App() {
+function PanelApp() {
   const [session, setSession] = useState<SessionView | null>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(consumeInviteTokenFromLocation);
   const [authMode, setAuthMode] = useState<'login' | 'forgot'>('login');
@@ -1381,4 +1382,33 @@ export function App() {
       {page === 'pendencias' ? null : <Tour page={myAccount ? 'perfil' : page} />}
     </AppShell>
   );
+}
+
+/**
+ * #/demo é uma demonstração só do navegador: ela não monta o painel, então
+ * nenhuma leitura da empresa real acontece enquanto as telas de exemplo estão
+ * à vista. Sair devolve a pessoa ao painel de verdade.
+ */
+export function App() {
+  const [demoOpen, setDemoOpen] = useState(() => isDemoHash(window.location.hash));
+  useEffect(() => {
+    const sync = () => setDemoOpen(isDemoHash(window.location.hash));
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  if (demoOpen) {
+    return (
+      <DemoApp
+        onExit={() => {
+          window.history.replaceState(null, '', '#hoje');
+          setDemoOpen(false);
+        }}
+      />
+    );
+  }
+  return <PanelApp />;
+}
+
+function isDemoHash(hash: string) {
+  return hash === '#/demo' || hash === '#demo';
 }

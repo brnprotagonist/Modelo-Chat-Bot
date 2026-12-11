@@ -33,7 +33,7 @@ import { createAssistantStore } from './assistant.js';
 import { createCrmStore } from './crm.js';
 export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.js';
 import { createContactStageStore } from './contact-stage.js';
-import { createPaymentCardStore } from './payment-card.js';
+import { createPaymentCardStore, DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 import { createWaitingCustomersStore, isPolicyException } from './waiting-customers.js';
 export {
@@ -378,6 +378,15 @@ export type PaymentDecisionInput = {
   note: string | null;
 };
 
+/**
+ * Comprovante no centro de ações: a verificação mais o texto que o botão
+ * "Pagamento não identificado" envia. O texto é o mesmo do card do CRM; a rota
+ * de recusa ainda troca pelo texto fixo da reserva quando há uma (#462).
+ */
+export type ActionCenterPaymentItem = PaymentVerificationView & {
+  notIdentifiedMessage: string | null;
+};
+
 export type HumanAttentionItem = {
   id: string;
   kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
@@ -387,6 +396,14 @@ export type HumanAttentionItem = {
   openedAt: Date;
   /** Quem está esperando: o painel avisa pelo nome, ou pelo número sem nome. */
   contact: { name: string | null; whatsappUserId: string } | null;
+  /** Mensagem do cliente que abriu a Pendência: o balão do cartão de resposta. */
+  requestText: string | null;
+  /**
+   * `true` quando `POST /api/waiting-customers/:id/answer` aceita este item e o
+   * membro pode atender. O painel só mostra a caixa de resposta nesse caso; a
+   * autorização continua sendo refeita pela rota.
+   */
+  answerable: boolean;
 };
 
 /**
@@ -1093,9 +1110,19 @@ export function createDatabase(
             createdAt: row.created_at,
           }));
         }
-        let paymentItems: PaymentVerificationView[] = [];
+        let paymentItems: ActionCenterPaymentItem[] = [];
         let confirmedValueCents = 0;
         if (await hasPermission(client, { authSubject, tenantId, scope }, 'APROVAR_PAGAMENTOS')) {
+          // Mesmo texto que o card do CRM usa como base: o texto revisado pelo
+          // dono em Configurações > Pagamento, ou o padrão aprovado (#462).
+          const paymentSettings = await client.query<{ not_identified_message: string }>(
+            `SELECT not_identified_message
+             FROM tenant_payment_settings
+             WHERE tenant_id = $1`,
+            [tenantId],
+          );
+          const notIdentifiedMessage =
+            paymentSettings.rows[0]?.not_identified_message ?? DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT;
           const payments = await client.query<{
             id: string;
             status: PaymentVerificationView['status'];
@@ -1163,6 +1190,7 @@ export function createDatabase(
             verifiedByAuthSubject: row.verified_by_auth_subject,
             verifiedAt: row.verified_at,
             decisionNote: row.decision_note,
+            notIdentifiedMessage,
           }));
           const financial = await client.query<{ total: string }>(
             `SELECT COALESCE(sum(confirmed_amount_cents), 0)::text AS total
@@ -1172,6 +1200,16 @@ export function createDatabase(
           );
           confirmedValueCents = Number(financial.rows[0]?.total ?? 0);
         }
+        // A caixa de resposta do cartão humano só aparece quando a rota de
+        // resposta aceita o item: pergunta sem resposta, bloqueio de
+        // conhecimento ou pedido de pessoa (a condição fora da política fica
+        // com Aceitar/Recusar), e o membro pode atender (`ASSUMIR_CHAT`).
+        // Somente ler nunca muda a autorização que a rota refaz a cada envio.
+        const canAnswer = await hasPermission(
+          client,
+          { authSubject, tenantId, scope },
+          'ASSUMIR_CHAT',
+        );
         const humanAttention = await client.query<{
           id: string;
           kind: HumanAttentionItem['kind'];
@@ -1179,11 +1217,12 @@ export function createDatabase(
           target_id: string;
           reason_code: string | null;
           opened_at: Date;
+          request_text: string | null;
           display_name: string | null;
           whatsapp_user_id: string | null;
         }>(
           `SELECT pendency.id, pendency.kind, pendency.conversation_id, pendency.target_id,
-                  pendency.reason_code, pendency.opened_at,
+                  pendency.reason_code, pendency.opened_at, pendency.request_text,
                   contacts.display_name, contacts.whatsapp_user_id
            FROM actionable_pendencies AS pendency
            LEFT JOIN conversations
@@ -1207,6 +1246,12 @@ export function createDatabase(
           contact: row.whatsapp_user_id
             ? { name: row.display_name, whatsappUserId: row.whatsapp_user_id }
             : null,
+          requestText: row.request_text,
+          answerable:
+            canAnswer &&
+            ((row.kind === 'CRITICAL_BLOCK' &&
+              (row.reason_code === 'KNOWLEDGE_GAP' || row.reason_code === 'KNOWLEDGE_CONFLICT')) ||
+              (row.kind === 'HUMAN_REQUEST' && !isPolicyException(row.reason_code))),
         }));
         return {
           quotesAwaitingValue: { count: quoteItems.length, items: quoteItems },

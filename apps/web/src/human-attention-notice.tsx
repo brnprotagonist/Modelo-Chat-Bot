@@ -150,6 +150,8 @@ function waitingQuote(item: WaitingItem): { label: string; text: string } | null
     return { label: `${firstName(waitingName(item))} perguntou`, text };
   if (item.kind === 'QUOTE_REQUEST')
     return { label: `${firstName(waitingName(item))} disse`, text };
+  if (item.kind === 'HUMAN_REQUEST')
+    return { label: `${firstName(waitingName(item))} disse`, text };
   return null;
 }
 
@@ -676,6 +678,7 @@ export function HumanAttentionNotice({
                   </div>
                 ) : null}
                 {item.kind === 'UNANSWERED_QUESTION' ||
+                item.kind === 'HUMAN_REQUEST' ||
                 (item.kind === 'PAYMENT_VERIFICATION' && !item.payment) ? (
                   <form
                     className="human-attention-form"

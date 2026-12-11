@@ -298,6 +298,37 @@
   flex-basis: 220px;
 }
 
+/* Resposta do cartão humano: textarea do design e a linha de ensinar a IA. */
+.pend-form > .ui-field {
+  max-width: none;
+}
+
+.pend-form textarea {
+  min-height: 70px;
+}
+
+.pend-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+  cursor: pointer;
+}
+
+.pend-check input {
+  flex: none;
+  margin-top: 3px;
+  accent-color: var(--ui-brand);
+}
+
+.pend-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .pend-affix {
   position: relative;
   display: flex;

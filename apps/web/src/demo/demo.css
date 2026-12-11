@@ -1,0 +1,284 @@
+/* Pulso · Demonstração de 60 s (#/demo)
+ *
+ * Réplica da barra e dos ajustes do design (`.demo-bar`, `.demo-tap` em
+ * docs/design/claude-design-20261210/pulso.css), com classes próprias `demo-`
+ * para não vazar para as telas reais. As telas usam as classes do painel.
+ */
+
+.demo-shell {
+  --shell-sidebar-width: 236px;
+}
+
+@media (min-width: 901px) {
+  .demo-shell .app-main-inner {
+    padding-bottom: calc(var(--ui-space-7) + 130px);
+  }
+}
+
+.demo-sidebar-note {
+  margin-top: auto;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+/* Etiqueta fixa: a tela inteira é uma demonstração. */
+.demo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--ui-text);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.demo-chip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ui-pulse);
+}
+
+.demo-user {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 50%;
+}
+
+/* ---------- conversa da demonstração (dentro do pop-up) ---------- */
+
+.demo-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  margin: 4px 0;
+  padding: 10px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: var(--ui-surface-soft);
+}
+
+.demo-chat .conv-message {
+  font-size: var(--ui-text-sm);
+}
+
+.demo-chat-file {
+  font-weight: 700;
+  color: var(--ui-brand-ink);
+}
+
+.demo-quote-sent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--ui-success-soft, #e2f6ee);
+  color: var(--ui-success-ink, #147d64);
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+}
+
+.demo-sold-note {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-success-soft, #e2f6ee);
+  color: var(--ui-success-ink, #147d64);
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+}
+
+.demo-card-moved {
+  animation: demo-card-in 220ms var(--ui-ease-out);
+}
+
+@keyframes demo-card-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- barra fixa da demonstração (design: `.demo-bar`) ---------- */
+
+.demo-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  z-index: 165;
+  width: min(560px, calc(100vw - 24px));
+  transform: translateX(-50%);
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--ui-text);
+  color: #fff;
+  box-shadow: var(--ui-shadow-pop);
+  animation: demo-bar-in var(--ui-duration-pop) var(--ui-ease-out);
+}
+
+@keyframes demo-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.demo-bar-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.demo-bar-top .eyebrow {
+  color: var(--ui-pulse);
+}
+
+.demo-clock {
+  margin-left: auto;
+  font-size: var(--ui-text-xs);
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-caption {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.demo-progress {
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 14%);
+}
+
+.demo-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--ui-pulse);
+  transition: width 300ms linear;
+}
+
+.demo-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.demo-actions button {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  font: inherit;
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.demo-actions button:hover {
+  background: rgb(255 255 255 / 20%);
+}
+
+.demo-actions button[data-primary] {
+  background: #fff;
+  color: var(--ui-text);
+}
+
+/* O "toque" que mostra o que a IA está fazendo. */
+.demo-tap {
+  position: fixed;
+  z-index: 166;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ui-brand) 30%, transparent);
+  box-shadow: 0 0 0 2px var(--ui-brand);
+  pointer-events: none;
+  animation: demo-tap 600ms var(--ui-ease-out) forwards;
+}
+
+@keyframes demo-tap {
+  0% {
+    transform: scale(0.4);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .demo-bar {
+    top: 60px;
+    bottom: auto;
+    max-height: calc(100dvh - 84px);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .demo-chip {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .demo-shell .company-heading h1 {
+    display: none;
+  }
+
+  .demo-bar {
+    padding: 12px 13px;
+  }
+
+  .demo-caption {
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-bar,
+  .demo-card-moved,
+  .demo-tap {
+    animation: none;
+  }
+
+  .demo-progress > i {
+    transition: none;
+  }
+}
