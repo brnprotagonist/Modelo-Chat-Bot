@@ -96,7 +96,7 @@ test('studio resumes the saved assistant and keeps editors behind accessible pan
   const response = page.waitForResponse(endpoint + '/messages');
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
-  await expect(page.locator('[aria-current="step"]')).toContainText('Personalização');
+  await expect(page.locator('.assistant-steps')).toContainText('de 7 perguntas');
   await expect(chat).toContainText('Como prefere o jeito de conversar');
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
@@ -316,7 +316,7 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
   await expect(chat.getByLabel('Mensagem para a configuradora')).toBeInViewport({ ratio: 1 });
   expect(
     await chat
-      .locator('.assistant-chat-row')
+      .locator('.asst-iv-row')
       .first()
       .evaluate((node) => getComputedStyle(node).animationName),
   ).toBe('none');
@@ -597,17 +597,28 @@ test('os quatro pop-ups do assistente abrem no centro em 1440 px e sobem da base
   await signIn(page);
   await page.getByRole('link', { name: 'Assistente' }).click();
   const openers = [
-    { opener: 'Adicionar serviço', title: 'Adicionar serviço' },
-    { opener: 'Dados da empresa', title: 'Dados da empresa' },
-    { opener: 'Mais ajustes', title: 'Mais ajustes' },
-    { opener: 'Publicar', title: 'Revisar e publicar' },
+    {
+      opener: page.getByRole('button', { name: 'Adicionar serviço', exact: true }),
+      title: 'Adicionar serviço',
+    },
+    {
+      opener: page.getByRole('button', { name: 'Dados da empresa', exact: true }),
+      title: 'Dados da empresa',
+    },
+    {
+      opener: page.getByRole('button', { name: 'Mais ajustes', exact: true }),
+      title: 'Mais ajustes',
+    },
+    {
+      opener: page
+        .locator('.assistant-toolbar')
+        .getByRole('button', { name: 'Publicar', exact: true }),
+      title: 'Revisar e publicar',
+    },
   ];
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
-    for (const { opener, title } of openers) {
-      const button = page
-        .locator('.assistant-toolbar')
-        .getByRole('button', { name: opener, exact: true });
+    for (const { opener: button, title } of openers) {
       await button.click();
       const panel = page.getByRole('dialog', { name: title });
       await expect(panel).toBeVisible();

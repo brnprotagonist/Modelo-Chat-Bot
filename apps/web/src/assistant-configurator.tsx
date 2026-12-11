@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { apiFetch, getSessionGeneration } from './api.js';
 import { AssistantIcon } from './assistant-panel.js';
 import { prepareRecordedAudio } from './assistant-recording.js';
-import { Button, useConfirm } from './ui/index.js';
+import { Button, Icon, useConfirm } from './ui/index.js';
 import { buildCompanySummary, type SummaryProfile } from './assistant-summary.js';
 import './assistant-configurator.css';
 
@@ -173,6 +173,7 @@ export function AssistantConfigurator(props: {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [siteUrl, setSiteUrl] = useState('');
+  const [focusedTopic, setFocusedTopic] = useState('');
   const [focusedQuestion, setFocusedQuestion] = useState<string | null>(null);
   const confirm = useConfirm();
   const [conflict, setConflict] = useState(false);
@@ -542,26 +543,76 @@ export function AssistantConfigurator(props: {
   }
   const c = state?.configuration;
   const example = (state?.nextExample ?? '').replace(/^exemplo:\s*/i, '').trim();
+  const botName = (c?.assistantName || '').trim();
+  const topics = [
+    { id: 'empresa', label: 'Empresa e atividade', done: Boolean(c?.businessSummary) },
+    {
+      id: 'servicos',
+      label: 'Produtos, serviços e público',
+      done: Boolean(c?.proposedCatalogEntries.length),
+    },
+    { id: 'objetivo', label: 'Objetivo do atendimento', done: Boolean(c?.objectiveText) },
+    { id: 'precos', label: 'Preços fixos ou sob orçamento', done: c?.pricingPolicy !== 'PENDING' },
+    { id: 'dados', label: 'Dados que pedir ao cliente', done: Boolean(c?.requiredCustomerData) },
+    {
+      id: 'chamar',
+      label: 'Encaminhamento humano e limites',
+      done: Boolean(c?.handoffRules),
+    },
+    {
+      id: 'politica',
+      label: 'Desconto, parcelamento e sinal',
+      done: Boolean(
+        c?.commercialPolicy &&
+        (c.commercialPolicy.discount ||
+          c.commercialPolicy.installments ||
+          c.commercialPolicy.deposit),
+      ),
+    },
+  ];
+  const answered = topics.filter((topic) => topic.done).length;
   return (
     <section
       className="assistant-configurator"
       aria-label="Configuradora do assistente"
       aria-busy={busy}
     >
-      <header className="assistant-chat-heading">
-        <span className="assistant-chat-heading-avatar" aria-hidden="true">
-          <AssistantIcon name="bot" />
-          <i />
+      <div className="asst-iv-head">
+        <span className="asst-joy" aria-hidden="true">
+          <Icon name="sparkles" />
         </span>
-        <div className="assistant-chat-heading-copy">
-          <h3>Configurar assistente</h3>
-          <small>A conversa vira rascunho a cada resposta.</small>
+        <div className="asst-iv-head-id">
+          <strong>
+            {botName ? `${botName} · aprendendo sobre a empresa` : 'Aprendendo sobre a empresa'}
+          </strong>
+          <span>Ela guarda cada resposta no rascunho</span>
         </div>
-        <span className="assistant-chat-saved" data-state={busy ? 'busy' : 'saved'}>
-          <i aria-hidden="true" />
-          {!state ? 'Recuperando conversa' : busy ? 'Em andamento' : 'Conversa salva'}
-        </span>
-      </header>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={props.onOpenAdvanced}>
+          <Icon name="sliders" />
+          Mais ajustes
+        </Button>
+      </div>
+      <div className="asst-topics" role="group" aria-label="Perguntas obrigatórias">
+        {topics.map((topic, index) => (
+          <button
+            key={topic.id}
+            type="button"
+            className="asst-topic"
+            data-state={topic.done ? 'done' : 'todo'}
+            title={topic.label}
+            onClick={() => {
+              setFocusedTopic(topic.label);
+              composer.current?.focus();
+            }}
+          >
+            <span className="n" aria-hidden="true">
+              {topic.done ? <Icon name="check" /> : index + 1}
+            </span>
+            {topic.label}
+          </button>
+        ))}
+        <span className="asst-topics-count">{answered} de 7</span>
+      </div>
       {focusedQuestion ? (
         <div className="assistant-question-focus" role="note">
           <div>
@@ -579,65 +630,68 @@ export function AssistantConfigurator(props: {
           </button>
         </div>
       ) : null}
-      <form className="assistant-site-lookup" onSubmit={(event) => void studySite(event)}>
-        <label>
-          Site da empresa
-          <input
-            type="text"
-            inputMode="url"
-            autoComplete="url"
-            maxLength={500}
-            value={siteUrl}
-            disabled={!state || busy || recording || conflict}
-            placeholder="https://suaempresa.com.br"
-            onChange={(event) => setSiteUrl(event.target.value)}
-          />
-        </label>
-        <Button
-          variant="soft"
-          type="submit"
-          disabled={!state || busy || recording || conflict || !siteUrl.trim()}
-        >
-          Estudar site
-        </Button>
-        <small>
-          Lemos só páginas públicas do site (até 5). Preços e prazos ficam como “Confirme este
-          preço” até você aprovar.
-        </small>
-      </form>
       <div
         ref={log}
-        className="assistant-configurator-messages"
+        className="asst-iv-scroll"
         role="log"
         aria-label="Histórico da configuradora"
         aria-live="polite"
       >
+        <span className="asst-iv-day">Hoje</span>
         {(state?.messages ?? [{ id: 'welcome', role: 'assistant', content: '' }]).map((m) => (
-          <div
-            className={'assistant-chat-row ' + (m.role === 'user' ? 'is-user' : '')}
-            data-role={m.role}
-            key={m.id}
-          >
+          <div className="asst-iv-row" data-from={m.role === 'user' ? 'voce' : 'joy'} key={m.id}>
             {m.role === 'assistant' ? (
-              <span className="assistant-chat-avatar">
-                <AssistantIcon name="bot" />
+              <span className="asst-joy" data-size="sm" aria-hidden="true">
+                <Icon name="sparkles" />
               </span>
             ) : null}
-            <div
-              className={'assistant-configurator-message ' + (m.role === 'user' ? 'is-user' : '')}
-            >
+            <div className="asst-iv-bubble">
               {m.id === 'welcome' ? (
                 <>
-                  <h4>Vamos configurar sua empresa</h4>
-                  <p>Antes de personalizar o assistente, envie estas informações:</p>
+                  <p>
+                    Oi! Antes de atender seus clientes, preciso aprender como a empresa funciona.
+                  </p>
+                  <p>
+                    Se tiver site, cola o link aqui que eu leio as páginas públicas (até 5) e
+                    adianto as primeiras respostas.
+                  </p>
+                  <form
+                    className="asst-iv-inline"
+                    onSubmit={(event) => void studySite(event)}
+                    aria-label="Estudar site da empresa"
+                  >
+                    <label className="sr-only" htmlFor="asst-site">
+                      Site da empresa
+                    </label>
+                    <input
+                      id="asst-site"
+                      className="ui-input"
+                      type="text"
+                      inputMode="url"
+                      autoComplete="url"
+                      maxLength={500}
+                      value={siteUrl}
+                      disabled={!state || busy || recording || conflict}
+                      placeholder="https://suaempresa.com.br"
+                      onChange={(event) => setSiteUrl(event.target.value)}
+                    />
+                    <Button
+                      variant="soft"
+                      type="submit"
+                      disabled={!state || busy || recording || conflict || !siteUrl.trim()}
+                    >
+                      Estudar site
+                    </Button>
+                  </form>
+                  <p className="asst-iv-help">
+                    Pode responder por texto ou áudio. Preços e prazos do site ficam como “Confirme
+                    este preço” até você aprovar.
+                  </p>
                   <ul className="assistant-company-checklist">
                     {companyBriefItems.map((item) => (
                       <li key={item}>{item}</li>
                     ))}
                   </ul>
-                  <p className="assistant-brief-help">
-                    Pode responder tudo por texto ou áudio. Se não souber algo, diga “não sei”.
-                  </p>
                 </>
               ) : (
                 <>
@@ -650,22 +704,20 @@ export function AssistantConfigurator(props: {
         ))}
         {pendingMessage ? (
           <>
-            <div className="assistant-chat-row is-user">
-              <div className="assistant-configurator-message is-user">
+            <div className="asst-iv-row" data-from="voce">
+              <div className="asst-iv-bubble">
                 <p>{pendingMessage}</p>
               </div>
             </div>
-            <div className="assistant-chat-row">
-              <span className="assistant-chat-avatar">
-                <AssistantIcon name="bot" />
+            <div className="asst-iv-row" data-from="joy">
+              <span className="asst-joy" data-size="sm" aria-hidden="true">
+                <Icon name="sparkles" />
               </span>
-              <div className="assistant-typing" role="status">
-                <span aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                </span>{' '}
-                Preparando sua resposta…
+              <div className="asst-iv-typing" role="status" aria-label="Preparando sua resposta">
+                <i />
+                <i />
+                <i />
+                <span className="sr-only">Preparando sua resposta…</span>
               </div>
             </div>
           </>
@@ -675,7 +727,7 @@ export function AssistantConfigurator(props: {
             {Object.entries(tones).map(([key, label]) => (
               <button
                 key={key}
-                className="secondary assistant-tone-chip"
+                className="asst-qchip"
                 type="button"
                 onClick={() => void sendText('Prefiro um tom ' + label.toLowerCase() + '.')}
               >
@@ -741,138 +793,143 @@ export function AssistantConfigurator(props: {
           </div>
         </div>
       ) : null}
-      <div className="assistant-chat-feedback">
-        {!state && !error ? <span role="status">Recuperando sua conversa…</span> : null}
-        {error ? (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        ) : null}
-        {notice ? <p role="status">{notice}</p> : null}
-        {props.saveNotice ? <p role="status">{props.saveNotice}</p> : null}
-        {conflict || (!state && error) ? (
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => void refresh()}
-            disabled={busy}
-          >
-            Atualizar conversa mantendo minha mensagem
-          </button>
-        ) : null}
-      </div>
-      {pendingAudio && audioUrl ? (
-        <div className="settings-feedback" aria-label="Gravação preservada">
-          <audio
-            controls
-            src={audioUrl}
-            aria-label="Ouvir áudio gravado"
-            style={{ maxWidth: '100%', display: 'block' }}
-          />
-          {!audioTranscribed ? (
+      <div className="asst-composer">
+        <div className="assistant-chat-feedback">
+          {!state && !error ? <span role="status">Recuperando sua conversa…</span> : null}
+          {error ? (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          ) : null}
+          {notice ? <p role="status">{notice}</p> : null}
+          {props.saveNotice ? <p role="status">{props.saveNotice}</p> : null}
+          {conflict || (!state && error) ? (
             <button
               type="button"
               className="secondary"
-              disabled={busy || recording}
-              onClick={() =>
-                void transcribe(
-                  pendingAudio.blob,
-                  pendingAudio.durationSeconds,
-                  pendingAudio.normalize,
-                )
-              }
+              onClick={() => void refresh()}
+              disabled={busy}
             >
-              Tentar transcrever novamente
+              Atualizar conversa mantendo minha mensagem
             </button>
           ) : null}
-          <a
-            href={audioUrl}
-            download={
-              'gravacao.' + (audioExtensions[pendingAudio.blob.type.split(';')[0]!] ?? 'audio')
-            }
-          >
-            Baixar gravação
-          </a>
-          <small>
-            Esta cópia de recuperação é temporária e some ao sair da tela. Confira a transcrição
-            antes de enviar.
-          </small>
         </div>
-      ) : null}
-      {message.length > 2000 ? (
-        <p role="alert">
-          A transcrição foi preservada integralmente. Edite o texto para até 2.000 caracteres antes
-          de enviar ({message.length}/2.000).
-        </p>
-      ) : null}
-      <form className="assistant-chat-composer" onSubmit={(event) => void send(event)}>
-        <input
-          ref={attachment}
-          type="file"
-          className="sr-only"
-          aria-label="Anexar áudio"
-          accept="audio/wav,audio/webm,audio/ogg,audio/mp4"
-          disabled={!state || busy || recording}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void transcribe(file);
-          }}
-        />
-        <button
-          type="button"
-          className="secondary assistant-icon-button"
-          aria-label="Anexar arquivo de áudio"
-          disabled={!state || busy || recording}
-          onClick={() => attachment.current?.click()}
-        >
-          <AssistantIcon name="attach" />
-        </button>
-        <label className="assistant-chat-input">
-          <span className="sr-only">Mensagem para a configuradora</span>
-          <textarea
-            ref={composer}
-            rows={2}
-            maxLength={2000}
-            value={message}
-            disabled={busy || recording}
-            placeholder="Escreva ou envie um áudio…"
-            onChange={(event) => setMessage(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                void sendText(message);
+        {pendingAudio && audioUrl ? (
+          <div className="settings-feedback" aria-label="Gravação preservada">
+            <audio
+              controls
+              src={audioUrl}
+              aria-label="Ouvir áudio gravado"
+              style={{ maxWidth: '100%', display: 'block' }}
+            />
+            {!audioTranscribed ? (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || recording}
+                onClick={() =>
+                  void transcribe(
+                    pendingAudio.blob,
+                    pendingAudio.durationSeconds,
+                    pendingAudio.normalize,
+                  )
+                }
+              >
+                Tentar transcrever novamente
+              </button>
+            ) : null}
+            <a
+              href={audioUrl}
+              download={
+                'gravacao.' + (audioExtensions[pendingAudio.blob.type.split(';')[0]!] ?? 'audio')
               }
+            >
+              Baixar gravação
+            </a>
+            <small>
+              Esta cópia de recuperação é temporária e some ao sair da tela. Confira a transcrição
+              antes de enviar.
+            </small>
+          </div>
+        ) : null}
+        {message.length > 2000 ? (
+          <p role="alert">
+            A transcrição foi preservada integralmente. Edite o texto para até 2.000 caracteres
+            antes de enviar ({message.length}/2.000).
+          </p>
+        ) : null}
+        <form className="asst-composer-box" onSubmit={(event) => void send(event)}>
+          <input
+            ref={attachment}
+            type="file"
+            className="sr-only"
+            aria-label="Anexar áudio"
+            accept="audio/wav,audio/webm,audio/ogg,audio/mp4"
+            disabled={!state || busy || recording}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void transcribe(file);
             }}
           />
-        </label>
-        <button
-          type="button"
-          className={'secondary assistant-icon-button ' + (recording ? 'is-recording' : '')}
-          aria-label={recording ? 'Parar gravação' : 'Gravar áudio'}
-          disabled={!state || busy}
-          onClick={recording ? () => recorder.current?.stop() : () => void record()}
-        >
-          <AssistantIcon name="mic" />
-        </button>
-        <button
-          type="submit"
-          className="assistant-send-button assistant-icon-button"
-          aria-label="Enviar mensagem"
-          disabled={
-            !state || busy || recording || conflict || !message.trim() || message.length > 2000
-          }
-        >
-          <AssistantIcon name="send" />
-        </button>
-      </form>
-      <p className="assistant-composer-hint">Enter envia · Shift + Enter quebra a linha</p>
-      <footer className="assistant-chat-footer">
-        <small>
+          <button
+            type="button"
+            className="secondary assistant-icon-button"
+            aria-label="Anexar arquivo de áudio"
+            disabled={!state || busy || recording}
+            onClick={() => attachment.current?.click()}
+          >
+            <AssistantIcon name="attach" />
+          </button>
+          <label className="asst-chat-input">
+            <span className="sr-only">Mensagem para a configuradora</span>
+            <textarea
+              ref={composer}
+              rows={1}
+              maxLength={2000}
+              value={message}
+              disabled={busy || recording}
+              placeholder={
+                recording
+                  ? 'Gravando áudio…'
+                  : focusedTopic
+                    ? `Sobre ${focusedTopic.toLowerCase()}…`
+                    : 'Peça uma mudança, do seu jeito…'
+              }
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  void sendText(message);
+                }
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className={'secondary assistant-icon-button ' + (recording ? 'is-recording' : '')}
+            aria-label={recording ? 'Parar gravação' : 'Gravar áudio'}
+            disabled={!state || busy}
+            onClick={recording ? () => recorder.current?.stop() : () => void record()}
+          >
+            <AssistantIcon name="mic" />
+          </button>
+          <button
+            type="submit"
+            className="asst-composer-send"
+            aria-label="Enviar mensagem"
+            disabled={
+              !state || busy || recording || conflict || !message.trim() || message.length > 2000
+            }
+          >
+            <AssistantIcon name="send" />
+          </button>
+        </form>
+        <p className="asst-composer-hint">
           {recording
-            ? 'Gravando áudio. Toque no microfone para parar.'
-            : 'Suas alterações ficam em rascunho até você publicar.'}
-        </small>
+            ? 'Gravando. Toque em enviar quando terminar.'
+            : 'Tudo o que você pedir fica no rascunho até publicar.'}
+        </p>
         {state ? (
           <button
             type="button"
@@ -883,7 +940,7 @@ export function AssistantConfigurator(props: {
             Reiniciar conversa
           </button>
         ) : null}
-      </footer>
+      </div>
     </section>
   );
 }
