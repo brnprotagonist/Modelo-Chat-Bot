@@ -16,6 +16,8 @@ export type PanelResourceOptions<T> = {
   load?: (signal: AbortSignal) => Promise<T>;
   /** Extra pause condition for automatic runs (timer and wake). */
   canRun?: () => boolean;
+  /** Interval between automatic runs; defaults to the panel's hourly refresh. */
+  intervalMs?: number;
   /** Also wakes on `window.focus`, not only when the page becomes visible. */
   wakeOnFocus?: boolean;
   /** Calls `onClear` when the active key changes to another active key. */
@@ -141,7 +143,7 @@ export function createPanelResource<T>(options: PanelResourceOptions<T>): PanelR
       started = true;
       timer = startAutoRefresh(
         () => void request(false),
-        undefined,
+        options.intervalMs,
         options.visibility ?? browserVisibility,
         // O `wake` logo abaixo já busca ao voltar a ficar visível.
         false,
@@ -206,6 +208,7 @@ export function usePanelResource<T>(options: PanelResourceOptions<T>): PanelReso
       key: () => latest.current.key(),
       load: latest.current.load ? (signal) => latest.current.load!(signal) : undefined,
       canRun: () => latest.current.canRun?.() ?? true,
+      intervalMs: latest.current.intervalMs,
       wakeOnFocus: latest.current.wakeOnFocus,
       classifyError: (cause) => latest.current.classifyError?.(cause) ?? null,
       onData: (data) => latest.current.onData?.(data),

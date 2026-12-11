@@ -7,38 +7,16 @@ import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
 import { Field } from './ui/field.js';
 import { Popup } from './ui/popup.js';
+import {
+  publishWaitingCustomers,
+  registerWaitingReload,
+  WAITING_REFRESH_MS,
+  type WaitingItem,
+  type WaitingKind,
+  type WaitingList,
+} from './waiting-customers-store.js';
 import './human-attention-notice.css';
 
-type WaitingKind =
-  | 'QUOTE_REQUEST'
-  | 'PAYMENT_VERIFICATION'
-  | 'POLICY_EXCEPTION'
-  | 'UNANSWERED_QUESTION'
-  | 'HUMAN_REQUEST';
-
-type WaitingItem = {
-  id: string;
-  kind: WaitingKind;
-  pendencyId: string | null;
-  conversationId: string;
-  contact: { name: string | null; whatsappUserId: string };
-  openedAt: string;
-  reasonCode: string | null;
-  quote: { requestId: string; summary: string | null } | null;
-  payment: {
-    verificationId: string;
-    amountCents: number;
-    notIdentifiedMessage: string;
-  } | null;
-  requestText: string | null;
-  requestSubject: string | null;
-  requestedCondition: string | null;
-  policyLimit: string | null;
-};
-
-type WaitingList = { canAnswer: boolean; items: WaitingItem[] };
-
-const REFRESH_MS = 60_000;
 const PUSHED_CONVERSATION_PARAM = 'conversa';
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -188,6 +166,7 @@ export function HumanAttentionNotice({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [total, setTotal] = useState(0);
+  const totalRef = useRef(0);
   const [quoteValues, setQuoteValues] = useState<Record<string, { amount: string; note: string }>>(
     {},
   );
@@ -207,7 +186,9 @@ export function HumanAttentionNotice({
     if (signal?.aborted || generation !== getSessionGeneration()) return;
     const waiting = body.items ?? [];
     setItems(waiting);
-    setTotal((current) => Math.max(current, waiting.length));
+    totalRef.current = Math.max(totalRef.current, waiting.length);
+    setTotal(totalRef.current);
+    publishWaitingCustomers(body);
     if (!openedOnce.current && waiting.length > 0) {
       openedOnce.current = true;
       setPopupOpen(true);
@@ -222,13 +203,17 @@ export function HumanAttentionNotice({
       void load(controller.signal).catch(() => undefined);
     };
     refresh();
-    const timer = window.setInterval(refresh, REFRESH_MS);
+    const timer = window.setInterval(refresh, WAITING_REFRESH_MS);
     document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    registerWaitingReload(refresh);
     const stopListening = onConversationChanged(() => refresh());
     return () => {
       controller.abort();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      registerWaitingReload(null);
       stopListening();
     };
   }, [load]);

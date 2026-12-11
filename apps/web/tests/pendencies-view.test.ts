@@ -1,7 +1,14 @@
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { PendenciesView, type ActionCenterView } from '../src/pendencies';
+import {
+  PendenciesView,
+  PendencyList,
+  buildPendencyQueue,
+  waitingOnlyCount,
+  type ActionCenterView,
+} from '../src/pendencies';
+import type { WaitingItem } from '../src/waiting-customers-store';
 
 const contact = { name: 'Carla Menezes', whatsappUserId: '5513999990001' };
 
@@ -237,5 +244,175 @@ describe('PendenciesView', () => {
     });
     expect(markup).toContain('Confirmar pagamento');
     expect(markup).not.toContain('Pagamento não identificado');
+  });
+});
+
+const emptyActionCenter: ActionCenterView = {
+  quotesAwaitingValue: { count: 0, items: [] },
+  paymentsAwaitingVerification: { count: 0, items: [] },
+  humanAttention: { count: 0, items: [] },
+};
+
+function waiting(overrides: Partial<WaitingItem>): WaitingItem {
+  return {
+    id: 'pendency-question',
+    kind: 'UNANSWERED_QUESTION',
+    pendencyId: 'pendency-question',
+    conversationId: 'conversation-question',
+    contact: { name: 'Bianca Souza', whatsappUserId: '5513999990009' },
+    openedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+    reasonCode: 'Pergunta sem resposta',
+    quote: null,
+    payment: null,
+    requestText: 'Vocês parcelam o curso em quantas vezes?',
+    requestSubject: 'pergunta',
+    requestedCondition: null,
+    policyLimit: null,
+    ...overrides,
+  };
+}
+
+describe('Pendências com a lista do pop-up', () => {
+  it('mostra a pergunta sem resposta que só existe em Clientes esperando você', () => {
+    const question = waiting({});
+    const queue = buildPendencyQueue(emptyActionCenter, [], Date.now(), [question]);
+    expect(queue).toHaveLength(1);
+    expect(queue[0]).toMatchObject({
+      kind: 'human',
+      title: 'Pergunta sem resposta',
+      contact: 'Bianca Souza',
+      answerable: true,
+      pendencyId: 'pendency-question',
+    });
+
+    const markup = renderToStaticMarkup(
+      createElement(PendencyList, {
+        layout: 'cards',
+        actionCenter: emptyActionCenter,
+        conversations: [],
+        waitingCustomers: [question],
+        loading: false,
+        error: '',
+        onRetry: () => undefined,
+        onOpenConversation: () => undefined,
+        emptyState: createElement('p', null, 'vazio'),
+      }) as ReactNode,
+    );
+    expect(markup).toContain('Bianca perguntou');
+    expect(markup).toContain('Vocês parcelam o curso em quantas vezes?');
+    expect(markup).toContain('Sua resposta');
+    expect(markup).toContain('Enviar resposta');
+  });
+
+  it('mostra o comprovante sem orçamento como resposta, nunca como Confirmar pagamento', () => {
+    const receipt = waiting({
+      id: 'pendency-receipt',
+      kind: 'PAYMENT_VERIFICATION',
+      pendencyId: 'pendency-receipt',
+      reasonCode: 'COMPROVANTE_SEM_ORCAMENTO',
+      requestText: 'Paguei, segue o comprovante.',
+    });
+    const queue = buildPendencyQueue(emptyActionCenter, [], Date.now(), [receipt]);
+    expect(queue[0]).toMatchObject({
+      kind: 'human',
+      title: 'Comprovante para conferir',
+      answerable: true,
+    });
+
+    const markup = renderToStaticMarkup(
+      createElement(PendencyList, {
+        layout: 'cards',
+        actionCenter: emptyActionCenter,
+        conversations: [],
+        waitingCustomers: [receipt],
+        loading: false,
+        error: '',
+        onRetry: () => undefined,
+        onOpenConversation: () => undefined,
+        emptyState: createElement('p', null, 'vazio'),
+      }) as ReactNode,
+    );
+    expect(markup).toContain('Comprovante para conferir');
+    expect(markup).toContain('Sua resposta');
+    expect(markup).not.toContain('Confirmar pagamento');
+    expect(markup).not.toContain('Pagamento não identificado');
+  });
+
+  it('não duplica o orçamento que já veio no centro de ações', () => {
+    const requestId = 'quote-waiting';
+    const queue = buildPendencyQueue(
+      {
+        ...emptyActionCenter,
+        quotesAwaitingValue: {
+          count: 1,
+          items: [
+            {
+              id: requestId,
+              conversationId: 'conversation-quote',
+              contact,
+              scope: { facts: [{ key: 'item', value: 'Sofá 3 lugares' }], updates: [] },
+              createdAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+            },
+          ],
+        },
+      },
+      [],
+      Date.now(),
+      [
+        waiting({
+          id: 'pendency-quote',
+          kind: 'QUOTE_REQUEST',
+          conversationId: 'conversation-quote',
+          quote: { requestId, summary: 'Sofá 3 lugares' },
+          requestText: 'Quanto fica o sofá?',
+        }),
+      ],
+    );
+    expect(queue).toHaveLength(1);
+    expect(queue[0]!.key).toBe(`quote:${requestId}`);
+    expect(queue[0]!.quoteRequestId).toBe(requestId);
+  });
+
+  it('soma no selo só o que ainda não está no centro de ações', () => {
+    const question = waiting({ id: 'question-only' });
+    const quote = waiting({
+      id: 'pendency-quote',
+      kind: 'QUOTE_REQUEST',
+      conversationId: 'conversation-quote',
+      quote: { requestId: 'quote-known', summary: 'Sofá 3 lugares' },
+    });
+    expect(waitingOnlyCount(emptyActionCenter, [question, quote])).toBe(2);
+    expect(
+      waitingOnlyCount(
+        {
+          ...emptyActionCenter,
+          humanAttention: {
+            count: 1,
+            items: [
+              {
+                id: 'question-only',
+                kind: 'HUMAN_REQUEST',
+                conversationId: 'conversation-question',
+                reasonCode: null,
+                openedAt: question.openedAt,
+              },
+            ],
+          },
+          quotesAwaitingValue: {
+            count: 1,
+            items: [
+              {
+                id: 'quote-known',
+                conversationId: 'conversation-quote',
+                contact,
+                scope: { facts: [], updates: [] },
+                createdAt: question.openedAt,
+              },
+            ],
+          },
+        },
+        [question, quote],
+      ),
+    ).toBe(0);
   });
 });
