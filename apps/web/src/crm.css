@@ -408,82 +408,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-.crm-board-frame {
-  position: relative;
-  min-width: 0;
-  max-width: 100%;
+/* O título e o cabeçalho seguem o design: título mais firme, mais respiro
+ * antes do quadro. */
+.crm .ui-page-head {
+  margin-bottom: var(--ui-space-5);
 }
 
-/* Sombra de borda: aparece só quando há mais colunas naquela direção. */
-.crm-board-frame::before,
-.crm-board-frame::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 6px;
-  z-index: 2;
-  width: 28px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--ui-duration-fast) var(--ui-ease);
+.crm .ui-page-title {
+  line-height: 1.12;
+  font-weight: 750;
 }
 
-.crm-board-frame::before {
-  left: 0;
-  background: linear-gradient(to right, var(--ui-page-bg), transparent);
-}
-
-.crm-board-frame::after {
-  right: 0;
-  background: linear-gradient(to left, var(--ui-page-bg), transparent);
-}
-
-.crm-board-frame[data-more-left='true']::before,
-.crm-board-frame[data-more-right='true']::after {
-  opacity: 1;
-}
-
-.crm button.crm-board-arrow {
-  position: absolute;
-  top: 50%;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
-  padding: 0;
-  border-radius: 999px;
-  background: var(--ui-surface);
-  color: var(--ui-muted-strong);
-  box-shadow:
-    var(--ui-shadow-sm),
-    inset 0 0 0 1px var(--ui-line);
-  font-size: 20px;
-  line-height: 1;
-  transform: translateY(-50%);
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-ease),
-    color var(--ui-duration-fast) var(--ui-ease),
-    box-shadow var(--ui-duration-fast) var(--ui-ease);
-}
-
-.crm button.crm-board-arrow-left {
-  left: 6px;
-}
-
-.crm button.crm-board-arrow-right {
-  right: 6px;
-}
-
-.crm button.crm-board-arrow:hover:not(:disabled) {
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  box-shadow:
-    var(--ui-shadow-hover),
-    inset 0 0 0 1px var(--ui-line);
-}
+/* ---------- sombra e setas de borda saíram: o design rola o quadro direto ---------- */
 
 .crm .board {
   display: flex;
@@ -1141,18 +1077,12 @@
     transform: none;
   }
 
-  .crm button.crm-stage-tab,
-  .crm button.crm-board-arrow {
+  .crm button.crm-stage-tab {
     transition: none;
   }
 
   .crm .board {
     scroll-behavior: auto;
-  }
-
-  .crm-board-frame::before,
-  .crm-board-frame::after {
-    transition: none;
   }
 }
 
@@ -1180,15 +1110,15 @@
   }
 
   .crm label.crm-search {
-    flex: 1 1 100%;
+    flex: 0 1 300px;
     order: 5;
   }
 
   .crm .crm-stage-tabs {
     display: flex;
     gap: 6px;
-    padding: 0 2px 2px;
-    margin: 0 -2px var(--ui-space-3);
+    padding: 0 14px 2px;
+    margin: 0 -14px var(--ui-space-3);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -1229,15 +1159,6 @@
     gap: 10px;
     padding: 0 0 10px;
     overflow: visible;
-  }
-
-  .crm-board-frame::before,
-  .crm-board-frame::after {
-    display: none;
-  }
-
-  .crm button.crm-board-arrow {
-    display: none !important;
   }
 
   .crm .crm-card-actions .ui-button {

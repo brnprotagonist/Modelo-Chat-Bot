@@ -165,7 +165,6 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [visibleStage, setVisibleStage] = useState('');
   const [mobileStage, setMobileStage] = useState('');
-  const [boardEdges, setBoardEdges] = useState({ left: false, right: false });
 
   const canEdit = Boolean(meta?.canEdit);
   const canConfigure = Boolean(meta?.canConfigure);
@@ -294,18 +293,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     if (current) setVisibleStage(current);
   }, []);
 
-  const syncBoardEdges = useCallback(() => {
-    const list = boardRef.current;
-    if (!list) return;
-    const max = list.scrollWidth - list.clientWidth;
-    const left = list.scrollLeft > 1;
-    const right = list.scrollLeft < max - 1;
-    setBoardEdges((current) =>
-      current.left === left && current.right === right ? current : { left, right },
-    );
-  }, []);
-
-  /** Setas laterais: uma coluna por vez, com o mesmo limite do quadro. */
+  /** Teclado: uma coluna por vez, com o mesmo limite do quadro. */
   const scrollBoard = useCallback((direction: -1 | 1) => {
     const list = boardRef.current;
     if (!list) return;
@@ -316,8 +304,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
 
   const onBoardScroll = useCallback(() => {
     syncVisibleStage();
-    syncBoardEdges();
-  }, [syncVisibleStage, syncBoardEdges]);
+  }, [syncVisibleStage]);
 
   const onBoardKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
@@ -338,19 +325,6 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     },
     [scrollBoard],
   );
-
-  useEffect(() => {
-    syncBoardEdges();
-    const list = boardRef.current;
-    window.addEventListener('resize', syncBoardEdges);
-    const observer =
-      list && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncBoardEdges) : null;
-    if (list) observer?.observe(list);
-    return () => {
-      window.removeEventListener('resize', syncBoardEdges);
-      observer?.disconnect();
-    };
-  }, [columns, syncBoardEdges]);
 
   async function run(action: () => Promise<void>, message: string) {
     if (busy) return;
@@ -893,80 +867,56 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                 ))}
               </nav>
               <div
-                className="crm-board-frame"
-                data-more-left={boardEdges.left ? 'true' : 'false'}
-                data-more-right={boardEdges.right ? 'true' : 'false'}
+                className="board"
+                ref={boardRef}
+                data-tour="crm-columns"
+                onScroll={onBoardScroll}
+                onKeyDown={onBoardKeyDown}
+                tabIndex={0}
+                role="region"
+                aria-label="Quadro de contatos por Etapa"
+                aria-busy={boardLoading || undefined}
               >
-                <div
-                  className="board"
-                  ref={boardRef}
-                  data-tour="crm-columns"
-                  onScroll={onBoardScroll}
-                  onKeyDown={onBoardKeyDown}
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Quadro de contatos por Etapa"
-                  aria-busy={boardLoading || undefined}
-                >
-                  {columns.map((column) => (
-                    <section
-                      className="crm-col"
-                      key={column.stage}
-                      data-col={column.stage}
-                      data-stage={stageTone(column.stage)}
-                      data-active={mobileStage === column.stage ? 'true' : undefined}
-                      aria-label={'Etapa ' + column.stage}
-                    >
-                      <div className="crm-col-head">
-                        <h3>{column.stage}</h3>
-                        <span className="crm-col-count">{column.total}</span>
-                      </div>
-                      <div className="crm-col-sum">
-                        {(() => {
-                          const sum = column.items.reduce(
-                            (total, item) => total + (item.lastQuoteCents ?? 0),
-                            0,
-                          );
-                          return sum > 0 ? money(sum) : '';
-                        })()}
-                      </div>
-                      <div className="crm-col-body">
-                        {column.items.map(renderCard)}
-                        {column.items.length === 0 && (
-                          <p className="crm-col-empty">
-                            {boardSearch
-                              ? 'Ninguém com esse nome aqui.'
-                              : 'Nenhum contato nesta Etapa. A IA move o contato quando ele avança.'}
-                          </p>
-                        )}
-                        {column.total > column.items.length && (
-                          <p className="crm-column-note">
-                            Mostrando {column.items.length} de {column.total}. Use a busca para
-                            encontrar os demais.
-                          </p>
-                        )}
-                      </div>
-                    </section>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="crm-board-arrow crm-board-arrow-left"
-                  aria-label="Ver Etapas anteriores"
-                  hidden={!boardEdges.left}
-                  onClick={() => scrollBoard(-1)}
-                >
-                  <span aria-hidden="true">‹</span>
-                </button>
-                <button
-                  type="button"
-                  className="crm-board-arrow crm-board-arrow-right"
-                  aria-label="Ver próximas Etapas"
-                  hidden={!boardEdges.right}
-                  onClick={() => scrollBoard(1)}
-                >
-                  <span aria-hidden="true">›</span>
-                </button>
+                {columns.map((column) => (
+                  <section
+                    className="crm-col"
+                    key={column.stage}
+                    data-col={column.stage}
+                    data-stage={stageTone(column.stage)}
+                    data-active={mobileStage === column.stage ? 'true' : undefined}
+                    aria-label={'Etapa ' + column.stage}
+                  >
+                    <div className="crm-col-head">
+                      <h3>{column.stage}</h3>
+                      <span className="crm-col-count">{column.total}</span>
+                    </div>
+                    <div className="crm-col-sum">
+                      {(() => {
+                        const sum = column.items.reduce(
+                          (total, item) => total + (item.lastQuoteCents ?? 0),
+                          0,
+                        );
+                        return sum > 0 ? money(sum) : '';
+                      })()}
+                    </div>
+                    <div className="crm-col-body">
+                      {column.items.map(renderCard)}
+                      {column.items.length === 0 && (
+                        <p className="crm-col-empty">
+                          {boardSearch
+                            ? 'Ninguém com esse nome aqui.'
+                            : 'Nenhum contato nesta Etapa. A IA move o contato quando ele avança.'}
+                        </p>
+                      )}
+                      {column.total > column.items.length && (
+                        <p className="crm-column-note">
+                          Mostrando {column.items.length} de {column.total}. Use a busca para
+                          encontrar os demais.
+                        </p>
+                      )}
+                    </div>
+                  </section>
+                ))}
               </div>
               <p className="crm-board-note ui-field-hint">
                 <svg className="crm-note-icon" viewBox="0 0 24 24" aria-hidden="true">
