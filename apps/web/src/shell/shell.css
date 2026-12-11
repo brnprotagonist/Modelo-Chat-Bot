@@ -1,10 +1,8 @@
 /* Pulso · estrutura do painel da empresa (issue #383)
  *
- * Protótipo aprovado: docs/design/painel-v2/styles.css (`.sidebar`, `.topbar`,
- * `.mobilebar`), aprovado pelo Brian em 18/11/2026.
- *
- * Só tokens `--ui-*` daqui em diante. As variáveis legadas continuam valendo
- * dentro do conteúdo de cada página até a migração daquela página.
+ * Réplica do shell aprovado em docs/design/claude-design-20261210/pulso.css
+ * (`.app-shell`, `.app-sidebar`, `.app-header`, `.mobile-navigation`), com os
+ * mesmos blocos, ordem e espaçamentos. Só tokens `--ui-*`.
  *
  * Breakpoints: as decisões da estrutura (menu lateral ou barra inferior) são
  * do tamanho da janela. O conteúdo usa container query, medida no espaço real
@@ -19,7 +17,7 @@
   background: var(--ui-page-bg);
   color: var(--ui-text);
   font-family: var(--ui-font);
-  transition: grid-template-columns 220ms var(--ui-ease-out);
+  transition: grid-template-columns var(--ui-duration-pop) var(--ui-ease-out);
 }
 
 .app-shell[data-menu='collapsed'] {
@@ -38,8 +36,10 @@
   gap: var(--ui-space-3);
   min-width: 0;
   padding: 14px 12px;
-  background: var(--ui-sidebar);
-  box-shadow: inset -1px 0 0 var(--ui-line-soft);
+  background: rgb(255 255 255 / 58%);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: inset -1px 0 0 rgb(23 33 43 / 6%);
   overflow: hidden auto;
   scrollbar-width: thin;
   transition: padding var(--ui-duration-pop) var(--ui-ease-out);
@@ -99,7 +99,7 @@
   transition: transform var(--ui-duration-pop) var(--ui-ease-out);
 }
 
-.app-sidebar[data-menu='collapsed'] .app-sidebar-collapse svg {
+.app-shell[data-menu='collapsed'] .app-sidebar-collapse svg {
   transform: scaleX(-1);
 }
 
@@ -110,7 +110,8 @@
   min-width: 0;
   padding: 8px 10px;
   border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface-soft);
+  background: rgb(255 255 255 / 70%);
+  box-shadow: inset 0 0 0 1px rgb(23 33 43 / 5%);
 }
 
 .app-sidebar-company-avatar {
@@ -120,21 +121,24 @@
   display: grid;
   place-items: center;
   border-radius: var(--ui-radius-xs);
-  background: linear-gradient(145deg, #8b74cb, var(--ui-brand) 60%, var(--ui-brand-strong));
+  background: var(--ui-brand);
   color: #fff;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.02em;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%);
 }
 
 .app-sidebar-company-name {
   min-width: 0;
+  display: grid;
+  line-height: 1.25;
+}
+
+.app-sidebar-company-name strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--ui-text-sm);
-  font-weight: 650;
 }
 
 .app-nav {
@@ -142,6 +146,10 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.app-nav-entry {
+  display: contents;
 }
 
 .app-nav-item {
@@ -169,15 +177,17 @@
 
 .app-nav-item.active,
 .app-nav-item[aria-current='page'] {
-  background: linear-gradient(120deg, var(--ui-brand-soft), var(--ui-brand-tint));
+  background: linear-gradient(120deg, #efeafb, #f6f3fd);
   color: var(--ui-brand-ink);
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--ui-brand) 12%, transparent),
-    0 4px 12px -8px color-mix(in srgb, var(--ui-brand-ink) 50%, transparent);
+    inset 0 0 0 1px rgb(110 88 168 / 12%),
+    0 4px 12px -8px rgb(91 71 148 / 50%);
 }
 
 .app-nav-icon {
   flex: 0 0 auto;
+  width: 19px;
+  height: 19px;
   color: var(--ui-muted);
 }
 
@@ -194,11 +204,45 @@
   transition: opacity var(--ui-duration-fast) var(--ui-ease);
 }
 
+.app-nav-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0 4px 39px;
+}
+
+.app-nav-sub .app-nav-item {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.app-nav-sub .app-nav-item[aria-current='page'] {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-brand-ink);
+  font-weight: 700;
+}
+
+.app-nav-sub .app-nav-item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--ui-brand);
+}
+
 /* Contador de pendências: o mesmo número no menu, na Hoje e no Atendimento.
    O número sai do atributo para o texto do link e o nome acessível seguirem
    sendo só "Atendimento", como os testes de navegação exigem. */
 .app-nav-badge,
-.mobile-nav-badge {
+.mobile-nav-badge,
+.count-badge {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -216,7 +260,8 @@
 }
 
 .app-nav-badge::before,
-.mobile-nav-badge::before {
+.mobile-nav-badge::before,
+.count-badge::before {
   content: attr(data-badge);
 }
 
@@ -224,14 +269,13 @@
   margin-left: auto;
 }
 
-.app-shell[data-menu='collapsed'] .app-nav-badge {
-  position: absolute;
-  top: 3px;
-  right: 9px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  font-size: 10px;
+.count-badge[data-tone='soft'] {
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.app-nav-sub .count-badge {
+  margin-left: auto;
 }
 
 .app-sidebar-steps {
@@ -247,14 +291,25 @@
   margin-top: auto;
   display: flex;
   align-items: flex-start;
-  gap: var(--ui-space-2);
+  gap: 10px;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 10px 11px;
   border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface-soft);
+  background: rgb(255 255 255 / 70%);
+  box-shadow: inset 0 0 0 1px rgb(23 33 43 / 5%);
   color: var(--ui-muted-strong);
   font-size: var(--ui-text-xs);
   line-height: 1.35;
+}
+
+.app-sidebar-status strong {
+  display: block;
+  color: var(--ui-success-ink);
+  font-weight: 700;
+}
+
+.app-sidebar-status[data-tone='off'] strong {
+  color: var(--ui-muted-strong);
 }
 
 .app-sidebar-status .status-dot {
@@ -279,16 +334,16 @@
   background: var(--ui-danger);
 }
 
-.app-sidebar-status[data-tone='success'] {
-  color: var(--ui-success-ink);
-}
-
-.app-sidebar-status[data-tone='warning'] {
+.app-sidebar-status[data-tone='warning'] strong {
   color: var(--ui-warning-ink);
 }
 
-.app-sidebar-status[data-tone='danger'] {
+.app-sidebar-status[data-tone='danger'] strong {
   color: var(--ui-danger-ink);
+}
+
+.app-sidebar-status[data-tone='neutral'] strong {
+  color: var(--ui-muted-strong);
 }
 
 .app-sidebar-status-copy {
@@ -310,7 +365,8 @@
 .app-shell[data-menu='collapsed'] .app-sidebar .brand-logo-sidebar,
 .app-shell[data-menu='collapsed'] .app-sidebar-company-name,
 .app-shell[data-menu='collapsed'] .app-nav-label,
-.app-shell[data-menu='collapsed'] .app-sidebar-status-copy {
+.app-shell[data-menu='collapsed'] .app-sidebar-status-copy,
+.app-shell[data-menu='collapsed'] .app-nav-sub {
   opacity: 0;
   width: 0;
   max-width: 0;
@@ -333,6 +389,17 @@
 
 .app-shell[data-menu='collapsed'] .app-sidebar-company {
   background: transparent;
+  box-shadow: none;
+}
+
+.app-shell[data-menu='collapsed'] .app-nav-badge {
+  position: absolute;
+  top: 3px;
+  right: 9px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
 }
 
 /* ---------- área principal ---------- */
@@ -380,7 +447,6 @@
 
 .company-heading {
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -403,19 +469,79 @@
   letter-spacing: -0.015em;
 }
 
-.company-settings {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  border-color: transparent !important;
-  background: transparent !important;
-  color: var(--ui-muted) !important;
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-width: 0;
 }
 
-.company-settings:hover,
-.company-settings[aria-pressed='true'] {
-  color: var(--ui-brand-ink) !important;
-  background: var(--ui-brand-soft) !important;
+/* pílula "clientes esperando" */
+.waiting-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 8px 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    transform var(--ui-duration-fast) var(--ui-ease-out),
+    background-color var(--ui-duration-fast);
+}
+
+.waiting-pill:hover {
+  background: color-mix(in srgb, var(--ui-warning-soft) 80%, var(--ui-warning));
+}
+
+.waiting-pill:active {
+  transform: scale(0.98);
+}
+
+.waiting-pill .go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ui-warning-ink);
+  color: #fff;
+  font-size: var(--ui-text-xs);
+}
+
+.attn-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-warning);
+  flex: none;
+}
+
+.attn-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--ui-warning);
+  opacity: 0;
+  animation: attn 1.8s var(--ui-ease-out) infinite;
+}
+
+@keyframes attn {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
 }
 
 .user-menu {
@@ -424,6 +550,112 @@
   align-items: center;
   gap: var(--ui-space-2);
   min-width: 0;
+}
+
+/* gatilho do menu do perfil, como no design */
+.app-header .profile-menu-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px 4px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  text-align: left;
+}
+
+.app-header .profile-menu-trigger:hover,
+.app-header .profile-menu-trigger[aria-expanded='true'] {
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.app-header .avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.app-header .profile-menu-identity {
+  display: grid;
+  line-height: 1.2;
+}
+
+.app-header .profile-menu-identity strong {
+  font-size: var(--ui-text-sm);
+  white-space: nowrap;
+}
+
+.app-header .profile-menu-identity span {
+  font-size: var(--ui-text-2xs);
+  color: var(--ui-muted);
+}
+
+.profile-menu-chevron {
+  display: inline-flex;
+  color: var(--ui-muted);
+}
+
+.app-header .profile-menu-popover {
+  min-width: 240px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-pop);
+  display: grid;
+  gap: 0;
+  transform-origin: top right;
+  animation: shell-pop-in var(--ui-duration-enter) var(--ui-ease-out);
+}
+
+.app-header .profile-menu-email {
+  margin: 0;
+  padding: 10px 12px 8px;
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+  overflow-wrap: anywhere;
+}
+
+.app-header .profile-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-text);
+  text-align: left;
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+}
+
+.app-header .profile-menu-item:hover {
+  background: var(--ui-surface-soft);
+}
+
+.profile-menu-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--ui-line-soft);
+}
+
+@keyframes shell-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
 }
 
 /* foco visível em toda a navegação */
@@ -453,8 +685,6 @@
     --shell-gutter: var(--ui-space-4);
   }
 
-  /* Sem segunda linha: o nome da empresa encurta e o avatar fica na mesma
-   * linha do cabeçalho. */
   .app-header {
     flex-wrap: nowrap;
   }
@@ -463,8 +693,13 @@
 /* ---------- barra inferior do celular ---------- */
 
 .mobile-navigation,
-.mobile-more-backdrop {
+.mobile-more-backdrop,
+.mobile-only {
   display: none;
+}
+
+.desktop-only {
+  display: inline-flex;
 }
 
 @media (max-width: 900px) {
@@ -501,8 +736,22 @@
     font-size: 14.5px;
   }
 
-  .user-menu .profile-menu-identity {
+  .app-header .profile-menu-identity,
+  .desktop-only {
     display: none;
+  }
+
+  .waiting-pill {
+    padding: 6px 6px 6px 10px;
+    gap: 8px;
+  }
+
+  .waiting-pill .long {
+    display: none;
+  }
+
+  .mobile-only {
+    display: revert;
   }
 
   .mobile-navigation {
@@ -514,12 +763,13 @@
     display: flex;
     height: calc(64px + env(safe-area-inset-bottom, 0px));
     padding: 0 4px env(safe-area-inset-bottom, 0px);
-    background: color-mix(in srgb, var(--ui-surface) 94%, transparent);
+    background: rgb(255 255 255 / 78%);
     backdrop-filter: blur(14px);
     box-shadow: 0 -1px 0 var(--ui-line-soft);
   }
 
   .mobile-nav-item {
+    position: relative;
     flex: 1 1 0;
     min-width: 0;
     display: flex;
@@ -538,7 +788,6 @@
     font-size: 11px;
     font-weight: 650;
     line-height: 1.1;
-    position: relative;
     text-align: center;
     overflow-wrap: anywhere;
   }
@@ -546,24 +795,22 @@
   .mobile-nav-item svg {
     width: 22px;
     height: 22px;
-    color: var(--ui-muted);
+    color: inherit;
   }
 
   .mobile-nav-badge {
     position: absolute;
     top: 5px;
     left: calc(50% + 4px);
-    margin-left: 0;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 10.5px;
   }
 
   .mobile-nav-item.active,
   .mobile-nav-item[aria-current='page'] {
     color: var(--ui-brand-ink);
-  }
-
-  .mobile-nav-item.active svg,
-  .mobile-nav-item[aria-current='page'] svg {
-    color: var(--ui-brand);
   }
 
   .mobile-nav-item.active::before,
@@ -641,6 +888,8 @@
   .app-nav-label,
   .app-sidebar-collapse,
   .app-sidebar-collapse svg,
+  .waiting-pill,
+  .attn-dot::after,
   .mobile-more {
     transition: none;
     animation: none;

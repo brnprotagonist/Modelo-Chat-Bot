@@ -10,18 +10,26 @@ export type PanelPage = 'hoje' | 'conversas' | 'pendencias' | 'perfil' | 'assist
 export type PanelNavItem = {
   page: PanelPage;
   label: string;
+  /** Nome curto da barra inferior, quando o rótulo completo não cabe. */
+  short?: string;
 };
 
 export const PANEL_NAV_ITEMS: readonly PanelNavItem[] = [
   { page: 'hoje', label: 'Hoje' },
   { page: 'conversas', label: 'Atendimento' },
   { page: 'crm', label: 'CRM' },
-  { page: 'assistente', label: 'Meu Assistente' },
+  { page: 'assistente', label: 'Meu Assistente', short: 'Assistente' },
   { page: 'perfil', label: 'Perfil da empresa' },
 ];
 
+/** Sub-itens do Atendimento no menu lateral, na ordem do design. */
+export const ATTENDANCE_SUBITEMS: readonly PanelNavItem[] = [
+  { page: 'conversas', label: 'Conversas' },
+  { page: 'pendencias', label: 'Pendências' },
+];
+
 /** Itens que a barra inferior do celular mostra direto; o resto vai em "Mais". */
-export const MOBILE_BAR_PAGES: readonly PanelPage[] = ['conversas', 'crm'];
+export const MOBILE_BAR_PAGES: readonly PanelPage[] = ['hoje', 'conversas', 'crm', 'assistente'];
 
 export type MenuState = 'expanded' | 'collapsed';
 export const MENU_STORAGE_KEY = 'pulso.painel.menu';

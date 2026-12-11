@@ -29,6 +29,13 @@ export function ProfileMenu({
   const [error, setError] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const displayName = user.name ?? user.email;
+  const initials =
+    user.name
+      ?.trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part.slice(0, 1).toUpperCase())
+      .join('') || displayName.slice(0, 1).toUpperCase();
 
   useEffect(() => {
     if (!open) return;
@@ -68,20 +75,34 @@ export function ProfileMenu({
         onClick={() => setOpen((current) => !current)}
       >
         <span className="avatar" aria-hidden="true">
-          {displayName.slice(0, 1).toUpperCase()}
+          {initials}
         </span>
         <span className="profile-menu-identity">
           <strong>{displayName}</strong>
           {role ? <span>{role}</span> : null}
         </span>
+        <span className="profile-menu-chevron desktop-only" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </span>
       </button>
       {open ? (
         <div className="profile-menu-popover" role="menu" aria-label="Conta">
-          <p>{user.email}</p>
+          <p className="profile-menu-email">{user.email}</p>
           <button
             type="button"
             role="menuitem"
-            className="secondary"
+            className="profile-menu-item"
             autoFocus
             onClick={() => {
               window.dispatchEvent(new Event(firstStepsReopenEvent));
@@ -94,7 +115,7 @@ export function ProfileMenu({
           <button
             type="button"
             role="menuitem"
-            className="secondary"
+            className="profile-menu-item"
             onClick={() => {
               window.location.hash = myAccountHash;
               setOpen(false);
@@ -105,7 +126,7 @@ export function ProfileMenu({
           <button
             type="button"
             role="menuitem"
-            className="secondary"
+            className="profile-menu-item"
             onClick={() => {
               window.location.hash = notificationsHash;
               setOpen(false);
@@ -116,7 +137,7 @@ export function ProfileMenu({
           <button
             type="button"
             role="menuitem"
-            className="secondary"
+            className="profile-menu-item"
             onClick={() => {
               setOpen(false);
               window.dispatchEvent(new Event(tourReplayEvent));
@@ -124,10 +145,11 @@ export function ProfileMenu({
           >
             Rever o tour
           </button>
+          <span className="profile-menu-sep" aria-hidden="true" />
           <button
             type="button"
             role="menuitem"
-            className="secondary"
+            className="profile-menu-item"
             disabled={signingOut}
             onClick={() => void signOut()}
           >

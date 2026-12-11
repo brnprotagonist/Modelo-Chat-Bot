@@ -119,7 +119,10 @@ test('workspace uses official light logo and short interaction transitions', asy
   await expect(page.locator('.conversation-card')).toBeVisible();
   await page.locator('.conversation-card').click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Quero reformar meu sofá.');
-  await expect(page.locator('.app-sidebar')).toHaveCSS('background-color', 'rgb(251, 251, 252)');
+  await expect(page.locator('.app-sidebar')).toHaveCSS(
+    'background-color',
+    'rgba(255, 255, 255, 0.58)',
+  );
   await expect(page.locator('.brand-logo-sidebar')).toHaveAttribute(
     'src',
     '/pulso-wordmark-light.svg',
@@ -216,7 +219,7 @@ test('mobile opens a preloaded hidden history at the latest message without hija
   await expect.poll(() => history.evaluate((el) => el.scrollTop)).toBeLessThan(4);
 });
 
-test('clean header has company settings icon and no redundant status text', async ({ page }) => {
+test('clean header has the company name and the design navigation', async ({ page }) => {
   await fixture(page);
   await page.goto('/');
   await expect(page.locator('.app-header')).toContainText('Empresa de teste');
@@ -227,15 +230,11 @@ test('clean header has company settings icon and no redundant status text', asyn
       .getByRole('navigation', { name: 'Navegação principal' })
       .getByRole('link', { name: 'Oportunidades', exact: true }),
   ).toHaveCount(0);
-  await expect(
-    page
-      .getByRole('navigation', { name: 'Navegação principal' })
-      .getByRole('link', { name: 'Perfil da empresa', exact: true }),
-  ).toHaveCount(1);
   const settings = page
-    .locator('.company-heading')
-    .getByRole('button', { name: 'Perfil da empresa', exact: true });
-  await expect(settings).toBeVisible();
+    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('link', { name: 'Perfil da empresa', exact: true });
+  await expect(settings).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Conta de Bruno' })).toBeVisible();
   await settings.click();
   await expect(page.getByRole('region', { name: 'Perfil da empresa' })).toBeVisible();
 });
@@ -294,7 +293,11 @@ test('settings remains reachable from the real assistant studio', async ({ page 
   await expect(
     page.getByRole('heading', { name: 'Meu Assistente', exact: true, level: 1 }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Perfil da empresa', exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Navegação principal' })
+      .getByRole('link', { name: 'Perfil da empresa', exact: true }),
+  ).toBeVisible();
 });
 
 test('returning to an expired session in CRM signs out without unrelated collection requests', async ({
@@ -316,7 +319,15 @@ test('approved navigation groups attendance and lets the customer details reopen
   await page.goto('/');
   await expect(
     page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link'),
-  ).toHaveText(['Hoje', 'Atendimento', 'CRM', 'Meu Assistente', 'Perfil da empresa']);
+  ).toHaveText([
+    'Hoje',
+    'Atendimento',
+    'Conversas',
+    'Pendências',
+    'CRM',
+    'Meu Assistente',
+    'Perfil da empresa',
+  ]);
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pendências', exact: true })).toBeVisible();
   await page.locator('.conversation-card').click();
@@ -370,8 +381,6 @@ test('mobile keeps the same names in the more menu', async ({ page }) => {
     'Fechar',
   ]);
   await expect(page.getByRole('dialog', { name: 'Mais opções' }).getByRole('link')).toHaveText([
-    'Hoje',
-    'Meu Assistente',
     'Perfil da empresa',
   ]);
 });
