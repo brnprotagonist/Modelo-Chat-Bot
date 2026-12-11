@@ -273,7 +273,7 @@
 }
 
 .profile-page .hours-row .times .ui-input {
-  width: 112px;
+  width: 96px;
   min-height: 38px;
   padding: 8px 10px;
 }
@@ -554,14 +554,48 @@
   font-size: var(--ui-text-sm);
 }
 
-/* WhatsApp: o estado em destaque, com número e última verificação juntos. */
+/* WhatsApp: o estado em destaque, com número e última verificação juntos.
+ * Mesma anatomia do design (`.status-big`): ícone 46 px + título + linha de
+ * apoio. O selo do estado corrente continua à direita. */
+.profile-page .status-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.profile-page .status-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--ui-success-soft);
+  color: var(--ui-success-ink);
+}
+
+.profile-page .status-icon[data-tone='warning'] {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+}
+
+.profile-page .status-icon[data-tone='danger'] {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.profile-page .status-icon[data-tone='neutral'] {
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
 .whatsapp-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-space-2) var(--ui-space-3);
-  padding-bottom: var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-line-soft);
 }
 
 .whatsapp-status-icon {
