@@ -136,7 +136,17 @@ describe('orçamento enviado responde o mesmo escopo sem novo pedido (jornada r4
         ...baseDecision(),
         quote_request: { ...baseDecision().quote_request!, quantity: '2' },
       },
-      unitContext(),
+      unitContext({
+        recent_messages: [
+          {
+            direction: 'INBOUND',
+            body: 'Na verdade, preciso de 2 PGRs. Quanto fica?',
+            sent_at: new Date().toISOString(),
+            interaction: null,
+            media: null,
+          },
+        ],
+      }),
     );
 
     expect(decision.proposed_action).toBe('REQUEST_QUOTE');

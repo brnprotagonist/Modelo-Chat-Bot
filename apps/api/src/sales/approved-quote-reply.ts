@@ -68,6 +68,15 @@ const questionStopwords = new Set([
   'informar',
   'confirma',
   'confirmar',
+  'confirmando',
+  'confirmou',
+  'confirmacao',
+  'lembrando',
+  'lembrar',
+  'relembrando',
+  'checando',
+  'conferindo',
+  'revisando',
   'real',
   'reais',
   'brl',
@@ -200,6 +209,20 @@ function mentionsOtherSubject(
 }
 
 /**
+ * Formas de nomear o item do orçamento: o nome completo, o nome sem o
+ * qualificador entre parênteses e o próprio qualificador. "PGR (Programa de
+ * Gerenciamento de Riscos)" responde a "PGR"; um qualificador diferente
+ * ("NR-35" e "NR-10") continua não casando.
+ */
+function itemNameVariants(value: string | null | undefined): string[][] {
+  const text = value ?? '';
+  const qualifiers = [...text.matchAll(/\(([^)]*)\)/g)].map((match) => match[1] ?? '');
+  return [text, text.replace(/\([^)]*\)/g, ' '), ...qualifiers]
+    .map((variant) => words(variant).filter((word) => !connectives.has(word)))
+    .filter((variant) => variant.length > 0);
+}
+
+/**
  * Resposta com o orçamento que o dono enviou pelo painel (#461), sem segunda
  * inferência. Vale quando a pergunta de preço cita o item orçado, com todas as
  * palavras dele ("treinamento nr 35" não casa com "treinamento nr 10"), ou não
@@ -214,10 +237,14 @@ export function approvedQuoteReply(
 ): string | null {
   const quote = usableApprovedQuote(context);
   if (!quote) return null;
-  const itemWords = words(quote.item ?? '').filter((word) => !connectives.has(word));
   const questionWords = words(question.text);
   const asked = new Set(questionWords);
-  const namesItem = itemWords.length > 0 && itemWords.every((word) => asked.has(word));
+  const namedVariant = itemNameVariants(quote.item).find((variant) =>
+    variant.every((word) => asked.has(word)),
+  );
+  const namesItem = namedVariant !== undefined;
+  const itemWords =
+    namedVariant ?? words(quote.item ?? '').filter((word) => !connectives.has(word));
   if (!namesItem && !question.bare) return null;
   // A pergunta mudou a quantidade orçada: repetir o valor antigo seria
   // responder outro escopo (jornada de 09/12/2026).
