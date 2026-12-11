@@ -95,6 +95,7 @@ test('a demonstração cabe em 390 px sem rolagem horizontal', async ({ page }) 
   await expect(page.getByTestId('demo-app')).toBeVisible();
   await expect(page.getByTestId('demo-label')).toHaveText('Demonstração');
   await expectNoHorizontalScroll(page, '390 · Hoje');
+  await page.waitForTimeout(400);
   await page.screenshot({ path: `${EVIDENCE}/demo-390.png` });
 
   // Com o relógio controlado, percorre os dez passos sem esperar os 58 s reais.
