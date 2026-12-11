@@ -585,7 +585,10 @@ function sentQuoteFollowUpPart(part: string, context: ContextPack): string | nul
   if (unsupportedCommitment.test(normalized)) return null;
   if (attemptedPixDataPattern.test(text)) return null;
   if (internalDecisionFieldPattern.test(text)) return null;
-  if ((context.open_pendencies?.length ?? 0) > 0 && pendingSubjectDecisionPattern.test(normalized)) {
+  if (
+    (context.open_pendencies?.length ?? 0) > 0 &&
+    pendingSubjectDecisionPattern.test(normalized)
+  ) {
     return null;
   }
   if (mentionsUnavailableTime(text, context)) return null;
@@ -1361,7 +1364,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (repeatedSentQuote) {
     decision = {
       ...decision,
-      reply_parts: [repeatedSentQuote],
+      reply_parts: sentQuoteRepeatReplyParts(decision.reply_parts, repeatedSentQuote, context),
       proposed_action: 'REPLY_ONLY',
       contact_stage: sentQuoteContactStage(context.contact.stage),
       handoff: { requested: false, reason: null, reason_code: null },
