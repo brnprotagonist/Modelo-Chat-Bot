@@ -89,6 +89,7 @@ test('a demonstração percorre os dez passos em menos de 70 s, sem chamar a API
 
 test('a demonstração cabe em 390 px sem rolagem horizontal', async ({ page }) => {
   test.setTimeout(60_000);
+  await page.clock.install();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/demo');
   await expect(page.getByTestId('demo-app')).toBeVisible();
@@ -96,11 +97,16 @@ test('a demonstração cabe em 390 px sem rolagem horizontal', async ({ page }) 
   await expectNoHorizontalScroll(page, '390 · Hoje');
   await page.screenshot({ path: `${EVIDENCE}/demo-390.png` });
 
-  for (let step = 1; step < 10; step += 1) {
-    await page.getByTestId('demo-next').click();
-    await expect(page.getByTestId('demo-bar')).toHaveAttribute('data-demo-index', String(step));
-    await expectNoHorizontalScroll(page, `390 · passo ${step + 1}`);
+  // Com o relógio controlado, percorre os dez passos sem esperar os 58 s reais.
+  let guard = 0;
+  while ((await currentStep(page)) < 9 && guard < 60) {
+    await page.clock.runFor(2_000);
+    await expectNoHorizontalScroll(page, `390 · passo ${(await currentStep(page)) + 1}`);
+    guard += 1;
   }
+  expect(await currentStep(page), 'a demonstração chega ao último passo').toBe(9);
+  await expect(page.getByTestId('demo-bar')).toHaveAttribute('data-demo-last', 'true');
+  await expectNoHorizontalScroll(page, '390 · último passo');
 });
 
 test('sair da demonstração devolve a pessoa ao painel de verdade', async ({ page }) => {

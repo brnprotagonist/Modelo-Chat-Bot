@@ -240,7 +240,7 @@ type DemoNeed = {
   since: string;
 };
 
-function DemoNeedRow({ item }: { item: DemoNeed }) {
+function DemoNeedRow({ item, onOpenWaiting }: { item: DemoNeed; onOpenWaiting: () => void }) {
   return (
     <li className="ui-list-row today-need-row" data-testid="demo-need" data-kind={item.kind}>
       <span className="today-avatar" data-tone="2" aria-hidden="true">
@@ -254,7 +254,9 @@ function DemoNeedRow({ item }: { item: DemoNeed }) {
         <span className="today-need-since">{item.since}</span>
       </div>
       <div className="today-need-actions">
-        <span className="demo-need-tag">{item.company}</span>
+        <Button variant="soft" size="sm" onClick={onOpenWaiting}>
+          Resolver
+        </Button>
       </div>
     </li>
   );
@@ -370,7 +372,7 @@ function DemoHome({
                   {items.length ? (
                     <ul className="ui-list today-need-list">
                       {items.map((item) => (
-                        <DemoNeedRow key={item.id} item={item} />
+                        <DemoNeedRow key={item.id} item={item} onOpenWaiting={onOpenWaiting} />
                       ))}
                     </ul>
                   ) : (
@@ -474,7 +476,14 @@ function DemoCrm({
   onOpenConfirm: () => void;
 }) {
   const [activeStage, setActiveStage] = useState<DemoStage>(stage);
+  const boardRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => setActiveStage(stage), [stage]);
+  // O card muda de coluna: o quadro acompanha para o público ver o movimento.
+  useEffect(() => {
+    const board = boardRef.current;
+    const column = board?.querySelector<HTMLElement>(`[data-col="${stage}"]`);
+    column?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [stage]);
   const marcosVisible = stage !== 'Em atendimento';
   const marcosValue =
     stage === 'Aguardando orçamento'
@@ -516,7 +525,12 @@ function DemoCrm({
           ))}
         </nav>
 
-        <div className="board" role="region" aria-label="Quadro de contatos por Etapa">
+        <div
+          className="board"
+          ref={boardRef}
+          role="region"
+          aria-label="Quadro de contatos por Etapa"
+        >
           {DEMO_STAGE_COLUMNS.map((column) => (
             <section
               className="crm-col"

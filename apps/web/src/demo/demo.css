@@ -58,13 +58,6 @@
   border-radius: 50%;
 }
 
-.demo-need-tag {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-2xs, 11px);
-  font-weight: 650;
-  white-space: nowrap;
-}
-
 /* ---------- conversa da demonstração (dentro do pop-up) ---------- */
 
 .demo-chat {
@@ -255,6 +248,12 @@
     bottom: auto;
     max-height: calc(100dvh - 84px);
     overflow-y: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .demo-chip {
+    display: none;
   }
 }
 
