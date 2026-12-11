@@ -337,7 +337,7 @@ test('approved navigation groups attendance and lets the customer details reopen
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
   await page.getByRole('button', { name: 'Pendências', exact: true }).click();
   await expect(page.getByTestId('pendencias-page')).toBeVisible();
-  await expect(page.getByText('Nada esperando por você agora')).toBeVisible();
+  await expect(page.getByText('Nenhuma pendência')).toBeVisible();
   await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 });
 

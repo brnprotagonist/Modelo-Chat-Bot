@@ -545,7 +545,7 @@ function PaymentAction({ item, onRetry }: { item: QueueItem; onRetry: () => void
       <div className="pend-foot">
         <span className="pend-hint">Confira se o Pix caiu na sua conta.</span>
         <Button
-          variant="primary"
+          variant="success"
           aria-label={`Confirmar pagamento · ${item.contact}`}
           disabled={busy}
           onClick={() => void confirm()}
