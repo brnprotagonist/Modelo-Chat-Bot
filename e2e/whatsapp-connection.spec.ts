@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openProfile } from './helpers/perfil.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -118,11 +119,28 @@ function footer(page: Page) {
 test.describe('rodapé do estado do WhatsApp', () => {
   test.use({ viewport: { width: 1440, height: 960 } });
 
-  const cases: Array<{ state: ConnectionState; tone: string; text: RegExp }> = [
-    { state: 'connected', tone: 'success', text: /^Conectado · verificado há \d+ min$/ },
-    { state: 'attention', tone: 'warning', text: /^Atenção · verificado há \d+ min$/ },
-    { state: 'disconnected', tone: 'danger', text: /^Desconectado · verificado há \d+ min$/ },
-    { state: 'never', tone: 'neutral', text: /^Nenhum número conectado$/ },
+  // O design mostra o rótulo em destaque e a checagem como detalhe embaixo,
+  // sem o " · " que existia no texto corrido.
+  const cases: Array<{
+    state: ConnectionState;
+    tone: string;
+    label: string;
+    detail: RegExp | null;
+  }> = [
+    {
+      state: 'connected',
+      tone: 'success',
+      label: 'Conectado',
+      detail: /verificado há \d+ min/,
+    },
+    { state: 'attention', tone: 'warning', label: 'Atenção', detail: /verificado há \d+ min/ },
+    {
+      state: 'disconnected',
+      tone: 'danger',
+      label: 'Desconectado',
+      detail: /verificado há \d+ min/,
+    },
+    { state: 'never', tone: 'neutral', label: 'Nenhum número conectado', detail: null },
   ];
 
   for (const item of cases) {
@@ -133,7 +151,8 @@ test.describe('rodapé do estado do WhatsApp', () => {
       await signIn(page);
 
       await expect(footer(page)).toHaveAttribute('data-tone', item.tone);
-      await expect(footer(page)).toContainText(item.text);
+      await expect(footer(page)).toContainText(item.label);
+      if (item.detail) await expect(footer(page)).toContainText(item.detail);
       if (item.state === 'connected') {
         await expect(footer(page)).not.toHaveAttribute('data-tone', 'danger');
       }
@@ -147,7 +166,8 @@ test.describe('rodapé do estado do WhatsApp', () => {
     });
     await signIn(page);
     await expect(footer(page)).toHaveAttribute('data-tone', 'success');
-    await expect(footer(page)).toContainText(/^Conectado · verificado há \d+ min$/);
+    await expect(footer(page)).toContainText('Conectado');
+    await expect(footer(page)).toContainText(/verificado há \d+ min/);
   });
 });
 
@@ -159,10 +179,12 @@ test.describe('sonda ao abrir o painel', () => {
       checkedAt: new Date().toISOString(),
     });
     await signIn(page);
-    await expect(footer(page)).toContainText('Conectado · verificado agora');
+    await expect(footer(page)).toContainText('Conectado');
+    await expect(footer(page)).toContainText('verificado agora');
     await expect.poll(calls.healthCalls).toBe(1);
     await page.reload();
-    await expect(footer(page)).toContainText('Conectado · verificado agora');
+    await expect(footer(page)).toContainText('Conectado');
+    await expect(footer(page)).toContainText('verificado agora');
     await expect.poll(calls.healthCalls).toBe(2);
   });
 });
@@ -173,7 +195,7 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
   test('mostra estado, última checagem e o motivo com o passo', async ({ page }) => {
     await mockChannel(page, 'attention', { checkedAt: fiveMinutesAgo(), mockSettings: false });
     await signIn(page);
-    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await openProfile(page);
     await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
 
     const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
@@ -191,7 +213,7 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
     await signIn(page);
     await expect(footer(page)).toContainText(/^Conectado/);
 
-    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await openProfile(page);
     await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
     const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
     await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
@@ -211,7 +233,7 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
   test('mostra o aviso das tarefas da Meta e abre o "Por quê?" pelo teclado', async ({ page }) => {
     await mockChannel(page, 'connected', { checkedAt: fiveMinutesAgo(), mockSettings: false });
     await signIn(page);
-    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await openProfile(page);
     await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
 
     const notice = page.getByTestId('meta-tasks-notice');
@@ -230,7 +252,7 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
   test('não mostra o aviso da Meta sem número conectado', async ({ page }) => {
     await mockChannel(page, 'never', { mockSettings: false });
     await signIn(page);
-    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await openProfile(page);
     await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Conexão do WhatsApp' })).toBeVisible();
     await expect(page.getByTestId('meta-tasks-notice')).toHaveCount(0);

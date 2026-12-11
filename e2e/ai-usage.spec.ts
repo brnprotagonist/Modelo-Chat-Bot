@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import { openProfile } from './helpers/perfil.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires PostgreSQL and fake providers');
 const endpoint = 'http://localhost:3001/api/settings/ai-usage';
@@ -14,7 +15,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await expect(page.locator('.app-header')).toBeVisible();
 }
 async function openUsage(page: Page) {
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await openProfile(page);
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   const card = page.getByRole('region', { name: 'Consumo de IA', exact: true });
   await expect(card.getByRole('heading', { name: 'Consumo de IA', exact: true })).toBeVisible();
@@ -228,7 +229,7 @@ test('a delayed consumption response cannot populate a new company session', asy
     delivered();
   });
   try {
-    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await openProfile(page);
     await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
     await fetched;
     await page.context().clearCookies();
@@ -255,7 +256,7 @@ test('an unavailable initial reading never invents zero consumption or an unlimi
 }) => {
   await signIn(page);
   await page.route('**/api/settings/ai-usage', (route) => route.fulfill({ status: 503, json: {} }));
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await openProfile(page);
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   const card = page.getByRole('region', { name: 'Consumo de IA', exact: true });
   await expect(card.getByRole('alert')).toContainText('Não foi possível atualizar');
