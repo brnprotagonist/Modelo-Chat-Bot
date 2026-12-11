@@ -17,57 +17,53 @@
   display: block;
 }
 
-/* Casca do design: abas sublinhadas, com rolagem própria quando não couberem.
- * O `role="tab"` do componente continua igual; só o desenho muda. */
-.profile-page .ui-tabs {
-  gap: 0;
+/* Casca do design (#perfil): abas sublinhadas no desktop e lista de seções
+ * no celular. Copiado de `docs/design/claude-design-20261210` (pulso.css,
+ * bloco PERFIL DA EMPRESA), com as classes escopadas em `.profile-page`. */
+.profile-page .perfil {
+  display: block;
+  min-width: 0;
 }
 
-.profile-page .ui-tablist {
+.profile-page .perfil-tabs {
   display: flex;
   gap: 4px;
-  align-self: stretch;
   max-width: 100%;
   margin-bottom: var(--ui-space-5);
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
   box-shadow: inset 0 -1px 0 var(--ui-line);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 
-.profile-page .ui-tablist::-webkit-scrollbar {
+.profile-page .perfil-tabs::-webkit-scrollbar {
   display: none;
 }
 
-.profile-page .ui-tab {
+.profile-page .ui-underline-tab {
   position: relative;
   flex: none;
   min-height: 44px;
   padding: 10px 12px;
+  border: 0;
   border-radius: 0;
-  background: transparent;
+  background: none;
   color: var(--ui-muted-strong);
   font-size: var(--ui-text-sm);
   font-weight: 650;
   white-space: nowrap;
 }
 
-.profile-page .ui-tab:hover {
+.profile-page .ui-underline-tab:hover {
   background: transparent;
-  box-shadow: none;
   color: var(--ui-text);
 }
 
-.profile-page .ui-tab[aria-selected='true'] {
-  background: transparent;
-  box-shadow: none;
+.profile-page .ui-underline-tab[aria-selected='true'] {
   color: var(--ui-brand-ink);
 }
 
-.profile-page .ui-tab[aria-selected='true']::after {
+.profile-page .ui-underline-tab[aria-selected='true']::after {
   content: '';
   position: absolute;
   right: 10px;
@@ -87,23 +83,274 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .profile-page .ui-tab[aria-selected='true']::after {
+  .profile-page .ui-underline-tab[aria-selected='true']::after {
     animation: none;
   }
 }
 
-.profile-page .ui-tabpanel {
+.profile-page .perfil-panel {
   min-width: 0;
 }
 
-/* Seções dentro do Perfil: sem cartão, com respiro entre os blocos. */
-.ui-page .ui-section {
-  max-width: 980px;
+/* Lista de seções do celular; no desktop as abas tomam o lugar dela. */
+.profile-page .perfil-sectionlist {
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-card);
+  overflow: hidden;
 }
 
-.ui-page .ui-section-head {
-  padding-bottom: var(--ui-space-2);
-  border-bottom: 1px solid var(--ui-line-soft);
+.profile-page .perfil-section-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-page .perfil-section-row + .perfil-section-row,
+.profile-page .perfil-sectionlist li + li .perfil-section-row {
+  box-shadow: inset 0 1px 0 var(--ui-line-soft);
+}
+
+.profile-page .perfil-section-leading {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+}
+
+.profile-page .perfil-section-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+
+.profile-page .perfil-section-title {
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  color: var(--ui-text);
+}
+
+.profile-page .perfil-section-description {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-xs);
+}
+
+.profile-page .perfil-section-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ui-muted);
+}
+
+.profile-page .perfil-back {
+  display: none;
+}
+
+.profile-page .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Blocos do design: cartões brancos com 22 px de respiro e 22 px entre eles. */
+.profile-page .perfil-body {
+  display: grid;
+  gap: 22px;
+  max-width: 980px;
+  min-width: 0;
+}
+
+.profile-page .perfil-block,
+.profile-page .perfil-body > .ui-section,
+.profile-page .perfil-body > div > .ui-section {
+  display: grid;
+  gap: 14px;
+  max-width: none;
+  margin: 0;
+  padding: 22px;
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-card);
+  min-width: 0;
+}
+
+.profile-page .perfil-body > div {
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+
+.profile-page .perfil-body > .ui-section > .ui-section-head,
+.profile-page .perfil-body > div > .ui-section > .ui-section-head {
+  padding: 0;
+  border: 0;
+}
+
+.profile-page .perfil-body .company-data-form {
+  max-width: none;
+  margin: 0;
+  gap: 22px;
+}
+
+.profile-page .ui-section-head h2,
+.profile-page .perfil-block-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.profile-page .perfil-block-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.profile-page .perfil-block-head p {
+  margin: 3px 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+/* Dados: grade do design e horário com interruptor + horários. */
+.profile-page .form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 14px;
+}
+
+.profile-page .hours {
+  display: grid;
+}
+
+.profile-page .hours-row {
+  display: grid;
+  grid-template-columns: 112px auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 52px;
+}
+
+.profile-page .hours-row + .hours-row {
+  box-shadow: inset 0 1px 0 var(--ui-line-soft);
+}
+
+.profile-page .hours-row > strong {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.profile-page .hours-row .times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.profile-page .hours-row .times .ui-input {
+  width: 112px;
+  min-height: 38px;
+  padding: 8px 10px;
+}
+
+.profile-page .perfil-closed {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.profile-page .perfil-switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  cursor: pointer;
+}
+
+.profile-page .perfil-switch input {
+  position: absolute;
+  inset: 0;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.profile-page .perfil-switch-track {
+  display: block;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: #d9dfe5;
+  transition: background var(--ui-duration-fast) var(--ui-ease);
+}
+
+.profile-page .perfil-switch-track::after {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: 3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--ui-shadow-sm);
+  transition: transform var(--ui-duration-fast) var(--ui-ease-out);
+}
+
+.profile-page .perfil-switch input:checked + .perfil-switch-track {
+  background: var(--ui-success);
+}
+
+.profile-page .perfil-switch input:checked + .perfil-switch-track::after {
+  transform: translateX(16px);
+}
+
+.profile-page .perfil-switch input:focus-visible + .perfil-switch-track {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.profile-page .perfil-switch input:disabled + .perfil-switch-track {
+  opacity: 0.55;
+}
+
+.profile-page .perfil-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-page .perfil-switch-track,
+  .profile-page .perfil-switch-track::after {
+    transition: none;
+  }
 }
 
 .profile-text {
@@ -700,9 +947,55 @@
 @media (max-width: 900px) {
   /* Sem largura para rolar sem arrastar: as abas quebram em linhas, com o
    * sublinhado da aba ativa preservado. */
-  .profile-page .ui-tablist {
+  .profile-page .perfil-tabs {
     flex-wrap: wrap;
     overflow-x: visible;
+  }
+}
+
+/* Celular: as abas viram lista de seções e a aba escolhida abre o painel. */
+@container painel (max-width: 720px) {
+  .profile-page .perfil-tabs {
+    display: none;
+  }
+
+  .profile-page .perfil[data-mobile-open='false'] .perfil-sectionlist {
+    display: block;
+  }
+
+  .profile-page .perfil[data-mobile-open='false'] .perfil-panel {
+    display: none;
+  }
+
+  .profile-page .perfil-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin: -6px 0 12px -8px;
+    padding-left: 8px;
+  }
+
+  .profile-page .perfil-back svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .profile-page .perfil-block,
+  .profile-page .perfil-body > .ui-section,
+  .profile-page .perfil-body > div > .ui-section {
+    padding: 18px;
+  }
+}
+
+@container painel (max-width: 520px) {
+  .profile-page .hours-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .profile-page .hours-row .times {
+    grid-column: 1 / -1;
+    padding-bottom: 10px;
   }
 }
 

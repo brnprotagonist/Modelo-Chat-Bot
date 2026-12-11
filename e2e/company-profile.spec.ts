@@ -35,11 +35,14 @@ async function openProfile(page: Page) {
 }
 
 async function openTab(page: Page, name: string) {
-  await page.getByRole('tab', { name, exact: true }).click();
-  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  const tab = page.getByRole('tab', { name, exact: true });
+  // No celular a aba escolhida abre o painel e esconde a lista de seções;
+  // "Perfil da empresa" volta para a lista antes da próxima escolha.
+  if (!(await tab.isVisible())) {
+    await page.locator('.perfil-back').click();
+  }
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -141,7 +144,7 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
     await form.getByLabel('Segunda', { exact: true }).check();
     await form.getByLabel('Segunda abre às').fill('09:00');
     await form.getByLabel('Segunda fecha às').fill('17:30');
-    await form.getByRole('button', { name: 'Salvar dados' }).click();
+    await form.getByRole('button', { name: 'Salvar alterações' }).click();
     await expect(page.getByText('Dados da empresa salvos.')).toBeVisible();
 
     await page.reload();
@@ -154,7 +157,7 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
     await expect(form.getByLabel('Domingo', { exact: true })).not.toBeChecked();
 
     await form.getByLabel('Nome da empresa').fill(originalName);
-    await form.getByRole('button', { name: 'Salvar dados' }).click();
+    await form.getByRole('button', { name: 'Salvar alterações' }).click();
     await expect(page.getByText('Dados da empresa salvos.')).toBeVisible();
     await page.context().clearCookies();
 
@@ -163,7 +166,7 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
       await openProfile(page);
       await expect(form.getByLabel('Endereço')).toHaveValue('Rua das Flores, 100 - Santos/SP');
       await expect(form.getByLabel('Endereço')).toBeDisabled();
-      await expect(form.getByRole('button', { name: 'Salvar dados' })).toHaveCount(0);
+      await expect(form.getByRole('button', { name: 'Salvar alterações' })).toHaveCount(0);
       await expect(
         form.getByText('Somente o proprietário pode alterar os dados da empresa.'),
       ).toBeVisible();
