@@ -253,9 +253,7 @@ export function SideMenu({
           data-testid="whatsapp-footer"
         >
           <span
-            className={
-              whatsappStatus.tone === 'success' ? 'app-status-pulse' : 'app-status-dot'
-            }
+            className={whatsappStatus.tone === 'success' ? 'app-status-pulse' : 'app-status-dot'}
             aria-hidden="true"
           />
           <span className="app-sidebar-status-copy">
