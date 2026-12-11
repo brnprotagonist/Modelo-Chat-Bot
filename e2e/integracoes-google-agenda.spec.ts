@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import { openProfile } from './helpers/perfil.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -16,7 +17,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 }
 
 async function openIntegrations(page: Page) {
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await openProfile(page);
   await page.getByRole('tab', { name: 'Integrações', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Integrações', exact: true })).toHaveAttribute(
     'aria-selected',

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openProfile } from './helpers/perfil.js';
 
 test.describe.configure({ retries: 0 });
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the disposable PostgreSQL and the API fixture');
@@ -13,11 +14,6 @@ async function signIn(page: Page) {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
-}
-
-async function openProfile(page: Page) {
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
 }
 
 async function openTab(page: Page, name: string) {

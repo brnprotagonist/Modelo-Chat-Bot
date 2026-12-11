@@ -49,7 +49,7 @@ test('platform admin enters one tenant in audited support mode', async ({ page }
     page.locator('.support-banner').getByText('Admin Pulso', { exact: true }),
   ).toBeVisible();
   await expect(
-    page.locator('.user-menu strong').getByText('Admin Pulso', { exact: true }),
+    page.getByRole('button', { name: 'Conta de Admin Pulso', exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('img', { name: 'Pulso' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();

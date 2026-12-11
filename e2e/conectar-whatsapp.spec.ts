@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import { openProfile } from './helpers/perfil.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -35,13 +36,12 @@ async function signIn(page: Page) {
 
 async function openWhatsAppTab(page: Page) {
   await signIn(page);
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await openProfile(page);
   await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  // No celular a lista de seções some quando o painel abre; o painel aberto é
+  // o mesmo sinal de aba escolhida que o aria-selected no computador.
+  await expect(page.getByRole('tabpanel')).toBeVisible();
 }
 
 async function expectNoHorizontalOverflow(page: Page) {

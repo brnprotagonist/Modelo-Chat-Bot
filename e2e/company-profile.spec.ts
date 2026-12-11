@@ -4,6 +4,7 @@ import {
   e2eCompleteCompanyConfiguration,
   publishSharedAssistantConfiguration,
 } from './assistant-company.js';
+import { openProfile } from './helpers/perfil.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
@@ -27,11 +28,6 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.locator('.app-header')).toBeVisible();
-}
-
-async function openProfile(page: Page) {
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).first().click();
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
 }
 
 async function openTab(page: Page, name: string) {
@@ -121,8 +117,8 @@ test('Perfil da empresa replaces Configurações with nine tabs at 360px', async
 
   await page.getByRole('button', { name: 'Mais', exact: true }).click();
   const more = page.getByRole('dialog', { name: 'Mais opções' });
-  await expect(more.getByRole('button')).toHaveText(['Fechar']);
-  await expect(more.getByRole('link')).toHaveText(['Hoje', 'Meu Assistente', 'Perfil da empresa']);
+  await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
+  await expect(more.getByRole('link')).toHaveText(['Perfil da empresa', 'Ativar notificações']);
 });
 
 test('Dados saves name, address, phone and business hours; only the OWNER edits', async ({
