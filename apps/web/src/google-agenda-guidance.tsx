@@ -31,10 +31,11 @@ export function GoogleAgendaStatus({ connected }: { connected: boolean }) {
         <CalendarIcon />
       </span>
       <div className="google-agenda-status-copy">
+        <strong>{connected ? 'Google Agenda conectado' : 'Google Agenda não conectado'}</strong>
         <span>
           {connected
-            ? 'A IA consulta horários livres e cria reservas na sua agenda principal; você recebe as notificações no celular pelo app do Google Agenda.'
-            : 'A IA consulta horários livres e cria reservas na sua agenda principal. Conecte a agenda para começar.'}
+            ? 'A IA consulta vagas e marca turmas e visitas.'
+            : 'A IA consulta vagas e marca turmas e visitas. Conecte para começar.'}
         </span>
       </div>
     </div>

@@ -30,16 +30,19 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 }
 
 async function openProfile(page: Page) {
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
 }
 
 async function openTab(page: Page, name: string) {
-  await page.getByRole('tab', { name, exact: true }).click();
-  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  const tab = page.getByRole('tab', { name });
+  // No celular a aba escolhida abre o painel e esconde a lista de seções;
+  // "Perfil da empresa" volta para a lista antes da próxima escolha.
+  if (!(await tab.isVisible())) {
+    await page.locator('.perfil-back').click();
+  }
+  await tab.click();
+  await expect(page.getByRole('tabpanel')).toBeVisible();
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -106,7 +109,10 @@ test('Perfil da empresa replaces Configurações with nine tabs at 360px', async
   await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
   expect(page.url()).toContain('#perfil');
 
-  await expect(page.getByRole('tab')).toHaveText(tabNames);
+  await expect(page.getByRole('tab')).toHaveCount(tabNames.length);
+  for (const name of tabNames) {
+    await expect(page.getByRole('tab', { name, exact: false })).toHaveCount(1);
+  }
   for (const name of tabNames) {
     await openTab(page, name);
     await expect(page.getByText('Configurações', { exact: false })).toHaveCount(0);
@@ -141,7 +147,7 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
     await form.getByLabel('Segunda', { exact: true }).check();
     await form.getByLabel('Segunda abre às').fill('09:00');
     await form.getByLabel('Segunda fecha às').fill('17:30');
-    await form.getByRole('button', { name: 'Salvar dados' }).click();
+    await form.getByRole('button', { name: 'Salvar alterações' }).click();
     await expect(page.getByText('Dados da empresa salvos.')).toBeVisible();
 
     await page.reload();
@@ -154,7 +160,7 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
     await expect(form.getByLabel('Domingo', { exact: true })).not.toBeChecked();
 
     await form.getByLabel('Nome da empresa').fill(originalName);
-    await form.getByRole('button', { name: 'Salvar dados' }).click();
+    await form.getByRole('button', { name: 'Salvar alterações' }).click();
     await expect(page.getByText('Dados da empresa salvos.')).toBeVisible();
     await page.context().clearCookies();
 
@@ -163,7 +169,7 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
       await openProfile(page);
       await expect(form.getByLabel('Endereço')).toHaveValue('Rua das Flores, 100 - Santos/SP');
       await expect(form.getByLabel('Endereço')).toBeDisabled();
-      await expect(form.getByRole('button', { name: 'Salvar dados' })).toHaveCount(0);
+      await expect(form.getByRole('button', { name: 'Salvar alterações' })).toHaveCount(0);
       await expect(
         form.getByText('Somente o proprietário pode alterar os dados da empresa.'),
       ).toBeVisible();
@@ -572,23 +578,14 @@ test('the alert links /perfil and /conectar open the profile and its WhatsApp ta
 
   await page.goto('/perfil');
   await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Dados', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expect(page.getByRole('tab', { name: 'Dados' })).toHaveAttribute('aria-selected', 'true');
 
   await page.goto('/perfil?aba=pagamento');
-  await expect(page.getByRole('tab', { name: 'Pagamento', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  // No celular a aba escolhida abre o painel; o painel nomeia a seção.
+  await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-pagamento');
 
   await page.goto('/conectar');
   await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
   await expect(page.getByRole('heading', { name: 'Conexão do WhatsApp' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
