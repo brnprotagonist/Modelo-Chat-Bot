@@ -118,7 +118,9 @@ test('a resposta da IA de 44 s aparece em segundos e não inventa resposta human
 
   await expect(metric(page, 'conversas')).toHaveText('1');
   await expect(metric(page, 'tempo')).toContainText('44 s');
-  await expect(metric(page, 'tempo')).toContainText('Você: Sem dado');
+  await expect(page.locator('[data-testid="today-metric"][data-metric="tempo"]')).toContainText(
+    'Você: Sem dado',
+  );
   await page.unroute('**/api/today?*');
 });
 

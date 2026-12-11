@@ -137,6 +137,17 @@ test('cada item abre a conversa que o card aponta', async ({ page }) => {
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Compra');
 });
 
+test('Hoje não rola para o lado a 320 e 1280 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await todayLoaded(page);
+    await expectNoOverflow(page);
+  }
+});
+
 test('Hoje funciona no celular a 390 px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
