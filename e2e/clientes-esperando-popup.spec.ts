@@ -11,6 +11,7 @@ type Seeded = {
   conversationId: string;
   contactId: string;
   pendencyId: string;
+  name: string;
   quoteRequestId?: string;
 };
 
@@ -141,7 +142,13 @@ async function seed(
       input.requestDetail ?? null,
     ],
   );
-  return { conversationId, contactId, pendencyId: pendency.rows[0]!.id, quoteRequestId };
+  return {
+    conversationId,
+    contactId,
+    pendencyId: pendency.rows[0]!.id,
+    name: input.name,
+    quoteRequestId,
+  };
 }
 
 async function cleanup(pool: Pool, seeded: Seeded) {

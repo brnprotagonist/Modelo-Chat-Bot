@@ -299,6 +299,10 @@
 }
 
 /* Resposta do cartão humano: textarea do design e a linha de ensinar a IA. */
+.pend-form > .ui-field {
+  max-width: none;
+}
+
 .pend-form textarea {
   min-height: 70px;
 }

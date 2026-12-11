@@ -766,7 +766,12 @@ test('Responder o pedido de pessoa no cartão humano envia uma vez e o item sai'
 
     const card = page.getByTestId('today-queue-item').filter({ hasText: question.name });
     await expect(card).toBeVisible();
-    await expect(card).toContainText('Vocês entregam o certificado no mesmo dia?');
+    await expect(card).toContainText('Queria falar com uma pessoa sobre a data do treinamento.');
+    await page.screenshot({
+      path: 'docs/engineering/evidence/pendencias-humano-1440.png',
+      fullPage: true,
+      animations: 'disabled',
+    });
     const answer = 'Entregamos sim, no mesmo dia do treinamento.';
     await card.getByLabel('Sua resposta').fill(answer);
     await card
