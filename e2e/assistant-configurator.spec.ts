@@ -40,8 +40,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 
 async function openConfigurator(page: Page, mobile = false) {
   if (mobile) {
-    await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    await page.getByRole('dialog').getByRole('link', { name: 'Meu Assistente' }).click();
+    await page.getByRole('link', { name: 'Assistente', exact: true }).click();
   } else {
     await page.getByRole('link', { name: 'Assistente' }).click();
   }
@@ -111,7 +110,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
   await page.setViewportSize({ width: 1536, height: 1024 });
   await signIn(page);
   for (const theme of ['light']) {
-    await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+    await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
     await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
     const chat = await openConfigurator(page);
     const bodyBackground = await page
@@ -125,7 +124,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
       'background-color',
       surface,
     );
-    await expect(page.locator('.assistant-phone')).toBeVisible();
+    await expect(page.locator('.asst-wa')).toBeVisible();
     await page.getByRole('button', { name: 'Dados da empresa', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
     await expect(dialog).toHaveCSS('color-scheme', theme);
@@ -137,7 +136,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
       animations: 'disabled',
     });
   }
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
   await expect(page.getByLabel('Tema do painel')).toHaveCount(0);
   await openConfigurator(page);
   await page.setViewportSize({ width: 375, height: 812 });

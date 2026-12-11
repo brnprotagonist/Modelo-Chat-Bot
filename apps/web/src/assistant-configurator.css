@@ -629,7 +629,7 @@
   white-space: pre-wrap;
 }
 
-@container painel (max-width: 1060px) {
+@media (max-width: 1060px) {
   .assistant-configurator {
     height: max(540px, calc(100dvh - 230px));
   }

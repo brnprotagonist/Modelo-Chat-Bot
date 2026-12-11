@@ -71,15 +71,16 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   await page
     .getByLabel('Objetivo do assistente')
     .fill('Entender a necessidade e encaminhar para uma pessoa da equipe.');
+  const save = page.waitForResponse(
+    (response) => response.url() === endpoint && response.request().method() === 'PUT',
+  );
+  await page.locator('.ui-popup-footer').getByRole('button', { name: 'Salvar rascunho' }).click();
+  expect((await save).status()).toBe(200);
   await page.keyboard.press('Escape');
   await expect(testStep).toContainText('0 de 3 perguntas');
   await expect(simulator.getByRole('button', { name: 'Salvar rascunho para testar' })).toHaveCount(
     0,
   );
-  const save = page.waitForResponse(
-    (response) => response.url() === endpoint && response.request().method() === 'PUT',
-  );
-  expect((await save).status()).toBe(200);
   await input.fill('Testar a versão atualizada.');
   await expect(input).toHaveValue('Testar a versão atualizada.');
   expect(calls).toHaveLength(2);

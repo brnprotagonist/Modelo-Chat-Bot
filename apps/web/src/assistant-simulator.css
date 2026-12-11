@@ -5,6 +5,7 @@
  */
 .assistant-simulator {
   display: grid;
+  max-width: 100%;
   gap: 10px;
   min-width: 0;
   position: sticky;
@@ -425,7 +426,7 @@
   color: var(--ui-muted);
 }
 
-@container painel (max-width: 1060px) {
+@media (max-width: 1060px) {
   .assistant-simulator {
     position: static;
   }

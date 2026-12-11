@@ -1304,7 +1304,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                   setCompanyConfiguration(settings.draft?.companyConfiguration ?? null);
                   setNotice('');
                 }}
-                onOpenAdvanced={openAdvanced}
+                onOpenAdvanced={() => setPanel('advanced')}
                 onTest={openSimulator}
               />
             ) : studio ? (
@@ -1358,7 +1358,9 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               onSaveDraft={() => void save()}
               onTested={(testedRevision) => {
                 setTestedDraft({ revision: testedRevision, session: getSessionGeneration() });
-                setTestedQuestions((count) => count + 1);
+                setTestedQuestions((count) =>
+                  testedDraft && testedDraft.revision !== testedRevision ? 1 : count + 1,
+                );
               }}
               canUseAi={Boolean(
                 settings.canEdit &&

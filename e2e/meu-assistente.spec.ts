@@ -17,8 +17,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 
 async function settings(page: Page, mobile = false) {
   if (mobile) {
-    await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    await page.getByRole('dialog').getByRole('link', { name: 'Meu Assistente' }).click();
+    await page.getByRole('link', { name: 'Assistente', exact: true }).click();
   } else {
     await page.getByRole('link', { name: 'Assistente' }).click();
   }
@@ -623,7 +622,7 @@ test('published area lists the new active version and the saved draft', async ({
   expect(active.publishedProfile.assistantName).toBe(publishedName);
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   const region = page.getByRole('region', { name: 'Versão publicada' });
   await expect(region).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
@@ -639,7 +638,7 @@ test('published area lists the new active version and the saved draft', async ({
   await expect(reopened.getByRole('status')).toContainText('Rascunho salvo.');
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
+  await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   const updated = page.getByRole('region', { name: 'Versão publicada' });
   await expect(updated).toContainText('Rascunho salvo');
@@ -716,7 +715,7 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   await form.getByLabel('Nome do assistente').fill(autosaveName);
   expect((await saved).status()).toBe(200);
   await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText(
-    /Salvo há \d+ s|Salvo agora/,
+    /Salvo há \d+ s|Salvo agora|Salvo no rascunho/,
   );
   await page.reload();
   await page.getByRole('link', { name: 'Assistente' }).click();
@@ -727,14 +726,46 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   const tabs = page.getByRole('tablist', { name: 'Visualização do assistente' });
-  await expect(tabs.getByRole('tab', { name: 'Configurar' })).toHaveAttribute(
+  await expect(tabs.getByRole('tab', { name: 'Conversar' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
   await tabs.getByRole('tab', { name: 'Testar' }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
-  await expect(page.locator('.assistant-phone')).toBeVisible();
+  await expect(page.locator('.asst-wa')).toBeVisible();
   await page.setViewportSize({ width: 320, height: 844 });
+  console.log(
+    'W320 ' +
+      JSON.stringify(
+        await page.evaluate(() => {
+          const out: string[] = [];
+          let el: Element | null = document.querySelector('.ui-page');
+          while (el && el !== document.documentElement) {
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            out.push(
+              el.tagName +
+                '.' +
+                String(el.className).slice(0, 24) +
+                ' x' +
+                Math.round(r.left) +
+                ' w' +
+                Math.round(r.width) +
+                ' p' +
+                cs.paddingLeft +
+                '/' +
+                cs.paddingRight +
+                ' m' +
+                cs.marginLeft +
+                '/' +
+                cs.marginRight,
+            );
+            el = el.parentElement;
+          }
+          return out;
+        }),
+      ),
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });
 

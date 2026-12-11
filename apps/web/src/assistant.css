@@ -5,6 +5,7 @@
 .assistant-page {
   width: 100%;
   min-width: 0;
+  overflow-x: clip;
 }
 
 .app-main:has(.assistant-page) {
@@ -737,9 +738,10 @@ body:has(.ui-popup[open]) {
 .assistant-steps li {
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   gap: 0;
   min-width: 0;
+  max-width: 100%;
 }
 
 .assistant-steps li + li::before {
@@ -760,6 +762,8 @@ body:has(.ui-popup[open]) {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 44px;
   padding: 8px 14px 8px 8px;
   border: 0;
@@ -803,6 +807,7 @@ body:has(.ui-popup[open]) {
   gap: 1px;
   line-height: 1.25;
   min-width: 0;
+  overflow: hidden;
 }
 
 .assistant-steps strong {
@@ -884,6 +889,9 @@ body:has(.ui-popup[open]) {
   grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
   gap: 24px;
   align-items: start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .assistant-workspace-preview {
@@ -917,7 +925,7 @@ body:has(.ui-popup[open]) {
   max-width: 60ch;
 }
 
-@container painel (max-width: 1060px) {
+@media (max-width: 1060px) {
   .assistant-steps small {
     max-width: 22ch;
   }
