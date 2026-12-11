@@ -71,9 +71,9 @@ test('Hoje mostra os números do banco e a fila que leva ao card certo', async (
   await expect(value(page, 'vendas')).toHaveText('0');
   await expect(value(page, 'conversao')).toHaveText('0,0%');
   await expect(value(page, 'pendencias')).toHaveText('4');
-  await expect(metric(page, 'ia')).toContainText('Sem dado');
-  await expect(metric(page, 'humano')).toContainText('Sem dado');
-  await expect(page.getByTestId('today-metric')).toHaveCount(6);
+  // O design junta a resposta da IA e a do dono no cartão "Tempo de resposta".
+  await expect(metric(page, 'tempo')).toContainText('Sem dado');
+  await expect(page.getByTestId('today-metric')).toHaveCount(5);
   await expectNoOverflow(page);
 
   const queue = page.getByTestId('today-queue-item');
@@ -142,7 +142,7 @@ test('Hoje funciona no celular a 390 px', async ({ page }) => {
   await signIn(page);
   await todayLoaded(page);
 
-  await expect(page.getByTestId('today-metric')).toHaveCount(6);
+  await expect(page.getByTestId('today-metric')).toHaveCount(5);
   await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
   for (const button of await page.getByTestId('today-queue-item').getByRole('button').all()) {
     const box = await button.boundingBox();

@@ -1,48 +1,76 @@
-/* Hoje — design aprovado de 10/12 (D3).
+/* Hoje — espelho do design aprovado (#/hoje, Claude Design 10/12).
  *
- * Um bloco por assunto: abertura honesta, o que precisa de você, e os números.
- * Sem cartão dentro de cartão: as seis métricas vivem numa só superfície,
- * separadas por uma linha de 1 px; a fila é a lista branca do design system.
- * Nada de série histórica ou sparkline: a API só entrega o número do período.
+ * Mesmos blocos, ordem e medidas do protótipo: abertura com saudação, o que
+ * precisa de você em três colunas de pessoas, e os números do período numa
+ * superfície só. As classes nascem todas em `today-` para não vazar para
+ * outras telas; o que já existe no design system (`.ui-list`, `.ui-tab`,
+ * `.ui-button`, `.ui-state-card`) é usado como está.
  */
 
 .today {
-  display: grid;
-  gap: var(--ui-space-5);
-  font-family: var(--ui-font);
-  color: var(--ui-text);
   min-width: 0;
   max-width: 100%;
 }
 
-.today-metrics,
-.today > .ui-section,
-.today-queue,
-.today-queue-row {
+.today-screen {
+  container-type: inline-size;
+  container-name: today;
   min-width: 0;
-  max-width: 100%;
 }
 
 /* ---------- Abertura ---------- */
 
 .today-hero {
+  --today-sky: rgb(110 88 168 / 16%);
+  --today-sky2: rgb(139 116 203 / 12%);
+  --today-hi: var(--ui-brand);
+  position: relative;
+  isolation: isolate;
   display: grid;
-  gap: var(--ui-space-2);
+  gap: 6px;
+  margin-bottom: var(--ui-space-5);
+  padding: 6px 0 4px;
   min-width: 0;
 }
 
+.today-hero[data-period='manha'] {
+  --today-sky: rgb(255 176 92 / 26%);
+  --today-sky2: rgb(255 214 140 / 18%);
+  --today-hi: #a35314;
+}
+
+.today-hero[data-period='noite'] {
+  --today-sky: rgb(60 74 158 / 22%);
+  --today-sky2: rgb(110 88 168 / 16%);
+  --today-hi: #3c4a9e;
+}
+
+.today-hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -40px -30px -20px auto;
+  width: min(620px, 70%);
+  background:
+    radial-gradient(60% 70% at 70% 40%, var(--today-sky), transparent 70%),
+    radial-gradient(40% 50% at 95% 80%, var(--today-sky2), transparent 70%);
+  filter: blur(4px);
+  pointer-events: none;
+}
+
 .today-hero-date {
-  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--ui-brand-soft);
-  color: var(--ui-brand-ink);
-  font-size: var(--ui-text-xs);
-  font-weight: 700;
-  letter-spacing: 0.005em;
+  font-size: var(--ui-text-sm);
+  color: var(--ui-muted);
+  font-weight: 600;
+}
+
+.today-hero-date .today-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--today-hi);
 }
 
 .today-hero-row {
@@ -50,7 +78,7 @@
   align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 14px var(--ui-space-5);
+  gap: 14px 24px;
   min-width: 0;
 }
 
@@ -60,213 +88,250 @@
   min-width: 0;
 }
 
-.today-hero-lede {
+.today-hero-title {
   margin: 0;
-  font-size: 21px;
-  line-height: 1.22;
-  letter-spacing: -0.03em;
-  font-weight: 700;
+  font-size: var(--ui-title-display, 30px);
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+  font-weight: 750;
   text-wrap: pretty;
+}
+
+.today-hero-title em {
+  font-style: normal;
+  color: var(--today-hi);
+  transition: color var(--ui-duration-pop) var(--ui-ease-out);
 }
 
 .today-hero-sub {
   margin: 0;
-  max-width: 64ch;
-  font-size: var(--ui-text-sm);
-  line-height: 1.5;
+  font-size: 14px;
   color: var(--ui-muted);
 }
 
-/* ---------- Filtro de período (aba segmentada do design) ---------- */
-
-.today-period {
-  flex: none;
+/* Primeiros passos: no desktop a lista vive no menu; a Hoje mostra o cartão
+   só no celular, como no design. */
+.today-steps-mobile {
+  margin-bottom: var(--ui-space-5);
 }
 
-.today-period .today-period-button {
-  font-size: var(--ui-text-xs);
-  padding: 5px 12px;
+@container today (min-width: 901px) {
+  .today-steps-mobile {
+    display: none;
+  }
 }
 
-/* O design marca a aba por `aria-selected`; aqui o filtro usa `aria-pressed`. */
-.today-period .today-period-button[aria-pressed='true'] {
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  box-shadow:
-    var(--ui-shadow-sm),
-    0 0 0 1px var(--ui-line-soft);
-}
+/* ---------- O que precisa de você agora ---------- */
 
-/* ---------- Números do período ---------- */
-
-.today-metrics {
+.today-needs-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  gap: 1px;
-  border-radius: var(--ui-radius);
-  background: var(--ui-line-soft);
-  box-shadow: var(--ui-shadow-card);
-  overflow: hidden;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
 }
 
-.today-metric {
+@container today (min-width: 980px) {
+  .today-needs-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.today-needs-group {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
-  padding: 16px 18px 18px;
-  background: var(--ui-surface);
 }
 
-.today-metric[data-tone='attention'] {
-  background: linear-gradient(160deg, var(--ui-brand-tint), var(--ui-surface) 72%);
-}
-
-.today-metric-label {
+.today-needs-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: var(--ui-text-xs);
-  font-weight: 650;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
   color: var(--ui-muted-strong);
+  min-width: 0;
 }
 
-.today-metric-value {
-  font-size: var(--ui-metric);
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-}
-
-.today-metric[data-tone='attention'] .today-metric-value {
-  color: var(--ui-warning-ink);
-}
-
-/* Sem dado não é zero: o valor encolhe e fala, em vez de fingir um número. */
-.today-metric-value[data-empty='true'] {
-  font-size: 15px;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
-  font-weight: 650;
-  color: var(--ui-muted);
-}
-
-.today-metric-note {
-  font-size: var(--ui-text-xs);
-  line-height: 1.35;
-  color: var(--ui-muted);
-}
-
-.today-metrics-error {
-  grid-column: 1 / -1;
-  background: var(--ui-surface);
-}
-
-.today-metrics-error .ui-state-card,
-.today-actions-error .ui-state-card {
-  margin: 0;
-}
-
-/* ---------- Fila: o que precisa de você agora ---------- */
-
-.today-queue {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-radius: var(--ui-radius);
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-card);
-  overflow: hidden;
-}
-
-.today-queue-row {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-3);
-  min-height: 64px;
-  padding: 13px 16px;
-  background: transparent;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease);
-}
-
-.today-queue-row + .today-queue-row {
-  box-shadow: inset 0 1px 0 var(--ui-line-soft);
-}
-
-.today-queue-row:hover {
-  background: var(--ui-surface-tint);
-}
-
-.today-queue-skeleton .today-queue-row {
-  gap: var(--ui-space-3);
-}
-
-.today-queue-icon {
-  flex: none;
+.today-needs-tile {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  font-size: var(--ui-text-2xs);
-  font-weight: 750;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
 }
 
-.today-queue-quote {
+.today-needs-tile .today-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.today-needs-tile[data-tone='brand'] {
   background: var(--ui-brand-soft);
   color: var(--ui-brand-ink);
 }
 
-.today-queue-payment {
+.today-needs-tile[data-tone='success'] {
   background: var(--ui-success-soft);
   color: var(--ui-success-ink);
 }
 
-.today-queue-human {
+.today-needs-tile[data-tone='warning'] {
   background: var(--ui-warning-soft);
   color: var(--ui-warning-ink);
 }
 
-.today-queue-main {
-  flex: 1;
+.today-count-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: 0 0 0 1px var(--ui-line);
+  font-size: var(--ui-text-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-need-list {
   min-width: 0;
 }
 
-.today-queue-title {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  flex-wrap: wrap;
-  font-size: var(--ui-text-sm);
-  font-weight: 650;
+.today-need-row {
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  padding: 14px 16px;
+  min-width: 0;
 }
 
-.today-queue-text {
-  margin: 2px 0 0;
+.today-need-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.today-need-main strong {
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+
+.today-need-expects {
+  font-size: var(--ui-text-sm);
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+}
+
+.today-need-since {
   font-size: var(--ui-text-xs);
   color: var(--ui-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.today-queue-text strong {
-  color: var(--ui-muted-strong);
+.today-need-since[data-late] {
+  color: var(--ui-warning-ink);
   font-weight: 650;
 }
 
-.today-queue-time {
+.today-need-actions {
   flex: none;
-  font-size: var(--ui-text-2xs);
-  color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
 }
 
-.today-queue-action {
+.today-need-link {
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-brand-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.today-need-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.today-avatar {
+  display: grid;
+  place-items: center;
   flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #f3effc, #e4dcf7);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 70%);
+  color: var(--ui-brand-ink);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.today-avatar[data-tone='1'] {
+  background: linear-gradient(145deg, #eef5fd, #d9e8f9);
+}
+
+.today-avatar[data-tone='2'] {
+  background: linear-gradient(145deg, #fff6e6, #fde5bd);
+}
+
+.today-avatar[data-tone='3'] {
+  background: linear-gradient(145deg, #edf8f2, #d2eedf);
+}
+
+.today-avatar[data-tone='4'] {
+  background: linear-gradient(145deg, #fcf0f9, #f5d8ec);
+}
+
+.today-avatar[data-tone='5'] {
+  background: linear-gradient(145deg, #ebf7f8, #cdebee);
+}
+
+.today-need-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 16px;
+  font-size: var(--ui-text-sm);
+  color: var(--ui-muted);
+}
+
+.today-need-empty .today-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ui-success);
+}
+
+/* Vazio que ensina: cartão largo, sem o limite de 520 px do padrão. */
+.today .today-empty {
+  max-width: none;
+  margin: 0;
+}
+
+.today-illus {
+  width: 140px;
+  height: 96px;
+  margin-bottom: 4px;
+  animation: today-illus-float 5s ease-in-out infinite;
+}
+
+@keyframes today-illus-float {
+  50% {
+    transform: translateY(-4px);
+  }
 }
 
 .today-inline-error {
@@ -283,81 +348,147 @@
   font-weight: 600;
 }
 
+.today-queue-notice {
+  margin: 0 0 var(--ui-space-2);
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted-strong);
+}
+
+.today-actions-error .ui-state-card {
+  margin: 0;
+}
+
+/* ---------- Números do período ---------- */
+
+.today-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-card);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.today-metric {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 18px 20px 20px;
+  box-shadow: -1px 0 0 var(--ui-line-soft);
+}
+
+.today-metric-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+  color: var(--ui-muted-strong);
+}
+
+.today-metric-value {
+  font-size: var(--ui-metric, 30px);
+  line-height: 1.05;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-metric-value small {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ui-muted-strong);
+}
+
+.today-metric-note {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-muted);
+}
+
+.today-metric[data-tone='attention'] .today-metric-value {
+  color: var(--ui-warning-ink);
+}
+
+/* Sem dado não é zero: o valor encolhe e fala, em vez de fingir um número. */
+.today-metric-value[data-empty='true'] {
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  font-weight: 650;
+  color: var(--ui-muted);
+}
+
+.today-metrics-error {
+  grid-column: 1 / -1;
+  background: var(--ui-surface);
+}
+
+/* Filtro de período: abas segmentadas do design. */
+.today-period {
+  flex: none;
+}
+
+.today-period .today-period-button {
+  font-size: var(--ui-text-xs);
+  padding: 5px 12px;
+}
+
+.today-period .today-period-button[aria-pressed='true'] {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow:
+    var(--ui-shadow-sm),
+    0 0 0 1px var(--ui-line-soft);
+}
+
 /* ---------- Celular ---------- */
 
 @media (max-width: 900px) {
-  .today-hero-lede {
-    font-size: 19px;
+  .today-hero-title {
+    font-size: 24px;
   }
 
   .today-hero-row > .ui-button {
     width: 100%;
   }
-}
 
-@media (max-width: 760px) {
-  .today-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .today-need-row {
+    align-items: flex-start;
   }
 
-  .today-metric {
-    padding: 13px 14px 15px;
+  .today-need-actions {
+    align-items: stretch;
   }
 
-  .today-queue-row {
-    flex-wrap: wrap;
+  .today-need-actions .ui-button {
+    min-height: 44px;
   }
 
-  .today-queue-main {
-    flex-basis: calc(100% - 44px);
-  }
-
-  .today-queue-time {
-    margin-left: 44px;
-  }
-
-  .today-queue-action {
-    margin-left: auto;
+  .today-need-link {
+    min-height: 44px;
+    font-size: var(--ui-text-sm);
   }
 }
 
 @media (max-width: 430px) {
   .today-metric {
-    padding: var(--ui-space-3);
+    padding: var(--ui-space-3) 14px;
   }
 
   .today-metric-value {
     font-size: 24px;
   }
-
-  .today-metric-value[data-empty='true'] {
-    font-size: 14px;
-  }
-
-  .today-queue-action.ui-button {
-    width: 100%;
-    min-height: 44px;
-  }
-
-  .today-queue-time {
-    margin-left: 0;
-  }
-}
-
-@media (max-width: 380px) {
-  .today-metrics {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .today-queue-action.ui-button {
-    font-size: var(--ui-text-2xs);
-    white-space: normal;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .today-period-button,
-  .today-queue-row {
+  .today-illus,
+  .today-hero-title em {
+    animation: none;
     transition: none;
   }
 }
