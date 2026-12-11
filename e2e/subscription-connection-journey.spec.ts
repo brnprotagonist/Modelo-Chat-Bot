@@ -167,7 +167,7 @@ async function saveDraft(page: Page, assistantName: string) {
 
 async function testAssistant(page: Page) {
   if ((page.viewportSize()?.width ?? 1280) <= 980) {
-    await page.getByRole('button', { name: 'Testar', exact: true }).click();
+    await page.getByRole('tab', { name: 'Testar', exact: true }).click();
   }
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
@@ -294,6 +294,20 @@ async function insertFirstConversation(tenantId: string) {
   );
 }
 
+/**
+ * No computador a aba fica visível e marca o aria-selected. No celular as abas
+ * dão lugar à lista de seções: a seção escolhida abre direto no painel, então a
+ * prova de que ela abriu é o conteúdo dela visível.
+ */
+async function expectProfileSection(page: Page, tabName: string, contentName: string) {
+  const tab = page.getByRole('tab', { name: tabName, exact: true }).first();
+  if (await tab.isVisible()) {
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+  } else {
+    await expect(page.getByRole('region', { name: contentName })).toBeVisible();
+  }
+}
+
 async function runHappyPath(page: Page, label: string) {
   await forceBillingFlow(page);
   const { tenantId } = await signUpAndCreateCompany(page, label);
@@ -302,10 +316,7 @@ async function runHappyPath(page: Page, label: string) {
 
   const billing = await mockBilling(page);
   await page.goto('/#perfil/assinatura');
-  await expect(page.getByRole('tab', { name: 'Assinatura', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expectProfileSection(page, 'Assinatura', 'Assinatura');
   const panel = await fillPixCustomer(page);
   await panel.getByRole('button', { name: 'Gerar Pix' }).click();
   await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toBeVisible();
@@ -317,10 +328,7 @@ async function runHappyPath(page: Page, label: string) {
   await goHome(page);
   await expect(step(page, 'connect')).toHaveAttribute('aria-current', 'step');
   await page.goto('/#perfil/whatsapp');
-  await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expectProfileSection(page, 'WhatsApp', 'Conexão do WhatsApp');
 
   await page.route(connectionRoute, (route) =>
     route.fulfill({
