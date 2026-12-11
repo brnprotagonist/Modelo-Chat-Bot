@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import {
   advanceSessionGeneration,
@@ -21,6 +22,7 @@ import {
   type WhatsAppConnectionView,
 } from './api.js';
 import { usePanelResource } from './panel-resource.js';
+import { onConversationChanged } from './conversation-events.js';
 import {
   connectionView,
   whatsappFooterStatus,
@@ -65,7 +67,14 @@ import { AppShell } from './shell/shell.js';
 import type { PanelPage } from './shell/navigation.js';
 import { ConversationsPage, type Conversation, type ConversationDetail } from './conversations.js';
 import { TodayPage } from './today.js';
-import { PendenciesView, pendencyCount } from './pendencies.js';
+import { PendenciesView, pendencyCount, waitingOnlyCount } from './pendencies.js';
+import {
+  getWaitingServerSnapshot,
+  getWaitingSnapshot,
+  resetWaitingCustomers,
+  subscribeWaitingCustomers,
+  WAITING_REFRESH_MS,
+} from './waiting-customers-store.js';
 import { Tour } from './tour.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
@@ -467,6 +476,7 @@ function PanelApp() {
   }, []);
 
   const clearPanelData = useCallback(() => {
+    resetWaitingCustomers();
     selectedIdRef.current = null;
     setConversations([]);
     setActionCenter(null);
@@ -491,6 +501,15 @@ function PanelApp() {
     return () => window.removeEventListener('hashchange', consumeInvite);
   }, []);
 
+  // A lista do pop-up chega pelo mesmo state externo que a aba Pendências lê:
+  // pergunta sem resposta e comprovante sem orçamento entram no selo do menu
+  // sem uma segunda consulta ao banco.
+  const waitingPendencies = useSyncExternalStore(
+    subscribeWaitingCustomers,
+    getWaitingSnapshot,
+    getWaitingServerSnapshot,
+  ).items;
+
   const pendingConversationIds = useMemo(() => {
     const ids = new Set<string>();
     actionCenter?.quotesAwaitingValue.items.forEach((item) => ids.add(item.conversationId));
@@ -500,12 +519,16 @@ function PanelApp() {
     actionCenter?.humanAttention.items.forEach(
       (item) => item.conversationId && ids.add(item.conversationId),
     );
+    waitingPendencies.forEach((item) => ids.add(item.conversationId));
     return ids;
-  }, [actionCenter]);
+  }, [actionCenter, waitingPendencies]);
 
-  // Um número só para todo o painel: menu, Hoje, aba Pendências e Atendimento
-  // leem a mesma lista acionável, não consultas paralelas que ficam defasadas.
-  const openPendencyCount = useMemo(() => pendencyCount(actionCenter), [actionCenter]);
+  // O selo do menu e a aba contam a mesma lista unificada: o centro de ações
+  // mais o que só o pop-up conhece, sem duplicar item nem reconsultar o banco.
+  const openPendencyCount = useMemo(
+    () => pendencyCount(actionCenter) + waitingOnlyCount(actionCenter, waitingPendencies),
+    [actionCenter, waitingPendencies],
+  );
 
   useEffect(() => {
     const expireSession = (event: Event) => {
@@ -660,7 +683,20 @@ function PanelApp() {
     }),
     onError: (message) => setPanelError(message ?? ''),
     onLoading: setPanelLoading,
+    // A aba Pendências segue o ritmo do pop-up: 1 minuto e acorda no foco da
+    // janela. A Hoje e as Conversas continuam com a atualização do painel.
+    intervalMs: page === 'pendencias' ? WAITING_REFRESH_MS : undefined,
+    wakeOnFocus: page === 'pendencias',
   });
+
+  const reloadCollections = collectionsResource.reload;
+  useEffect(() => {
+    if (page !== 'pendencias') return;
+    // Resolver uma pendência pelo pop-up também tira o cartão da aba na hora.
+    return onConversationChanged(() => {
+      void reloadCollections();
+    });
+  }, [page, reloadCollections]);
 
   const lastConversationRefreshAt = useRef<number | null>(null);
   usePanelResource<ConversationDetail>({

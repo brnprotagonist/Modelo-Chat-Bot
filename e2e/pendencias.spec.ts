@@ -567,6 +567,63 @@ test('erro na lista mostra "Tentar de novo" e recupera no clique', async ({ page
   await page.unroute('**/api/action-center');
 });
 
+test('a lista recebe uma pendência nova sem recarregar a página', async ({ page }) => {
+  let waiting: { canAnswer: boolean; items: unknown[] } = { canAnswer: true, items: [] };
+  await page.route('**/api/action-center', (route) =>
+    route.fulfill({
+      json: {
+        quotesAwaitingValue: { count: 0, items: [] },
+        paymentsAwaitingVerification: { count: 0, items: [] },
+        humanAttention: { count: 0, items: [] },
+        hotLeadsWithoutNextStep: { count: 0, items: [] },
+        confirmedValueCents: 0,
+      },
+    }),
+  );
+  await page.route('**/api/waiting-customers', (route) => route.fulfill({ json: waiting }));
+  // O pop-up abre quando a pendência aparece; fecha para ler a lista atrás.
+  await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
+    await page.getByRole('button', { name: 'Resolver depois' }).click();
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page, '/#pendencias');
+    await expect(page.getByTestId('ui-empty-state')).toContainText('Nenhuma pendência');
+
+    waiting = {
+      canAnswer: true,
+      items: [
+        {
+          id: 'pendency-live',
+          kind: 'UNANSWERED_QUESTION',
+          pendencyId: 'pendency-live',
+          conversationId: 'conversation-live',
+          contact: { name: 'Cliente Novo', whatsappUserId: '5513999990099' },
+          openedAt: new Date().toISOString(),
+          reasonCode: 'Pergunta sem resposta',
+          quote: null,
+          payment: null,
+          requestText: 'Vocês atendem no domingo?',
+          requestSubject: 'pergunta',
+          requestedCondition: null,
+          policyLimit: null,
+        },
+      ],
+    };
+    // O foco da janela é um dos gatilhos do pop-up; nenhum reload acontece.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+    const card = page.getByTestId('today-queue-item').filter({ hasText: 'Cliente Novo' });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('Vocês atendem no domingo?');
+    await expect(page.getByTestId('ui-empty-state')).toHaveCount(0);
+    await expect(page).toHaveURL(/#pendencias$/);
+  } finally {
+    await page.unroute('**/api/action-center');
+    await page.unroute('**/api/waiting-customers');
+  }
+});
+
 test('Confirmar pagamento na aba Pendências decide uma vez, com o valor do comprovante', async ({
   page,
 }) => {

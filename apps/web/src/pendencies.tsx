@@ -1,4 +1,10 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useSyncExternalStore,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { apiFetch } from './api.js';
 import { notifyConversationChanged } from './conversation-events.js';
 import { parseAmountCents } from './crm-quote-card.js';
@@ -13,6 +19,13 @@ import {
 import { useNow } from './relative-time.js';
 import { ReturnToAiNotice, returnToAiNotice, type ReturnToAiResponse } from './return-to-ai.js';
 import { Badge, Button, EmptyState, ErrorState, Field, Page, Skeleton } from './ui/index.js';
+import {
+  getWaitingServerSnapshot,
+  getWaitingSnapshot,
+  requestWaitingRefresh,
+  subscribeWaitingCustomers,
+  type WaitingItem,
+} from './waiting-customers-store.js';
 import './today.css';
 import './pendencies.css';
 
@@ -210,12 +223,171 @@ function lastWords(conversation: ConversationView | undefined): string | null {
   return body ? body : null;
 }
 
-function buildQueue(
+/** Motivo em frase que descreve reclamação, como o pop-up já reconhece. */
+function complaintReason(reasonCode: string | null): boolean {
+  const reason = (reasonCode ?? '').toLocaleLowerCase('pt-BR');
+  return reason.includes('reclama') || reason.includes('reembolso');
+}
+
+function waitingItemName(item: WaitingItem): string {
+  return item.contact.name?.trim() || item.contact.whatsappUserId || 'Contato';
+}
+
+/**
+ * Título do cartão que só existe na lista de `clientes esperando você`:
+ * pergunta sem resposta, comprovante sem orçamento e condição fora da política
+ * não passam pelo centro de ações, mas precisam aparecer na aba Pendências.
+ */
+function waitingItemTitle(item: WaitingItem): string {
+  switch (item.kind) {
+    case 'UNANSWERED_QUESTION':
+      return item.reasonCode
+        ? pendencyTitle(item.reasonCode, 'CRITICAL_BLOCK')
+        : 'Pergunta sem resposta';
+    case 'POLICY_EXCEPTION':
+      return 'Condição fora da política';
+    case 'PAYMENT_VERIFICATION':
+      return item.payment ? 'Pagamento para confirmar' : 'Comprovante para conferir';
+    case 'QUOTE_REQUEST':
+      return 'Orçamento aguardando valor';
+    default:
+      return complaintReason(item.reasonCode)
+        ? 'Cliente fez uma reclamação'
+        : 'Pedido de atendimento humano';
+  }
+}
+
+function waitingItemExpects(item: WaitingItem): string {
+  if (item.kind === 'QUOTE_REQUEST') {
+    return (
+      item.quote?.summary?.trim() || item.requestText?.trim() || 'Contexto pronto para decisão.'
+    );
+  }
+  if (item.kind === 'UNANSWERED_QUESTION') {
+    return waitingItemTitle(item);
+  }
+  if (item.kind === 'POLICY_EXCEPTION') {
+    return item.requestText?.trim() || 'Condição fora da sua política';
+  }
+  return waitingItemTitle(item);
+}
+
+function waitingItemDetail(item: WaitingItem): string {
+  if (item.kind === 'QUOTE_REQUEST') {
+    return (
+      item.quote?.summary?.trim() || item.requestText?.trim() || 'Contexto pronto para decisão.'
+    );
+  }
+  if (item.kind === 'PAYMENT_VERIFICATION') {
+    return item.payment
+      ? `Comprovante recebido · ${money.format(item.payment.amountCents / 100)}`
+      : 'Comprovante recebido. Responda o cliente avisando que vai conferir.';
+  }
+  if (item.kind === 'UNANSWERED_QUESTION') {
+    return 'A IA não soube responder. Sua resposta vai direto ao cliente.';
+  }
+  if (item.kind === 'POLICY_EXCEPTION') {
+    return item.policyLimit ? `Seu limite: ${item.policyLimit}` : 'Condição fora da sua política';
+  }
+  return pendencyDetail(item.reasonCode, 'HUMAN_REQUEST');
+}
+
+/** Cartões que vêm da mesma resposta que abre o pop-up "Clientes esperando você". */
+function buildWaitingSeeds(
+  waitingCustomers: WaitingItem[],
+  findConversation: (conversationId: string) => ConversationView | undefined,
+  stageFor: (conversationId: string) => string | null,
+): QueueSeed[] {
+  return waitingCustomers.map((item) => {
+    const detail = waitingItemDetail(item);
+    const conversation = findConversation(item.conversationId);
+    if (item.kind === 'QUOTE_REQUEST' && item.quote) {
+      return {
+        key: `quote:${item.quote.requestId}`,
+        kind: 'quote' as const,
+        title: 'Orçamento aguardando valor',
+        contact: waitingItemName(item),
+        stage: stageFor(item.conversationId),
+        expects: waitingItemExpects(item),
+        quote: lastWords(conversation),
+        asked: false,
+        receipt: null,
+        amountCents: null,
+        detail,
+        at: item.openedAt,
+        action: 'Enviar orçamento',
+        conversationId: item.conversationId,
+        actionKind: 'open' as const,
+        quoteRequestId: item.quote.requestId,
+        paymentId: null,
+        notIdentifiedMessage: null,
+        pendencyId: item.id,
+        pendencyKind: null,
+        answerable: false,
+      };
+    }
+    if (item.kind === 'PAYMENT_VERIFICATION' && item.payment) {
+      const { amountCents, verificationId, notIdentifiedMessage } = item.payment;
+      return {
+        key: `payment:${verificationId}`,
+        kind: 'payment' as const,
+        title: 'Pagamento para confirmar',
+        contact: waitingItemName(item),
+        stage: stageFor(item.conversationId),
+        expects: 'Pagamento para confirmar',
+        quote: null,
+        asked: false,
+        receipt: 'Comprovante recebido',
+        amountCents,
+        detail,
+        at: item.openedAt,
+        action: 'Confirmar pagamento',
+        conversationId: item.conversationId,
+        actionKind: 'open' as const,
+        quoteRequestId: null,
+        paymentId: verificationId,
+        notIdentifiedMessage,
+        pendencyId: null,
+        pendencyKind: null,
+        answerable: false,
+      };
+    }
+    const answerable = item.kind !== 'POLICY_EXCEPTION';
+    const question = item.kind === 'UNANSWERED_QUESTION';
+    return {
+      key: `human:${item.id}`,
+      kind: 'human' as const,
+      title: waitingItemTitle(item),
+      contact: waitingItemName(item),
+      stage: stageFor(item.conversationId),
+      expects: waitingItemExpects(item),
+      quote: answerable ? item.requestText?.trim() || lastWords(conversation) : null,
+      asked: true,
+      receipt: null,
+      amountCents: null,
+      detail,
+      at: item.openedAt,
+      action: 'Responder pelo WhatsApp',
+      conversationId: item.conversationId,
+      actionKind: 'open' as const,
+      quoteRequestId: null,
+      paymentId: null,
+      notIdentifiedMessage: null,
+      pendencyId: item.pendencyId ?? item.id,
+      // A pergunta usa o cartão de conhecimento: "perguntou" e a opção de
+      // ensinar a IA valem para ela, como no pop-up.
+      pendencyKind: question ? ('CRITICAL_BLOCK' as const) : ('HUMAN_REQUEST' as const),
+      answerable,
+    };
+  });
+}
+
+export function buildPendencyQueue(
   actionCenter: ActionCenterView | null,
   conversations: ConversationView[],
   now: number,
+  waitingCustomers: WaitingItem[] = [],
 ): QueueItem[] {
-  if (!actionCenter) return [];
   const findConversation = (conversationId: string) =>
     conversations.find((item) => item.id === conversationId);
   const nameFor = (conversationId: string) =>
@@ -224,93 +396,103 @@ function buildQueue(
     const stage = findConversation(conversationId)?.contact.stage?.trim();
     return stage ? stage : null;
   };
-  const seeds: QueueSeed[] = [
-    ...actionCenter.quotesAwaitingValue.items.map((quote) => {
-      const detail = quoteDetail(quote);
-      return {
-        key: `quote:${quote.id}`,
-        kind: 'quote' as const,
-        title: 'Orçamento aguardando valor',
-        contact: contactName(quote.contact),
-        stage: stageFor(quote.conversationId),
-        expects: detail,
-        quote: lastWords(findConversation(quote.conversationId)),
-        asked: false,
-        receipt: null,
-        amountCents: null,
-        detail,
-        at: quote.createdAt,
-        action: 'Enviar orçamento',
-        conversationId: quote.conversationId,
-        actionKind: 'open' as const,
-        quoteRequestId: quote.id,
-        paymentId: null,
-        notIdentifiedMessage: null,
-        pendencyId: null,
-        pendencyKind: null,
-        answerable: false,
-      };
-    }),
-    ...actionCenter.paymentsAwaitingVerification.items.map((payment) => {
-      const amountCents = payment.expectedAmountCents ?? payment.quoteAmountCents;
-      return {
-        key: `payment:${payment.id}`,
-        kind: 'payment' as const,
-        title: 'Pagamento para confirmar',
-        contact: contactName(payment.contact),
-        stage: stageFor(payment.conversationId),
-        expects: 'Pagamento para confirmar',
-        quote: null,
-        asked: false,
-        receipt: 'Comprovante recebido',
-        amountCents,
-        detail: `Comprovante recebido · ${money.format(amountCents / 100)}`,
-        at: payment.receiptReceivedAt,
-        action: 'Confirmar pagamento',
-        conversationId: payment.conversationId,
-        actionKind: 'open' as const,
-        quoteRequestId: null,
-        paymentId: payment.id,
-        notIdentifiedMessage: payment.notIdentifiedMessage ?? null,
-        pendencyId: null,
-        pendencyKind: null,
-        answerable: false,
-      };
-    }),
-    ...actionCenter.humanAttention.items
-      .filter((item): item is HumanItem & { conversationId: string } =>
-        Boolean(item.conversationId),
-      )
-      .map((item) => {
-        const answerable = Boolean(item.answerable);
-        return {
-          key: `human:${item.id}`,
-          kind: 'human' as const,
-          title: humanLabel(item),
-          contact: nameFor(item.conversationId),
-          stage: stageFor(item.conversationId),
-          expects: humanLabel(item),
-          quote: answerable
-            ? item.requestText?.trim() || lastWords(findConversation(item.conversationId))
-            : null,
-          asked: true,
-          receipt: null,
-          amountCents: null,
-          // Código interno (KNOWLEDGE_GAP) vira rótulo; motivo já escrito para o dono fica como está.
-          detail: humanDetail(item),
-          at: item.openedAt,
-          action: isAiSideBlock(item) ? 'Devolver para a IA' : 'Responder pelo WhatsApp',
-          conversationId: item.conversationId,
-          actionKind: isAiSideBlock(item) ? ('return' as const) : ('open' as const),
-          quoteRequestId: null,
-          paymentId: null,
-          notIdentifiedMessage: null,
-          pendencyId: item.id,
-          pendencyKind: item.kind,
-          answerable,
-        };
-      }),
-  ];
+  const waitingSeeds = buildWaitingSeeds(waitingCustomers, findConversation, stageFor);
+  const waitingKeys = new Set(waitingSeeds.map((seed) => seed.key));
+  const seeds: QueueSeed[] = [...waitingSeeds];
+  if (actionCenter) {
+    seeds.push(
+      ...actionCenter.quotesAwaitingValue.items
+        .filter((quote) => !waitingKeys.has(`quote:${quote.id}`))
+        .map((quote) => {
+          const detail = quoteDetail(quote);
+          return {
+            key: `quote:${quote.id}`,
+            kind: 'quote' as const,
+            title: 'Orçamento aguardando valor',
+            contact: contactName(quote.contact),
+            stage: stageFor(quote.conversationId),
+            expects: detail,
+            quote: lastWords(findConversation(quote.conversationId)),
+            asked: false,
+            receipt: null,
+            amountCents: null,
+            detail,
+            at: quote.createdAt,
+            action: 'Enviar orçamento',
+            conversationId: quote.conversationId,
+            actionKind: 'open' as const,
+            quoteRequestId: quote.id,
+            paymentId: null,
+            notIdentifiedMessage: null,
+            pendencyId: null,
+            pendencyKind: null,
+            answerable: false,
+          };
+        }),
+      ...actionCenter.paymentsAwaitingVerification.items
+        .filter((payment) => !waitingKeys.has(`payment:${payment.id}`))
+        .map((payment) => {
+          const amountCents = payment.expectedAmountCents ?? payment.quoteAmountCents;
+          return {
+            key: `payment:${payment.id}`,
+            kind: 'payment' as const,
+            title: 'Pagamento para confirmar',
+            contact: contactName(payment.contact),
+            stage: stageFor(payment.conversationId),
+            expects: 'Pagamento para confirmar',
+            quote: null,
+            asked: false,
+            receipt: 'Comprovante recebido',
+            amountCents,
+            detail: `Comprovante recebido · ${money.format(amountCents / 100)}`,
+            at: payment.receiptReceivedAt,
+            action: 'Confirmar pagamento',
+            conversationId: payment.conversationId,
+            actionKind: 'open' as const,
+            quoteRequestId: null,
+            paymentId: payment.id,
+            notIdentifiedMessage: payment.notIdentifiedMessage ?? null,
+            pendencyId: null,
+            pendencyKind: null,
+            answerable: false,
+          };
+        }),
+      ...actionCenter.humanAttention.items
+        .filter((item): item is HumanItem & { conversationId: string } =>
+          Boolean(item.conversationId),
+        )
+        .filter((item) => !waitingKeys.has(`human:${item.id}`))
+        .map((item) => {
+          const answerable = Boolean(item.answerable);
+          return {
+            key: `human:${item.id}`,
+            kind: 'human' as const,
+            title: humanLabel(item),
+            contact: nameFor(item.conversationId),
+            stage: stageFor(item.conversationId),
+            expects: humanLabel(item),
+            quote: answerable
+              ? item.requestText?.trim() || lastWords(findConversation(item.conversationId))
+              : null,
+            asked: true,
+            receipt: null,
+            amountCents: null,
+            // Código interno (KNOWLEDGE_GAP) vira rótulo; motivo já escrito para o dono fica como está.
+            detail: humanDetail(item),
+            at: item.openedAt,
+            action: isAiSideBlock(item) ? 'Devolver para a IA' : 'Responder pelo WhatsApp',
+            conversationId: item.conversationId,
+            actionKind: isAiSideBlock(item) ? ('return' as const) : ('open' as const),
+            quoteRequestId: null,
+            paymentId: null,
+            notIdentifiedMessage: null,
+            pendencyId: item.id,
+            pendencyKind: item.kind,
+            answerable,
+          };
+        }),
+    );
+  }
   // A espera mais antiga primeiro: é a que mais pesa para o cliente.
   return seeds.map((seed) => finish(seed, now));
 }
@@ -322,6 +504,28 @@ export function pendencyCount(actionCenter: ActionCenterView | null): number {
     (actionCenter?.paymentsAwaitingVerification.count ?? 0) +
     (actionCenter?.humanAttention.count ?? 0)
   );
+}
+
+/**
+ * Quantas pendências do pop-up ainda não aparecem no centro de ações: pergunta
+ * sem resposta, comprovante sem orçamento e condição fora da política. O selo
+ * do menu e a aba contam a lista inteira, sem duplicar o que as duas fontes
+ * trazem.
+ */
+export function waitingOnlyCount(
+  actionCenter: ActionCenterView | null,
+  waitingCustomers: WaitingItem[],
+): number {
+  if (!actionCenter) return waitingCustomers.length;
+  const quotes = new Set(actionCenter.quotesAwaitingValue.items.map((item) => item.id));
+  const payments = new Set(actionCenter.paymentsAwaitingVerification.items.map((item) => item.id));
+  const humans = new Set(actionCenter.humanAttention.items.map((item) => item.id));
+  return waitingCustomers.filter((item) => {
+    if (item.kind === 'QUOTE_REQUEST') return !item.quote || !quotes.has(item.quote.requestId);
+    if (item.kind === 'PAYMENT_VERIFICATION')
+      return !item.payment || !payments.has(item.payment.verificationId);
+    return !humans.has(item.id);
+  }).length;
 }
 
 export function pendencyMeta(count: number): string | undefined {
@@ -825,6 +1029,8 @@ type PendencyListProps = {
   onOpenConversation: (conversationId: string) => void;
   /** Vazio que ensina; cada tela passa o texto que faz sentido no seu contexto. */
   emptyState: ReactNode;
+  /** Itens da mesma lista do pop-up "Clientes esperando você". */
+  waitingCustomers?: WaitingItem[];
   /**
    * `list` é a fila compacta da Hoje; `cards` é a aba Pendências, com o cartão
    * do design aprovado, do mais antigo para o mais novo.
@@ -844,10 +1050,12 @@ export function PendencyList({
   onRetry,
   onOpenConversation,
   emptyState,
+  waitingCustomers = [],
   layout = 'list',
 }: PendencyListProps) {
   const now = useNow(60_000);
-  const queue = buildQueue(actionCenter, conversations, now);
+  const queue = buildPendencyQueue(actionCenter, conversations, now, waitingCustomers);
+  const hasData = actionCenter !== null || waitingCustomers.length > 0;
   const [returnNotice, setReturnNotice] = useState('');
   const cards = layout === 'cards';
   // A aba Pendências promete "do mais antigo para o mais novo"; a fila da Hoje
@@ -856,7 +1064,7 @@ export function PendencyList({
 
   return (
     <>
-      {error && actionCenter ? (
+      {error && hasData ? (
         <div className="today-inline-error" role="alert">
           {/* Com dado antigo na tela a faixa fala de atualização, não de carga:
               repete a mensagem do último refresh que falhou. */}
@@ -867,7 +1075,7 @@ export function PendencyList({
         </div>
       ) : null}
       <ReturnToAiNotice className="today-queue-notice" text={returnNotice} />
-      {loading && !actionCenter ? (
+      {loading && !hasData ? (
         cards ? (
           <div
             className="pend-grid pend-grid-skeleton today-queue-skeleton"
@@ -891,7 +1099,7 @@ export function PendencyList({
             ))}
           </div>
         )
-      ) : error && !actionCenter ? (
+      ) : error && !hasData ? (
         <div className="today-actions-error">
           <ErrorState
             title="Não foi possível carregar as pendências"
@@ -926,7 +1134,7 @@ export function PendencyList({
             ))}
           </ul>
         )
-      ) : actionCenter ? (
+      ) : hasData ? (
         emptyState
       ) : null}
     </>
@@ -953,12 +1161,33 @@ export function PendenciesView({
   onOpenConversation,
   onOpenConversations,
 }: PendenciesViewProps) {
-  const total = pendencyCount(actionCenter);
-  const waiting = !actionCenter
-    ? 'Carregando as pendências.'
-    : total === 0
-      ? 'Ninguém esperando por você.'
-      : `Você tem ${total} ${total === 1 ? 'cliente esperando' : 'clientes esperando'}. Do mais antigo para o mais novo.`;
+  // A aba lê a mesma resposta do pop-up. O pop-up é quem mantém o poll de 1
+  // minuto; aqui só assinamos o resultado e pedimos uma leitura ao abrir.
+  const snapshot = useSyncExternalStore(
+    subscribeWaitingCustomers,
+    getWaitingSnapshot,
+    getWaitingServerSnapshot,
+  );
+  useEffect(() => {
+    requestWaitingRefresh();
+  }, []);
+  const waitingCustomers = snapshot.items;
+  const total = buildPendencyQueue(
+    actionCenter,
+    conversations,
+    Date.now(),
+    waitingCustomers,
+  ).length;
+  const waiting =
+    !actionCenter && waitingCustomers.length === 0
+      ? 'Carregando as pendências.'
+      : total === 0
+        ? 'Ninguém esperando por você.'
+        : `Você tem ${total} ${total === 1 ? 'cliente esperando' : 'clientes esperando'}. Do mais antigo para o mais novo.`;
+  const retry = () => {
+    requestWaitingRefresh();
+    onRetry();
+  };
 
   return (
     <div className="pendencias-screen">
@@ -976,8 +1205,9 @@ export function PendenciesView({
             conversations={conversations}
             loading={loading}
             error={error}
-            onRetry={onRetry}
+            onRetry={retry}
             onOpenConversation={onOpenConversation}
+            waitingCustomers={waitingCustomers}
             emptyState={
               <EmptyState
                 icon="check"
