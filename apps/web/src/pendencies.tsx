@@ -59,6 +59,8 @@ export type PaymentItem = {
   quoteAmountCents: number;
   expectedAmountCents: number | null;
   receiptReceivedAt: string;
+  /** Texto do botão "Pagamento não identificado"; sem ele o botão não aparece. */
+  notIdentifiedMessage?: string | null;
 };
 
 export type HumanItem = {
@@ -67,6 +69,10 @@ export type HumanItem = {
   conversationId: string | null;
   reasonCode: string | null;
   openedAt: string;
+  /** Mensagem do cliente que abriu a Pendência, para o balão de resposta. */
+  requestText?: string | null;
+  /** `true` quando a rota de resposta do pop-up aceita este item. */
+  answerable?: boolean;
 };
 
 export type ActionCenterView = {
@@ -173,6 +179,14 @@ type QueueItem = {
   quoteRequestId: string | null;
   /** Id da verificação de pagamento, para confirmar sem sair da lista. */
   paymentId: string | null;
+  /** Texto do "Pagamento não identificado"; `null` esconde a ação. */
+  notIdentifiedMessage: string | null;
+  /** Id da Pendência humana, para responder sem sair da lista. */
+  pendencyId: string | null;
+  /** Categoria da Pendência humana: pedido de pessoa ou bloqueio da IA. */
+  pendencyKind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK' | null;
+  /** `true` mostra a caixa de resposta no cartão humano. */
+  answerable: boolean;
 };
 
 type QueueSeed = Omit<QueueItem, 'since' | 'age' | 'ageMinutes' | 'late'> & { at: string };
@@ -231,6 +245,10 @@ function buildQueue(
         actionKind: 'open' as const,
         quoteRequestId: quote.id,
         paymentId: null,
+        notIdentifiedMessage: null,
+        pendencyId: null,
+        pendencyKind: null,
+        answerable: false,
       };
     }),
     ...actionCenter.paymentsAwaitingVerification.items.map((payment) => {
@@ -253,32 +271,45 @@ function buildQueue(
         actionKind: 'open' as const,
         quoteRequestId: null,
         paymentId: payment.id,
+        notIdentifiedMessage: payment.notIdentifiedMessage ?? null,
+        pendencyId: null,
+        pendencyKind: null,
+        answerable: false,
       };
     }),
     ...actionCenter.humanAttention.items
       .filter((item): item is HumanItem & { conversationId: string } =>
         Boolean(item.conversationId),
       )
-      .map((item) => ({
-        key: `human:${item.id}`,
-        kind: 'human' as const,
-        title: humanLabel(item),
-        contact: nameFor(item.conversationId),
-        stage: stageFor(item.conversationId),
-        expects: humanLabel(item),
-        quote: null,
-        asked: false,
-        receipt: null,
-        amountCents: null,
-        // Código interno (KNOWLEDGE_GAP) vira rótulo; motivo já escrito para o dono fica como está.
-        detail: humanDetail(item),
-        at: item.openedAt,
-        action: isAiSideBlock(item) ? 'Devolver para a IA' : 'Responder pelo WhatsApp',
-        conversationId: item.conversationId,
-        actionKind: isAiSideBlock(item) ? ('return' as const) : ('open' as const),
-        quoteRequestId: null,
-        paymentId: null,
-      })),
+      .map((item) => {
+        const answerable = Boolean(item.answerable);
+        return {
+          key: `human:${item.id}`,
+          kind: 'human' as const,
+          title: humanLabel(item),
+          contact: nameFor(item.conversationId),
+          stage: stageFor(item.conversationId),
+          expects: humanLabel(item),
+          quote: answerable
+            ? item.requestText?.trim() || lastWords(findConversation(item.conversationId))
+            : null,
+          asked: true,
+          receipt: null,
+          amountCents: null,
+          // Código interno (KNOWLEDGE_GAP) vira rótulo; motivo já escrito para o dono fica como está.
+          detail: humanDetail(item),
+          at: item.openedAt,
+          action: isAiSideBlock(item) ? 'Devolver para a IA' : 'Responder pelo WhatsApp',
+          conversationId: item.conversationId,
+          actionKind: isAiSideBlock(item) ? ('return' as const) : ('open' as const),
+          quoteRequestId: null,
+          paymentId: null,
+          notIdentifiedMessage: null,
+          pendencyId: item.id,
+          pendencyKind: item.kind,
+          answerable,
+        };
+      }),
   ];
   // A espera mais antiga primeiro: é a que mais pesa para o cliente.
   return seeds.map((seed) => finish(seed, now));
@@ -496,42 +527,63 @@ function QuoteForm({ item, onRetry }: { item: QueueItem; onRetry: () => void }) 
   );
 }
 
-/** Confirma o comprovante do cartão pela rota de pagamento; a Pendência fecha depois. */
+/**
+ * Decide o comprovante no próprio cartão pela rota de pagamento. O design põe
+ * as duas saídas lado a lado: "Pagamento não identificado" (recusa, sem
+ * confirmar nada) e "Confirmar pagamento" — a única ação que move o contato
+ * para Comprou, com a autorização refeita pelo backend.
+ */
 function PaymentAction({ item, onRetry }: { item: QueueItem; onRetry: () => void }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'confirm' | 'not-identified' | null>(null);
   const [error, setError] = useState('');
 
-  async function confirm() {
+  async function decide(result: 'CONFIRMED' | 'NOT_IDENTIFIED') {
     if (busy || !item.paymentId) return;
-    if (!item.amountCents) {
+    if (result === 'CONFIRMED' && !item.amountCents) {
       setError('O valor previsto deste comprovante está vazio. Abra a conversa para conferir.');
       return;
     }
-    setBusy(true);
+    if (result === 'NOT_IDENTIFIED' && !item.notIdentifiedMessage) return;
+    setBusy(result === 'CONFIRMED' ? 'confirm' : 'not-identified');
     setError('');
+    const url =
+      result === 'CONFIRMED'
+        ? `/api/payment-verifications/${encodeURIComponent(item.paymentId)}/decision`
+        : `/api/payment-verifications/${encodeURIComponent(item.paymentId)}/not-identified`;
     try {
-      const response = await apiFetch(
-        `/api/payment-verifications/${encodeURIComponent(item.paymentId)}/decision`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ result: 'CONFIRMED', amountCents: item.amountCents }),
-        },
-      );
+      const response = await apiFetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body:
+          result === 'CONFIRMED'
+            ? JSON.stringify({ result: 'CONFIRMED', amountCents: item.amountCents })
+            : JSON.stringify({
+                reason: 'Pagamento não identificado pela aba Pendências',
+                message: item.notIdentifiedMessage,
+              }),
+      });
       if (!response.ok) {
         setError(
           response.status === 403
-            ? 'Seu acesso não permite confirmar este pagamento.'
-            : 'Não foi possível confirmar o pagamento. Tente de novo.',
+            ? result === 'CONFIRMED'
+              ? 'Seu acesso não permite confirmar este pagamento.'
+              : 'Seu acesso não permite responder este pagamento.'
+            : result === 'CONFIRMED'
+              ? 'Não foi possível confirmar o pagamento. Tente de novo.'
+              : 'Não foi possível enviar a mensagem. Tente de novo.',
         );
         return;
       }
       notifyConversationChanged(item.conversationId);
       onRetry();
     } catch {
-      setError('Não foi possível confirmar o pagamento. Verifique sua conexão.');
+      setError(
+        result === 'CONFIRMED'
+          ? 'Não foi possível confirmar o pagamento. Verifique sua conexão.'
+          : 'Não foi possível enviar a mensagem. Verifique sua conexão.',
+      );
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -544,17 +596,122 @@ function PaymentAction({ item, onRetry }: { item: QueueItem; onRetry: () => void
       ) : null}
       <div className="pend-foot">
         <span className="pend-hint">Confira se o Pix caiu na sua conta.</span>
-        <Button
-          variant="success"
-          aria-label={`Confirmar pagamento · ${item.contact}`}
-          disabled={busy}
-          onClick={() => void confirm()}
-        >
-          <Glyph name="send" />
-          {busy ? 'Confirmando…' : 'Confirmar pagamento'}
-        </Button>
+        <span className="pend-buttons">
+          {item.notIdentifiedMessage ? (
+            <Button
+              variant="danger-ghost"
+              aria-label={`Pagamento não identificado · ${item.contact}`}
+              disabled={busy !== null}
+              onClick={() => void decide('NOT_IDENTIFIED')}
+            >
+              {busy === 'not-identified' ? 'Enviando…' : 'Pagamento não identificado'}
+            </Button>
+          ) : null}
+          <Button
+            variant="success"
+            aria-label={`Confirmar pagamento · ${item.contact}`}
+            disabled={busy !== null}
+            onClick={() => void decide('CONFIRMED')}
+          >
+            <Glyph name="send" />
+            {busy === 'confirm' ? 'Confirmando…' : 'Confirmar pagamento'}
+          </Button>
+        </span>
       </div>
     </>
+  );
+}
+
+/**
+ * Resposta do cartão humano, como no design: a IA repassa o texto no WhatsApp e
+ * a Pendência fecha depois que a mensagem sai. A rota refaz a autorização e o
+ * envio é idempotente, então o clique duplo não manda duas mensagens.
+ */
+function HumanAnswer({ item, onRetry }: { item: QueueItem; onRetry: () => void }) {
+  const [message, setMessage] = useState('');
+  const [save, setSave] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function answer(event: { preventDefault: () => void }) {
+    event.preventDefault();
+    if (busy || !item.pendencyId || !message.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await apiFetch(
+        `/api/waiting-customers/${encodeURIComponent(item.pendencyId)}/answer`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ message: message.trim(), saveToAssistant: save }),
+        },
+      );
+      if (!response.ok) {
+        setError(
+          response.status === 403
+            ? 'Seu acesso não permite responder por este cliente.'
+            : response.status === 409 || response.status === 502
+              ? 'Este item já foi resolvido ou o envio ficou incerto. Atualizando a lista.'
+              : 'Não foi possível enviar a resposta. Tente de novo.',
+        );
+        if (response.status === 409) onRetry();
+        return;
+      }
+      notifyConversationChanged(item.conversationId);
+      onRetry();
+    } catch {
+      setError('Não foi possível enviar a resposta. Verifique sua conexão.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="pend-form" onSubmit={(event) => void answer(event)}>
+      <Field
+        label="Sua resposta"
+        control={(props) => (
+          <textarea
+            rows={2}
+            maxLength={2_000}
+            placeholder="Ex.: Sim, o certificado sai no fim do treinamento."
+            value={message}
+            disabled={busy}
+            onChange={(event) => setMessage(event.target.value)}
+            {...props}
+          />
+        )}
+      />
+      {item.pendencyKind === 'CRITICAL_BLOCK' ? (
+        <label className="pend-check">
+          <input
+            type="checkbox"
+            checked={save}
+            disabled={busy}
+            onChange={(event) => setSave(event.target.checked)}
+          />
+          Ensinar a IA a responder isso das próximas vezes
+        </label>
+      ) : null}
+      {error ? (
+        <p className="pend-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="pend-foot">
+        <span className="pend-hint">A IA repassa a resposta no WhatsApp.</span>
+        <Button
+          type="submit"
+          variant="primary"
+          aria-label={`Enviar resposta · ${item.contact}`}
+          disabled={busy || !message.trim()}
+        >
+          <Glyph name="send" />
+          {busy ? 'Enviando…' : 'Enviar resposta'}
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -571,7 +728,8 @@ function PendencyCard({
 }: { item: QueueItem; index: number } & RowActions) {
   const { returning, returnError, returnToAi } = useReturnToAi(item, onRetry, onReturnNotice);
   const look = KIND_BADGE[item.kind];
-  const hasQuote = item.kind === 'quote' && item.quote !== null;
+  const hasQuote =
+    item.quote !== null && (item.kind === 'quote' || (item.kind === 'human' && item.answerable));
 
   return (
     <article
@@ -598,7 +756,10 @@ function PendencyCard({
       <p className="pend-card-expects">{item.expects}</p>
       {hasQuote ? (
         <div className="pend-quote">
-          <b>{item.contact.split(/\s+/)[0]} disse</b>
+          <b>
+            {item.contact.split(/\s+/)[0]}{' '}
+            {item.pendencyKind === 'CRITICAL_BLOCK' ? 'perguntou' : 'disse'}
+          </b>
           {item.quote}
         </div>
       ) : null}
@@ -614,26 +775,33 @@ function PendencyCard({
       {item.kind === 'quote' ? <QuoteForm item={item} onRetry={onRetry} /> : null}
       {item.kind === 'payment' ? <PaymentAction item={item} onRetry={onRetry} /> : null}
       {item.kind === 'human' ? (
-        <>
-          <p className="pend-note">{item.detail}</p>
-          {returnError ? (
-            <p className="pend-error" role="alert">
-              {returnError}
-            </p>
-          ) : null}
-          <div className="pend-foot">
-            <Button
-              variant="soft"
-              aria-label={`${item.action} · ${item.contact}`}
-              disabled={returning}
-              onClick={() =>
-                item.actionKind === 'return' ? void returnToAi() : onOpen(item.conversationId)
-              }
-            >
-              {returning ? 'Devolvendo…' : item.action}
-            </Button>
-          </div>
-        </>
+        item.answerable ? (
+          <>
+            <p className="pend-note">{item.detail}</p>
+            <HumanAnswer item={item} onRetry={onRetry} />
+          </>
+        ) : (
+          <>
+            <p className="pend-note">{item.detail}</p>
+            {returnError ? (
+              <p className="pend-error" role="alert">
+                {returnError}
+              </p>
+            ) : null}
+            <div className="pend-foot">
+              <Button
+                variant="soft"
+                aria-label={`${item.action} · ${item.contact}`}
+                disabled={returning}
+                onClick={() =>
+                  item.actionKind === 'return' ? void returnToAi() : onOpen(item.conversationId)
+                }
+              >
+                {returning ? 'Devolvendo…' : item.action}
+              </Button>
+            </div>
+          </>
+        )
       ) : null}
       <button
         type="button"

@@ -11,10 +11,16 @@ type Seeded = {
   conversationId: string;
   contactId: string;
   pendencyId: string;
+  name: string;
   quoteRequestId?: string;
 };
 
-type Kind = 'HUMAN_REQUEST' | 'UNANSWERED_QUESTION' | 'QUOTE_REQUEST' | 'PAYMENT_VERIFICATION';
+type Kind =
+  | 'HUMAN_REQUEST'
+  | 'UNANSWERED_QUESTION'
+  | 'QUOTE_REQUEST'
+  | 'PAYMENT_VERIFICATION'
+  | 'CRITICAL_BLOCK';
 
 async function seed(
   pool: Pool,
@@ -136,7 +142,13 @@ async function seed(
       input.requestDetail ?? null,
     ],
   );
-  return { conversationId, contactId, pendencyId: pendency.rows[0]!.id, quoteRequestId };
+  return {
+    conversationId,
+    contactId,
+    pendencyId: pendency.rows[0]!.id,
+    name: input.name,
+    quoteRequestId,
+  };
 }
 
 async function cleanup(pool: Pool, seeded: Seeded) {
@@ -360,6 +372,69 @@ test('mostra o pedido e o assunto que abriram cada Pendência, com o limite da p
   } finally {
     await cleanup(pool, condition);
     await cleanup(pool, quote);
+    await pool.end();
+  }
+});
+
+test('responde a pergunta do cartão humano e o contador de resolvidos sobe', async ({ page }) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const first = await seed(pool, {
+    kind: 'CRITICAL_BLOCK',
+    name: 'Ana Pergunta',
+    text: 'Vocês entregam no sábado?',
+    minutesAgo: 6,
+    reasonCode: 'KNOWLEDGE_GAP',
+  });
+  const second = await seed(pool, {
+    kind: 'CRITICAL_BLOCK',
+    name: 'Bruno Pergunta',
+    text: 'O certificado sai na hora?',
+    minutesAgo: 4,
+    reasonCode: 'KNOWLEDGE_GAP',
+  });
+  const answers: Array<{ url: string; body: string | null }> = [];
+  await page.route('**/api/waiting-customers/*/answer', async (route) => {
+    answers.push({ url: route.request().url(), body: route.request().postData() });
+    // Só observa: a resposta vai para o backend real e a autorização é dele.
+    await route.continue();
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    await expect(popup).toBeVisible();
+    const items = popup.getByTestId('waiting-customer-item');
+    await expect(items).toHaveCount(2);
+    await expect(popup.locator('.human-attention-progress')).toContainText('0 de 2 resolvidos');
+
+    const card = items.filter({ hasText: first.name });
+    await expect(card).toContainText('Ana perguntou');
+    await expect(card).toContainText('Vocês entregam no sábado?');
+    const answer = 'Entregamos sim, no sábado pela manhã.';
+    await card.getByLabel('Sua resposta').fill(answer);
+    await card.getByRole('button', { name: 'Enviar resposta' }).click();
+
+    // A mesma Pendência que a aba mostra como cartão humano saiu da lista uma vez.
+    await expect(items).toHaveCount(1);
+    await expect(popup).not.toContainText(first.name);
+    await expect(popup.locator('.human-attention-progress')).toContainText('1 de 2 resolvidos');
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.url).toContain(`/api/waiting-customers/${first.pendencyId}/answer`);
+    expect(JSON.parse(answers[0]!.body ?? '{}')).toEqual({
+      message: answer,
+      saveToAssistant: false,
+    });
+
+    const pendency = await pool.query<{ status: string }>(
+      'SELECT status FROM actionable_pendencies WHERE tenant_id=$1 AND id=$2',
+      [tenant, first.pendencyId],
+    );
+    expect(pendency.rows[0]?.status).toBe('RESOLVED');
+  } finally {
+    await page.unroute('**/api/waiting-customers/*/answer');
+    await cleanup(pool, first);
+    await cleanup(pool, second);
     await pool.end();
   }
 });
