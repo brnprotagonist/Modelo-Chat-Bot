@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Smoke do site público (D17). Serve `landing/` como o Cloudflare Pages serve,
- * sem build, e prova: metadados atuais, CTAs reais, FAQ por teclado, 320/390/1280/1440
- * sem overflow horizontal, nenhum erro de console e nenhuma animação com reduced motion.
+ * Smoke do site público. O site é o `site.html` do Claude Design de 10/12 (docs/design/claude-design-20261210),
+ * sem build, e prova: igualdade com o design (fora links reais, fontes locais e metadados), CTAs reais,
+ * 320/390/1280/1440 sem overflow horizontal, nenhum erro de console e nenhuma requisição externa.
  */
 
 const LANDING = fileURLToPath(new URL('../landing', import.meta.url));
@@ -83,182 +83,72 @@ async function expectNoHorizontalOverflow(page: Page, label: string) {
   );
 }
 
-test('metadados, favicon e conteúdo do site estão atuais', async ({ page }) => {
-  const { errors, failures } = await open(page);
+const DESIGN = fileURLToPath(new URL('../docs/design/claude-design-20261210', import.meta.url));
+const PANEL = 'https://pulsoadm.dashblock.fun/';
 
-  await expect(page).toHaveTitle('Pulso | Atendimento inteligente');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
-
-  const head = await page.evaluate(() => {
-    const meta = (selector: string) =>
-      document.querySelector(selector)?.getAttribute('content') ?? '';
-    return {
-      description: meta('meta[name="description"]'),
-      canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? '',
-      ogTitle: meta('meta[property="og:title"]'),
-      ogDescription: meta('meta[property="og:description"]'),
-      ogImage: meta('meta[property="og:image"]'),
-      ogImageAlt: meta('meta[property="og:image:alt"]'),
-      ogUrl: meta('meta[property="og:url"]'),
-      twitter: meta('meta[name="twitter:card"]'),
-      twitterImage: meta('meta[name="twitter:image"]'),
-      favicon: document.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '',
-    };
-  });
-
-  expect(head.description.length).toBeGreaterThan(40);
-  expect(head.canonical).toBe('https://pulso-ewb.pages.dev/');
-  expect(head.ogUrl).toBe(head.canonical);
-  expect(head.ogTitle).toBe('Pulso | Atendimento inteligente');
-  expect(head.ogDescription.length).toBeGreaterThan(40);
-  expect(head.ogImage).toBe('https://pulso-ewb.pages.dev/assets/pulso-share-whatsapp-20260916.jpg');
-  expect(head.ogImageAlt.length).toBeGreaterThan(10);
-  expect(head.twitter).toBe('summary_large_image');
-  expect(head.twitterImage).toBe(head.ogImage);
-  expect(head.favicon).toBe('assets/pulso-mark.svg');
-
-  const favicon = await page.request.get(`${site}/${head.favicon}`);
-  expect(favicon.status()).toBe(200);
-  const share = await page.request.get(`${site}/assets/pulso-share-whatsapp-20260916.jpg`);
-  expect(share.status()).toBe(200);
-
-  const text = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
-  expect(text).not.toMatch(/R\$/);
-  expect(text).not.toMatch(/Playbook/);
-  expect(text).not.toMatch(/\b7 dias grátis\b/);
-  expect(text).toContain('Testar grátis');
-
-  const sections = [
-    'topo',
-    'produto',
-    'como-funciona',
-    'na-pratica',
-    'seguranca',
-    'funil',
-    'integracoes',
-    'duvidas',
-    'final',
-  ];
-  for (const id of sections) {
-    await expect(page.locator(`#${id}`)).toHaveCount(1);
-  }
-
-  expect(failures, 'nenhum asset quebrado').toEqual([]);
-  expect(errors, 'nenhum erro de console').toEqual([]);
+test('o site é o site.html do Claude Design, só com links reais e fontes locais', () => {
+  const design = fs.readFileSync(path.join(DESIGN, 'site.html'), 'utf8');
+  const site = fs.readFileSync(path.join(LANDING, 'index.html'), 'utf8');
+  const strip = (html: string) => html.replace(/<head>[\s\S]*?<style>/, '<head><style>');
+  const expected = strip(design)
+    .replaceAll('href="entrar.html#criar"', `href="${PANEL}cadastro"`)
+    .replaceAll('href="entrar.html"', `href="${PANEL}"`)
+    .replace('<a href="index.html">Ver o painel</a>', `<a href="${PANEL}">Ver o painel</a>`)
+    .replace(
+      '<a href="#" data-soon>Política de privacidade</a>',
+      `<a href="${PANEL}privacidade/">Política de privacidade</a>`,
+    );
+  expect(strip(site)).toBe(expected);
+  expect(fs.readFileSync(path.join(LANDING, 'pulso.css'), 'utf8')).toBe(
+    fs.readFileSync(path.join(DESIGN, 'pulso.css'), 'utf8'),
+  );
 });
 
-test('o hero aponta para o cadastro real e o painel', async ({ page }) => {
-  await open(page);
+test('metadados, CTAs reais e nenhuma requisição externa', async ({ page }) => {
+  const external: string[] = [];
+  page.on('request', (request) => {
+    if (!request.url().startsWith(site) && !request.url().startsWith('data:'))
+      external.push(request.url());
+  });
+  const { errors, failures } = await open(page);
 
-  await expect(page.locator('.hero-copy a.cta')).toHaveAttribute(
+  await expect(page).toHaveTitle('Pulso · Seu WhatsApp atendendo e vendendo com IA');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     'href',
-    'https://pulsoadm.dashblock.fun/cadastro',
+    'https://pulso-ewb.pages.dev/',
   );
-  await expect(page.locator('.nav .nav-cta a.btn-line')).toHaveAttribute(
-    'href',
-    'https://pulsoadm.dashblock.fun/',
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+    'content',
+    'https://pulso-ewb.pages.dev/assets/pulso-share-whatsapp-20260916.jpg',
   );
-  await expect(page.locator('.nav .nav-cta a.cta')).toHaveAttribute(
-    'href',
-    'https://pulsoadm.dashblock.fun/cadastro',
+  await expect(page.locator('h1')).toContainText('24 horas por dia');
+
+  const hrefs = await page
+    .locator('a[href]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''));
+  expect(hrefs.filter((href) => /entrar\.html|index\.html/.test(href))).toEqual([]);
+  expect(hrefs.filter((href) => href === `${PANEL}cadastro`)).toHaveLength(7);
+  expect(hrefs).toContain(PANEL);
+  expect(hrefs).toContain(`${PANEL}privacidade/`);
+
+  expect(await page.evaluate(() => document.fonts.check('600 16px "Plus Jakarta Sans"'))).toBe(
+    true,
   );
-  await expect(page.locator('#final a.cta')).toHaveAttribute(
-    'href',
-    'https://pulsoadm.dashblock.fun/cadastro',
-  );
+  expect(external).toEqual([]);
+  expect(failures).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 for (const width of WIDTHS) {
-  test(`site em ${width}px sem overflow horizontal e sem erro de console`, async ({ page }) => {
-    await page.setViewportSize({ width, height: width < 1000 ? 820 : 1000 });
-    const { errors, failures } = await open(page);
-
-    await expect(page.locator('#hero-title')).toBeVisible();
-    await expect(page.locator('#duvidas-title')).toBeVisible();
-    await expectNoHorizontalOverflow(page, `site ${width}px`);
-
-    await page.locator('#duvidas').scrollIntoViewIfNeeded();
-    await page.locator('#final').scrollIntoViewIfNeeded();
-    await expectNoHorizontalOverflow(page, `site ${width}px após rolar`);
-
-    if (width < 880) {
-      await page.locator('#burger').click();
-      await expect(page.locator('#nav-links')).toBeVisible();
-      await expectNoHorizontalOverflow(page, `menu aberto em ${width}px`);
-      await page.keyboard.press('Escape');
-      await expect(page.locator('#nav-links')).toBeHidden();
+  test(`${width}px sem rolagem horizontal`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { errors } = await open(page);
+    await expectNoHorizontalOverflow(page, `${width}px`);
+    for (const id of ['recursos', 'como-funciona', 'integracoes', 'preco', 'duvidas']) {
+      await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+      await expectNoHorizontalOverflow(page, `${width}px #${id}`);
     }
-
-    expect(failures, `${width}px: nenhum asset quebrado`).toEqual([]);
-    expect(errors, `${width}px: nenhum erro de console`).toEqual([]);
+    expect(errors).toEqual([]);
   });
 }
-
-test('FAQ abre e fecha pelo teclado', async ({ page }) => {
-  await open(page);
-
-  const first = page.locator('#faq-button-1');
-  const firstPanel = page.locator('#faq-panel-1');
-  const second = page.locator('#faq-button-2');
-  const secondPanel = page.locator('#faq-panel-2');
-
-  await expect(firstPanel).toBeHidden();
-  await first.focus();
-  await page.keyboard.press('Enter');
-  await expect(first).toHaveAttribute('aria-expanded', 'true');
-  await expect(firstPanel).toBeVisible();
-  await expect(firstPanel).toContainText('O cliente continua falando com sua empresa');
-
-  await page.keyboard.press('ArrowDown');
-  await expect(second).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(second).toHaveAttribute('aria-expanded', 'true');
-  await expect(secondPanel).toBeVisible();
-  await expect(first).toHaveAttribute('aria-expanded', 'false');
-  await expect(firstPanel).toBeHidden();
-
-  await page.keyboard.press('Escape');
-  await expect(second).toHaveAttribute('aria-expanded', 'false');
-  await expect(secondPanel).toBeHidden();
-});
-
-test('com reduced motion nada fica animando', async ({ browser }) => {
-  const context = await browser.newContext({
-    reducedMotion: 'reduce',
-    viewport: { width: 1280, height: 1000 },
-  });
-  const page = await context.newPage();
-  const { errors } = await open(page);
-
-  await expect(page.locator('#hero-title')).toBeVisible();
-  await page.waitForTimeout(600);
-
-  const running = await page.evaluate(() =>
-    document
-      .getAnimations()
-      .filter((animation) => animation.playState === 'running')
-      .map((animation) => {
-        const target = (
-          animation as Animation & { animationName?: string; effect?: KeyframeEffect | null }
-        ).effect?.target;
-        return `${(animation as Animation & { animationName?: string }).animationName ?? 'transition'}:${
-          target instanceof Element ? target.className || target.tagName : 'unknown'
-        }`;
-      }),
-  );
-  expect(running, 'nenhuma animação em execução').toEqual([]);
-
-  const blobAnimation = await page.evaluate(() => {
-    const blob = document.querySelector('.hero-bg .b1');
-    return blob ? getComputedStyle(blob).animationName : 'missing';
-  });
-  expect(blobAnimation).toBe('none');
-
-  const rotatingWord = () => page.locator('.rot .on').innerText();
-  const first = await rotatingWord();
-  await page.waitForTimeout(3000);
-  expect(await rotatingWord()).toBe(first);
-
-  expect(errors, 'nenhum erro de console').toEqual([]);
-  await context.close();
-});
