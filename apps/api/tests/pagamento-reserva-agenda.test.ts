@@ -117,9 +117,10 @@ async function storedVerifications(tenantId: string) {
     quote_version: number | null;
     calendar_reservation_id: string | null;
     expected_amount_cents: string | null;
+    receipt_received_at: Date;
   }>(
     `SELECT id, status, quote_request_id, quote_version, calendar_reservation_id,
-            expected_amount_cents::text AS expected_amount_cents
+            expected_amount_cents::text AS expected_amount_cents, receipt_received_at
      FROM payment_verifications
      WHERE tenant_id = $1
      ORDER BY created_at`,
@@ -599,5 +600,150 @@ describeWithDatabase('comprovante de reserva da agenda', () => {
     await expect(database.claimExpiredReservations(10)).resolves.toMatchObject([
       { id: reservationId, status: 'EXPIRADA' },
     ]);
+  });
+
+  it('anexa o comprovante em imagem à verificação aberta pela alegação de texto', async () => {
+    const reservationId = await insertReservation({
+      tenantId: tenantA,
+      conversationId: conversationA,
+    });
+    // Jornada real de 11/12/2026: "Pronto, paguei! Segue o comprovante do
+    // Pix." às 20:24:56 e a imagem do comprovante 15 segundos depois.
+    const textClaimAt = new Date('2026-12-11T20:24:56Z');
+    const receiptAt = new Date('2026-12-11T20:25:11Z');
+    await admin.query(
+      `UPDATE messages SET sent_at = $3 WHERE tenant_id = $1 AND external_message_id = $2`,
+      [tenantA, receiptA, textClaimAt],
+    );
+    const imageMessageId = 'wamid.t2.receipt.image.a';
+    const imageMessage = await admin.query<{ id: string }>(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, message_type, sent_at, direction
+       ) VALUES ($1, $2, $3, 'image', $4, 'INBOUND')
+       ON CONFLICT (tenant_id, external_message_id)
+       DO UPDATE SET sent_at = EXCLUDED.sent_at
+       RETURNING id`,
+      [tenantA, conversationA, imageMessageId, receiptAt],
+    );
+    await admin.query(
+      `INSERT INTO message_media (
+         tenant_id, message_id, external_media_id, kind, storage_key,
+         storage_status, processing_status, transcript, processed_at
+       ) VALUES ($1, $2, 'media-t2-receipt-image', 'IMAGE', 'tenant/t2-receipt-image',
+                 'STORED', 'PROCESSED', 'Comprovante de Pix de R$ 150,00', now())
+       ON CONFLICT (tenant_id, message_id) DO NOTHING`,
+      [tenantA, imageMessage.rows[0]!.id],
+    );
+
+    const fromText = await database.ensurePaymentVerificationForIncoming(jobA);
+    expect(fromText).toEqual(expect.any(String));
+
+    const fromImage = await database.ensurePaymentVerificationForIncoming(
+      claimedJob(tenantA, conversationA, imageMessageId),
+    );
+    expect(fromImage).toBe(fromText);
+
+    const stored = await storedVerifications(tenantA);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      id: fromText,
+      status: 'PENDING_VERIFICATION',
+      calendar_reservation_id: reservationId,
+      expected_amount_cents: '15000',
+    });
+    // A evidência nova se anexa à verificação aberta e atualiza o recebimento.
+    expect(stored[0]!.receipt_received_at.getTime()).toBe(receiptAt.getTime());
+
+    const pendencies = await admin.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND kind = 'PAYMENT_VERIFICATION'`,
+      [tenantA],
+    );
+    expect(pendencies.rows).toEqual([{ status: 'OPEN' }]);
+    const center = await database.listActionCenter(ownerA, tenantA);
+    expect(center.paymentsAwaitingVerification.items).toHaveLength(1);
+  });
+
+  it('fecha a outra verificação aberta da mesma reserva ao confirmar, sem mensagem ao cliente', async () => {
+    const reservationId = await insertReservation({
+      tenantId: tenantA,
+      conversationId: conversationA,
+    });
+    const confirmedId = (await database.ensurePaymentVerificationForIncoming(jobA))!;
+    const opportunity = await opportunityOf(tenantA);
+
+    // Estado do bug de 11/12/2026: o mesmo Pix abriu uma segunda verificação,
+    // ambas com 15000 centavos e o mesmo texto de pedido.
+    const secondMessageId = 'wamid.t2.receipt.second.a';
+    await admin.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, message_type, text_body,
+         sent_at, direction
+       ) VALUES ($1, $2, $3, 'text', 'Segue o comprovante do Pix', now(), 'INBOUND')
+       ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+      [tenantA, conversationA, secondMessageId],
+    );
+    const second = await admin.query<{ id: string }>(
+      `INSERT INTO payment_verifications (
+         tenant_id, contact_id, conversation_id, opportunity_id,
+         calendar_reservation_id, expected_amount_cents, source_external_message_id,
+         receipt_received_at
+       ) VALUES ($1, $2, $3, $4, $5, 15000, $6, now())
+       RETURNING id`,
+      [tenantA, contactA, conversationA, opportunity.id, reservationId, secondMessageId],
+    );
+    const secondId = second.rows[0]!.id;
+    await admin.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission
+       ) VALUES ($1, 'PAYMENT_VERIFICATION', $2, 'PAYMENT_VERIFICATION', $3, $4,
+                 'APROVAR_PAGAMENTOS')`,
+      [tenantA, secondId, secondId, conversationA],
+    );
+    const outboundCount = async () =>
+      (
+        await admin.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM messages
+           WHERE tenant_id = $1 AND direction = 'OUTBOUND'`,
+          [tenantA],
+        )
+      ).rows[0]!.count;
+    const outboundBefore = await outboundCount();
+
+    const result = await database.decidePaymentVerification(ownerA, tenantA, confirmedId, {
+      result: 'CONFIRMED',
+      amountCents: 15_000,
+      note: 'Pix recebido',
+    });
+    expect(result).toMatchObject({ status: 'ok', result: 'CONFIRMED' });
+
+    const verifications = await admin.query<{ id: string; status: string; decision_note: string }>(
+      `SELECT id, status, decision_note FROM payment_verifications
+       WHERE tenant_id = $1 ORDER BY created_at`,
+      [tenantA],
+    );
+    expect(verifications.rows).toHaveLength(2);
+    expect(verifications.rows[0]).toMatchObject({ id: confirmedId, status: 'CONFIRMED' });
+    expect(verifications.rows[1]).toMatchObject({
+      id: secondId,
+      status: 'CANCELLED',
+      decision_note: 'Superseded by confirmed payment verification',
+    });
+
+    const closedPendency = await admin.query<{ status: string; closed_at: Date | null }>(
+      `SELECT status, closed_at FROM actionable_pendencies
+       WHERE tenant_id = $1 AND target_id = $2`,
+      [tenantA, secondId],
+    );
+    expect(closedPendency.rows[0]).toMatchObject({
+      status: 'RESOLVED',
+      closed_at: expect.any(Date),
+    });
+    expect(await outboundCount()).toBe(outboundBefore);
+
+    // O painel não mostra mais nenhum comprovante aguardando conferência.
+    const center = await database.listActionCenter(ownerA, tenantA);
+    expect(center.paymentsAwaitingVerification.items).toEqual([]);
   });
 });
