@@ -1,9 +1,10 @@
 /* Pulso · Atendimento · Conversas
  *
- * Referência visual: docs/design/claude-design-20261210/ (`.inbox`, `.convo-item`,
- * `.chat`, `.bubble`, `.convo-state`). Só tokens `--ui-*` de ui.css: nenhuma cor
- * literal. O layout mede o espaço real do painel e funciona com o menu lateral
- * aberto ou recolhido. Movimento entre 140 e 220 ms, desligado em reduced motion.
+ * Reproduz o design aprovado (`docs/design/claude-design-20261210/`, rota
+ * `#/conversas`): cabeçalho com abas, caixa de três painéis, lista, conversa e
+ * ficha do cliente. Só tokens `--ui-*` e as medidas de `pulso.css`; nenhuma cor
+ * literária fora do desenho do design. Prefixo `conv-` evita vazar para outras
+ * telas. Movimento entre 140 e 220 ms, desligado em reduced motion.
  */
 
 .conversations-screen {
@@ -17,43 +18,192 @@
   min-width: 0;
 }
 
+/* ---------- cabeçalho: título, descrição, abas e botão da lista ---------- */
+
 .conversations-screen .ui-page-head {
-  align-items: center;
+  margin-bottom: 22px;
+  align-items: flex-end;
 }
 
-/* Ícones de traço desta tela (svgaria-hidden no TSX). */
+.conversations-screen .ui-page-title {
+  line-height: 1.12;
+  font-weight: 750;
+}
+
+/*
+ * As abas Conversas/Pendências são do menu do Atendimento (app.tsx) e vivem
+ * fora do cabeçalho da página. O design as põe na mesma linha do título,
+ * alinhadas à direita, e abaixo do subtítulo no celular. O posicionamento por
+ * âncora usa a borda real do cabeçalho: nada de medida fixa.
+ */
+.app-main-inner:has(.conversations-screen) {
+  position: relative;
+}
+
+.conversations-screen .ui-page-head {
+  anchor-name: --conv-page-head;
+}
+
+.app-main-inner:has(.conversations-screen) .attendance-tabs {
+  position: absolute;
+  position-anchor: --conv-page-head;
+  bottom: anchor(bottom);
+  right: calc(anchor(right) + 44px);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-soft);
+  max-width: calc(100% - 48px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app-main-inner:has(.conversations-screen) .attendance-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.app-main-inner:has(.conversations-screen) .attendance-tabs button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-muted-strong);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  white-space: nowrap;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    color var(--ui-duration-fast) var(--ui-ease),
+    box-shadow var(--ui-duration-fast) var(--ui-ease);
+}
+
+.app-main-inner:has(.conversations-screen) .attendance-tabs button:hover {
+  color: var(--ui-text);
+}
+
+.app-main-inner:has(.conversations-screen) .attendance-tabs button.active {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow:
+    var(--ui-shadow-sm),
+    0 0 0 1px var(--ui-line-soft);
+}
+
+.app-main-inner:has(.conversations-screen) .attendance-tabs button:focus-visible {
+  outline: 2px solid var(--ui-brand);
+  outline-offset: 2px;
+}
+
+.app-main-inner:has(.conversations-screen) .attendance-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 0;
+  border-radius: 999px;
+  background: var(--ui-danger);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.conversations-screen .ui-page-actions {
+  gap: var(--ui-space-2);
+}
+
+/* Ícones de traço desta tela (svg aria-hidden no TSX). */
 .conv-icon {
   flex: none;
   width: 16px;
   height: 16px;
 }
 
-/* ---------- workspace: lista · conversa · cliente ---------- */
+.conv-icon-button {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-muted-strong);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.conv-icon-button:hover {
+  background: var(--ui-surface-soft);
+  color: var(--ui-text);
+}
+
+.conv-icon-button[aria-pressed='true'] {
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+}
+
+.conv-icon-button .conv-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.conv-icon-button:focus-visible,
+.conv-chip:focus-visible,
+.conv-item:focus-visible,
+.conv-details-action:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
+/* ---------- caixa de três painéis ---------- */
 
 .conv-workspace {
+  /* Texturas do fundo da conversa, copiadas de `pulso.css` (design aprovado). */
+  --conv-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .26 0 0 0 0 .5 0 0 0 .085 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --conv-doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cg fill='none' stroke='%236e58a8' stroke-opacity='.10' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%0A%3Cpath d='M22 22h24c8 0 13 5 13 12s-5 12-13 12H22Z'/%3E%3Cpath d='M22 46v10l10-10'/%3E%0A%3Cpath d='M120 30l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z'/%3E%0A%3Cpath d='M170 70h22c7 0 11 4 11 11s-4 11-11 11h-22Z'/%3E%3Cpath d='M170 92v8l8-8'/%3E%0A%3Cpath d='M40 120l8 8 16-17'/%3E%0A%3Cpath d='M110 140h26c8 0 13 5 13 12s-5 12-13 12h-26Z'/%3E%3Cpath d='M110 164v10l10-10'/%3E%0A%3Cpath d='M190 160l2.5 5.5 5.5 2.5-5.5 2.5-2.5 5.5-2.5-5.5-5.5-2.5 5.5-2.5Z'/%3E%0A%3Cpath d='M30 186h18M39 177v18' stroke-opacity='.07'/%3E%0A%3C/g%3E%3Cg fill='%2362efa7' fill-opacity='.35'%3E%3Ccircle cx='86' cy='88' r='3'/%3E%3Ccircle cx='96' cy='88' r='3'/%3E%3Ccircle cx='106' cy='88' r='3'/%3E%3Ccircle cx='170' cy='200' r='3'/%3E%3C/g%3E%3C/svg%3E");
+  --conv-list-w: 320px;
+  --conv-details-w: 300px;
   position: relative;
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr) 300px;
-  height: max(520px, calc(100dvh - 232px));
+  grid-template-columns: var(--conv-list-w) minmax(0, 1fr) var(--conv-details-w);
+  height: max(540px, calc(100dvh - 196px));
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--ui-radius-lg);
+  border-radius: var(--ui-radius);
   background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-card);
+  box-shadow:
+    0 0 0 1px rgb(23 33 43 / 4.5%),
+    0 1px 2px rgb(23 33 43 / 4%),
+    0 8px 24px -16px rgb(45 30 100 / 18%);
   transition: grid-template-columns var(--ui-duration-pop) var(--ui-ease-out);
 }
 
 .conv-workspace[data-left='closed'] {
-  grid-template-columns: 0 minmax(0, 1fr) 300px;
+  --conv-list-w: 0px;
 }
 
 .conv-workspace[data-right='closed'] {
-  grid-template-columns: 320px minmax(0, 1fr) 0;
-}
-
-.conv-workspace[data-left='closed'][data-right='closed'] {
-  grid-template-columns: 0 minmax(0, 1fr) 0;
+  --conv-details-w: 0px;
 }
 
 .conv-pane {
@@ -62,8 +212,6 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--ui-surface);
-  transition: opacity var(--ui-duration-fast) var(--ui-ease);
 }
 
 .conv-pane-list {
@@ -78,8 +226,6 @@
 .conv-workspace[data-left='closed'] .conv-pane-list,
 .conv-workspace[data-right='closed'] .conv-pane-details {
   visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
 }
 
 .conv-pane-head {
@@ -101,61 +247,6 @@
   color: var(--ui-text);
 }
 
-.conv-icon-button {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: var(--ui-radius-xs);
-  background: transparent;
-  color: var(--ui-muted-strong);
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-ease),
-    color var(--ui-duration-fast) var(--ui-ease);
-}
-
-.conv-icon-button:hover {
-  background: var(--ui-surface-soft);
-  color: var(--ui-text);
-}
-
-.conv-icon-button .conv-icon {
-  width: 17px;
-  height: 17px;
-}
-
-.conv-text-button {
-  border: 0;
-  background: transparent;
-  color: var(--ui-brand-ink);
-  font: inherit;
-  font-size: var(--ui-text-xs);
-  font-weight: 650;
-  padding: 7px 10px;
-  border-radius: var(--ui-radius-xs);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease);
-}
-
-.conv-text-button:hover {
-  background: var(--ui-brand-soft);
-}
-
-.conv-chip:focus-visible,
-.conv-icon-button:focus-visible,
-.conv-text-button:focus-visible,
-.conv-item:focus-visible,
-.conv-details-action:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
-  outline-offset: 2px;
-}
-
 /* ---------- lista ---------- */
 
 .conv-list-tools {
@@ -163,15 +254,6 @@
   display: grid;
   gap: 10px;
   padding: 12px 12px 10px;
-}
-
-.conv-list-tools-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  min-height: 32px;
-  padding-left: 4px;
 }
 
 .conv-search {
@@ -215,7 +297,7 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-brand) 45%, transparent);
 }
 
-.conversation-filters {
+.conv-chips {
   display: flex;
   gap: 6px;
   overflow-x: auto;
@@ -223,7 +305,7 @@
   scrollbar-width: none;
 }
 
-.conversation-filters::-webkit-scrollbar {
+.conv-chips::-webkit-scrollbar {
   display: none;
 }
 
@@ -254,12 +336,45 @@
 
 .conv-chip[aria-pressed='true'] {
   background: var(--ui-text);
-  color: var(--ui-surface);
+  color: #fff;
 }
 
 .conv-chip-count {
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
+}
+
+.conv-select {
+  appearance: none;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 36px 8px 12px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background-color: var(--ui-surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%234f5e6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  box-shadow:
+    inset 0 0 0 1px var(--ui-line),
+    var(--ui-shadow-sm);
+  transition: box-shadow var(--ui-duration-fast) var(--ui-ease);
+}
+
+.conv-select:hover {
+  box-shadow:
+    inset 0 0 0 1px #d6dde3,
+    var(--ui-shadow-sm);
+}
+
+.conv-select:focus {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1.5px var(--ui-brand),
+    0 0 0 4px color-mix(in srgb, var(--ui-brand) 14%, transparent);
 }
 
 .conv-list {
@@ -323,25 +438,50 @@
 
 .conv-avatar {
   flex: none;
-  display: grid;
+  display: inline-grid;
   place-items: center;
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--ui-brand-soft);
+  background: linear-gradient(145deg, #f3effc, #e4dcf7);
   color: var(--ui-brand-ink);
-  font-size: var(--ui-text-2xs);
-  font-weight: 700;
+  font-size: var(--ui-text-xs);
+  font-weight: 800;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 70%);
 }
 
-.conv-avatar-lg {
+.conv-avatar[data-size='lg'] {
   width: 52px;
   height: 52px;
-  font-size: var(--ui-text-sm);
+  font-size: 16px;
+}
+
+.conv-avatar[data-tone='1'] {
+  background: linear-gradient(145deg, #eef5fd, #d9e8f9);
+  color: #2a63a8;
+}
+
+.conv-avatar[data-tone='2'] {
+  background: linear-gradient(145deg, #fff6e6, #fde5bd);
+  color: #8a5413;
+}
+
+.conv-avatar[data-tone='3'] {
+  background: linear-gradient(145deg, #edf8f2, #d2eedf);
+  color: #176b47;
+}
+
+.conv-avatar[data-tone='4'] {
+  background: linear-gradient(145deg, #fcf0f9, #f5d8ec);
+  color: #8c3479;
+}
+
+.conv-avatar[data-tone='5'] {
+  background: linear-gradient(145deg, #ebf7f8, #cdebee);
+  color: #1d6a72;
 }
 
 .conv-copy {
-  flex: 1;
   min-width: 0;
   display: grid;
   gap: 3px;
@@ -394,32 +534,154 @@
   flex: none;
 }
 
-.conv-temperature {
+/* Estado do atendimento em texto e ponto, como no design (sem pílula). */
+.conv-ai-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: var(--ui-text-2xs);
-  color: var(--ui-muted);
+  gap: 7px;
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+  color: var(--ui-muted-strong);
   white-space: nowrap;
 }
 
-.conv-temperature-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ui-muted);
+.conv-ai-chip[data-state='ia'] {
+  color: var(--ui-success-ink);
 }
 
-.conv-temperature-dot.quente {
+.conv-ai-chip[data-state='pendencia'] {
+  color: var(--ui-warning-ink);
+}
+
+.conv-ai-chip[data-state='humano'] {
+  color: var(--ui-info-ink);
+}
+
+.conv-ai-chip[data-state='pausada'] {
+  color: var(--ui-muted-strong);
+}
+
+.conv-state-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.conv-attn-dot {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
   background: var(--ui-warning);
 }
 
-.conv-temperature-dot.morno {
-  background: var(--ui-info);
+.conv-attn-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: conv-attn-ring 2s var(--ui-ease-out) infinite;
 }
 
-.conv-temperature-dot.frio {
-  background: var(--ui-brand);
+@keyframes conv-attn-ring {
+  0% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+.conv-live-pulse {
+  position: relative;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ui-success);
+}
+
+.conv-live-pulse::before,
+.conv-live-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: conv-live-pulse 2.2s var(--ui-ease-out) infinite;
+}
+
+.conv-live-pulse::after {
+  animation-delay: 1.1s;
+}
+
+@keyframes conv-live-pulse {
+  0% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+
+.conv-ai-chip .conv-live-pulse {
+  width: 8px;
+  height: 8px;
+}
+
+/* Temperatura: três barras do design; o texto ao lado diz o valor. */
+.conv-temperature,
+.conv-temperature-kv {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--ui-text-xs);
+  font-weight: 650;
+  color: var(--ui-muted-strong);
+  white-space: nowrap;
+}
+
+.conv-temperature i,
+.conv-temperature-kv i {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.conv-temperature i b,
+.conv-temperature-kv i b {
+  width: 4px;
+  height: 10px;
+  border-radius: 2px;
+  background: #d9dfe5;
+}
+
+.conv-temperature[data-temp='morno'] i b:nth-child(-n + 2),
+.conv-temperature[data-temp='quente'] i b,
+.conv-temperature-kv[data-temp='morno'] i b:nth-child(-n + 2),
+.conv-temperature-kv[data-temp='quente'] i b {
+  background: #d4892a;
+}
+
+.conv-temperature[data-temp='frio'] i b:first-child,
+.conv-temperature-kv[data-temp='frio'] i b:first-child {
+  background: #6b9bd1;
+}
+
+.conv-temperature[data-temp='quente'] i b,
+.conv-temperature-kv[data-temp='quente'] i b {
+  background: #c8553b;
 }
 
 .conv-list-foot {
@@ -429,7 +691,6 @@
   font-size: var(--ui-text-2xs);
   color: var(--ui-muted);
   text-align: center;
-  box-shadow: inset 0 1px 0 var(--ui-line-soft);
 }
 
 .conv-list-empty {
@@ -488,23 +749,17 @@
   font-weight: 650;
 }
 
-.conv-chat-tools {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
 .conv-chat-placeholder {
   font-size: var(--ui-text-sm);
   color: var(--ui-muted);
 }
 
+/* Faixa de estado da conversa (novo). */
 .conv-state-banner {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-height: 52px;
   margin: 12px 14px 0;
   padding: 10px 12px 10px 14px;
@@ -531,14 +786,9 @@
   }
 }
 
-.conv-state-mark {
-  position: relative;
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent);
+.conv-state-banner .conv-live-pulse,
+.conv-state-banner .conv-attn-dot {
+  margin: 0 4px;
 }
 
 .conv-countdown {
@@ -585,13 +835,6 @@
 .conv-state-copy span {
   font-size: var(--ui-text-xs);
   opacity: 0.9;
-}
-
-.conv-state-side {
-  font-size: var(--ui-text-2xs);
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  opacity: 0.9;
   font-variant-numeric: tabular-nums;
 }
 
@@ -617,14 +860,13 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  padding: 18px 16px 12px;
-  background-color: var(--ui-surface-tint);
-  background-image: radial-gradient(
-    circle at 1px 1px,
-    color-mix(in srgb, var(--ui-text) 5%, transparent) 1px,
-    transparent 0
-  );
-  background-size: 18px 18px;
+  margin-top: 12px;
+  padding: 18px clamp(12px, 3cqi, 28px) 10px;
+  background-color: #f8f6f2;
+  background-image: var(--conv-doodle), var(--conv-grain);
+  background-size:
+    220px 220px,
+    180px 180px;
   scrollbar-width: thin;
   scrollbar-color: var(--ui-line) transparent;
 }
@@ -659,7 +901,7 @@
   margin: 6px 0;
   padding: 3px 10px;
   border-radius: 999px;
-  background: var(--ui-surface);
+  background: rgb(255 255 255 / 85%);
   box-shadow: var(--ui-shadow-sm);
   font-size: var(--ui-text-2xs);
   font-weight: 650;
@@ -674,7 +916,7 @@
   border-radius: var(--ui-radius);
   border-top-left-radius: 4px;
   background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-sm);
+  box-shadow: 0 1px 1px rgb(23 33 43 / 6%);
   align-self: flex-start;
   overflow-wrap: anywhere;
   animation: conv-bubble-in var(--ui-duration-pop) var(--ui-ease-out) both;
@@ -700,17 +942,26 @@
   line-height: 1.45;
 }
 
-.conv-message time {
-  justify-self: end;
-  font-size: var(--ui-text-2xs);
+.conv-bubble-meta {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 10.5px;
   color: var(--ui-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .conv-delivery {
-  justify-self: end;
-  font-size: var(--ui-text-2xs);
+  display: inline-flex;
+  align-items: center;
   color: var(--ui-muted);
+}
+
+.conv-delivery .conv-icon {
+  width: 13px;
+  height: 13px;
 }
 
 .conv-delivery.failed {
@@ -766,7 +1017,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
   padding: 10px 16px;
   background: var(--ui-surface);
   box-shadow: inset 0 1px 0 var(--ui-line-soft);
@@ -782,6 +1032,7 @@
 .conv-chat-foot p {
   margin: 0;
   font-size: var(--ui-text-xs);
+  line-height: 1.45;
 }
 
 .conv-feedback {
@@ -832,7 +1083,7 @@
   background: var(--ui-danger-soft);
 }
 
-/* ---------- detalhes do cliente ---------- */
+/* ---------- ficha do cliente ---------- */
 
 .conv-details-body {
   flex: 1;
@@ -847,55 +1098,93 @@
   scrollbar-width: thin;
 }
 
-.conv-details-contact {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-3);
-  min-width: 0;
-}
-
 .conv-details-id {
   display: grid;
-  gap: 2px;
+  justify-items: start;
+  gap: 8px;
   min-width: 0;
 }
 
-.conv-details-id strong {
-  font-size: var(--ui-text-base);
+.conv-details-id h3 {
+  margin: 0;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
 
-.conv-details-phone {
+.conv-details-id span {
   font-size: var(--ui-text-xs);
   color: var(--ui-muted);
+  overflow-wrap: anywhere;
 }
 
-.conv-detail-block {
+.conv-kv {
   display: grid;
   gap: 6px;
   min-width: 0;
 }
 
-.conv-detail-label {
+.conv-eyebrow {
   font-size: 10.5px;
   font-weight: 750;
-  letter-spacing: 0.09em;
   text-transform: uppercase;
+  letter-spacing: 0.09em;
   color: var(--ui-muted);
 }
 
-.conv-detail-block p {
+.conv-kv-value {
+  font-size: var(--ui-text-sm);
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+}
+
+.conv-kv p {
   margin: 0;
   font-size: var(--ui-text-sm);
   line-height: 1.55;
   color: var(--ui-muted-strong);
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
-.context-summary p {
-  white-space: pre-line;
+.conv-detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.conv-detail-hint {
+  color: var(--ui-muted) !important;
+  font-size: var(--ui-text-xs) !important;
+  line-height: 1.45 !important;
+}
+
+.conv-details-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.conv-details-action:hover {
+  background: color-mix(in srgb, var(--ui-brand-soft) 70%, var(--ui-brand) 12%);
 }
 
 .conv-detail-reason summary {
@@ -911,119 +1200,14 @@
 
 .conv-detail-reason p {
   margin-top: 4px;
-}
-
-.conv-next-action {
-  padding: 10px 12px;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-brand-tint);
-}
-
-.conv-next-action .conv-detail-label {
-  color: var(--ui-brand-ink);
-}
-
-.conv-detail-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.conv-state-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--ui-text-sm);
-  font-weight: 650;
-  color: var(--ui-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.conv-state-line .conv-state-mark {
-  width: 8px;
-  height: 8px;
-  color: var(--ui-success);
-}
-
-.conv-detail-hint {
-  color: var(--ui-muted) !important;
-  font-size: var(--ui-text-xs) !important;
-}
-
-.conv-details-action {
-  display: block;
-  width: 100%;
-  padding: 9px 12px;
-  border: 0;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  font: inherit;
-  font-size: var(--ui-text-sm);
-  font-weight: 650;
-  text-align: center;
-  text-decoration: none;
-  box-shadow: inset 0 0 0 1px var(--ui-line);
-  cursor: pointer;
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-ease),
-    color var(--ui-duration-fast) var(--ui-ease);
-}
-
-.conv-details-action:hover {
-  background: var(--ui-brand-soft);
-  color: var(--ui-brand-ink);
-}
-
-/* ---------- abas laterais recolhidas ---------- */
-
-.conv-rail {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 12;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 5px;
-  border: 0;
-  border-radius: var(--ui-radius-xs);
-  background: var(--ui-surface);
-  color: var(--ui-muted-strong);
-  font: inherit;
-  font-size: 10px;
-  font-weight: 700;
-  white-space: nowrap;
-  box-shadow: var(--ui-shadow-hover);
-  cursor: pointer;
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-ease),
-    color var(--ui-duration-fast) var(--ui-ease);
-}
-
-.conv-rail span {
-  writing-mode: vertical-rl;
-}
-
-.conv-rail:hover {
-  background: var(--ui-brand-soft);
-  color: var(--ui-brand-ink);
-}
-
-.conv-rail[hidden] {
-  display: none;
-}
-
-.conv-rail-left {
-  left: 8px;
-}
-
-.conv-rail-right {
-  right: 8px;
+  font-size: var(--ui-text-xs);
+  line-height: 1.5;
+  color: var(--ui-muted);
 }
 
 /* ---------- esqueleto ---------- */
 
+.conv-skeleton-tools,
 .conv-skeleton-list,
 .conv-skeleton-chat {
   display: flex;
@@ -1035,7 +1219,7 @@
 .conv-skeleton-row {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 11px;
 }
 
 .conv-skeleton-copy {
@@ -1049,22 +1233,42 @@
 /* ---------- uma coluna: lista → conversa → detalhes ---------- */
 
 @media (max-width: 1200px) {
+  .app-main-inner:has(.conversations-screen) .attendance-tabs {
+    bottom: auto;
+    top: anchor(bottom);
+    right: auto;
+    left: anchor(left);
+    margin-top: 8px;
+  }
+
+  .conversations-screen .ui-page-head {
+    margin-bottom: 70px;
+  }
+
+  .conv-list-toggle {
+    display: none;
+  }
+
   .conv-workspace,
   .conv-workspace[data-left='closed'],
-  .conv-workspace[data-right='closed'],
-  .conv-workspace[data-left='closed'][data-right='closed'] {
+  .conv-workspace[data-right='closed'] {
     display: block;
-    grid-template-columns: none;
-    height: max(480px, calc(100dvh - 250px));
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   .conv-pane {
-    position: absolute;
-    inset: 0;
     visibility: visible;
-    opacity: 1;
-    pointer-events: auto;
-    box-shadow: none;
+    background: var(--ui-surface);
+    border-radius: var(--ui-radius);
+    box-shadow:
+      0 0 0 1px rgb(23 33 43 / 4.5%),
+      0 1px 2px rgb(23 33 43 / 4%),
+      0 8px 24px -16px rgb(45 30 100 / 18%);
   }
 
   .conv-workspace .conv-pane-list,
@@ -1079,23 +1283,22 @@
     display: flex;
   }
 
-  .conv-collapse-left,
-  .conv-collapse-right,
-  .conv-rail {
-    display: none !important;
+  .conv-workspace[data-view='list'] .conv-pane-list {
+    height: auto;
+  }
+
+  .conv-workspace[data-view='list'] .conv-list {
+    flex: none;
+    overflow: visible;
+  }
+
+  .conv-workspace[data-view='chat'] .conv-pane-chat,
+  .conv-workspace[data-view='context'] .conv-pane-details {
+    height: max(460px, calc(100dvh - 150px));
   }
 
   .conv-back-to-list {
     display: inline-grid;
-  }
-
-  .conv-list-tools-head {
-    min-height: 44px;
-  }
-
-  .conv-contact-toggle {
-    min-height: 44px;
-    padding-inline: 12px;
   }
 
   .conv-chip {
@@ -1103,6 +1306,10 @@
   }
 
   .conv-search input {
+    min-height: 44px;
+  }
+
+  .conv-select {
     min-height: 44px;
   }
 
@@ -1117,10 +1324,6 @@
 
   .conv-state-banner {
     flex-wrap: wrap;
-  }
-
-  .conv-state-side {
-    margin-left: auto;
   }
 
   .conv-return-action {
@@ -1150,17 +1353,18 @@
 
 @media (prefers-reduced-motion: reduce) {
   .conv-workspace,
-  .conv-pane,
   .conv-chip,
   .conv-icon-button,
-  .conv-text-button,
   .conv-item.conversation-card,
   .conv-countdown-bar {
     transition: none;
   }
 
   .conv-state-banner,
-  .conv-message {
+  .conv-message,
+  .conv-live-pulse::before,
+  .conv-live-pulse::after,
+  .conv-attn-dot::after {
     animation: none;
   }
 }
