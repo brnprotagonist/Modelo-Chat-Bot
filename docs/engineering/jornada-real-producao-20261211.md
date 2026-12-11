@@ -38,4 +38,4 @@ A decisão de ancorar as regras no texto do cliente está em `memory/events/2026
 
 ## Limpeza após a release r13
 
-A segunda pendência de pagamento da etapa 9 ficou aberta no painel, com a verificação já cancelada. Nenhum botão do painel a fechava sem mandar mensagem ao cliente. Às 20:05 de Brasília de 11/12, depois da release `20261211-regras-tolerantes-r13`, ela foi fechada como `RESOLVED` por um `UPDATE` de uma linha, com o mesmo contexto do worker de notificações. Nenhuma mensagem foi enviada. O painel ficou com 0 pendências.
+A segunda pendência de pagamento da etapa 9 ficou aberta no painel, com a verificação já cancelada. Nenhum botão do painel a fechava sem mandar mensagem ao cliente. Às 19:58 de Brasília de 11/12, depois da release `20261211-regras-tolerantes-r13`, ela foi fechada como `RESOLVED` por um `UPDATE` de uma linha, com o mesmo contexto do worker de notificações. Nenhuma mensagem foi enviada. O painel ficou com 0 pendências.
