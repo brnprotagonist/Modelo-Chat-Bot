@@ -316,7 +316,7 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
   // A coluna ocupa a largura do quadro: uma Etapa por tela, com as abas por cima.
   const board = page.getByRole('region', { name: 'Quadro de contatos por Etapa', exact: true });
   const boardBox = await board.boundingBox();
-  const columnBox = await page.locator('.crm .crm-col').first().boundingBox();
+  const columnBox = await page.locator('.crm .crm-col[data-active]').boundingBox();
   expect(boardBox).not.toBeNull();
   expect(columnBox).not.toBeNull();
   expect(Math.abs(columnBox!.width - boardBox!.width)).toBeLessThan(20);
@@ -327,33 +327,27 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
   await expectFlatColumn(page);
   expect(await overflow(page)).toBe(false);
 
-  // O quadro rola na horizontal, sem rolagem vertical e sem cortar a coluna.
+  // O quadro não rola: só a Etapa ativa aparece, e a página não cresce para o lado.
   const metrics = await board.evaluate((element) => ({
     scrollWidth: element.scrollWidth,
     clientWidth: element.clientWidth,
-    scrollHeight: element.scrollHeight,
-    clientHeight: element.clientHeight,
   }));
-  expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
-  expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight + 1);
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+  await expect(page.locator('.crm .crm-col:visible')).toHaveCount(1);
 
   await page.screenshot({ path: 'docs/engineering/evidence/crm-390.png', fullPage: true });
 
-  // Teclado no celular: ArrowRight rola o quadro para o lado.
-  await board.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
-  await expect(
-    page.getByRole('button', { name: 'Ver Etapas anteriores', exact: true }),
-  ).toBeVisible();
-
-  // As abas trazem a Etapa escolhida para a borda do quadro.
+  // As abas trocam a Etapa visível, como no design.
   await tabs.getByRole('button', { name: /^Comprou/ }).click();
   await expect(tabs.getByRole('button', { name: /^Comprou/ })).toHaveAttribute(
     'aria-current',
     'true',
   );
-  await expect.poll(() => board.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect(page.locator('.crm .crm-col[data-active]')).toHaveAttribute(
+    'aria-label',
+    'Etapa Comprou',
+  );
+  expect(await page.locator('.crm .crm-col:visible').count()).toBe(1);
   expect(await overflow(page)).toBe(false);
 
   // 320 px: o cartão continua legível e o documento não cresce.

@@ -7,11 +7,11 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { ContactFields, CrmContactPopup } from './crm-contact.js';
-import { CrmPaymentCardSection } from './crm-payment-card.js';
+import { CrmReceiptActions, usePaymentCards } from './crm-payment-card.js';
 import { CrmQuoteCard, type CrmQuote } from './crm-quote-card.js';
 import {
-  activity,
   controlStateText,
+  dayLabel,
   errorText,
   money,
   request,
@@ -29,11 +29,11 @@ import {
 import { usePanelResource } from './panel-resource.js';
 import { useAiGate } from './subscription-panel.js';
 import {
-  Badge,
   Button,
   EmptyState,
   ErrorState,
   Page,
+  Popup,
   Skeleton,
   SkeletonText,
   Toast,
@@ -142,8 +142,12 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   const [boardError, setBoardError] = useState('');
   const [boardLoading, setBoardLoading] = useState(true);
   const [quotes, setQuotes] = useState<Record<string, CrmQuote>>({});
+  const [quoteOpen, setQuoteOpen] = useState<CrmQuote | null>(null);
+  const [paymentNotice, setPaymentNotice] = useState('');
+  const payments = usePaymentCards();
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [visibleStage, setVisibleStage] = useState('');
+  const [mobileStage, setMobileStage] = useState('');
   const [boardEdges, setBoardEdges] = useState({ left: false, right: false });
 
   const canEdit = Boolean(meta?.canEdit);
@@ -160,6 +164,15 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           ? current
           : (data.columns[0]?.stage ?? ''),
       );
+      setMobileStage((current) => {
+        if (data.columns.some((column) => column.stage === current && column.items.length > 0))
+          return current;
+        return (
+          data.columns.find((column) => column.items.length > 0)?.stage ??
+          data.columns[0]?.stage ??
+          ''
+        );
+      });
     },
     onLoading: setBoardLoading,
     onError: (message) => setBoardError(message ?? ''),
@@ -213,6 +226,12 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     const timer = setTimeout(() => setNotice(''), 5200);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    if (!paymentNotice) return;
+    const timer = setTimeout(() => setPaymentNotice(''), 5200);
+    return () => clearTimeout(timer);
+  }, [paymentNotice]);
 
   useEffect(() => {
     if (view !== 'contacts') return;
@@ -429,28 +448,36 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   function renderCard(card: BoardCard) {
     const name = card.name || card.phone;
     const quote = meta?.canApproveQuotes ? quotes[card.contactId] : undefined;
+    const receipt =
+      payments.data?.canDecide === true
+        ? payments.data.items.find((item) => item.contactId === card.contactId)
+        : undefined;
     const status = controlStateText(card.controlState, gate);
-    const tags = card.tags
-      .map((id) => config?.tags.find((t) => t.id === id))
-      .filter((t): t is Tag => Boolean(t))
-      .slice(0, 2);
+    const hasPending = card.pending || Boolean(quote) || Boolean(receipt);
+    const pendingLabel = quote
+      ? 'Esperando orçamento'
+      : receipt
+        ? 'Comprovante para conferir'
+        : 'Pendência aberta';
+    const initials = name.slice(0, 2).toLocaleUpperCase('pt-BR');
     return (
       <article
         className="crm-card"
         key={card.contactId}
         data-card-id={card.contactId}
         data-stage={stageTone(card.stage)}
-        data-pending={card.pending ? 'true' : undefined}
+        data-pending={hasPending ? 'true' : undefined}
+        aria-label={`${name}, ${card.stage}`}
         onClick={(event) => {
           if ((event.target as HTMLElement).closest('button, a, input, select, textarea, label'))
             return;
           setOpenCard(card);
         }}
       >
-        {card.pending && (
+        {hasPending && (
           <div className="crm-card-pending">
-            <span className="crm-attn-dot" aria-hidden="true" />
-            Pendência aberta
+            <span className="attn-dot" aria-hidden="true" />
+            {pendingLabel}
           </div>
         )}
         <div className="crm-card-top">
@@ -460,56 +487,85 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             aria-label={`Abrir card de ${name}`}
             onClick={() => setOpenCard(card)}
           >
-            <span className="crm-avatar" aria-hidden="true">
-              {name.slice(0, 2).toLocaleUpperCase('pt-BR')}
+            <span className="avatar" data-size="sm" aria-hidden="true">
+              {initials}
             </span>
-            <span className="crm-card-identity">
+            <span className="crm-card-id">
               <strong title={name}>{name}</strong>
-              <span className="crm-card-phone">{card.phone}</span>
+              <span>{card.phone}</span>
             </span>
           </button>
-          {card.temperature && (
-            <span className={'crm-temperature ' + card.temperature.toLowerCase()}>
-              {temperatureText(card.temperature)}
-            </span>
-          )}
+          <button
+            type="button"
+            className="icon-button crm-card-more"
+            aria-label={`Mais ações para ${name}`}
+            onClick={() => setOpenCard(card)}
+          >
+            ⋯
+          </button>
         </div>
         <p className="crm-card-interest" title={card.nextBestAction ?? undefined}>
-          {card.nextBestAction || 'Acompanhar atendimento.'}
+          {card.nextBestAction || card.ownerSummary || 'Acompanhar atendimento.'}
         </p>
         {card.lastQuoteCents !== null && (
-          <p className="crm-card-value">Último valor {money(card.lastQuoteCents)}</p>
+          <p className="crm-card-value">{money(card.lastQuoteCents)}</p>
         )}
-        {tags.length > 0 && (
-          <div className="crm-chips">
-            {tags.map((tag) => (
-              <span
-                key={tag.id}
-                className="crm-chip"
-                title={tag.name}
-                style={{ borderLeft: '3px solid ' + tag.color }}
-              >
-                {tag.name}
-              </span>
-            ))}
+        {quote ? (
+          <div className="crm-card-actions">
+            <Button variant="primary" size="sm" onClick={() => setQuoteOpen(quote)}>
+              Enviar orçamento
+            </Button>
           </div>
-        )}
-        <div className="crm-card-footer">
-          <span>{activity(card.lastActivityAt)}</span>
-          <span className="crm-card-status">
-            {card.conversationId && (
-              <button
-                className="text-button"
-                type="button"
-                onClick={() => onOpenConversation(card.conversationId!)}
-              >
-                Abrir conversa
-              </button>
+        ) : receipt ? (
+          <CrmReceiptActions
+            item={receipt}
+            defaultText={payments.data?.defaultText ?? ''}
+            disabled={busy}
+            onNotice={setPaymentNotice}
+            onChanged={() => {
+              void board.reload();
+              void payments.reload();
+            }}
+          />
+        ) : hasPending ? (
+          <div className="crm-card-actions">
+            <Button variant="soft" size="sm" onClick={() => setOpenCard(card)}>
+              Responder
+            </Button>
+          </div>
+        ) : null}
+        <div className="crm-card-foot">
+          <span
+            className="ai-chip"
+            data-state={
+              card.controlState === 'AI_ACTIVE' && status === 'IA ativa'
+                ? 'ia'
+                : card.controlState === 'HUMAN_ACTIVE'
+                  ? 'humano'
+                  : 'pendencia'
+            }
+          >
+            {card.controlState === 'AI_ACTIVE' && status === 'IA ativa' ? (
+              <span className="live-pulse" aria-hidden="true" />
+            ) : (
+              <span className="state-dot" aria-hidden="true" />
             )}
-            <Badge tone={status === 'IA ativa' ? 'success' : 'neutral'}>{status}</Badge>
+            {status}
+          </span>
+          <span className="crm-card-meta">
+            {card.temperature && (
+              <span className="temp" data-temp={card.temperature.toLowerCase()}>
+                <i aria-hidden="true">
+                  <b />
+                  <b />
+                  <b />
+                </i>
+                {temperatureText(card.temperature)}
+              </span>
+            )}
+            <span className="tnum">{dayLabel(card.lastActivityAt)}</span>
           </span>
         </div>
-        {quote && <CrmQuoteCard quote={quote} disabled={busy} onSend={sendQuote} />}
       </article>
     );
   }
@@ -542,17 +598,9 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         actions={
           view === 'kanban' ? (
             <div className="ui-page-actions" data-tour="crm-actions">
-              <Button onClick={() => setView('contacts')}>Contatos</Button>
-              <label className="crm-search">
-                <span className="sr-only">Buscar no quadro</span>
-                <input
-                  type="search"
-                  placeholder="Nome ou telefone"
-                  maxLength={120}
-                  value={boardQuery}
-                  onChange={(e) => setBoardQuery(e.target.value)}
-                />
-              </label>
+              <Button variant="ghost" onClick={() => setView('contacts')}>
+                Contatos
+              </Button>
               {canConfigure && (
                 <Button
                   variant="ghost"
@@ -564,6 +612,20 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                   ⚙
                 </Button>
               )}
+              <label className="crm-search">
+                <span className="sr-only">Buscar no quadro</span>
+                <svg className="crm-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="11" cy="11" r="6.5" />
+                  <path d="m16 16 4.5 4.5" />
+                </svg>
+                <input
+                  type="search"
+                  placeholder="Nome ou empresa"
+                  maxLength={120}
+                  value={boardQuery}
+                  onChange={(e) => setBoardQuery(e.target.value)}
+                />
+              </label>
             </div>
           ) : (
             <>
@@ -612,12 +674,15 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             )}
           </div>
         )}
-        {error && (
+        {(error || payments.loadError) && (
           <p className="crm-alert" role="alert">
-            {error}
+            {error || payments.loadError}
           </p>
         )}
         {notice && <Toast message={notice} tone="success" visible={Boolean(notice)} />}
+        {paymentNotice && (
+          <Toast message={paymentNotice} tone="success" visible={Boolean(paymentNotice)} />
+        )}
 
         <section aria-labelledby="contacts-title" hidden={view !== 'contacts'}>
           <span id="contacts-title" className="sr-only">
@@ -747,10 +812,6 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           <h2 id="board-title" className="sr-only">
             Kanban
           </h2>
-          <CrmPaymentCardSection
-            onChanged={() => void board.reload()}
-            onOpenConversation={onOpenConversation}
-          />
           {boardError && columns.length > 0 && (
             <div className="crm-alert crm-alert-row" role="alert">
               <span>{boardError}</span>
@@ -796,7 +857,12 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                     className="crm-stage-tab"
                     data-stage={stageTone(column.stage)}
                     aria-current={visibleStage === column.stage ? 'true' : undefined}
-                    onClick={() => showStage(column.stage)}
+                    aria-selected={mobileStage === column.stage}
+                    role="tab"
+                    onClick={() => {
+                      setMobileStage(column.stage);
+                      showStage(column.stage);
+                    }}
                   >
                     {column.stage}
                     <span className="crm-stage-count">{column.total}</span>
@@ -825,17 +891,29 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                       key={column.stage}
                       data-col={column.stage}
                       data-stage={stageTone(column.stage)}
+                      data-active={mobileStage === column.stage ? 'true' : undefined}
                       aria-label={'Etapa ' + column.stage}
                     >
                       <div className="crm-col-head">
                         <h3>{column.stage}</h3>
                         <span className="crm-col-count">{column.total}</span>
                       </div>
+                      <div className="crm-col-sum">
+                        {(() => {
+                          const sum = column.items.reduce(
+                            (total, item) => total + (item.lastQuoteCents ?? 0),
+                            0,
+                          );
+                          return sum > 0 ? money(sum) : '';
+                        })()}
+                      </div>
                       <div className="crm-col-body">
                         {column.items.map(renderCard)}
                         {column.items.length === 0 && (
                           <p className="crm-col-empty">
-                            Nenhum contato nesta Etapa. A IA move o contato quando ele avança.
+                            {boardSearch
+                              ? 'Ninguém com esse nome aqui.'
+                              : 'Nenhum contato nesta Etapa. A IA move o contato quando ele avança.'}
                           </p>
                         )}
                         {column.total > column.items.length && (
@@ -1102,6 +1180,27 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             }}
             onOpenConversation={onOpenConversation}
           />
+        )}
+        {quoteOpen && (
+          <Popup
+            title="Enviar orçamento"
+            description={
+              columns
+                .flatMap((column) => column.items)
+                .find((item) => item.contactId === quoteOpen.contactId)?.name ?? undefined
+            }
+            icon="tag"
+            onClose={() => setQuoteOpen(null)}
+          >
+            <CrmQuoteCard
+              quote={quoteOpen}
+              disabled={busy}
+              onSend={async (quote, amountCents) => {
+                await sendQuote(quote, amountCents);
+                setQuoteOpen(null);
+              }}
+            />
+          </Popup>
         )}
       </Page>
     </section>
