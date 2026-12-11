@@ -1118,6 +1118,10 @@
     order: 5;
   }
 
+  .crm label.crm-search input {
+    min-height: 44px;
+  }
+
   .crm .crm-stage-tabs {
     display: flex;
     gap: 6px;

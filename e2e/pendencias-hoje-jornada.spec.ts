@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
 
 const tenant = '60606060-6060-4060-8060-606060606060';
+const apiBaseUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
 
 type Seeded = { conversation: string; contact: string; name: string; pendency: string };
 
@@ -174,20 +175,41 @@ test('pendência mostra motivo em português e todos os contadores batem', async
   }
 });
 
-const receipt = {
-  id: 'payment-card-jornada',
-  conversationId: 'conversation-payment-card-jornada',
-  contactName: 'Cliente Comprovante',
-  whatsappUserId: '5511922224444',
-  contactStage: 'Comprovante enviado',
-  quoteAmountCents: 180000,
-  expectedAmountCents: 180000,
-  receiptReceivedAt: new Date().toISOString(),
-};
 const emptyCards = {
   canDecide: true,
   defaultText: 'Não conseguimos identificar seu pagamento. Pode confirmar?',
 };
+
+type BoardContact = { contactId: string; name: string };
+
+/** Um contato real do quadro: o comprovante só aparece no card que combina. */
+async function firstBoardContact(page: Page): Promise<BoardContact> {
+  const board = (await page.evaluate(async (baseUrl) => {
+    const response = await fetch(baseUrl + '/api/crm/board', { credentials: 'include' });
+    return response.json();
+  }, apiBaseUrl)) as { columns: Array<{ items: BoardContact[] }> };
+  const contact = board.columns.flatMap((column) => column.items)[0];
+  expect(contact).toBeDefined();
+  return contact!;
+}
+
+function paymentReceipt(contact: BoardContact) {
+  return {
+    id: 'payment-card-jornada',
+    conversationId: 'conversation-payment-card-jornada',
+    contactId: contact.contactId,
+    contactName: contact.name,
+    whatsappUserId: '5511922224444',
+    contactStage: 'Comprovante enviado',
+    quoteAmountCents: 180000,
+    expectedAmountCents: 180000,
+    receiptReceivedAt: new Date().toISOString(),
+  };
+}
+
+function receiptFor(page: Page, contact: BoardContact) {
+  return page.locator(`[aria-label="Comprovante de ${contact.name}"]`);
+}
 
 async function openCrm(page: Page) {
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
@@ -195,21 +217,22 @@ async function openCrm(page: Page) {
 }
 
 test('Confirmar pagamento recarrega a lista, o card sai e a decisão aparece', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  const contact = await firstBoardContact(page);
   let reads = 0;
   await page.route('**/api/crm/payment-cards', (route) => {
     reads += 1;
     route.fulfill({
-      json: { ...emptyCards, items: reads === 1 ? [receipt] : [] },
+      json: { ...emptyCards, items: reads === 1 ? [paymentReceipt(contact)] : [] },
     });
   });
   await page.route('**/api/payment-verifications/*/decision', (route) =>
     route.fulfill({ json: {} }),
   );
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await signIn(page);
   await openCrm(page);
 
-  const card = page.locator('[aria-label="Comprovante de Cliente Comprovante"]');
+  const card = receiptFor(page, contact);
   await expect(card).toBeVisible({ timeout: 10_000 });
   await card.getByRole('button', { name: 'Confirmar pagamento', exact: true }).click();
 
@@ -221,17 +244,18 @@ test('Confirmar pagamento recarrega a lista, o card sai e a decisão aparece', a
 });
 
 test('quando a decisão falha, o card continua e o erro aparece', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  const contact = await firstBoardContact(page);
   await page.route('**/api/crm/payment-cards', (route) =>
-    route.fulfill({ json: { ...emptyCards, items: [receipt] } }),
+    route.fulfill({ json: { ...emptyCards, items: [paymentReceipt(contact)] } }),
   );
   await page.route('**/api/payment-verifications/*/decision', (route) =>
     route.fulfill({ status: 500, json: { error: 'test' } }),
   );
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await signIn(page);
   await openCrm(page);
 
-  const card = page.locator('[aria-label="Comprovante de Cliente Comprovante"]');
+  const card = receiptFor(page, contact);
   await expect(card).toBeVisible({ timeout: 10_000 });
   await card.getByRole('button', { name: 'Confirmar pagamento', exact: true }).click();
 
