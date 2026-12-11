@@ -1,4 +1,9 @@
-import type { ApprovedQuote, ContextPack } from './contracts.js';
+import type {
+  ApprovedQuote,
+  ContextPack,
+  QuoteRequestDetails,
+  SalesTurnDecision,
+} from './contracts.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -340,6 +345,65 @@ export function usableApprovedQuote(context: ContextPack): ApprovedQuote | null 
   if (!quote || !Number.isSafeInteger(quote.amountCents) || quote.amountCents <= 0) return null;
   if (quote.expiresAt !== null && !(Date.parse(quote.expiresAt) > Date.now())) return null;
   return quote;
+}
+
+function scopeWords(value: string | null | undefined): string[] {
+  return plain(value ?? '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+}
+
+/**
+ * O pedido do turno repete o escopo do orçamento já enviado: mesmo item e
+ * mesma quantidade. O item pode vir abreviado ("PGR" para "PGR (Programa de
+ * Gerenciamento de Riscos)"), nunca com palavra que o orçamento não tem.
+ */
+function sameQuoteScope(request: QuoteRequestDetails, quote: ApprovedQuote): boolean {
+  const requestedWords = scopeWords(request.item);
+  const quotedWords = scopeWords(quote.item);
+  if (requestedWords.length === 0 || quotedWords.length === 0) return false;
+  const [shorter, longer] =
+    requestedWords.length <= quotedWords.length
+      ? [requestedWords, quotedWords]
+      : [quotedWords, requestedWords];
+  const longerWords = new Set(longer);
+  if (!shorter.every((word) => longerWords.has(word))) return false;
+  const requestedQuantity = quantityFromText(request.quantity);
+  const quotedQuantity = quantityFromText(quote.quantity);
+  if (requestedQuantity !== null && quotedQuantity !== null) {
+    return requestedQuantity === quotedQuantity;
+  }
+  return plain(request.quantity ?? '').trim() === plain(quote.quantity ?? '').trim();
+}
+
+/**
+ * Um turno que pediria um novo orçamento para o mesmo escopo de um orçamento já
+ * enviado e ainda válido recebe o valor autorizado, em vez de abrir outro
+ * pedido e outra Pendência. O cliente pode repetir a pergunta quantas vezes
+ * quiser; a IA nunca cria um valor e o dono não volta a decidir o mesmo escopo.
+ */
+export function sentQuoteRepeatReply(
+  decision: SalesTurnDecision,
+  context: ContextPack,
+): string | null {
+  if (
+    decision.proposed_action !== 'REQUEST_QUOTE' &&
+    decision.handoff.reason_code !== 'UNCATALOGUED_QUOTE'
+  ) {
+    return null;
+  }
+  const quote = usableApprovedQuote(context);
+  const request = decision.quote_request;
+  if (!quote || !request || !sameQuoteScope(request, quote)) return null;
+  const value = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+    quote.amountCents / 100,
+  );
+  const conditions = quote.conditions?.trim();
+  return [`O orçamento que te enviamos ficou em ${value}.`, conditions, 'Quer seguir?']
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**
