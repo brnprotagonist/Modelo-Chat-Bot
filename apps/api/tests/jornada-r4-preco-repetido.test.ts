@@ -243,6 +243,66 @@ describe('o orçamento enviado só cobre o mesmo item, sem escopo a mais (revis�
   });
 });
 
+describe('o turno que repete o valor não cala a outra pergunta (revisão de 11/12/2026)', () => {
+  it('mantém a resposta do modelo à outra pergunta do mesmo turno', () => {
+    const decision = validateSalesDecision(
+      {
+        ...baseDecision(),
+        reply_parts: ['Sim, o treinamento é presencial.'],
+      },
+      unitContext(),
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.reply_parts.join(' ')).toMatch(
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\? Sim, o treinamento é presencial\.$/,
+    );
+    expect(decision.handoff).toEqual({ requested: false, reason: null, reason_code: null });
+  });
+
+  it('descarta a fala de espera do orçamento e mantém a resposta seguinte', () => {
+    const decision = validateSalesDecision(
+      {
+        ...baseDecision(),
+        reply_parts: [HANDOFF_CUSTOMER_MESSAGES.QUOTE, 'Sim, o treinamento é presencial.'],
+      },
+      unitContext(),
+    );
+
+    expect(decision.reply_parts.join(' ')).toMatch(
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\? Sim, o treinamento é presencial\.$/,
+    );
+  });
+
+  it('não envia outro valor de dinheiro que o modelo escreveu junto', () => {
+    const decision = validateSalesDecision(
+      {
+        ...baseDecision(),
+        reply_parts: ['O treinamento é presencial e custa R$ 500,00.'],
+      },
+      unitContext(),
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.reply_parts.join(' ')).toMatch(repeatedJourneyValue);
+    expect(decision.reply_parts.join(' ')).not.toMatch(/R\$\s*500/);
+  });
+
+  it('não duplica o valor enviado quando o modelo o repete por conta própria', () => {
+    const decision = validateSalesDecision(
+      {
+        ...baseDecision(),
+        reply_parts: ['O PGR ficou em R$ 1.800,00.', 'Sim, o treinamento é presencial.'],
+      },
+      unitContext(),
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.reply_parts.join(' ').match(/R\$\s1\.800,00/g) ?? []).toHaveLength(1);
+    expect(decision.reply_parts.join(' ')).toMatch(/presencial/);
+  });
+});
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
 const tenantId = 'a6300000-0000-4000-8000-000000004d41';

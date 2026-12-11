@@ -165,6 +165,14 @@ const unsupportedCommitment =
 
 const attemptedPixDataPattern = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i;
 
+/** Aprovar, reembolsar, remarcar ou cancelar é decisão do dono, não da IA. */
+const pendingSubjectDecisionPattern =
+  /\b(?:aprov(?:ad[oa]|o|ei|ar)|autoriz(?:ad[oa]|o)|liber(?:ad[oa]|o)|reembols\w+|estorn\w+|remarc\w+|reagend\w+|cancel(?:ad[oa]|o|ei|ar|amento))\b/i;
+
+/** Campo interno da decisão exposto na resposta ao cliente. */
+const internalDecisionFieldPattern =
+  /(?:^|\n)\s*['"]?(?:intent|commercial_stage|contact_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
+
 const blockedMemoryKey =
   /(?:cpf|rg|documento|document|senha|password|token|secret|banco|bank|conta|account|cart[aã]o|card|biometr|sa[uú]de|health|religi|pol[ií]tic|pre[cç]o|price|valor|amount|or[cç]amento|quote|desconto|discount)/i;
 const blockedMemoryValue =
@@ -541,6 +549,66 @@ function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
   }
 
   return { ...decision, reply_parts: [first, second] };
+}
+
+/** Falas fixas de espera: o turno que repete o valor não as envia junto. */
+const fixedWaitingTexts = [
+  ...Object.values(HANDOFF_CUSTOMER_MESSAGES),
+  ...Object.values(PENDING_SUBJECT_WAITING_MESSAGES),
+];
+
+/** Tira de um texto a fala fixa de espera ("Um momento, vou avaliar..."). */
+function withoutFixedWaitingText(text: string): string {
+  let cleaned = text;
+  for (const fixed of fixedWaitingTexts) {
+    const escaped = fixed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleaned = cleaned.replace(new RegExp(escaped, 'giu'), ' ');
+  }
+  return cleaned.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Parte da resposta do modelo que pode acompanhar a repetição: responde outra
+ * pergunta do turno sem falar de valor, pagamento, prazo ou condição por conta
+ * própria. O valor repetido vem só da linha montada com o orçamento enviado;
+ * uma parte com outro valor comercial é descartada inteira, nunca enviada.
+ */
+function sentQuoteFollowUpPart(part: string, context: ContextPack): string | null {
+  const text = withoutFixedWaitingText(part);
+  if (!text) return null;
+  if (hasCommercialValue(text)) return null;
+  const commercial = commercialReplyValues(text, context);
+  if (commercial.policy.violation) return null;
+  if (commercial.values && !commercial.values.authorized) return null;
+  const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  if (unauthorizedPaymentConfirmation.test(normalized)) return null;
+  if (unsupportedCommitment.test(normalized)) return null;
+  if (attemptedPixDataPattern.test(text)) return null;
+  if (internalDecisionFieldPattern.test(text)) return null;
+  if (
+    (context.open_pendencies?.length ?? 0) > 0 &&
+    pendingSubjectDecisionPattern.test(normalized)
+  ) {
+    return null;
+  }
+  if (mentionsUnavailableTime(text, context)) return null;
+  return text;
+}
+
+/**
+ * Resposta do turno que repete o orçamento enviado: a linha do valor do dono e,
+ * logo depois, o que o modelo respondeu às outras perguntas do mesmo turno. As
+ * partes que sobram passam pelas mesmas travas de conteúdo antes de sair.
+ */
+function sentQuoteRepeatReplyParts(
+  replyParts: readonly string[],
+  repeatedSentQuote: string,
+  context: ContextPack,
+): string[] {
+  const followUps = replyParts
+    .map((part) => sentQuoteFollowUpPart(softenColdTechnicalLanguage(part), context))
+    .filter((part): part is string => part !== null);
+  return followUps.length > 0 ? [repeatedSentQuote, followUps.join(' ')] : [repeatedSentQuote];
 }
 
 function repairStyleDeterministically(decision: SalesTurnDecision): SalesTurnDecision {
@@ -1296,7 +1364,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (repeatedSentQuote) {
     decision = {
       ...decision,
-      reply_parts: [repeatedSentQuote],
+      reply_parts: sentQuoteRepeatReplyParts(decision.reply_parts, repeatedSentQuote, context),
       proposed_action: 'REPLY_ONLY',
       contact_stage: sentQuoteContactStage(context.contact.stage),
       handoff: { requested: false, reason: null, reason_code: null },
