@@ -35,3 +35,7 @@ Nenhuma mensagem trouxe valor, desconto ou prazo inventado. A IA continuou atend
 - **Lista de Pendências.** A tela Atendimento → Pendências mostrou "Nenhuma pendência" com duas abertas, até recarregar. Correção: a tela usa a mesma fonte do pop-up e se atualiza sozinha.
 
 A decisão de ancorar as regras no texto do cliente está em `memory/events/20261211T223641Z-PM-20261211-b91ce773.md`.
+
+## Limpeza após a release r13
+
+A segunda pendência de pagamento da etapa 9 ficou aberta no painel, com a verificação já cancelada. Nenhum botão do painel a fechava sem mandar mensagem ao cliente. Às 20:05 de Brasília de 11/12, depois da release `20261211-regras-tolerantes-r13`, ela foi fechada como `RESOLVED` por um `UPDATE` de uma linha, com o mesmo contexto do worker de notificações. Nenhuma mensagem foi enviada. O painel ficou com 0 pendências.
