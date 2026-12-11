@@ -102,9 +102,7 @@ test('saved business, prices and course scope reach the test before one coherent
   await expect(review).toContainText('confirmada no servidor');
   const active = await (await page.request.get(endpoint)).json();
   await expect(
-    page
-      .getByRole('status', { name: 'Status da publicação', exact: true })
-      .locator('strong'),
+    page.getByRole('status', { name: 'Status da publicação', exact: true }).locator('strong'),
   ).toHaveText(`Versão ${active.publishedVersion}`);
   await expect(
     page.getByRole('status', { name: 'Status da publicação', exact: true }),
