@@ -364,11 +364,11 @@ test('expired platform session cannot be restored by delayed support validation'
   await page.getByLabel('E-mail do proprietário').fill('expired-session-e2e@example.test');
   await page.getByRole('button', { name: 'Criar empresa e gerar convite' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
   releaseSupportMe();
   await page.waitForTimeout(400);
 
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
   await expect(page.locator('.app-header')).toHaveCount(0);
   expect(
     await page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')),

@@ -32,7 +32,7 @@ async function expectCode(request: APIRequestContext, email: string) {
 async function openSignup(page: Page, email: string) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Verificação');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill(password);
@@ -123,11 +123,11 @@ test('trocar de e-mail na etapa do código volta ao formulário e o recarregar m
   await openSignup(page, email);
 
   await page.getByRole('button', { name: 'Usar outro e-mail' }).click();
-  await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
   await expect(page.getByLabel('E-mail')).toHaveValue('');
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
 });
 
 test('trocar de e-mail na etapa da empresa encerra a sessão', async ({ page, request }) => {
@@ -136,10 +136,10 @@ test('trocar de e-mail na etapa da empresa encerra a sessão', async ({ page, re
   await confirmSignup(page, request, email);
 
   await page.getByRole('button', { name: 'Usar outro e-mail' }).click();
-  await expect(page.getByRole('heading', { name: 'Criar conta' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
 });
 
 test('cadastro com e-mail existente cai na mesma tela do cadastro novo', async ({ page }) => {

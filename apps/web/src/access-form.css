@@ -120,9 +120,9 @@
 
 .access-pitch-title {
   margin: 0;
-  font-size: clamp(28px, 3.2vw, 44px);
-  line-height: 1.06;
-  letter-spacing: -0.045em;
+  font-size: clamp(30px, 3.4vw, 46px);
+  line-height: 1.05;
+  letter-spacing: -0.05em;
   font-weight: 800;
 }
 
@@ -184,6 +184,320 @@
   height: 17px;
 }
 
+/* ---------- prévia de atendimento: o cartão de conversa do design ---------- */
+
+.access-stage {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.access-stage-row {
+  position: relative;
+}
+
+.access-preview {
+  position: relative;
+  width: min(400px, 100%);
+  overflow: hidden;
+  border-radius: 22px;
+  background: #fbfaff;
+  box-shadow:
+    0 0 0 1px rgb(110 88 168 / 12%),
+    0 34px 70px -30px rgb(45 30 100 / 55%);
+  font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, var(--ui-font);
+}
+
+.access-preview .wa-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: linear-gradient(120deg, var(--ui-brand-strong), var(--ui-brand) 60%, #8b74cb);
+  color: #fff;
+}
+
+.access-preview .wa-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ui-brand-ink);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.access-preview .wa-id {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.25;
+}
+
+.access-preview .wa-id strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.access-preview .wa-id span {
+  font-size: 12.5px;
+  opacity: 0.9;
+}
+
+.access-preview .wa-body {
+  height: 236px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0;
+  overflow: hidden;
+  padding: 12px 16px 10px;
+  background:
+    radial-gradient(circle at 1px 1px, rgb(110 88 168 / 9%) 1px, transparent 0) 0 0 / 18px 18px,
+    #f8f6fe;
+}
+
+.access-preview .wa-msg {
+  position: relative;
+  max-width: 84%;
+  margin-top: 2px;
+  padding: 6px 8px 8px 9px;
+  border-radius: 8px;
+  color: #111b21;
+  font-size: 13.5px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 1px 0.5px rgb(11 20 26 / 13%);
+}
+
+.access-preview .wa-msg.tail {
+  margin-top: 8px;
+}
+
+.access-preview .wa-msg[data-dir='in'] {
+  align-self: flex-start;
+  background: #fff;
+}
+
+.access-preview .wa-msg[data-dir='out'] {
+  align-self: flex-end;
+  background: var(--ui-brand-soft);
+}
+
+.access-preview .wa-msg.tail[data-dir='in'] {
+  border-top-left-radius: 0;
+}
+
+.access-preview .wa-msg.tail[data-dir='out'] {
+  border-top-right-radius: 0;
+}
+
+.access-preview .wa-msg.tail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 13px;
+}
+
+.access-preview .wa-msg.tail[data-dir='in']::before {
+  left: -8px;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.access-preview .wa-msg.tail[data-dir='out']::before {
+  right: -8px;
+  background: var(--ui-brand-soft);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.access-preview .wa-text::after {
+  content: '';
+  display: inline-block;
+  width: 44px;
+}
+
+.access-preview .wa-msg[data-dir='out'] .wa-text::after {
+  width: 64px;
+}
+
+.access-preview .wa-meta {
+  position: absolute;
+  right: 7px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #667781;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.access-preview .wa-ticks {
+  width: 17px;
+  height: 11px;
+  fill: none;
+  stroke: var(--ui-brand);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.access-preview .wa-system {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 92%;
+  margin: 10px 0 4px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-ink);
+  font-family: var(--ui-font);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 1px 0.5px rgb(11 20 26 / 10%);
+}
+
+/* cartões flutuantes que mudam com o exemplo */
+.float-chip {
+  position: absolute;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 14px;
+  white-space: nowrap;
+  background: rgb(255 255 255 / 82%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    0 0 0 1px rgb(110 88 168 / 12%),
+    0 18px 36px -18px rgb(45 30 100 / 45%);
+  font-size: 13px;
+  font-weight: 650;
+  animation: access-float 7s ease-in-out infinite;
+}
+
+.float-chip small {
+  display: block;
+  color: var(--ui-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.float-chip .ic {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #8b74cb, var(--ui-brand) 55%, var(--ui-brand-strong));
+  color: #fff;
+}
+
+.float-chip .ic .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.float-chip.c1 {
+  left: calc(min(400px, 100%) - 70px);
+  top: 40px;
+  animation-delay: -1s;
+}
+
+.float-chip.c2 {
+  left: calc(min(400px, 100%) - 24px);
+  top: 178px;
+  animation-delay: -3.5s;
+}
+
+@keyframes access-float {
+  50% {
+    translate: 0 -8px;
+  }
+}
+
+/* escolha do exemplo */
+.scen {
+  display: grid;
+  gap: 8px;
+  width: min(400px, 100%);
+}
+
+.scen-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.access-stage .eyebrow {
+  color: var(--ui-brand-ink);
+}
+
+.scen-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px 6px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 75%);
+  box-shadow: inset 0 0 0 1px rgb(110 88 168 / 14%);
+  color: var(--ui-muted-strong);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition:
+    background-color var(--ui-duration-fast),
+    color var(--ui-duration-fast),
+    box-shadow var(--ui-duration-fast);
+}
+
+.scen-pill:hover {
+  color: var(--ui-brand-ink);
+  box-shadow: inset 0 0 0 1px rgb(110 88 168 / 35%);
+}
+
+.scen-pill .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.scen-pill[aria-pressed='true'] {
+  background: var(--ui-brand);
+  color: #fff;
+  box-shadow: 0 6px 14px -8px rgb(91 71 148 / 80%);
+}
+
+.scen-pill:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
+  outline-offset: 2px;
+}
+
 .access-side {
   display: grid;
   justify-items: center;
@@ -196,16 +510,46 @@
   width: min(100%, 450px);
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-3);
-  padding: 30px;
+  gap: 20px;
+  padding: 32px;
   border-radius: 26px;
-  background: rgb(255 255 255 / 90%);
-  box-shadow:
-    0 0 0 1px rgb(110 88 168 / 12%),
-    0 34px 70px -34px rgb(45 30 100 / 42%);
+  background: rgb(255 255 255 / 88%);
+  box-shadow: 0 40px 80px -36px rgb(45 30 100 / 45%);
   backdrop-filter: blur(18px) saturate(1.15);
   -webkit-backdrop-filter: blur(18px) saturate(1.15);
   animation: access-card-in var(--ui-duration-enter) var(--ui-ease-out) both;
+}
+
+/* Cabeçalho do cartão: título e subtítulo, como no design. */
+.access-card-head {
+  display: grid;
+  gap: 6px;
+}
+
+.access-card-head h1 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+
+.access-card-head p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Abas Entrar / Criar conta: a metade do cartão cada uma. */
+.access-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.access-tabs .ui-tab {
+  justify-content: center;
+  min-height: 40px;
 }
 
 @keyframes access-card-in {
@@ -242,6 +586,25 @@
 
 .access-card-eyebrow {
   display: block;
+}
+
+/* Selo do teste grátis no topo do cadastro, como no design. */
+.access-trial {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--ui-brand-tint);
+  color: var(--ui-brand-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.access-trial .ui-icon {
+  width: 15px;
+  height: 15px;
 }
 
 /* ---------- formulário ---------- */
@@ -342,6 +705,15 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-2xs);
   text-align: center;
+}
+
+/* A nota da LGPD fica solta abaixo do cartão, como no design. */
+.access-legal-note {
+  margin-top: 16px;
+  padding-top: 0;
+  border-top: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-xs);
 }
 
 .access-legal a {
@@ -517,6 +889,12 @@
 
 /* ---------- celular e tablet ---------- */
 
+@media (max-width: 1100px) {
+  .float-chip.c2 {
+    display: none;
+  }
+}
+
 @media (max-width: 960px) {
   .access-page {
     align-content: start;
@@ -548,7 +926,8 @@
 
   /* No celular o formulário vem primeiro: some o texto longo e os pontos. */
   .access-pitch-text,
-  .access-points {
+  .access-points,
+  .access-stage {
     display: none;
   }
 
@@ -609,7 +988,12 @@
   .access-password-toggle,
   .access-strength-bar,
   .access-link,
-  .access-ornament-mark {
+  .access-ornament-mark,
+  .float-chip {
     transition: none;
+  }
+
+  .float-chip {
+    animation: none;
   }
 }

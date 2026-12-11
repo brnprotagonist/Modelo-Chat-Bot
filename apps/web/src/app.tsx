@@ -1014,8 +1014,27 @@ export function App() {
   }
 
   if (!session) {
+    const openSignup = () => {
+      setError('');
+      setAuthNotice('');
+      setSignup({ step: 'account', email: '' });
+    };
     return (
-      <AccessShell titleId="login-title">
+      <AccessShell
+        titleId="login-title"
+        title={authMode === 'forgot' ? undefined : 'Que bom te ver de novo'}
+        subtitle={authMode === 'forgot' ? undefined : 'Entre para ver quem está esperando você.'}
+        tabs={
+          authMode === 'forgot'
+            ? undefined
+            : {
+                active: 'entrar' as const,
+                onSelect: (tab) => {
+                  if (tab === 'criar') openSignup();
+                },
+              }
+        }
+      >
         {authMode === 'forgot' ? (
           passwordResetEmail ? (
             <PasswordResetStep
@@ -1047,8 +1066,6 @@ export function App() {
           )
         ) : (
           <>
-            <h1 id="login-title">Entrar no painel</h1>
-            <p>Use o acesso administrativo da sua empresa.</p>
             <form className="access-form" onSubmit={signIn}>
               <AccessTextField
                 name="email"
@@ -1069,17 +1086,9 @@ export function App() {
                   setAuthNotice('');
                 }}
               >
-                Esqueci ou quero definir minha senha
+                Esqueci a senha
               </AccessLink>
-              <AccessLink
-                onClick={() => {
-                  setError('');
-                  setAuthNotice('');
-                  setSignup({ step: 'account', email: '' });
-                }}
-              >
-                Criar conta
-              </AccessLink>
+              <AccessLink onClick={openSignup}>Criar conta</AccessLink>
             </form>
             <AccessLegalFooter />
           </>

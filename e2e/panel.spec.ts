@@ -585,7 +585,7 @@ test('protected 401 clears loaded panel state and returns to login', async ({ pa
   });
 
   await refreshVisiblePanel(page);
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible({
     timeout: 7_000,
   });
   await expect(page.getByRole('alert')).toContainText('Sua sessão expirou. Entre novamente.');
@@ -658,7 +658,7 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
   });
   await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await refreshVisiblePanel(page);
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible({
     timeout: 7_000,
   });
   await page.unroute('**/api/action-center');
@@ -672,6 +672,6 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
   await page.waitForTimeout(400);
 
   await expect(page.locator('.app-header')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Entrar no painel' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toHaveCount(0);
   await expect(page.getByText('Sua sessão expirou. Entre novamente.')).toHaveCount(0);
 });

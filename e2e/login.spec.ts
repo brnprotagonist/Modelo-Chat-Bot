@@ -57,7 +57,7 @@ async function resetPasswordViaApi(request: APIRequestContext, email: string, pa
 
 async function openPasswordReset(page: import('@playwright/test').Page, email: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Esqueci ou quero definir minha senha' }).click();
+  await page.getByRole('button', { name: 'Esqueci a senha' }).click();
   await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toBeVisible();
   // O e2e roda sem VITE_TURNSTILE_SITE_KEY: o widget não pode aparecer.
   await expect(page.getByTestId('turnstile-widget')).toHaveCount(0);
