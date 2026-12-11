@@ -1870,33 +1870,34 @@ export function createDatabase(
             )
             .catch(() => undefined);
         }
-        // Um pagamento pago fecha as outras verificações abertas do mesmo
-        // pagamento — mesmo contato, mesma reserva, mesmo orçamento ou mesmo
-        // valor (jornada real de 11/12/2026, release r12). Sem isso o painel
-        // mantinha uma Pendência cujos botões só mandariam mensagem errada ou
-        // duplicada ao cliente.
+        // Um pagamento pago fecha as outras verificações abertas do MESMO
+        // pagamento: mesmo contato e a mesma reserva ou o mesmo orçamento
+        // (jornada real de 11/12/2026, release r12). Sem isso o painel mantinha
+        // uma Pendência cujos botões só mandariam mensagem errada ou duplicada
+        // ao cliente.
+        //
+        // Só a reserva ou o orçamento identificam o pagamento. Nunca o valor
+        // nem a conversa sozinhos: dois clientes que pagam R$ 150,00 são dois
+        // pagamentos, e duas reservas do mesmo contato também. Confirmar um não
+        // pode cancelar o comprovante do outro (revisão de 11/12/2026).
         const superseded = await client.query<{ id: string }>(
           `UPDATE payment_verifications
            SET status = 'CANCELLED', updated_at = now(),
                decision_note = 'Superseded by confirmed payment verification'
            WHERE tenant_id = $1 AND id <> $2
              AND status = 'PENDING_VERIFICATION'
+             AND contact_id = $3
              AND (
-               contact_id = $3
-               OR conversation_id = $4
-               OR ($5::uuid IS NOT NULL AND calendar_reservation_id = $5)
-               OR ($6::uuid IS NOT NULL AND quote_request_id = $6)
-               OR ($7::bigint IS NOT NULL AND expected_amount_cents = $7)
+               ($4::uuid IS NOT NULL AND calendar_reservation_id = $4)
+               OR ($5::uuid IS NOT NULL AND quote_request_id = $5)
              )
            RETURNING id`,
           [
             tenantId,
             verificationId,
             row.contact_id,
-            row.conversation_id,
             row.calendar_reservation_id,
             row.quote_request_id,
-            row.expected_amount_cents,
           ],
         );
         await client.query(
