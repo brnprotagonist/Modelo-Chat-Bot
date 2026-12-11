@@ -849,7 +849,7 @@ export function ConversationChat({
               )}
             </strong>
             <span data-testid={state.kind === 'pendencia' ? 'conversation-state-side' : undefined}>
-              {state.kind === 'pendencia' ? `${copy.side} · ${copy.text}` : copy.text}
+              {state.kind === 'pendencia' ? copy.side : copy.text}
             </span>
           </div>
           {state.kind !== 'ia' || hasOpenPendency ? (
