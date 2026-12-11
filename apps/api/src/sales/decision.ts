@@ -169,6 +169,22 @@ const attemptedPixDataPattern = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i
 const pendingSubjectDecisionPattern =
   /\b(?:aprov(?:ad[oa]|o|ei|ar)|autoriz(?:ad[oa]|o)|liber(?:ad[oa]|o)|reembols\w+|estorn\w+|remarc\w+|reagend\w+|cancel(?:ad[oa]|o|ei|ar|amento))\b/i;
 
+/**
+ * Promessa de verificar, avaliar, retornar depois ou abrir um novo orçamento.
+ * O turno que repete o valor enviado não pode prometer uma resposta futura: o
+ * cliente esperaria por um retorno que ninguém vai dar.
+ */
+const waitingPromisePattern =
+  /\b(?:vou|vamos|irei|iremos)\s+(?:(?:ja|so)\s+)?(?:te\s+)?(?:verificar|ver|checar|conferir|confirmar|consultar|analisar|avaliar|levantar|pedir|solicitar|encaminhar|passar|perguntar|falar|chamar|procurar|retornar|responder|avisar|enviar|mandar|preparar|montar|cotar|orcar|calcular)\b|\b(?:ja\s+)?te\s+(?:retorno|aviso|falo|confirmo|respondo|mando|envio|passo|chamo|procuro)\b|\b(?:dar|dou|daremos|passar|passo)\s+(?:um\s+)?retorno\b|\b(?:em\s+breve|um\s+momento|um\s+instante|aguarde|aguarda|ja\s+ja|ja\s+volto)\b|\b(?:assim\s+que|quando)\b[^.!?\n]{0,70}\b(?:te\s+)?(?:retorno|aviso|confirmo|falo|respondo|mando|envio|passo)\b|\b(?:a\s+)?(?:equipe|responsavel|pessoa|alguem)\b[^.!?\n]{0,40}\b(?:vai|ira|pode)\b[^.!?\n]{0,30}\b(?:te\s+)?(?:responder|retornar|falar|avisar|entrar\s+em\s+contato|chamar)\b|\bdeixa\s+(?:eu|a\s+gente)\b|\bdeixe-me\b|\b(?:estou|estamos)\s+(?:verificando|avaliando|checando|confirmando|consultando|levantando|vendo)\b|\bdar\s+uma\s+olhada\b/;
+
+/**
+ * Prazo, entrega, disponibilidade, garantia ou condição especial que o turno
+ * não pode afirmar sem fonte: `AGENTS.md` manda preço, desconto, prazo,
+ * disponibilidade e condição saírem só do Playbook ou do catálogo publicado.
+ */
+const unsupportedRepeatTurnCommitment =
+  /\b(?:fic(?:a|ar|ou|amos)|pront[oa]s?|entreg(?:a|ar|amos)|prazo|lev(?:a|amos|ar)|demor(?:a|amos|ar)|conclu(?:o|ir|imos)|termin(?:a|amos|ar)|finaliz(?:a|amos|ar))\b[^.!?\n]{0,50}\b(?:(?:em|dentro\s+de|daqui\s+a|depois\s+de|ate|de)\s+)?(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|alguns|algumas|poucos|poucas|\d+)\s*(?:dias?|semanas?|mes(?:es)?|horas?|h)\b|\b(?:em|dentro\s+de|daqui\s+a)\s+(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|alguns|algumas|poucos|poucas|\d+)\s*(?:dias?|semanas?|mes(?:es)?|horas?)\b|\b(?:amanha|hoje|depois\s+de\s+amanha|semana\s+que\s+vem|mes\s+que\s+vem|proxim[oa]\s+semana|proxim[oa]\s+mes|no\s+mesmo\s+dia|ate\s+(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira)?)\b|\b(?:temos|tem|ha)\s+(?:vaga|vagas|disponibilidade|estoque|horario\s+livre|horarios\s+livres)\b|\b(?:disponi(?:vel|veis)|pronta[- ]entrega|em\s+estoque|agenda\s+(?:aberta|livre|cheia|lotada))\b|\bgarantia\b|\bcondic(?:ao|oes)\s+(?:especia(?:l|is)|diferente|melhor|fora)\b|\bexcecao\b|\bmetade\s+(?:agora|antes|na\s+entrada|no\s+pix)\b|\b(?:paga|pagando|pagamento)\s+(?:so\s+)?(?:metade|parte)\b/;
+
 /** Campo interno da decisão exposto na resposta ao cliente. */
 const internalDecisionFieldPattern =
   /(?:^|\n)\s*['"]?(?:intent|commercial_stage|contact_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
@@ -585,6 +601,11 @@ function sentQuoteFollowUpPart(part: string, context: ContextPack): string | nul
   if (unsupportedCommitment.test(normalized)) return null;
   if (attemptedPixDataPattern.test(text)) return null;
   if (internalDecisionFieldPattern.test(text)) return null;
+  // Promessa de verificar, retornar ou abrir outro orçamento faria o cliente
+  // esperar por um retorno que o turno não dá; prazo, disponibilidade e
+  // condição sem fonte ficam de fora junto (AGENTS.md).
+  if (waitingPromisePattern.test(normalized)) return null;
+  if (unsupportedRepeatTurnCommitment.test(normalized)) return null;
   if (
     (context.open_pendencies?.length ?? 0) > 0 &&
     pendingSubjectDecisionPattern.test(normalized)
@@ -1506,9 +1527,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (commercial.policy.violation) {
     return commercialPolicyExceptionDecision(decision);
   }
-  const internalDecisionField =
-    /(?:^|\n)\s*['"]?(?:intent|commercial_stage|contact_stage|temperature|classification_reason|next_best_action|proposed_action|knowledge_status|reply_parts|facts_learned|memory_updates|opportunity_updates)['"]?\b/i;
-  if (internalDecisionField.test(replyText)) {
+  if (internalDecisionFieldPattern.test(replyText)) {
     throw new RejectedDecisionError('AI reply attempted to expose an internal decision field', {
       decision,
     });
@@ -1550,9 +1569,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // Aprovar, reembolsar, remarcar ou cancelar é decisão do dono. Com um assunto
   // em espera, o modelo nunca promete isso: o cliente recebe a espera fixa
   // (#459). O guard não julga o pedido nem muda a Pendência do turno.
-  const pendingSubjectDecision =
-    /\b(?:aprov(?:ad[oa]|o|ei|ar)|autoriz(?:ad[oa]|o)|liber(?:ad[oa]|o)|reembols\w+|estorn\w+|remarc\w+|reagend\w+|cancel(?:ad[oa]|o|ei|ar|amento))\b/i;
-  if (openPendencyWaiting && pendingSubjectDecision.test(normalizedReply)) {
+  if (openPendencyWaiting && pendingSubjectDecisionPattern.test(normalizedReply)) {
     return withWaitingReply(decision, openPendencyWaiting);
   }
 
