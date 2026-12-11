@@ -426,29 +426,54 @@ export function sameQuoteItem(
 }
 
 /**
- * Quantidade que o cliente escreveu para o próprio item ("2 PGRs", "dois
- * laudos"). Complementa `quantityMention`, que reconhece unidades de contagem e
- * "para 50"; sem isto, "preciso de 2 PGRs" ficaria sem quantidade e o valor
- * antigo seria repetido para um escopo novo.
+ * Números que claramente não são contagem: dinheiro, data, hora, prazo,
+ * parcela ou porcentagem. Todo o resto pode ser a quantidade do item.
  */
-export function customerQuantityMention(
-  text: string,
-  item: string | null | undefined,
-): number | null {
-  const fromUnit = quantityMention(text);
-  if (fromUnit !== null) return fromUnit;
-  const normalized = plain(text);
-  for (const word of scopeWords((item ?? '').replace(/\([^)]*\)/g, ' '))) {
-    if (word.length < 2 || /^\d+$/u.test(word)) continue;
-    const digits = normalized.match(new RegExp(String.raw`\b(\d{1,5})\s+${word}s?\b`, 'u'));
-    if (digits) return Number(digits[1]);
-    const words = normalized.match(new RegExp(String.raw`\b(${NUMBER_WORD})\s+${word}s?\b`, 'u'));
-    if (words) {
-      const cents = centsFromWords(words[1]!);
-      if (cents !== null) return cents / 100;
-    }
+const notCountPatterns: readonly RegExp[] = [
+  /R\$\s*[\d.,]+/gu,
+  /\b\d[\d.,]*\s*(?:reais|mil\s+reais)\b/gu,
+  /\b\d{1,2}[/:.]\d{1,2}(?:[/.]\d{2,4})?\b/gu,
+  /\b\d{1,2}\s*(?:h|hs)\b/gu,
+  /\b\d{1,4}\s*(?:x|vezes)\b/gu,
+  /\b\d{1,3}\s*(?:%|por\s*cento)\b/gu,
+  /\b(?:dia)\s+\d{1,2}\b/gu,
+  /\b\d{1,4}\s*(?:horas?|minutos?|segundos?|dias?|semanas?|meses|anos?|parcelas?)\b/gu,
+];
+
+/**
+ * Números que o cliente escreveu no turno e que podem ser a quantidade do item:
+ * dígitos ou por extenso, com unidade ou não, inclusive depois de "somos",
+ * "temos", "equipe de" e "contamos com". Códigos colados em letras ("NR-35") e
+ * os números claramente fora de contagem (dinheiro, data, hora, prazo, parcela,
+ * porcentagem) ficam de fora.
+ */
+export function customerCountValues(text: string): number[] {
+  let remaining = plain(text);
+  for (const pattern of notCountPatterns) remaining = remaining.replace(pattern, ' ');
+  const values: number[] = [];
+  for (const match of remaining.matchAll(/(?<![\p{L}\d.,/+-])(\d{1,6})(?![\d.,%])/gu)) {
+    values.push(Number(match[1]));
   }
-  return null;
+  const wordsPattern = new RegExp(
+    String.raw`(?<![\p{L}])(?:${NUMBER_WORD})(?:\s+(?:e\s+)?(?:${NUMBER_WORD}))*(?![\p{L}])`,
+    'gu',
+  );
+  for (const match of remaining.matchAll(wordsPattern)) {
+    const cents = centsFromWords(match[0]);
+    if (cents !== null) values.push(cents / 100);
+  }
+  return values;
+}
+
+/**
+ * O turno escreveu alguma quantidade do item diferente da orçada? Qualquer
+ * número que possa ser contagem conta, inclusive depois de "somos 80
+ * funcionários" (jornada real r5 de 11/12/2026) — o lado seguro é não repetir
+ * o valor de outro escopo e abrir um pedido novo. Sem número nenhum, o valor
+ * enviado cobre a pergunta.
+ */
+export function customerCountDiffers(text: string, quotedQuantity: number | null): boolean {
+  return customerCountValues(text).some((value) => value !== quotedQuantity);
 }
 
 /**
@@ -460,8 +485,8 @@ export function customerQuantityMention(
  * completou sozinho: no orçamento aprovado sem quantidade, o modelo propôs
  * `quantity: "1"` e abriu outro pedido para o mesmo PGR (jornada real r5 de
  * 11/12/2026). Sem quantidade escrita pelo cliente, o que o modelo escreveu é
- * ignorado. Com quantidade escrita, ela precisa existir no orçamento e ser a
- * mesma.
+ * ignorado. Com qualquer quantidade escrita que não seja a orçada — inclusive
+ * "somos 80 funcionários" — o valor antigo não é repetido.
  *
  * A regra do item continua conservadora de propósito (revisão de 11/12/2026):
  * "PGR e PCMSO", "Laudo PGR" e "PCMSO e PGR completo" com orçamento de "PGR"
@@ -474,12 +499,7 @@ function sameQuoteScope(
   customerText: string,
 ): boolean {
   if (!sameQuoteItem(request.item, quote.item)) return false;
-  const customerQuantity =
-    customerQuantityMention(customerText, quote.item) ??
-    customerQuantityMention(customerText, request.item);
-  if (customerQuantity === null) return true;
-  const quotedQuantity = quantityFromText(quote.quantity);
-  return quotedQuantity !== null && customerQuantity === quotedQuantity;
+  return !customerCountDiffers(customerText, quantityFromText(quote.quantity));
 }
 
 /**

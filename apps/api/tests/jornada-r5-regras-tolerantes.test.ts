@@ -325,7 +325,11 @@ describe('reconhecimento da resposta do dono não abre outro Handoff (evidência
         },
       },
       context({
-        recent_messages: [inbound('Fica sim, obrigado!')],
+        recent_messages: [
+          inbound('Quero remarcar para outro dia, pode ser?'),
+          outbound(ownerAnswer),
+          inbound('Fica sim, obrigado!'),
+        ],
       }),
     );
 

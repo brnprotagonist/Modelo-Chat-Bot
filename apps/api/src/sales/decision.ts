@@ -580,18 +580,66 @@ const acknowledgementWords = new Set([
 export const ACKNOWLEDGEMENT_REPLY = 'Ótimo! Qualquer coisa, é só me chamar por aqui.';
 
 /**
- * Mensagem que só reconhece o que já foi respondido. Ela nunca abre Handoff:
- * depois de o dono responder a remarcação pelo painel, "Fica sim, obrigado!"
- * recebeu de novo "Já deixei seu pedido com o responsável" e uma Pendência
- * repetida (jornada real r5 de 11/12/2026). Reconhecer não é pedir.
+ * Palavras que fecham o assunto. Sem uma delas, "sim", "ok" e "beleza" podem
+ * ser a resposta a uma pergunta e não um reconhecimento do que já foi
+ * respondido (revisão de 11/12/2026).
+ */
+const closingAcknowledgementWords = new Set([
+  'obrigado',
+  'obrigada',
+  'agradeco',
+  'agradecido',
+  'agradecida',
+  'valeu',
+  'vlw',
+  'abraco',
+  'falou',
+  'flw',
+  'disponha',
+]);
+
+/**
+ * Mensagem que só agradece ou encerra o que já foi respondido. Ela nunca abre
+ * Handoff: depois de o dono responder a remarcação pelo painel, "Fica sim,
+ * obrigado!" recebeu de novo "Já deixei seu pedido com o responsável" e uma
+ * Pendência repetida (jornada real r5 de 11/12/2026). Reconhecer não é pedir.
+ *
+ * Só um agradecimento ou fechamento conta: "Sim" e "Ok, aguardo" podem ser a
+ * resposta a uma pergunta em aberto (revisão de 11/12/2026).
  */
 export function isPlainAcknowledgement(text: string): boolean {
   const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
   if (!normalized || normalized.includes('?') || /\d/u.test(normalized)) return false;
   const words = normalized.split(/[^\p{L}]+/u).filter(Boolean);
   return (
-    words.length > 0 && words.length <= 12 && words.every((word) => acknowledgementWords.has(word))
+    words.length > 0 &&
+    words.length <= 12 &&
+    words.every((word) => acknowledgementWords.has(word)) &&
+    words.some((word) => closingAcknowledgementWords.has(word))
   );
+}
+
+/** Última mensagem do cliente na conversa, com a mídia que veio nela. */
+function lastInboundMessage(context: ContextPack): ContextPack['recent_messages'][number] | null {
+  return (
+    [...context.recent_messages].reverse().find((message) => message.direction === 'INBOUND') ??
+    null
+  );
+}
+
+/**
+ * A empresa já respondeu o cliente antes deste turno? Um reconhecimento só
+ * fecha uma conversa que teve resposta: a resposta do dono pelo painel (ou a
+ * linha de Handoff da IA para o assunto em espera) vem antes do agradecimento.
+ * Pergunta em aberto e primeiro contato continuam sem reconhecimento.
+ */
+function answeredBeforeThisTurn(context: ContextPack): boolean {
+  const inbound = lastInboundMessage(context);
+  const index = inbound ? context.recent_messages.lastIndexOf(inbound) : -1;
+  if (index <= 0) return false;
+  return context.recent_messages
+    .slice(0, index)
+    .some((message) => message.direction === 'OUTBOUND');
 }
 
 /** Troca a resposta pela espera fixa e impede nova Pendência neste turno. */
@@ -1517,9 +1565,21 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // despedida curta, sem Pendência repetida nem nova promessa (jornada real r5
   // de 11/12/2026). O assunto em espera continua com o dono; a IA não confirma
   // nem decide nada sobre ele.
+  //
+  // A regra é estreita de propósito (revisão de 11/12/2026): só vale para texto
+  // puro, sem mídia, depois de uma resposta da empresa — nunca para comprovante
+  // ou qualquer caminho de pagamento. Legenda "Obrigado!" numa imagem de
+  // comprovante é evidência de pagamento, não despedida: a Pendência de
+  // conferência precisa nascer.
+  const acknowledgementInbound = lastInboundMessage(context);
+  const acknowledgementWithoutHandoff =
+    decision.handoff.reason_code !== 'PAYMENT_RECEIPT' &&
+    acknowledgementInbound?.media == null &&
+    answeredBeforeThisTurn(context) &&
+    isPlainAcknowledgement(currentCustomerTurnText(context));
   if (
     (decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true) &&
-    isPlainAcknowledgement(currentCustomerTurnText(context))
+    acknowledgementWithoutHandoff
   ) {
     decision = {
       ...decision,

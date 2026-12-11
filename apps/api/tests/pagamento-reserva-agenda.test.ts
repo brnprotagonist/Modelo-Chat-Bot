@@ -664,6 +664,142 @@ describeWithDatabase('comprovante de reserva da agenda', () => {
     expect(center.paymentsAwaitingVerification.items).toHaveLength(1);
   });
 
+  it('não cancela o comprovante de outro cliente que pagou o mesmo valor', async () => {
+    // Evidência do revisor (revisão de 11/12/2026): dois clientes da mesma
+    // empresa pagam R$ 150,00; confirmar o pagamento de um cancelava a
+    // verificação do outro e resolvia a Pendência dele sem mensagem nenhuma.
+    const otherContact = 'a2000000-0000-4000-8000-000000000013';
+    const otherConversation = 'a2000000-0000-4000-8000-000000000023';
+    const otherReceipt = 'wamid.t2.receipt.other.a';
+    await admin.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name)
+       VALUES ($1, $2, '5511990000003', 'Cliente C')
+       ON CONFLICT (id) DO NOTHING`,
+      [otherContact, tenantA],
+    );
+    await admin.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id) DO NOTHING`,
+      [otherConversation, tenantA, otherContact, phoneA],
+    );
+    await admin.query(
+      `INSERT INTO opportunities (
+         tenant_id, conversation_id, contact_id, commercial_stage, temperature, signals,
+         signal_history, classification_reason, next_best_action, proposed_action, summary
+       ) VALUES ($1, $2, $3, 'CLOSING', 'QUENTE', '[]', '[]',
+                 'teste', 'aguardar', 'REPLY_ONLY', '{}')`,
+      [tenantA, otherConversation, otherContact],
+    );
+    await admin.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, message_type, text_body,
+         sent_at, direction
+       ) VALUES ($1, $2, $3, 'text', 'Segue o comprovante do Pix', now(), 'INBOUND')
+       ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+      [tenantA, otherConversation, otherReceipt],
+    );
+    await insertReservation({ tenantId: tenantA, conversationId: conversationA });
+    await insertReservation({ tenantId: tenantA, conversationId: otherConversation });
+
+    const confirmedId = (await database.ensurePaymentVerificationForIncoming(jobA))!;
+    const otherId = (await database.ensurePaymentVerificationForIncoming(
+      claimedJob(tenantA, otherConversation, otherReceipt),
+    ))!;
+    expect(confirmedId).not.toBe(otherId);
+
+    const result = await database.decidePaymentVerification(ownerA, tenantA, confirmedId, {
+      result: 'CONFIRMED',
+      amountCents: 15_000,
+      note: 'Pix recebido',
+    });
+    expect(result).toMatchObject({ status: 'ok', result: 'CONFIRMED' });
+
+    const verifications = await admin.query<{ id: string; status: string }>(
+      `SELECT id, status FROM payment_verifications WHERE tenant_id = $1 ORDER BY created_at`,
+      [tenantA],
+    );
+    expect(verifications.rows).toEqual([
+      { id: confirmedId, status: 'CONFIRMED' },
+      { id: otherId, status: 'PENDING_VERIFICATION' },
+    ]);
+    const otherPendency = await admin.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND target_id = $2`,
+      [tenantA, otherId],
+    );
+    expect(otherPendency.rows).toEqual([{ status: 'OPEN' }]);
+  });
+
+  it('não anexa o comprovante de outra reserva do mesmo contato à verificação aberta', async () => {
+    // Evidência do revisor (revisão de 11/12/2026): duas reservas aguardando
+    // Pix; o comprovante da segunda se anexava à verificação da primeira, e
+    // confirmar a primeira cancelava o pagamento real da segunda.
+    const firstReservation = await insertReservation({
+      tenantId: tenantA,
+      conversationId: conversationA,
+    });
+    const firstId = (await database.ensurePaymentVerificationForIncoming(jobA))!;
+
+    const secondReservation = await insertReservation({
+      tenantId: tenantA,
+      conversationId: conversationA,
+    });
+    await admin.query(
+      `UPDATE calendar_reservations SET created_at = now() + interval '1 second' WHERE id = $1`,
+      [secondReservation],
+    );
+    const secondReceipt = 'wamid.t2.receipt.second.reservation.a';
+    await admin.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, message_type, text_body,
+         sent_at, direction
+       ) VALUES ($1, $2, $3, 'text', 'Segue o comprovante do Pix', now(), 'INBOUND')
+       ON CONFLICT (tenant_id, external_message_id) DO NOTHING`,
+      [tenantA, conversationA, secondReceipt],
+    );
+
+    const secondId = await database.ensurePaymentVerificationForIncoming(
+      claimedJob(tenantA, conversationA, secondReceipt),
+    );
+    expect(secondId).toEqual(expect.any(String));
+    expect(secondId).not.toBe(firstId);
+
+    const stored = await storedVerifications(tenantA);
+    expect(stored).toHaveLength(2);
+    expect(stored[0]).toMatchObject({
+      id: firstId,
+      status: 'PENDING_VERIFICATION',
+      calendar_reservation_id: firstReservation,
+    });
+    expect(stored[1]).toMatchObject({
+      id: secondId,
+      status: 'PENDING_VERIFICATION',
+      calendar_reservation_id: secondReservation,
+    });
+
+    // Confirmar a primeira reserva não cancela o pagamento da segunda.
+    const result = await database.decidePaymentVerification(ownerA, tenantA, firstId!, {
+      result: 'CONFIRMED',
+      amountCents: 15_000,
+      note: 'Pix recebido',
+    });
+    expect(result).toMatchObject({ status: 'ok', result: 'CONFIRMED' });
+    const afterConfirm = await admin.query<{ id: string; status: string }>(
+      `SELECT id, status FROM payment_verifications WHERE tenant_id = $1 ORDER BY created_at`,
+      [tenantA],
+    );
+    expect(afterConfirm.rows).toEqual([
+      { id: firstId, status: 'CONFIRMED' },
+      { id: secondId, status: 'PENDING_VERIFICATION' },
+    ]);
+    const secondPendency = await admin.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies WHERE tenant_id = $1 AND target_id = $2`,
+      [tenantA, secondId],
+    );
+    expect(secondPendency.rows).toEqual([{ status: 'OPEN' }]);
+  });
+
   it('fecha a outra verificação aberta da mesma reserva ao confirmar, sem mensagem ao cliente', async () => {
     const reservationId = await insertReservation({
       tenantId: tenantA,
