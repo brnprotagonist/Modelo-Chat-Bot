@@ -72,6 +72,23 @@ const clone = (c: Contact): Contact => ({
 });
 const uid = () => crypto.randomUUID();
 
+/** Iniciais do avatar: a primeira letra das duas primeiras palavras do nome. */
+const initials = (name: string) =>
+  name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toLocaleUpperCase('pt-BR');
+
+/** Tom do avatar, como no design: sempre o mesmo para o mesmo contato. */
+function avatarTone(id: string) {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return String((hash % 5) + 1);
+}
+
 /** Rolagem animada, desligada para quem pediu menos movimento. */
 function scrollBehavior(): ScrollBehavior {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -454,12 +471,12 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         : undefined;
     const status = controlStateText(card.controlState, gate);
     const hasPending = card.pending || Boolean(quote) || Boolean(receipt);
-    const pendingLabel = quote
-      ? 'Esperando orçamento'
-      : receipt
-        ? 'Comprovante para conferir'
+    const pendingLabel = receipt
+      ? 'Comprovante para conferir'
+      : quote
+        ? 'Esperando orçamento'
         : 'Pendência aberta';
-    const initials = name.slice(0, 2).toLocaleUpperCase('pt-BR');
+    const pendingSince = card.lastActivityAt ? dayLabel(card.lastActivityAt) : '';
     return (
       <article
         className="crm-card"
@@ -478,6 +495,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           <div className="crm-card-pending">
             <span className="attn-dot" aria-hidden="true" />
             {pendingLabel}
+            {pendingSince && <span className="crm-card-pending-time">{pendingSince}</span>}
           </div>
         )}
         <div className="crm-card-top">
@@ -487,8 +505,13 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             aria-label={`Abrir card de ${name}`}
             onClick={() => setOpenCard(card)}
           >
-            <span className="avatar" data-size="sm" aria-hidden="true">
-              {initials}
+            <span
+              className="avatar"
+              data-size="sm"
+              data-tone={avatarTone(card.contactId)}
+              aria-hidden="true"
+            >
+              {initials(name)}
             </span>
             <span className="crm-card-id">
               <strong title={name}>{name}</strong>
@@ -510,13 +533,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
         {card.lastQuoteCents !== null && (
           <p className="crm-card-value">{money(card.lastQuoteCents)}</p>
         )}
-        {quote ? (
-          <div className="crm-card-actions">
-            <Button variant="primary" size="sm" onClick={() => setQuoteOpen(quote)}>
-              Enviar orçamento
-            </Button>
-          </div>
-        ) : receipt ? (
+        {receipt ? (
           <CrmReceiptActions
             item={receipt}
             defaultText={payments.data?.defaultText ?? ''}
@@ -527,6 +544,12 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
               void payments.reload();
             }}
           />
+        ) : quote ? (
+          <div className="crm-card-actions">
+            <Button variant="primary" size="sm" onClick={() => setQuoteOpen(quote)}>
+              Enviar orçamento
+            </Button>
+          </div>
         ) : hasPending ? (
           <div className="crm-card-actions">
             <Button variant="soft" size="sm" onClick={() => setOpenCard(card)}>
@@ -945,8 +968,11 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                   <span aria-hidden="true">›</span>
                 </button>
               </div>
-              <p className="crm-board-hint">Use as abas para ver as outras Etapas.</p>
-              <p className="crm-board-note">
+              <p className="crm-board-note ui-field-hint">
+                <svg className="crm-note-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+                  <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
+                </svg>
                 Só <strong>Confirmar pagamento</strong> leva um contato para Comprou. A IA move o
                 contato entre as Etapas.
               </p>

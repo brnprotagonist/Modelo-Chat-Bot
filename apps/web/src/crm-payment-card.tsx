@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { apiFetch } from './api.js';
-import { formatDateTime } from './format-date.js';
 import { usePanelResource } from './panel-resource.js';
 import { Button } from './ui/index.js';
 import './crm-contact.css';
@@ -25,8 +24,6 @@ export type PaymentCardsResponse = {
 };
 
 type DecisionDraft = { reason: string; message: string; fixed: boolean };
-
-const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 async function readPaymentCards(signal?: AbortSignal): Promise<PaymentCardsResponse> {
   const response = await apiFetch('/api/crm/payment-cards', signal ? { signal } : {});
@@ -159,11 +156,6 @@ export function CrmReceiptActions({
 
   return (
     <div className="crm-receipt" aria-label={`Comprovante de ${name}`}>
-      <p className="crm-receipt-meta">
-        <span>Valor previsto</span>
-        <strong>{money.format(amount / 100)}</strong>
-        <span>Recebido em {formatDateTime(item.receiptReceivedAt)}</span>
-      </p>
       <form className="crm-card-actions" onSubmit={(event) => void decide(event)}>
         <Button
           type="submit"
@@ -208,7 +200,9 @@ export function CrmReceiptActions({
               maxLength={2_000}
               value={draft.reason}
               onChange={(event) =>
-                setDraft((current) => (current ? { ...current, reason: event.target.value } : current))
+                setDraft((current) =>
+                  current ? { ...current, reason: event.target.value } : current,
+                )
               }
             />
           </label>
@@ -229,7 +223,8 @@ export function CrmReceiptActions({
           </label>
           {draft.fixed ? (
             <p className="crm-receipt-hint">
-              O texto do comprovante de reserva é fixo: valor e chave vêm do catálogo e de Pagamento.
+              O texto do comprovante de reserva é fixo: valor e chave vêm do catálogo e de
+              Pagamento.
             </p>
           ) : null}
           <Button type="submit" variant="primary" size="sm" disabled={Boolean(busy)}>
