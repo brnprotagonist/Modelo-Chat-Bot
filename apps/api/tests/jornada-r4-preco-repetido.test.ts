@@ -178,6 +178,71 @@ describe('orçamento enviado responde o mesmo escopo sem novo pedido (jornada r4
   });
 });
 
+/** Contexto com um orçamento já enviado do item informado, no valor da jornada. */
+function sentQuoteContext(item: string, quantity = '1'): ContextPack {
+  return unitContext({
+    approved_quote: {
+      amountCents: 180_000,
+      conditions: null,
+      expiresAt: inSevenDays(),
+      item,
+      quantity,
+    },
+  });
+}
+
+/** O modelo propõe um novo pedido de orçamento para o item do texto do cliente. */
+function requestItem(item: string): SalesTurnDecision {
+  return {
+    ...baseDecision(),
+    quote_request: { ...baseDecision().quote_request!, item },
+  };
+}
+
+const repeatedJourneyValue = /R\$\s1\.800,00/;
+
+describe('o orçamento enviado só cobre o mesmo item, sem escopo a mais (revisão de 11/12/2026)', () => {
+  it('repete o valor de um orçamento "PGR" quando o cliente confirma o mesmo PGR', () => {
+    const decision = validateSalesDecision(requestItem('PGR'), sentQuoteContext('PGR'));
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.reply_parts.join(' ')).toMatch(
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\?$/,
+    );
+    expect(decision.quote_request ?? null).toBeNull();
+  });
+
+  it.each(['PGR e PCMSO', 'Laudo PGR', 'PCMSO e PGR completo'])(
+    'não repete o valor de um orçamento "PGR" para o pedido "%s"',
+    (item) => {
+      const decision = validateSalesDecision(requestItem(item), sentQuoteContext('PGR'));
+
+      expect(decision.proposed_action).toBe('REQUEST_QUOTE');
+      expect(decision.reply_parts.join(' ')).not.toMatch(repeatedJourneyValue);
+    },
+  );
+
+  it('não usa o valor de "Laudo de insalubridade" para o pedido genérico "Laudo"', () => {
+    const decision = validateSalesDecision(
+      requestItem('Laudo'),
+      sentQuoteContext('laudo de insalubridade'),
+    );
+
+    expect(decision.proposed_action).toBe('REQUEST_QUOTE');
+    expect(decision.reply_parts.join(' ')).not.toMatch(repeatedJourneyValue);
+  });
+
+  it('repete quando o cliente nomeia a abreviação do próprio item orçado', () => {
+    const decision = validateSalesDecision(
+      requestItem('PGR'),
+      sentQuoteContext(quoteItem.toLowerCase()),
+    );
+
+    expect(decision.proposed_action).toBe('REPLY_ONLY');
+    expect(decision.reply_parts.join(' ')).toMatch(repeatedJourneyValue);
+  });
+});
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe : describe.skip;
 const tenantId = 'a6300000-0000-4000-8000-000000004d41';

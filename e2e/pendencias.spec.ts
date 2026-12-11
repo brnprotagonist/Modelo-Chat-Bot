@@ -1,6 +1,187 @@
 import { expect, test, type Page } from '@playwright/test';
+import { createHash, randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
+
+const tenantId = '60606060-6060-4060-8060-606060606060';
+const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
+
+type SeededPendency = {
+  name: string;
+  phone: string;
+  contactId: string;
+  conversationId: string;
+  opportunityId: string;
+  quoteRequestId: string;
+  paymentVerificationId: string | null;
+};
+
+/**
+ * Cria a pendência que o teste vai resolver, no tenant semeado, para os botões
+ * da aba Pendências exercitarem os endpoints reais sem consumir os cards do
+ * Funil que as outras specs usam.
+ */
+async function seedPendency(
+  pool: Pool,
+  input: { kind: 'quote' | 'payment'; name: string; amountCents: number },
+): Promise<SeededPendency> {
+  const suffix = randomUUID().slice(0, 6);
+  const phone = `5513988${suffix}`;
+  const contactId = randomUUID();
+  const conversationId = randomUUID();
+  const opportunityId = randomUUID();
+  const quoteRequestId = randomUUID();
+  const messageId = `wamid.pendencias.${suffix}`;
+  const scope = {
+    facts: [{ key: 'item', value: 'Sofá 2 lugares' }],
+    updates: [],
+  };
+  await pool.query(
+    `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [
+      contactId,
+      tenantId,
+      phone,
+      input.name,
+      input.kind === 'quote' ? 'Aguardando orçamento' : 'Comprovante enviado',
+    ],
+  );
+  await pool.query(
+    `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id, control_state)
+     VALUES ($1, $2, $3, 'phone-robinson-e2e', 'HUMAN_ACTIVE')`,
+    [conversationId, tenantId, contactId],
+  );
+  await pool.query(
+    `INSERT INTO messages (
+       tenant_id, conversation_id, external_message_id, direction, message_type, text_body,
+       sent_at, received_at
+     ) VALUES ($1, $2, $3, 'INBOUND', 'text', $4, now(), now())`,
+    [
+      tenantId,
+      conversationId,
+      messageId,
+      input.kind === 'quote'
+        ? 'Quero orçamento para reformar o sofá de 2 lugares.'
+        : 'Paguei, segue o comprovante.',
+    ],
+  );
+  await pool.query(
+    `INSERT INTO opportunities (
+       id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+       signals, signal_history, classification_reason, next_best_action,
+       proposed_action, summary
+     ) VALUES ($1, $2, $3, $4, $5, 'QUENTE', '[]'::jsonb, '[]'::jsonb,
+       $6, $7, $8, $9::jsonb)`,
+    [
+      opportunityId,
+      tenantId,
+      conversationId,
+      contactId,
+      input.kind === 'quote' ? 'OFFER' : 'PAYMENT_PENDING_VERIFICATION',
+      'Pendência da aba Atendimento.',
+      input.kind === 'quote' ? 'Enviar o orçamento.' : 'Conferir o pagamento.',
+      input.kind === 'quote' ? 'REQUEST_QUOTE' : 'REPLY_ONLY',
+      JSON.stringify(
+        input.kind === 'quote'
+          ? { ...scope, objection: null }
+          : { facts: [], updates: [], objection: null },
+      ),
+    ],
+  );
+  await pool.query(
+    `INSERT INTO quote_requests (
+       id, tenant_id, contact_id, conversation_id, opportunity_id,
+       source_external_message_id, scope_snapshot, scope_fingerprint, status
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)`,
+    [
+      quoteRequestId,
+      tenantId,
+      contactId,
+      conversationId,
+      opportunityId,
+      messageId,
+      JSON.stringify(scope),
+      createHash('sha256').update(JSON.stringify(scope)).digest('hex'),
+      input.kind === 'quote' ? 'PENDING' : 'SENT',
+    ],
+  );
+  let paymentVerificationId: string | null = null;
+  if (input.kind === 'payment') {
+    await pool.query(
+      `INSERT INTO quote_versions (
+         tenant_id, quote_request_id, version, value_type, amount_cents,
+         approved_by_auth_subject, approved_at, send_state, presented_at, expires_at
+       ) VALUES ($1, $2, 1, 'FINAL', $3, 'auth-e2e-owner', now(), 'SENT',
+         now(), now() + interval '7 days')`,
+      [tenantId, quoteRequestId, input.amountCents],
+    );
+    paymentVerificationId = randomUUID();
+    await pool.query(
+      `INSERT INTO payment_verifications (
+         id, tenant_id, contact_id, conversation_id, opportunity_id, quote_request_id,
+         quote_version, source_external_message_id, receipt_received_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, now(), now())`,
+      [
+        paymentVerificationId,
+        tenantId,
+        contactId,
+        conversationId,
+        opportunityId,
+        quoteRequestId,
+        messageId,
+      ],
+    );
+  }
+  return {
+    name: input.name,
+    phone,
+    contactId,
+    conversationId,
+    opportunityId,
+    quoteRequestId,
+    paymentVerificationId,
+  };
+}
+
+async function cleanupPendency(pool: Pool, seeded: SeededPendency) {
+  await pool.query(
+    'DELETE FROM payment_verifications WHERE tenant_id = $1 AND conversation_id = $2',
+    [tenantId, seeded.conversationId],
+  );
+  await pool.query('DELETE FROM quote_versions WHERE tenant_id = $1 AND quote_request_id = $2', [
+    tenantId,
+    seeded.quoteRequestId,
+  ]);
+  await pool.query('DELETE FROM quote_requests WHERE tenant_id = $1 AND id = $2', [
+    tenantId,
+    seeded.quoteRequestId,
+  ]);
+  await pool.query('DELETE FROM opportunities WHERE tenant_id = $1 AND id = $2', [
+    tenantId,
+    seeded.opportunityId,
+  ]);
+  await pool.query('DELETE FROM messages WHERE tenant_id = $1 AND conversation_id = $2', [
+    tenantId,
+    seeded.conversationId,
+  ]);
+  await pool.query('DELETE FROM conversations WHERE tenant_id = $1 AND id = $2', [
+    tenantId,
+    seeded.conversationId,
+  ]);
+  await pool.query('DELETE FROM contacts WHERE tenant_id = $1 AND id = $2', [
+    tenantId,
+    seeded.contactId,
+  ]);
+}
+
+async function contactStage(page: Page, phone: string) {
+  const response = await page.request.get(`${apiUrl}/api/crm/contacts?q=${phone}`);
+  expect(response.ok()).toBe(true);
+  const body = (await response.json()) as { items: Array<{ stage: string }> };
+  return body.items[0]?.stage;
+}
 
 async function signIn(page: Page, hash = '/') {
   await page.goto(hash);
@@ -314,4 +495,117 @@ test('erro na lista mostra "Tentar de novo" e recupera no clique', async ({ page
   await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
   await expect(page.getByText('Não foi possível carregar as pendências')).toHaveCount(0);
   await page.unroute('**/api/action-center');
+});
+
+test('Confirmar pagamento na aba Pendências decide uma vez, com o valor do comprovante', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const payment = await seedPendency(pool, {
+    kind: 'payment',
+    name: 'Cliente Pendência Pagamento',
+    amountCents: 145_000,
+  });
+  const decisions: Array<{ url: string; body: string | null }> = [];
+  await page.route('**/api/payment-verifications/*/decision', async (route) => {
+    decisions.push({ url: route.request().url(), body: route.request().postData() });
+    // Só observa: a decisão vai para o backend real e a autorização é dele.
+    await route.continue();
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openPendencies(page);
+
+    const card = page.getByTestId('today-queue-item').filter({ hasText: payment.name });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('R$ 1.450,00');
+    await card
+      .getByRole('button', { name: `Confirmar pagamento · ${payment.name}`, exact: true })
+      .click();
+
+    // O card sai da fila: a pendência decidida deixou de existir.
+    await expect(card).toHaveCount(0);
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]!.url).toContain(
+      `/api/payment-verifications/${payment.paymentVerificationId}/decision`,
+    );
+    expect(JSON.parse(decisions[0]!.body ?? '{}')).toEqual({
+      result: 'CONFIRMED',
+      amountCents: 145_000,
+    });
+
+    // O backend autorizou e gravou a decisão; o contato foi para Comprou.
+    const verification = await page.request.get(
+      `${apiUrl}/api/payment-verifications/${payment.paymentVerificationId}`,
+    );
+    expect(verification.ok()).toBe(true);
+    const saved = (await verification.json()) as {
+      status: string;
+      confirmedAmountCents: number | null;
+    };
+    expect(saved.status).toBe('CONFIRMED');
+    expect(saved.confirmedAmountCents).toBe(145_000);
+    await expect.poll(() => contactStage(page, payment.phone)).toBe('Comprou');
+  } finally {
+    await page.unroute('**/api/payment-verifications/*/decision');
+    await cleanupPendency(pool, payment);
+    await pool.end();
+  }
+});
+
+test('Enviar orçamento na aba Pendências aprova uma vez, com o valor digitado', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const quote = await seedPendency(pool, {
+    kind: 'quote',
+    name: 'Cliente Pendência Orçamento',
+    amountCents: 175_000,
+  });
+  const approvals: Array<{ url: string; body: string | null }> = [];
+  await page.route('**/api/quote-requests/*/approve', async (route) => {
+    approvals.push({ url: route.request().url(), body: route.request().postData() });
+    // Só observa: a aprovação vai para o backend real e a autorização é dele.
+    await route.continue();
+  });
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await signIn(page);
+    await openPendencies(page);
+
+    const card = page.getByTestId('today-queue-item').filter({ hasText: quote.name });
+    await expect(card).toBeVisible();
+    await card.getByLabel('Valor', { exact: true }).fill('1.750,00');
+    await card
+      .getByRole('button', { name: `Enviar orçamento · ${quote.name}`, exact: true })
+      .click();
+
+    // O card sai da fila: o orçamento foi enviado e a pendência fechou.
+    await expect(card).toHaveCount(0);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]!.url).toContain(`/api/quote-requests/${quote.quoteRequestId}/approve`);
+    expect(JSON.parse(approvals[0]!.body ?? '{}')).toEqual({
+      valueType: 'FINAL',
+      amountCents: 175_000,
+      conditions: null,
+    });
+
+    // O backend autorizou e gravou o orçamento enviado.
+    const request = await page.request.get(`${apiUrl}/api/quote-requests/${quote.quoteRequestId}`);
+    expect(request.ok()).toBe(true);
+    const saved = (await request.json()) as {
+      status: string;
+      versions: Array<{ amountCents: number; sendState: string }>;
+    };
+    expect(saved.status).toBe('SENT');
+    expect(saved.versions).toEqual([
+      expect.objectContaining({ amountCents: 175_000, sendState: 'SENT' }),
+    ]);
+    await expect.poll(() => contactStage(page, quote.phone)).toBe('Orçamento enviado');
+  } finally {
+    await page.unroute('**/api/quote-requests/*/approve');
+    await cleanupPendency(pool, quote);
+    await pool.end();
+  }
 });

@@ -355,21 +355,39 @@ function scopeWords(value: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
+/** Mesmas palavras dos dois lados, sem sobra de nenhum deles. */
+function sameWords(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const remaining = [...right];
+  for (const word of left) {
+    const index = remaining.indexOf(word);
+    if (index === -1) return false;
+    remaining.splice(index, 1);
+  }
+  return true;
+}
+
 /**
- * O pedido do turno repete o escopo do orçamento já enviado: mesmo item e
- * mesma quantidade. O item pode vir abreviado ("PGR" para "PGR (Programa de
- * Gerenciamento de Riscos)"), nunca com palavra que o orçamento não tem.
+ * O pedido do turno repete o escopo do orçamento já enviado somente quando o
+ * item é o mesmo, sem palavra a mais de nenhum dos lados, e a quantidade é a
+ * mesma.
+ *
+ * A regra é conservadora de propósito (revisão de 11/12/2026): "PGR e PCMSO",
+ * "Laudo PGR" e "PCMSO e PGR completo" com orçamento de "PGR" abrem pedido
+ * novo, e "Laudo" não usa o valor de "Laudo de insalubridade", porque o pedido
+ * genérico pode nomear outro item ou outro laudo do catálogo. A única
+ * abreviação aceita é o nome do item sem o qualificador entre parênteses que o
+ * próprio orçamento traz ("PGR" para "PGR (Programa de Gerenciamento de
+ * Riscos)"): o qualificador explica o mesmo nome, não outro escopo.
  */
 function sameQuoteScope(request: QuoteRequestDetails, quote: ApprovedQuote): boolean {
   const requestedWords = scopeWords(request.item);
   const quotedWords = scopeWords(quote.item);
   if (requestedWords.length === 0 || quotedWords.length === 0) return false;
-  const [shorter, longer] =
-    requestedWords.length <= quotedWords.length
-      ? [requestedWords, quotedWords]
-      : [quotedWords, requestedWords];
-  const longerWords = new Set(longer);
-  if (!shorter.every((word) => longerWords.has(word))) return false;
+  const quotedBaseWords = scopeWords((quote.item ?? '').replace(/\([^)]*\)/g, ' '));
+  if (!sameWords(requestedWords, quotedWords) && !sameWords(requestedWords, quotedBaseWords)) {
+    return false;
+  }
   const requestedQuantity = quantityFromText(request.quantity);
   const quotedQuantity = quantityFromText(quote.quantity);
   if (requestedQuantity !== null && quotedQuantity !== null) {
