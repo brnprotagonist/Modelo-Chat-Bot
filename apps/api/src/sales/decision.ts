@@ -21,6 +21,7 @@ import {
   catalogPriceAnswerForInbound,
   checkCommercialValues,
   hasCommercialValue,
+  sentQuoteRepeatReply,
   withoutApprovedQuoteConditions,
   type CommercialValueCheck,
 } from './price-authorization.js';
@@ -94,6 +95,19 @@ function legacyContactStage(commercialStage: string): ContactStage | null {
  */
 export function contactStageForDecision(decision: SalesTurnDecision): ContactStage | null {
   return decision.contact_stage ?? legacyContactStage(decision.commercial_stage);
+}
+
+/**
+ * Etapa de um turno que só repete o orçamento já enviado. A Etapa atual manda:
+ * um contato que já avançou para pagamento ou comprovante não volta para
+ * `Orçamento enviado` só porque perguntou o valor de novo.
+ */
+function sentQuoteContactStage(
+  current: string,
+): 'Orçamento enviado' | 'Aguardando pagamento' | 'Comprovante enviado' {
+  return current === 'Aguardando pagamento' || current === 'Comprovante enviado'
+    ? current
+    : 'Orçamento enviado';
 }
 
 /**
@@ -1273,6 +1287,25 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     ...parsed.data,
     owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
   });
+  // O modelo pode pedir um novo orçamento para o mesmo escopo que já foi
+  // orçado, enviado e continua válido (jornada real de 11/12/2026, Blessing).
+  // O backend repete o valor do dono e o turno não abre pedido nem Pendência:
+  // outra inferência é desnecessária e o dono não decide duas vezes o mesmo
+  // escopo. Item ou quantidade diferentes seguem o caminho de sempre.
+  const repeatedSentQuote = sentQuoteRepeatReply(decision, context);
+  if (repeatedSentQuote) {
+    decision = {
+      ...decision,
+      reply_parts: [repeatedSentQuote],
+      proposed_action: 'REPLY_ONLY',
+      contact_stage: sentQuoteContactStage(context.contact.stage),
+      handoff: { requested: false, reason: null, reason_code: null },
+      quote_request: null,
+      agendaAction: undefined,
+      missing_required_fields: [],
+    };
+    console.warn(JSON.stringify({ event: 'sales_decision_sent_quote_repeated' }));
+  }
   // Comprovante com reserva provisória aberta: o horário continua preso e o
   // cliente recebe o texto que garante a vaga (#462, jornada de 02/12/2026).
   // O texto genérico de conferência só vale quando não há reserva aberta.
