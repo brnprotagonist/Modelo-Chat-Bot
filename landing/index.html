@@ -2,125 +2,733 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Vendedor virtual especializado para WhatsApp, feito para atender, qualificar e conduzir clientes até o próximo passo comercial.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f7fc">
+  <title>Pulso · Seu WhatsApp atendendo e vendendo com IA</title>
+  <meta name="description" content="A Pulso atende seus clientes no WhatsApp com o seu catálogo e a sua política, marca horários no Google Agenda e chama você só quando a decisão é sua. Teste grátis por 7 dias.">
+  <link rel="icon" href="assets/pulso-mark.svg" type="image/svg+xml">
   <link rel="canonical" href="https://pulso-ewb.pages.dev/">
-  <meta property="og:title" content="Pulso | Atendimento inteligente">
-  <meta property="og:description" content="Um vendedor inteligente no WhatsApp, configurado com as informações e regras da sua empresa.">
+  <meta property="og:title" content="Pulso · Seu WhatsApp atendendo e vendendo com IA">
+  <meta property="og:description" content="A Pulso atende seus clientes no WhatsApp com o seu catálogo e a sua política, marca horários no Google Agenda e chama você só quando a decisão é sua.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Pulso">
   <meta property="og:locale" content="pt_BR">
   <meta property="og:url" content="https://pulso-ewb.pages.dev/">
   <meta property="og:image" content="https://pulso-ewb.pages.dev/assets/pulso-share-whatsapp-20260916.jpg">
-  <meta property="og:image:secure_url" content="https://pulso-ewb.pages.dev/assets/pulso-share-whatsapp-20260916.jpg">
-  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="628">
   <meta property="og:image:alt" content="Pulso, atendimento inteligente para WhatsApp">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Pulso | Atendimento inteligente">
-  <meta name="twitter:description" content="Um vendedor inteligente no WhatsApp, configurado com as informações e regras da sua empresa.">
-  <meta name="twitter:image" content="https://pulso-ewb.pages.dev/assets/pulso-share-whatsapp-20260916.jpg">
-  <meta name="theme-color" content="#f8f7fc">
-  <title>Pulso | Atendimento inteligente</title>
-  <link rel="icon" href="assets/pulso-mark.svg" type="image/svg+xml">
-  <link
-    rel="preload"
-    href="fonts/plus-jakarta-sans-latin-wght-normal.woff2"
-    as="font"
-    type="font/woff2"
-    crossorigin
-  >
-  <link rel="stylesheet" href="styles.css">
-  <script defer src="app.js"></script>
+  <link rel="preload" href="fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="pulso.css">
+  <style>
+    /* =====================================================================
+     * Pulso · página de venda
+     * Mesma ordem e mesmo ritmo de uma página de produto completa: topo claro
+     * com o celular atendendo, curva para o miolo escuro, grade de destaques,
+     * demonstrações vivas, integrações, preço, dúvidas.
+     * ===================================================================== */
+    :root {
+      --light: #f8f7fc;
+      --dark: #17161c;
+      --dark-2: #1d1c23;
+      --card: #201f27;
+      --line: rgb(255 255 255 / 7%);
+      --muted: rgb(255 255 255 / 62%);
+      --accent: #6e58a8;
+      --accent-2: #8a73cc;
+      --accent-on-dark: #ab98ec;
+      --gcal: #1a73e8;
+    }
+    html { scroll-behavior: smooth; scroll-padding-top: 90px; }
+    body { background: var(--light); color: #18171d; overflow-x: hidden; }
+    body::before { display: none; }
+    .wrap { width: min(1200px, 100% - 40px); margin: 0 auto; }
+    h1, h2, h3 { letter-spacing: -0.015em; }
+    .hl { color: var(--accent); }
+    .dark .hl { color: var(--accent-on-dark); }
+    .sec { padding: clamp(80px, 9vw, 120px) 0; }
+    .sec-head { display: grid; gap: 16px; justify-items: center; text-align: center; max-width: 800px; margin: 0 auto clamp(40px, 5vw, 64px); }
+    .sec-head h2 { font-size: clamp(30px, 3.5vw, 44px); line-height: 1.14; font-weight: 600; text-wrap: balance; }
+    .sec-head p { font-size: 17.5px; line-height: 1.6; color: #5f5b6e; max-width: 660px; }
+    .dark .sec-head p { color: var(--muted); }
+    .reveal { opacity: 0; translate: 0 22px; transition: opacity 700ms var(--ui-ease-out), translate 700ms var(--ui-ease-out); }
+    .reveal.in { opacity: 1; translate: 0 0; }
+
+    /* ---------- botões ---------- */
+    .cta { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 14px 32px; border: 0; border-radius: 10px;
+      background: linear-gradient(180deg, #9580d6, #6e58a8); color: #fff; font: 800 14px/1 var(--ui-font); letter-spacing: 0.05em; text-transform: uppercase; text-decoration: none;
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 10px 24px -10px rgb(91 71 148 / 75%); transition: transform 160ms var(--ui-ease-out), box-shadow 160ms; }
+    .cta::after { content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / 28%), transparent); transform: skewX(-18deg); animation: shine 5s ease-in-out infinite; }
+    @keyframes shine { 0%, 70% { left: -60%; } 100% { left: 130%; } }
+    .cta:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 16px 32px -10px rgb(91 71 148 / 85%); }
+    .cta:active { transform: translateY(0); }
+    .cta-sm { min-height: 38px; padding: 10px 16px; font-size: 12px; }
+    .cta-sm::after { display: none; }
+    .btn-line { display: inline-flex; align-items: center; min-height: 38px; padding: 9px 16px; border-radius: 9px; background: #fff; color: #18171d; font-size: 13.5px; font-weight: 650; text-decoration: none; box-shadow: inset 0 0 0 1px rgb(24 23 29 / 12%); transition: background-color 160ms; }
+    .btn-line:hover { background: #f4f2fa; }
+
+    /* ---------- topo flutuante ---------- */
+    .nav { position: fixed; top: 12px; left: 50%; translate: -50% 0; z-index: 60; width: min(960px, 100% - 24px); }
+    .nav-in { display: flex; align-items: center; gap: 22px; padding: 8px 8px 8px 18px; border-radius: 14px; background: rgb(255 255 255 / 82%); backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4);
+      box-shadow: 0 0 0 1px rgb(24 23 29 / 7%), 0 12px 30px -18px rgb(24 23 29 / 35%); transition: background-color 260ms, box-shadow 260ms; }
+    .nav-in .brand-wordmark { width: 92px; display: block; transition: filter 260ms; }
+    .nav-links { display: flex; gap: 2px; margin: 0 auto; }
+    .nav-links a { padding: 8px 11px; border-radius: 8px; color: #4d4959; font-size: 14px; font-weight: 600; text-decoration: none; transition: background-color 160ms, color 160ms; }
+    .nav-links a:hover { background: rgb(110 88 168 / 9%); color: #18171d; }
+    .nav-cta { display: flex; gap: 8px; align-items: center; }
+    .nav-burger { display: none; }
+    .nav.on-dark .nav-in { background: rgb(44 42 54 / 78%); box-shadow: 0 0 0 1px rgb(255 255 255 / 9%), 0 12px 30px -18px rgb(0 0 0 / 60%); }
+    .nav.on-dark .brand-wordmark { filter: invert(1) brightness(2); }
+    .nav.on-dark .nav-links a { color: rgb(255 255 255 / 75%); }
+    .nav.on-dark .nav-links a:hover { background: rgb(255 255 255 / 8%); color: #fff; }
+    .nav.on-dark .btn-line { background: rgb(255 255 255 / 10%); color: #fff; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%); }
+    .nav.on-dark .nav-burger { color: #fff; }
+    @media (max-width: 880px) {
+      .nav-links { display: none; position: absolute; top: calc(100% + 8px); left: 0; right: 0; flex-direction: column; padding: 8px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgb(24 23 29 / 7%), 0 20px 40px -20px rgb(24 23 29 / 40%); }
+      .nav.open .nav-links { display: flex; animation: pop-in 200ms var(--ui-ease-out); }
+      .nav.on-dark .nav-links { background: #24232b; }
+      .nav-links a { padding: 12px 14px; font-size: 15px; }
+      .nav-burger { display: inline-grid; }
+      .nav-cta .btn-line { display: none; }
+      .nav-in { gap: 10px; }
+      .nav-cta { margin-left: auto; }
+    }
+
+    /* =====================================================================
+     * TOPO
+     * ===================================================================== */
+    .hero { position: relative; isolation: isolate; overflow: hidden; padding: 118px 0 0; background: linear-gradient(180deg, #f3effc, var(--light) 85%); }
+    /* fundo: manchas roxas que se movem devagar, pontos que somem nas bordas e uma luz que segue o mouse */
+    .hero-bg { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+    .hero-bg .blob { position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.6; animation: drift 22s ease-in-out infinite alternate; }
+    .hero-bg .b1 { width: 560px; height: 560px; left: -160px; top: -200px; background: #cdbdf4; }
+    .hero-bg .b2 { width: 520px; height: 520px; right: -120px; top: 40px; background: #b9a5ee; animation-duration: 26s; animation-delay: -6s; }
+    .hero-bg .b3 { width: 420px; height: 420px; left: 34%; bottom: -220px; background: #e4d9fb; animation-duration: 30s; animation-delay: -12s; }
+    @keyframes drift { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(70px, 50px) scale(1.1); } 100% { transform: translate(-50px, 70px) scale(0.94); } }
+    .hero-bg .dots { position: absolute; inset: 0; background: radial-gradient(circle at 1px 1px, rgb(91 71 148 / 22%) 1px, transparent 0) 0 0 / 22px 22px;
+      -webkit-mask-image: radial-gradient(70% 70% at 70% 45%, #000, transparent 75%); mask-image: radial-gradient(70% 70% at 70% 45%, #000, transparent 75%); animation: dots-move 40s linear infinite; }
+    @keyframes dots-move { to { background-position: 22px 22px; } }
+    .hero-bg .spot { position: absolute; inset: 0; background: radial-gradient(420px circle at var(--mx, 70%) var(--my, 40%), rgb(139 116 203 / 20%), transparent 65%); transition: background 120ms linear; }
+    .hero-bg .lines { position: absolute; right: -10%; top: 0; width: 70%; height: 100%; opacity: 0.5; }
+    .hero-bg .lines path { fill: none; stroke: url(#hero-line); stroke-width: 1.2; stroke-dasharray: 6 10; animation: dash 30s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -480; } }
+    .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: clamp(32px, 4vw, 64px); align-items: center; }
+    .hero-copy { display: grid; gap: 24px; justify-items: start; text-align: left; max-width: 560px; }
+    .hero-copy .note { margin-top: -10px; font-size: 14px; font-weight: 600; color: #7a7589; }
+    .phone-col { display: grid; justify-items: center; gap: 18px; }
+    .phone-col .seg { box-shadow: 0 0 0 1px rgb(24 23 29 / 6%); background: rgb(255 255 255 / 80%); }
+    .phone-col .seg button { min-height: 34px; padding: 7px 14px; font-size: 13px; }
+    .tag-row { justify-content: flex-start !important; }
+    .proof { justify-content: flex-start !important; }
+    .live-demo { display: none; }
+    .live-demo > span { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #4d4959; }
+    .live-demo > span i { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 0 rgb(229 72 77 / 50%); animation: rec 1.6s ease-out infinite; }
+    @keyframes rec { 70% { box-shadow: 0 0 0 7px rgb(229 72 77 / 0%); } 100% { box-shadow: 0 0 0 0 rgb(229 72 77 / 0%); } }
+    @media (max-width: 1080px) {
+      .hero-grid { grid-template-columns: 1fr; justify-items: center; }
+      .hero-copy { justify-items: center; text-align: center; }
+      .tag-row, .proof { justify-content: center !important; }
+      .live-demo { justify-items: center; }
+    }
+    .tag-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .tag { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border-radius: 999px; background: #fff; box-shadow: inset 0 0 0 1px rgb(24 23 29 / 9%); font-size: 13px; font-weight: 600; color: #4d4959; text-decoration: none; transition: box-shadow 160ms; }
+    a.tag:hover { box-shadow: inset 0 0 0 1px rgb(110 88 168 / 40%); }
+    .tag b { padding: 3px 9px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 700; }
+    .tag .gc { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: #e8f0fe; color: var(--gcal); }
+    .tag .gc .ui-icon { width: 13px; height: 13px; }
+    .tag .arr { width: 14px; height: 14px; }
+    .hero h1 { font-size: clamp(34px, 3.9vw, 52px); line-height: 1.08; font-weight: 600; text-wrap: balance; }
+    .hero h1 .hl { display: block; }
+    .rot { display: inline-grid; vertical-align: bottom; }
+    .rot span { grid-area: 1 / 1; opacity: 0; translate: 0 0.35em; transition: opacity 420ms var(--ui-ease-out), translate 420ms var(--ui-ease-out); }
+    .rot span.on { opacity: 1; translate: 0 0; }
+    .hero-copy > p { font-size: clamp(16px, 1.3vw, 18px); line-height: 1.6; color: #5f5b6e; max-width: 540px; }
+    .proof { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 26px; }
+    .proof li { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: #4d4959; }
+    .proof .ui-icon { width: 18px; height: 18px; color: var(--accent); }
+
+    .demo { display: grid; justify-items: center; gap: 20px; }
+    .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px rgb(24 23 29 / 8%), 0 8px 20px -14px rgb(24 23 29 / 30%); }
+    .seg button { position: relative; overflow: hidden; min-height: 38px; padding: 8px 16px; border: 0; border-radius: 9px; background: transparent; color: #5f5b6e; font-size: 13.5px; font-weight: 700; transition: background-color 200ms, color 200ms; }
+    .seg button:hover { color: #18171d; }
+    .seg button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+    .seg .bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: rgb(255 255 255 / 75%); }
+    .seg button[aria-pressed='false'] .bar { display: none; }
+    .demo-stage { position: relative; display: flex; align-items: center; gap: 46px; }
+    .demo-stage::before { content: ''; position: absolute; left: -40px; top: 10%; width: 400px; height: 400px; border-radius: 50%; z-index: -1;
+      background: conic-gradient(from 0deg, #8a73cc, #d6c9f6, #6e58a8, #b9a5ee, #8a73cc); filter: blur(70px); opacity: 0.45; animation: spin 18s linear infinite; }
+    .iphone.hero-ph { width: 300px; padding: 10px; border-radius: 50px; }
+    .iphone.hero-ph .screen { height: 590px; border-radius: 41px; }
+    .fcol { position: relative; width: 260px; display: grid; align-items: center; align-self: stretch; padding-bottom: 52px; }
+    .fcol .pcard { grid-area: 1 / 1; }
+    .demo-caption { display: none; width: min(360px, 100%); }
+    @media (max-width: 1240px) { .fcol { display: none; } .demo-caption { display: grid; min-height: 96px; } }
+
+    /* cartão do painel (fora do celular, ligado por uma linha) */
+    .pcard { position: relative; padding: 14px; border-radius: 16px; background: #fff; color: #18171d; text-align: left;
+      box-shadow: 0 0 0 1px rgb(24 23 29 / 7%), 0 24px 50px -26px rgb(24 23 29 / 45%);
+      animation: card-in 520ms var(--ui-ease-out) both, bob 7s 600ms ease-in-out infinite; }
+    .pcard:nth-child(2) { animation-delay: 0ms, 1.8s; }
+    @keyframes card-in { from { opacity: 0; translate: var(--from, 0) 10px; scale: 0.96; } }
+    @keyframes bob { 50% { transform: translateY(-6px); } }
+    .fcol .pcard { --from: -22px; }
+    .fcol .pcard::after { content: ''; position: absolute; top: 30px; left: -44px; width: 42px; border-top: 1.5px dashed rgb(110 88 168 / 40%); }
+    .fcol .pcard::before { content: ''; position: absolute; top: 26px; left: -50px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgb(110 88 168 / 18%); }
+    .pcard.leaving { animation: card-out 260ms var(--ui-ease) forwards; }
+    @keyframes card-out { to { opacity: 0; scale: 0.96; } }
+    .pc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 11.5px; font-weight: 700; color: #7a7589; }
+    .pc-top img { width: 17px; height: 17px; }
+    .pc-top time { margin-left: auto; font-weight: 600; }
+    .gtile { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: #e8f0fe; color: var(--gcal); }
+    .gtile .ui-icon { width: 13px; height: 13px; }
+    .pc-row { display: flex; align-items: center; gap: 11px; }
+    .pc-row .ic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #efeafb; color: var(--accent); }
+    .pc-row .ic.g { background: #e8f0fe; color: var(--gcal); }
+    .pc-row .ic.ok { background: #e7f6f1; color: #147d64; }
+    .pc-row .ic .ui-icon { width: 19px; height: 19px; }
+    .pc-row strong { display: block; font-size: 14px; line-height: 1.3; }
+    .pc-row small { display: block; margin-top: 2px; font-size: 12.5px; color: #6b6779; line-height: 1.4; }
+    .slots { display: flex; gap: 6px; margin-top: 10px; }
+    .slots span { padding: 5px 10px; border-radius: 8px; background: #f1f3f8; font-size: 12px; font-weight: 700; color: #3c4043; }
+    .slots span.busy { color: #a3a0ad; text-decoration: line-through; background: #f6f5f9; }
+    .slots span.pick { background: var(--gcal); color: #fff; animation: pop-in 260ms var(--ui-ease-out); }
+    .btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+    .btns span { display: inline-flex; align-items: center; min-height: 32px; padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 700; background: #f1eef8; color: #4d4959; }
+    .btns span.pri { background: var(--accent); color: #fff; }
+    .btns span.ok { background: #147d64; color: #fff; }
+    .press { animation: press 320ms var(--ui-ease-out); }
+    @keyframes press { 40% { transform: scale(0.93); } }
+    .stage-badge { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 5px 10px; border-radius: 999px; background: #e7f6f1; color: #11684f; font-size: 12px; font-weight: 700; }
+    .stage-badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #1f9d7a; }
+
+    /* ---------- celular ---------- */
+    .iphone { position: relative; z-index: 1; width: 320px; padding: 11px; border-radius: 54px; background: #121116;
+      box-shadow: inset 0 0 0 2px #2b2a31, inset 0 0 0 4px #0b0a0e, 0 50px 100px -40px rgb(24 23 29 / 55%), 0 30px 60px -30px rgb(91 71 148 / 30%); }
+    .iphone::before, .iphone::after { content: ''; position: absolute; left: -3px; width: 3px; border-radius: 2px 0 0 2px; background: #2b2a31; }
+    .iphone::before { top: 120px; height: 34px; } .iphone::after { top: 170px; height: 58px; }
+    .screen { position: relative; height: 640px; border-radius: 44px; overflow: hidden; display: flex; flex-direction: column; background: #fff; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, var(--ui-font); }
+    .ios-bar { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 6px 26px 0 32px; background: #f6f6f6; font-size: 15px; font-weight: 600; color: #000; }
+    .ios-bar .island { position: absolute; left: 50%; top: 11px; translate: -50% 0; width: 96px; height: 28px; border-radius: 16px; background: #000; }
+    .ios-bar svg { height: 12px; }
+    .ios-bar .ics { display: flex; gap: 5px; align-items: center; }
+    .ios-head { flex: none; display: flex; align-items: center; gap: 9px; padding: 4px 14px 9px 8px; background: #f6f6f6; box-shadow: 0 0.5px 0 rgb(0 0 0 / 14%); }
+    .ios-head .back { display: inline-flex; align-items: center; color: #111b21; font-size: 15px; font-weight: 500; }
+    .ios-head .back svg { width: 22px; height: 22px; }
+    .ios-head .av { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; font-size: 13px; font-weight: 700; background: var(--av, #6e58a8); }
+    .ios-head .who { flex: 1; min-width: 0; display: grid; line-height: 1.2; }
+    .ios-head .who strong { font-size: 15px; font-weight: 600; color: #111b21; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ios-head .who span { font-size: 12px; color: #667781; }
+    .ios-head .acts { display: flex; gap: 14px; color: #111b21; }
+    .ios-head .acts svg { width: 21px; height: 21px; }
+    .screen .wa-body { flex: 1; min-height: 0; overflow: hidden; justify-content: flex-end; padding: 10px 14px 8px; }
+    .screen .wa-msg { font-size: 14px; line-height: 19px; max-width: 82%; }
+    .screen .wa-msg, .screen .wa-day { animation: wa-in 280ms var(--ui-ease-out) both; }
+    .screen .no-anim { animation: none !important; }
+    .screen .leaving { animation: fade-out 280ms var(--ui-ease) forwards; }
+    .wa-doc { display: flex; align-items: center; gap: 10px; width: 214px; margin-bottom: 18px; padding: 10px; border-radius: 6px; background: rgb(0 0 0 / 5%); }
+    .wa-doc .pdf { flex: none; display: grid; place-items: center; width: 30px; height: 36px; border-radius: 4px; background: #e5484d; color: #fff; font-size: 9.5px; font-weight: 800; }
+    .wa-doc strong { display: block; font-size: 13.5px; font-weight: 600; }
+    .wa-doc small { font-size: 11.5px; color: #667781; }
+    .wa-photo { display: grid; place-items: center; width: 200px; height: 130px; margin-bottom: 4px; border-radius: 6px; color: rgb(255 255 255 / 85%); background: linear-gradient(150deg, #cdbba7, #8e7a66); }
+    .ios-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 7px 12px 26px; background: #f6f6f6; box-shadow: 0 -0.5px 0 rgb(0 0 0 / 12%); color: #111b21; }
+    .ios-foot svg { width: 22px; height: 22px; flex: none; }
+    .ios-foot span { flex: 1; height: 34px; border-radius: 17px; background: #fff; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%); }
+    .home-ind { position: absolute; left: 50%; bottom: 8px; translate: -50% 0; width: 118px; height: 4.5px; border-radius: 3px; background: #111; }
+    /* tamanhos menores */
+    .iphone.sm { width: 270px; padding: 9px; border-radius: 46px; }
+    .iphone.sm .screen { height: 548px; border-radius: 38px; }
+    .iphone.sm .ios-bar { height: 42px; font-size: 13.5px; padding: 5px 22px 0 28px; }
+    .iphone.sm .ios-bar .island { width: 80px; height: 24px; top: 9px; }
+    .iphone.sm .ios-head .who strong { font-size: 13.5px; } .iphone.sm .ios-bar svg { height: 10px; } .iphone.sm .ios-bar .ics { gap: 3px; } .ios-head .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .iphone.sm .ios-head .av { width: 32px; height: 32px; font-size: 12px; }
+    .iphone.sm .screen .wa-msg { font-size: 13px; line-height: 17.5px; }
+    .iphone.xs { width: 216px; padding: 7px; border-radius: 38px; box-shadow: inset 0 0 0 2px #2b2a31, 0 30px 60px -30px rgb(24 23 29 / 55%); }
+    .iphone.xs::before, .iphone.xs::after { display: none; }
+    .iphone.xs .screen { height: 430px; border-radius: 31px; }
+    .iphone.xs .ios-bar { height: 34px; font-size: 11px; padding: 4px 18px 0 22px; }
+    .iphone.xs .ios-bar svg { height: 9px; }
+    .iphone.xs .ios-bar .island { width: 62px; height: 18px; top: 7px; }
+    .iphone.xs .ios-head { gap: 6px; padding: 2px 10px 6px 4px; }
+    .iphone.xs .ios-head .back { font-size: 12px; } .iphone.xs .ios-head .back svg { width: 16px; height: 16px; }
+    .iphone.xs .ios-head .av { width: 26px; height: 26px; font-size: 10px; }
+    .iphone.xs .ios-head .who strong { font-size: 11.5px; } .iphone.xs .ios-head .who span { font-size: 10px; }
+    .iphone.xs .ios-head .acts { gap: 9px; } .iphone.xs .ios-head .acts svg { width: 15px; height: 15px; }
+    .iphone.xs .screen .wa-body { padding: 8px 10px 6px; }
+    .iphone.xs .screen .wa-msg { font-size: 11px; line-height: 14.5px; padding: 5px 7px 6px; }
+    .iphone.xs .wa-meta { font-size: 9px; } .iphone.xs .wa-text::after { width: 34px; } .iphone.xs .wa-msg[data-dir='out'] .wa-text::after { width: 50px; }
+    .iphone.xs .ios-foot { padding: 5px 9px 18px; gap: 8px; } .iphone.xs .ios-foot svg { width: 16px; height: 16px; } .iphone.xs .ios-foot span { height: 26px; }
+    .iphone.xs .home-ind { width: 80px; height: 3.5px; bottom: 6px; }
+    @media (max-width: 380px) { .iphone { width: 292px; } .screen { height: 590px; } }
+
+    /* faixa de segmentos e a curva para o escuro */
+    .strip { padding: 64px 0 0; text-align: center; }
+    .strip p { font-size: 13.5px !important; color: #8a8698 !important; }
+    .strip p { font-size: 15px; font-weight: 600; color: #4d4959; }
+    .marquee { position: relative; margin-top: 22px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+    .marquee-track { display: flex; gap: 56px; width: max-content; animation: marquee 38s linear infinite; }
+    .marquee-track span { display: inline-flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; color: #b3aec2; white-space: nowrap; letter-spacing: -0.01em; }
+    .marquee-track .ui-icon { width: 24px; height: 24px; }
+    @keyframes marquee { to { transform: translateX(-50%); } }
+    .curve { position: relative; height: clamp(140px, 15vw, 200px); overflow: visible; margin-top: 20px; }
+    .curve::before { content: ''; position: absolute; left: -55%; right: -55%; top: 50%; height: 1400px; border-radius: 50%; background: var(--dark);
+      box-shadow: 0 -2px 0 rgb(171 152 236 / 80%), 0 -22px 50px 4px rgb(110 88 168 / 75%), 0 -60px 120px 30px rgb(139 116 203 / 35%); animation: glow 6s ease-in-out infinite; }
+    @keyframes glow { 50% { box-shadow: 0 -2px 0 rgb(171 152 236 / 90%), 0 -26px 60px 8px rgb(110 88 168 / 85%), 0 -70px 140px 40px rgb(139 116 203 / 40%); } }
+
+    /* =====================================================================
+     * MIOLO ESCURO
+     * ===================================================================== */
+    .dark { background: var(--dark); color: #fff; overflow-x: clip; }
+    .iphone.sm .wa-doc { width: 176px; }
+    .dark .sec:first-child { padding-top: 40px; }
+
+    /* grade de destaques */
+    .bento { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto; gap: 14px; }
+    .tile { position: relative; overflow: hidden; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); padding: 28px; display: grid; gap: 14px; align-content: start; }
+    .tile h3 { font-size: 19px; font-weight: 600; }
+    .tile p { font-size: 14.5px; line-height: 1.6; color: var(--muted); }
+    .t-build { grid-row: 1 / 3; grid-template-rows: auto auto 1fr; }
+    .t-flow { grid-column: 3; grid-row: 1 / 3; background: linear-gradient(180deg, #8670c8, #5e4a99); box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%); align-content: space-between; }
+    .t-flow p { color: rgb(255 255 255 / 82%); }
+    .build { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 470px; border-radius: 14px; background: #fff; color: #18171d; overflow: hidden; }
+    .build-chat { display: grid; grid-template-rows: auto 1fr auto; padding: 16px; gap: 10px; box-shadow: inset -1px 0 0 #eeecf3; min-width: 0; }
+    .build-head { display: grid; justify-items: center; gap: 8px; padding-top: 6px; }
+    .build-head img { width: 44px; height: 44px; }
+    .build-head span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px #e6e3ee; font-size: 11.5px; font-weight: 600; color: #4d4959; }
+    .build-head span i { width: 7px; height: 7px; border-radius: 50%; background: #1f9d7a; }
+    .build-msgs { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; overflow: hidden; min-height: 0; }
+    .bmsg { max-width: 92%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; animation: wa-in 280ms var(--ui-ease-out) both; }
+    .bmsg.me { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+    .bmsg.ai { align-self: flex-start; background: #f4f2f9; border-bottom-left-radius: 4px; }
+    .bmsg.ai b { font-weight: 700; }
+    .bmsg.note { align-self: flex-start; padding: 0; background: none; font-size: 11.5px; font-weight: 600; color: var(--accent); }
+    .bmsg.typing { display: inline-flex; gap: 4px; padding: 12px 14px; }
+    .bmsg.typing i { width: 6px; height: 6px; border-radius: 50%; background: #a6a1b6; animation: typing 1s infinite; }
+    .bmsg.typing i:nth-child(2) { animation-delay: 0.15s; } .bmsg.typing i:nth-child(3) { animation-delay: 0.3s; }
+    .build-input { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px 0 14px; border-radius: 20px; box-shadow: inset 0 0 0 1px #e6e3ee; font-size: 13px; color: #18171d; }
+    .build-input .ph { color: #a6a1b6; }
+    .build-input .tx { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .build-input .caret { width: 1.5px; height: 16px; background: var(--accent); animation: blink 1s infinite; }
+    .build-input .send { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; }
+    .build-input .send .ui-icon { width: 15px; height: 15px; }
+    .build-phone { display: grid; place-items: center; padding: 18px 22px; background: #f6f5fa; }
+    .cal-feed { position: relative; height: 210px; margin: -28px -28px 0; padding: 18px 28px 0; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, transparent, #000 22%, #000 70%, transparent); mask-image: linear-gradient(180deg, transparent, #000 22%, #000 70%, transparent); }
+    .cal-track { display: grid; gap: 10px; animation: feed 22s linear infinite; }
+    @keyframes feed { to { transform: translateY(-50%); } }
+    .ev { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: #fff; color: #18171d; }
+    .ev .gtile { width: 34px; height: 34px; border-radius: 9px; } .ev .gtile .ui-icon { width: 18px; height: 18px; }
+    .ev div { min-width: 0; flex: 1; display: grid; line-height: 1.3; }
+    .ev strong { font-size: 13px; display: flex; align-items: center; gap: 6px; }
+    .ev strong .ui-icon { width: 14px; height: 14px; color: var(--gcal); }
+    .ev span { font-size: 12px; color: #6b6779; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .kpis div { padding: 10px; border-radius: 12px; background: rgb(255 255 255 / 4%); box-shadow: inset 0 0 0 1px var(--line); display: grid; gap: 2px; }
+    .kpis strong { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .kpis span { font-size: 11px; color: var(--muted); line-height: 1.3; }
+    .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; height: 70px; padding: 10px; border-radius: 12px; background: rgb(255 255 255 / 4%); box-shadow: inset 0 0 0 1px var(--line); }
+    .bars i { display: block; height: 0; border-radius: 4px 4px 2px 2px; background: rgb(171 152 236 / 45%); transition: height 900ms var(--ui-ease-out); }
+    .bars i:last-child { background: var(--accent-on-dark); }
+    .bars-l { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; padding: 4px 10px 0; font-size: 10.5px; color: var(--muted); text-align: center; }
+    .flow { display: grid; justify-items: center; padding: 22px 12px; border-radius: 16px; background: rgb(255 255 255 / 8%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%); }
+    .node { display: inline-flex; align-items: center; gap: 9px; padding: 10px 16px; border-radius: 999px; background: rgb(255 255 255 / 10%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%); font-size: 14px; font-weight: 600; color: rgb(255 255 255 / 70%); transition: background-color 300ms, color 300ms, box-shadow 300ms, transform 300ms var(--ui-ease-spring); }
+    .node .ui-icon { width: 18px; height: 18px; }
+    .node.on { background: #fff; color: var(--ui-brand-ink); box-shadow: 0 10px 24px -10px rgb(0 0 0 / 40%); transform: scale(1.04); }
+    .node.done { color: #fff; background: rgb(255 255 255 / 16%); }
+    .link { position: relative; width: 2px; height: 30px; background: rgb(255 255 255 / 18%); overflow: hidden; }
+    .link i { position: absolute; inset: 0; background: #fff; transform: scaleY(0); transform-origin: top; transition: transform 420ms var(--ui-ease-out); }
+    .link.on i { transform: scaleY(1); }
+    @media (max-width: 1080px) {
+      .bento { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .t-build { grid-column: 1 / 3; grid-row: auto; }
+      .t-flow { grid-column: auto; grid-row: auto; }
+    }
+    @media (max-width: 720px) {
+      .bento { grid-template-columns: 1fr; }
+      .t-build { grid-column: auto; }
+      .build { grid-template-columns: 1fr; }
+      .build-phone { display: none; }
+      .build { min-height: 380px; }
+    }
+
+    /* como funciona: passos | celular | painel */
+    .how { display: grid; grid-template-columns: minmax(0, 1fr) 320px 300px; gap: 0 56px; align-items: center; }
+    .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .step { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 14px; width: 100%; padding: 16px 18px; border: 0; border-radius: 14px; background: transparent; color: var(--muted); text-align: left; overflow: hidden; transition: background-color 240ms, color 240ms; }
+    .step:hover { color: #fff; }
+    .step .n { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 22%); font-size: 14px; font-weight: 700; transition: background-color 240ms, box-shadow 240ms; }
+    .step strong { display: block; padding-top: 6px; font-size: 17px; font-weight: 600; }
+    .step .d { display: block; max-height: 0; opacity: 0; overflow: hidden; margin-top: 0; font-size: 14.5px; line-height: 1.55; color: var(--muted); transition: max-height 360ms var(--ui-ease-out), opacity 360ms, margin-top 360ms; }
+    .step[aria-selected='true'] { background: var(--card); color: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+    .step[aria-selected='true'] .n { background: var(--accent); box-shadow: 0 0 0 5px rgb(110 88 168 / 25%); color: #fff; }
+    .step[aria-selected='true'] .d { max-height: 140px; opacity: 1; margin-top: 6px; }
+    .step .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgb(255 255 255 / 6%); display: none; }
+    .step[aria-selected='true'] .bar { display: block; }
+    .step .bar i { display: block; height: 100%; width: 0; background: var(--accent-on-dark); }
+    .how-phone { position: relative; display: grid; justify-items: center; }
+    .how-phone::before { content: ''; position: absolute; inset: 8% -30%; border-radius: 50%; background: radial-gradient(closest-side, rgb(110 88 168 / 40%), transparent); filter: blur(12px); animation: breathe 6s ease-in-out infinite; }
+    @keyframes breathe { 50% { opacity: 0.6; scale: 0.94; } }
+    .how-phone .iphone { box-shadow: inset 0 0 0 2px #2b2a31, inset 0 0 0 4px #0b0a0e, 0 50px 100px -40px rgb(0 0 0 / 80%); }
+    .how-side { position: relative; min-height: 220px; display: grid; align-content: center; }
+    .how-side .lbl { margin-bottom: 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
+    .how-side .pcard::after { content: ''; position: absolute; top: 30px; left: -52px; width: 50px; border-top: 1.5px dashed rgb(171 152 236 / 45%); }
+    .how-side .pcard::before { content: ''; position: absolute; top: 26px; left: -58px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-on-dark); box-shadow: 0 0 0 4px rgb(171 152 236 / 20%); }
+    .how-side .pcard { --from: -22px; }
+    .chips { display: grid; gap: 6px; margin-top: 10px; }
+    .chips span { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px; background: #f4f2f9; font-size: 12.5px; font-weight: 600; animation: stagger-in 320ms var(--ui-ease-out) both; }
+    .chips span b { color: var(--accent); font-weight: 700; }
+    .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 0; }
+    .opts div { padding: 8px 10px; border-radius: 10px; background: #f4f2f9; display: grid; gap: 1px; }
+    .opts div:first-child { background: #efeafb; }
+    .opts span { font-size: 11px; font-weight: 600; color: #6b6779; }
+    .opts strong { font-size: 17px; }
+    .pcard .done-veil { border-radius: 16px; background: rgb(255 255 255 / 96%); color: var(--accent); }
+    .pcard .done-check circle { fill: var(--accent); }
+    @media (max-width: 1100px) {
+      .how { grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; }
+      .how-side { grid-column: 2; min-height: 0; }
+      .how-side .pcard::after, .how-side .pcard::before { display: none; }
+    }
+    @media (max-width: 760px) {
+      .how { grid-template-columns: 1fr; justify-items: center; }
+      .how-side { grid-column: auto; width: min(340px, 100%); min-height: 150px; }
+      .steps { width: 100%; }
+    }
+
+    /* casos de uso */
+    .uses { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: clamp(32px, 6vw, 90px); align-items: center; }
+    .uses-copy h2 { font-size: clamp(30px, 3.5vw, 44px); line-height: 1.14; font-weight: 600; }
+    .uses-copy h2 .hl { display: block; }
+    .uses-copy > p { margin-top: 16px; font-size: 17px; line-height: 1.6; color: var(--muted); max-width: 520px; }
+    .qlist { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 6px; }
+    .q { position: relative; display: grid; gap: 0; width: 100%; padding: 12px 16px; border: 0; border-radius: 14px; background: transparent; color: rgb(255 255 255 / 55%); text-align: left; overflow: hidden; transition: background-color 240ms, color 240ms; }
+    .q:hover { color: #fff; }
+    .q .row { display: flex; align-items: center; gap: 12px; }
+    .q .seg-tag { flex: none; padding: 3px 9px; border-radius: 999px; background: rgb(255 255 255 / 7%); font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; transition: background-color 240ms, color 240ms; }
+    .q .qt { font-size: 17px; font-weight: 600; }
+    .q .d { max-height: 0; opacity: 0; overflow: hidden; font-size: 14.5px; line-height: 1.55; color: var(--muted); transition: max-height 340ms var(--ui-ease-out), opacity 340ms, margin-top 340ms; }
+    .q[aria-selected='true'] { background: var(--card); color: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+    .q[aria-selected='true'] .seg-tag { background: var(--accent); color: #fff; }
+    .q[aria-selected='true'] .d { max-height: 100px; opacity: 1; margin-top: 8px; }
+    .q .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; display: none; background: rgb(255 255 255 / 6%); }
+    .q[aria-selected='true'] .bar { display: block; }
+    .q .bar i { display: block; height: 100%; width: 0; background: var(--accent-on-dark); }
+    .uses-phone { position: relative; display: grid; justify-items: center; }
+    .uses-phone::before { content: ''; position: absolute; inset: 10% -20%; border-radius: 50%; background: radial-gradient(closest-side, rgb(110 88 168 / 35%), transparent); filter: blur(12px); }
+    @media (max-width: 900px) { .uses { grid-template-columns: 1fr; } .uses-phone { order: -1; } }
+
+    /* três passos */
+    .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+    .three-item { display: grid; gap: 18px; align-content: start; }
+    .shot { position: relative; height: 260px; border-radius: 18px; background: #f3f1f8; padding: 18px; display: grid; place-items: center; overflow: hidden; color: #18171d; transition: transform 300ms var(--ui-ease-out); }
+    .three-item:hover .shot { transform: translateY(-4px); }
+    .three-item h3 { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 600; }
+    .three-item h3 .n { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--accent-on-dark); color: var(--accent-on-dark); font-size: 13px; }
+    .three-item p { font-size: 15px; line-height: 1.6; color: var(--muted); }
+    .mini { width: 100%; max-width: 290px; padding: 14px; border-radius: 12px; background: #fff; box-shadow: 0 10px 24px -16px rgb(24 23 29 / 40%); display: grid; gap: 10px; font-size: 13px; }
+    .mini-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; }
+    .mini-title img { width: 18px; }
+    .qr-row { display: flex; align-items: center; gap: 12px; }
+    .qr { position: relative; flex: none; width: 84px; height: 84px; padding: 4px; border-radius: 8px; box-shadow: inset 0 0 0 1px #eeecf3; }
+    .qr svg { width: 100%; height: 100%; display: block; }
+    .qr::after { content: ''; position: absolute; left: 6px; right: 6px; top: 10%; height: 2px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 8px var(--accent-2); animation: scan 2.2s ease-in-out infinite; }
+    .qr-row small { font-size: 12px; color: #6b6779; line-height: 1.45; }
+    .mini-ok { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: #f4f2f9; color: #6b6779; font-weight: 700; font-size: 12.5px; transition: background-color 300ms, color 300ms; }
+    .mini-ok .ui-icon { width: 15px; height: 15px; }
+    .mini-ok.on { background: #efeafb; color: var(--accent); }
+    .mini table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .mini td { padding: 6px 0; border-top: 1px solid #eeecf3; }
+    .mini td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .mini tr { animation: stagger-in 300ms var(--ui-ease-out) both; }
+    .bub { padding: 8px 10px; border-radius: 10px; background: #f3f1f8; line-height: 1.45; animation: wa-in 280ms var(--ui-ease-out) both; }
+    .bub.me { justify-self: end; background: var(--accent); color: #fff; }
+    .shot-wa { width: 100%; max-width: 290px; height: 168px; overflow: hidden; padding: 12px; border-radius: 12px; background-color: #efeae2; background-image: var(--wa-doodle); background-size: 200px; display: flex; flex-direction: column; justify-content: flex-end; font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, var(--ui-font); }
+    .shot-wa .wa-msg { max-width: 90%; font-size: 12.5px; line-height: 17px; animation: wa-in 280ms var(--ui-ease-out) both; }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; background: #fff; font-size: 12.5px; font-weight: 700; }
+    .toggle-row .ui-toggle[aria-checked='true'] { background: var(--accent); }
+    .center-cta { display: flex; justify-content: center; margin-top: clamp(40px, 5vw, 60px); }
+    @media (max-width: 900px) { .three { grid-template-columns: 1fr; max-width: 460px; margin: 0 auto; } }
+
+    /* visão geral do produto */
+    .ov { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr); gap: clamp(28px, 4vw, 56px); align-items: center; }
+    .ov-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+    .ov-item { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; width: 100%; padding: 16px 18px; border: 0; border-radius: 14px; background: transparent; text-align: left; color: rgb(255 255 255 / 55%); overflow: hidden; transition: background-color 240ms, color 240ms; }
+    .ov-item:hover { color: #fff; }
+    .ov-item .num { font-size: 14px; font-weight: 800; color: var(--accent-on-dark); opacity: 0.6; padding-top: 2px; }
+    .ov-item strong { display: block; font-size: 17px; font-weight: 600; }
+    .ov-item .d { display: block; max-height: 0; opacity: 0; overflow: hidden; font-size: 14.5px; line-height: 1.55; color: var(--muted); transition: max-height 340ms var(--ui-ease-out), opacity 340ms, margin-top 340ms; }
+    .ov-item[aria-selected='true'] { background: var(--card); color: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+    .ov-item[aria-selected='true'] .num { opacity: 1; }
+    .ov-item[aria-selected='true'] .d { max-height: 100px; opacity: 1; margin-top: 6px; }
+    .ov-item .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; display: none; background: rgb(255 255 255 / 6%); }
+    .ov-item[aria-selected='true'] .bar { display: block; }
+    .ov-item .bar i { display: block; height: 100%; width: 0; background: var(--accent-on-dark); }
+    .browser { border-radius: 16px; overflow: hidden; background: #fff; color: #18171d; box-shadow: 0 0 0 1px var(--line), 0 50px 100px -40px rgb(0 0 0 / 80%); }
+    .browser-bar { display: flex; align-items: center; gap: 7px; padding: 11px 14px; background: #f1f0f4; }
+    .browser-bar i { width: 11px; height: 11px; border-radius: 50%; }
+    .browser-bar i:nth-child(1) { background: #ff5f57; } .browser-bar i:nth-child(2) { background: #febc2e; } .browser-bar i:nth-child(3) { background: #28c840; }
+    .browser-bar span { margin-left: 12px; padding: 4px 14px; border-radius: 6px; background: #fff; font-size: 12px; color: #7a7589; }
+    .ov-view { position: relative; height: 410px; }
+    .ov-screen { position: absolute; inset: 0; padding: 22px 24px; display: none; gap: 16px; align-content: start; }
+    .ov-screen.on { display: grid; }
+    .ov-screen.on > * { animation: stagger-in 420ms var(--ui-ease-out) both; }
+    .ov-screen.on > *:nth-child(2) { animation-delay: 70ms; } .ov-screen.on > *:nth-child(3) { animation-delay: 140ms; } .ov-screen.on > *:nth-child(4) { animation-delay: 210ms; }
+    .ov-screen h4 { margin: 0; font-size: 19px; font-weight: 700; }
+    .ov-screen h4 em { font-style: normal; color: var(--accent); }
+    .m4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 12px; box-shadow: inset 0 0 0 1px #eeecf3; overflow: hidden; }
+    .m4 div { padding: 12px 14px; display: grid; gap: 2px; box-shadow: -1px 0 0 #eeecf3; }
+    .m4 span { font-size: 11.5px; color: #7a7589; font-weight: 600; }
+    .m4 strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+    .plist { display: grid; gap: 8px; }
+    .prow { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px #eeecf3; }
+    .prow div { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
+    .prow strong { font-size: 13.5px; }
+    .prow span { font-size: 12.5px; color: #7a7589; }
+    .prow .act { padding: 6px 12px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; }
+    .inbox { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 0; height: 410px; margin: -22px -24px; }
+    .inbox-list { box-shadow: inset -1px 0 0 #eeecf3; padding: 12px; display: grid; gap: 4px; align-content: start; }
+    .irow { display: flex; gap: 10px; align-items: center; padding: 9px; border-radius: 10px; }
+    .irow.on { background: #f4f2f9; }
+    .irow div { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
+    .irow strong { font-size: 13px; display: flex; justify-content: space-between; gap: 6px; }
+    .irow strong small { font-weight: 600; color: #9a96a8; font-size: 11px; }
+    .irow span { font-size: 12px; color: #7a7589; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .who-tag { justify-self: start; margin-top: 3px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: #efeafb; color: var(--accent); }
+    .who-tag.you { background: #fff4e5; color: #9a5b00; }
+    .inbox-chat { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 14px 16px; background-color: #efeae2; background-image: var(--wa-doodle); background-size: 220px; font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, var(--ui-font); }
+    .inbox-chat .wa-msg { font-size: 13px; line-height: 17px; }
+    .ficha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+    .ficha-chat { display: grid; gap: 8px; align-content: start; }
+    .ficha-card { border-radius: 12px; box-shadow: inset 0 0 0 1px #eeecf3; padding: 14px; display: grid; gap: 4px; align-content: start; }
+    .ficha-card b { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #147d64; margin-bottom: 4px; }
+    .ficha-card div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid #f1eff5; font-size: 12.5px; }
+    .ficha-card div span { color: #7a7589; }
+    .ficha-card div strong { text-align: right; }
+    .week { display: grid; grid-template-columns: 44px repeat(5, minmax(0, 1fr)); gap: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px #eeecf3; overflow: hidden; font-size: 11.5px; }
+    .week > div { position: relative; min-height: 46px; box-shadow: inset -1px -1px 0 #f1eff5; }
+    .week .hd { min-height: 34px; display: grid; place-items: center; font-weight: 700; color: #4d4959; background: #faf9fd; }
+    .week .hr { display: grid; place-items: start center; padding-top: 4px; color: #9a96a8; font-weight: 600; }
+    .evb { position: absolute; left: 4px; right: 4px; top: 4px; padding: 5px 7px; border-radius: 7px; background: #e8f0fe; color: #174ea6; font-weight: 700; line-height: 1.25; box-shadow: inset 3px 0 0 var(--gcal); animation: pop-in 320ms var(--ui-ease-out) both; }
+    .evb small { display: block; font-weight: 600; color: #3c64b4; }
+    .evb.new { background: #efeafb; color: var(--ui-brand-ink); box-shadow: inset 3px 0 0 var(--accent); }
+    .evb.new small { color: var(--accent); }
+    .sync { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #4d4959; }
+    .sync .gtile { width: 22px; height: 22px; }
+    @media (max-width: 960px) {
+      .ov { grid-template-columns: 1fr; }
+      .ov-view { height: 470px; }
+      .m4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .inbox { grid-template-columns: 1fr; } .inbox-list { display: none; }
+      .ficha { grid-template-columns: 1fr; }
+    }
+
+    /* funil com celular sincronizado */
+    .crm { display: grid; grid-template-columns: 270px minmax(0, 1fr); align-items: center; }
+    .crm .iphone { margin-right: -70px; z-index: 2; }
+    .crm .browser { padding-left: 0; }
+    .fun-board { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 10px; padding: 18px 20px 22px 90px; overflow: hidden; }
+    .crm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px 0 90px; }
+    .crm-head strong { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+    .crm-head strong img { width: 18px; }
+    .crm-head span { padding: 6px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px #eeecf3; font-size: 12.5px; font-weight: 600; color: #4d4959; }
+    .board-col { min-height: 250px; padding: 10px 8px; border-radius: 12px; background: #f6f5fa; display: grid; align-content: start; gap: 8px; }
+    .board-col h4 { display: flex; align-items: center; gap: 6px; margin: 0 2px 2px; font-size: 12px; font-weight: 700; color: #4d4959; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .board-col h4::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--s-dot); }
+    .b-card { position: relative; padding: 10px; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgb(24 23 29 / 6%), 0 0 0 1px #eeecf3; display: grid; gap: 3px; font-size: 12px; }
+    .b-card strong { font-size: 12.5px; }
+    .b-card span { color: #7a7589; }
+    .b-card b { color: #18171d; font-variant-numeric: tabular-nums; }
+    .b-card .tags { display: flex; gap: 4px; margin-top: 4px; }
+    .b-card .tags i { font-style: normal; padding: 1px 7px; border-radius: 999px; background: #f1eef8; color: #6b6779; font-size: 10.5px; font-weight: 700; }
+    .b-card.hot { box-shadow: 0 0 0 2px var(--accent), 0 14px 26px -16px rgb(91 71 148 / 60%); }
+    .b-card.moved::after { content: 'A IA moveu'; position: absolute; top: -8px; right: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; animation: moved-chip 2.4s var(--ui-ease-out) forwards; }
+    .b-card.mine::after { content: 'Você confirmou'; position: absolute; top: -8px; right: 8px; padding: 1px 7px; border-radius: 999px; background: #147d64; color: #fff; font-size: 10px; font-weight: 700; animation: moved-chip 2.4s var(--ui-ease-out) forwards; }
+    .b-card.won { box-shadow: 0 0 0 2px #1f9d7a; }
+    @media (max-width: 960px) {
+      .crm { grid-template-columns: 1fr; justify-items: center; gap: 28px; }
+      .crm .iphone { margin: 0; }
+      .crm .browser { width: 100%; }
+      .fun-board { padding: 16px; overflow-x: auto; }
+      .crm-head { padding: 16px 16px 0; }
+    }
+
+    /* integrações */
+    .integ { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+    .icol { display: grid; gap: 16px; }
+    .icard { border-radius: 20px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); padding: 24px; display: grid; gap: 12px; align-content: start; }
+    .icard h3 { font-size: 18px; font-weight: 600; }
+    .icard p { font-size: 14.5px; line-height: 1.6; color: var(--muted); }
+    .icard .demo-box { margin-top: 6px; padding: 12px; border-radius: 12px; background: rgb(255 255 255 / 4%); box-shadow: inset 0 0 0 1px var(--line); }
+    .daygrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+    .daygrid span { height: 22px; border-radius: 6px; background: rgb(255 255 255 / 8%); transition: background-color 300ms; }
+    .daygrid span.busy { background: rgb(26 115 232 / 55%); }
+    .daygrid span.free { background: rgb(171 152 236 / 22%); box-shadow: inset 0 0 0 1px rgb(171 152 236 / 50%); }
+    .daygrid span.pick { background: var(--accent-on-dark); }
+    .daylab { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-bottom: 6px; font-size: 10.5px; color: var(--muted); text-align: center; }
+    .legend { display: flex; gap: 12px; margin-top: 10px; font-size: 11px; color: var(--muted); }
+    .legend i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 3px; vertical-align: -1px; }
+    .evmini { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: #fff; color: #18171d; font-size: 12px; box-shadow: inset 3px 0 0 var(--gcal); }
+    .evmini strong { font-size: 13px; }
+    .evmini span { color: #6b6779; }
+    .notif { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: rgb(255 255 255 / 92%); color: #18171d; animation: bob 6s ease-in-out infinite; }
+    .notif img { width: 30px; height: 30px; padding: 6px; border-radius: 8px; background: #efeafb; }
+    .notif div { display: grid; line-height: 1.3; min-width: 0; }
+    .notif strong { font-size: 12.5px; }
+    .notif span { font-size: 11.5px; color: #6b6779; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pills span { padding: 9px 14px; border-radius: 10px; background: rgb(255 255 255 / 6%); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; font-weight: 600; transition: background-color 200ms, transform 200ms; }
+    .pills span:hover { background: rgb(255 255 255 / 11%); transform: translateY(-2px); }
+    .wf-wrap { border-radius: 22px; padding: 10px; background: linear-gradient(180deg, rgb(110 88 168 / 35%), rgb(110 88 168 / 10%)); box-shadow: inset 0 0 0 1px rgb(171 152 236 / 30%); }
+    .wf { height: 100%; min-height: 460px; border-radius: 14px; background: #fff; color: #18171d; display: grid; grid-template-rows: auto auto 1fr auto; }
+    .wf-top { display: flex; align-items: center; gap: 10px; padding: 14px 16px; box-shadow: inset 0 -1px 0 #f1eff5; }
+    .wf-top strong { font-size: 14px; display: flex; align-items: center; gap: 8px; }
+    .wf-top strong img { width: 18px; }
+    .wf-top span { margin-left: auto; padding: 3px 9px; border-radius: 999px; background: #e7f6f1; color: #147d64; font-size: 11.5px; font-weight: 700; }
+    .wf-title { padding: 14px 16px 4px; }
+    .wf-title strong { display: block; font-size: 15px; }
+    .wf-title small { font-size: 12px; color: #7a7589; }
+    .wf-steps { padding: 8px 16px; display: grid; gap: 0; align-content: start; }
+    .wf-step { position: relative; display: grid; gap: 4px; padding-bottom: 12px; }
+    .wf-step .lab { font-size: 10.5px; color: #9a96a8; font-weight: 600; padding-left: 6px; }
+    .wf-box { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px #eeecf3, inset 3px 0 0 #d9d5e3; transition: box-shadow 300ms, background-color 300ms; }
+    .wf-box .ico { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #f4f2f9; }
+    .wf-box .ico img { width: 17px; }
+    .wf-box .ico.g { background: #e8f0fe; color: var(--gcal); }
+    .wf-box .ico.w { background: #e7f6f1; color: #147d64; }
+    .wf-box .ico .ui-icon { width: 17px; height: 17px; }
+    .wf-box div { flex: 1; min-width: 0; display: grid; line-height: 1.3; }
+    .wf-box strong { font-size: 13px; }
+    .wf-box span { font-size: 11.5px; color: #7a7589; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wf-box .st { flex: none; width: 20px; height: 20px; display: grid; place-items: center; }
+    .wf-step.run .wf-box { box-shadow: inset 0 0 0 1.5px var(--gcal), inset 3px 0 0 var(--gcal), 0 0 0 4px rgb(26 115 232 / 10%); }
+    .wf-step.ok .wf-box { box-shadow: inset 0 0 0 1px #eeecf3, inset 3px 0 0 #1f9d7a; }
+    .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #d6e4fb; border-top-color: var(--gcal); animation: spin 0.8s linear infinite; }
+    .okb { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #e7f6f1; color: #147d64; animation: pop-in 260ms var(--ui-ease-spring); }
+    .okb .ui-icon { width: 12px; height: 12px; }
+    .wf-foot { display: flex; align-items: center; gap: 8px; margin: 0 16px 16px; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px #eeecf3; font-size: 12.5px; color: #6b6779; }
+    .wf-foot i { width: 8px; height: 8px; border-radius: 50%; background: #c9c5d4; }
+    .wf-foot.run i { background: var(--gcal); animation: blink 1s infinite; }
+    .wf-foot.done i { background: #1f9d7a; animation: none; }
+    @media (max-width: 1000px) { .integ { grid-template-columns: 1fr; } .wf-wrap { order: -1; } }
+
+    /* antes e depois */
+    .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); max-width: 1000px; margin: 0 auto; }
+    .ba-col { padding: 28px; border-radius: 14px; display: grid; gap: 16px; align-content: start; }
+    .ba-col h3 { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; }
+    .ba-col h3 img { width: 26px; }
+    .ba-col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+    .ba-col li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; font-size: 15px; line-height: 1.45; color: var(--muted); }
+    .ba-col li .ui-icon { width: 20px; height: 20px; margin-top: 1px; color: rgb(255 255 255 / 35%); }
+    .ba-after { background: linear-gradient(160deg, rgb(110 88 168 / 26%), rgb(110 88 168 / 10%)); box-shadow: inset 0 0 0 1px rgb(171 152 236 / 30%); }
+    .ba-after li { color: #fff; }
+    .ba-after li .ui-icon { color: var(--accent-on-dark); }
+    .ba.in .ba-after li { animation: stagger-in 420ms var(--ui-ease-out) both; }
+    .ba.in .ba-after li:nth-child(2) { animation-delay: 120ms; } .ba.in .ba-after li:nth-child(3) { animation-delay: 240ms; } .ba.in .ba-after li:nth-child(4) { animation-delay: 360ms; }
+    @media (max-width: 760px) { .ba { grid-template-columns: 1fr; } }
+
+    /* preço */
+    .price-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; max-width: 980px; margin: 0 auto; align-items: stretch; }
+    .price { padding: 30px; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px rgb(171 152 236 / 40%), 0 40px 80px -40px rgb(110 88 168 / 55%); display: grid; gap: 20px; align-content: start; }
+    .price-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .price-top strong { font-size: 18px; }
+    .price-top span { padding: 4px 10px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; }
+    .price-val { display: flex; align-items: baseline; gap: 8px; }
+    .price-val b { font-size: 52px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+    .price-val span { font-size: 15px; color: var(--muted); font-weight: 600; }
+    .price ul, .trial ol { list-style: none; margin: 0; padding: 18px 0 0; display: grid; gap: 12px; box-shadow: inset 0 1px 0 var(--line); }
+    .price li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.45; }
+    .price li .ui-icon { width: 19px; height: 19px; color: var(--accent-on-dark); flex: none; margin-top: 1px; }
+    .price .cta { width: 100%; }
+    .price small { font-size: 13px; color: var(--muted); text-align: center; }
+    .trial { padding: 30px; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); display: grid; gap: 14px; align-content: start; }
+    .trial h3 { font-size: 20px; font-weight: 600; }
+    .trial > p { font-size: 14.5px; color: var(--muted); line-height: 1.6; }
+    .trial li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: start; }
+    .trial li b { display: grid; place-items: center; height: 28px; border-radius: 8px; background: rgb(171 152 236 / 14%); color: var(--accent-on-dark); font-size: 12px; font-weight: 800; }
+    .trial li strong { display: block; font-size: 15px; }
+    .trial li span { font-size: 14px; color: var(--muted); line-height: 1.5; }
+    @media (max-width: 860px) { .price-wrap { grid-template-columns: 1fr; max-width: 480px; } }
+
+    /* dúvidas */
+    .faq-sec { background: var(--light); }
+    .faq { max-width: 800px; margin: 0 auto; display: grid; gap: 10px; }
+    .faq details { border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px rgb(24 23 29 / 8%); transition: box-shadow 200ms; }
+    .faq details[open] { box-shadow: 0 0 0 1px rgb(110 88 168 / 30%), 0 18px 40px -28px rgb(24 23 29 / 35%); }
+    .faq summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 19px 22px; font-size: 16px; font-weight: 600; border-radius: 14px; }
+    .faq summary::-webkit-details-marker { display: none; }
+    .faq summary .ui-icon { flex: none; width: 20px; height: 20px; color: var(--accent); transition: rotate 240ms var(--ui-ease-out); }
+    .faq details[open] summary .ui-icon { rotate: 180deg; }
+    .faq details p { padding: 0 22px 20px; font-size: 15px; color: #5f5b6e; line-height: 1.65; animation: page-in 260ms var(--ui-ease-out); }
+
+    /* chamada final e rodapé */
+    .final { padding: 0 0 clamp(56px, 8vw, 96px); }
+    .final-in { position: relative; overflow: hidden; border-radius: 26px; padding: clamp(56px, 8vw, 96px) 24px; background: var(--dark); color: #fff; text-align: center; display: grid; justify-items: center; gap: 18px; isolation: isolate; }
+    .final-in::before { content: ''; position: absolute; z-index: -1; left: 50%; bottom: -70%; width: 120%; height: 120%; translate: -50% 0; border-radius: 50%; background: radial-gradient(closest-side, rgb(110 88 168 / 55%), transparent); animation: breathe 7s ease-in-out infinite; }
+    .final-in h2 { font-size: clamp(30px, 4vw, 48px); line-height: 1.14; font-weight: 600; max-width: 780px; text-wrap: balance; }
+    .final-in p { font-size: 17px; color: var(--muted); max-width: 560px; }
+    .final-in .cta { margin-top: 8px; }
+    .foot { padding: 0 0 36px; }
+    .foot-in { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: 28px; padding-top: 36px; box-shadow: inset 0 1px 0 rgb(24 23 29 / 9%); }
+    .foot-in p { margin-top: 12px; font-size: 14px; color: #6b6779; max-width: 300px; line-height: 1.55; }
+    .foot-in h4 { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: #18171d; }
+    .foot-in a { display: block; padding: 4px 0; font-size: 14px; color: #5f5b6e; text-decoration: none; }
+    .foot-in a:hover { color: var(--accent); }
+    .foot-copy { margin-top: 30px; font-size: 13px; color: #8a8698; }
+    @media (max-width: 760px) { .foot-in { grid-template-columns: 1fr 1fr; } .foot-in > div:first-child { grid-column: 1 / -1; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .reveal { opacity: 1; translate: none; }
+      .hero-bg *, .demo-stage::before, .live-demo > span i, .cta::after, .marquee-track, .cal-track, .curve::before, .how-phone::before, .final-in::before, .notif { animation: none !important; }
+      .pcard { animation: none !important; }
+    }
+  </style>
 </head>
-<body data-whatsapp-number="5513991597588">
-  <a class="skip-link" href="#topo">Pular para o conteúdo</a>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
 
   <header class="nav" id="nav">
     <div class="nav-in">
-      <a class="nav-brand" href="#topo" aria-label="Pulso, início">
-        <img src="assets/pulso-wordmark-light.svg" alt="Pulso" width="92" height="15">
-      </a>
+      <a href="#topo" aria-label="Pulso, início"><img class="brand-wordmark" src="assets/pulso-wordmark-light.svg" alt="Pulso" width="92" height="15"></a>
       <nav class="nav-links" id="nav-links" aria-label="Seções">
-        <a href="#produto">O que faz</a>
+        <a href="#recursos">Recursos</a>
         <a href="#como-funciona">Como funciona</a>
-        <a href="#funil">Funil</a>
-        <a href="#integracoes">Google Agenda</a>
+        <a href="#integracoes">Integrações</a>
+        <a href="#preco">Preço</a>
         <a href="#duvidas">Dúvidas</a>
       </nav>
       <div class="nav-cta">
         <a class="btn-line" href="https://pulsoadm.dashblock.fun/">Entrar</a>
         <a class="cta cta-sm" href="https://pulsoadm.dashblock.fun/cadastro">Testar grátis</a>
-        <button
-          class="nav-burger"
-          id="burger"
-          type="button"
-          aria-label="Abrir o menu"
-          aria-expanded="false"
-          aria-controls="nav-links"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <path d="M4 7h16M4 12h16M4 17h16" />
-          </svg>
-        </button>
+        <button class="icon-button nav-burger" id="burger" aria-label="Abrir o menu" aria-expanded="false" aria-controls="nav-links"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       </div>
     </div>
   </header>
 
-  <main id="top">
-    <section class="site-hero" id="topo" aria-labelledby="hero-title">
+  <main id="conteudo">
+    <!-- ================================ TOPO ================================ -->
+    <section class="hero" id="topo">
       <div class="hero-bg" aria-hidden="true">
         <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+        <span class="spot"></span>
       </div>
-
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <div class="tag-row">
-            <span class="tag">
-              <span class="gc">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="5" width="18" height="16" rx="2" />
-                  <path d="M3 10h18M8 3v4M16 3v4" />
-                </svg>
-              </span>
-              Marca horário no Google Agenda
-            </span>
+            <a class="tag" href="#integracoes"><span class="gc"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>Agora marca horário no Google Agenda<svg class="arr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
           </div>
-          <h1 id="hero-title">
-            Seu WhatsApp
-            <span class="rot" aria-hidden="true">
-              <span class="on">atendendo</span><span>agendando</span><span>orçando</span><span>vendendo</span>
-            </span>
-            <span class="sr-only">atendendo, agendando e vendendo</span>
-            <span class="hl">24 horas por dia</span>
-          </h1>
-          <p>
-            A Pulso responde seus clientes na hora, com o seu catálogo e as suas regras. Ela marca
-            horários na sua agenda, conduz a conversa e só chama você quando a decisão é sua.
-          </p>
-          <a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Testar grátis</a>
-          <p class="note">Você configura conversando, testa e só depois liga.</p>
+          <h1>Seu WhatsApp <span class="rot" id="rot" aria-hidden="true"><span class="on">atendendo</span><span>agendando</span><span>orçando</span><span>vendendo</span></span><span class="sr-only">atendendo, agendando e vendendo</span> <span class="hl">24 horas por dia</span></h1>
+          <p>A Pulso responde seus clientes na hora, com o seu catálogo e a sua política. Ela marca horários na sua agenda, conduz a venda e só chama você quando a decisão é sua.</p>
+          <a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Testar grátis por 7 dias</a>
+          <p class="note">7 dias grátis. Sem programar nada.</p>
         </div>
 
         <div class="demo">
           <div class="demo-stage">
             <div class="phone-col">
               <div class="iphone hero-ph" id="hero-phone" aria-hidden="true"></div>
-              <div class="seg" id="seg" role="group" aria-label="Escolha a demonstração">
-                <button type="button" aria-pressed="true" data-i="0">
-                  Agenda sozinha<span class="bar" aria-hidden="true"></span>
-                </button>
-                <button type="button" aria-pressed="false" data-i="1">
-                  Chama você para decidir<span class="bar" aria-hidden="true"></span>
-                </button>
+              <div class="seg" role="group" aria-label="Escolha a demonstração" id="seg">
+                <button type="button" aria-pressed="true" data-i="0">Agenda sozinha<span class="bar" aria-hidden="true"></span></button>
+                <button type="button" aria-pressed="false" data-i="1">Chama você para decidir<span class="bar" aria-hidden="true"></span></button>
               </div>
             </div>
             <div class="fcol" id="fcol" aria-hidden="true"></div>
@@ -128,495 +736,856 @@
           <div class="demo-caption" id="f-cap" aria-hidden="true"></div>
         </div>
       </div>
+
+      <div class="strip">
+        <p>Feita para quem atende e vende pelo WhatsApp</p>
+        <div class="marquee" aria-hidden="true"><div class="marquee-track" id="marquee"></div></div>
+      </div>
+      <div class="curve" aria-hidden="true"></div>
     </section>
 
-    <section id="produto" class="sect" aria-labelledby="produto-title">
-      <div class="wrap">
-        <header class="sect-head" data-reveal>
-          <p class="eyebrow"><span></span> O que a Pulso faz</p>
-          <h2 id="produto-title">Uma vendedora inteira dentro do seu WhatsApp</h2>
-          <p>Você ensina conversando, conecta sua agenda e acompanha cada venda no painel. Sem contratar ninguém e sem programar nada.</p>
-        </header>
-
-        <div class="bento">
-          <article class="tile t-build" data-reveal>
-            <div class="tile-copy">
+    <div class="dark">
+      <!-- ============================ DESTAQUES ============================ -->
+      <section class="sec" id="recursos">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <h2>Uma vendedora inteira dentro do seu WhatsApp</h2>
+            <p>Você ensina conversando, conecta sua agenda e acompanha cada venda no painel. Sem contratar ninguém e sem programar nada.</p>
+          </div>
+          <div class="bento">
+            <article class="tile t-build reveal">
               <h3>Você explica, ela aprende</h3>
-              <p>Conte como funciona o seu negócio, por texto ou áudio. Quer mudar uma regra? É só pedir, e você testa na hora como o cliente vai ver.</p>
-            </div>
-            <div class="build" aria-hidden="true">
-              <div class="build-chat">
-                <div class="build-head">
-                  <img src="assets/pulso-mark.svg" alt="">
-                  <span><i></i> Ensinando a sua empresa</span>
+              <p>Conte como funciona o seu negócio, por texto ou áudio. Quer mudar um preço ou uma regra? É só pedir, e você testa na hora como o cliente vai ver.</p>
+              <div class="build" aria-hidden="true">
+                <div class="build-chat">
+                  <div class="build-head"><img src="assets/pulso-mark.svg" alt=""><span><i></i>Pronta pra te ouvir</span></div>
+                  <div class="build-msgs" id="b-msgs"></div>
+                  <div class="build-input"><span class="tx" id="b-input"><span class="ph">Peça um ajuste…</span></span><span class="send"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></div>
                 </div>
-                <div class="build-msgs">
-                  <p class="bmsg me">Reforma de sofá: o valor depende do tamanho e do tecido.</p>
-                  <p class="bmsg ai"><b>Anotado.</b> Peço foto e medida antes de falar de valor.</p>
-                  <p class="bmsg me">Fora a regra de desconto, qualquer condição eu confirmo com você.</p>
-                  <p class="bmsg ai"><b>Anotado.</b> Condição fora da regra só com a sua confirmação.</p>
-                </div>
-                <div class="build-input"><span class="tx">Escreva ou grave um áudio…</span><span class="send" aria-hidden="true">›</span></div>
-              </div>
-              <div class="build-preview">
-                <p class="bmsg me">Quanto fica pra reformar meu sofá?</p>
-                <p class="bmsg ai">Me manda uma foto e a medida aproximada que eu já preparo seu orçamento.</p>
-                <span class="build-preview-note">O cliente vê assim</span>
-              </div>
-            </div>
-          </article>
-
-          <article class="tile" data-reveal data-delay="80">
-            <h3>A conversa não fica parada</h3>
-            <p>Ela entende texto, áudio, foto e documento e conduz o atendimento até o próximo passo.</p>
-            <ul class="facts">
-              <li><b>Texto e áudio</b><span>Entende o pedido do jeito que o cliente escreve ou fala.</span></li>
-              <li><b>Foto e documento</b><span>Usa o que o cliente enviou para continuar o atendimento.</span></li>
-              <li><b>Próximo passo</b><span>Pede o que falta e leva até orçamento ou pagamento.</span></li>
-            </ul>
-          </article>
-
-          <article class="tile t-flow" data-reveal data-delay="160">
-            <div class="flow" aria-hidden="true">
-              <span class="node on">Cliente chama no WhatsApp</span>
-              <span class="flow-link"><i></i></span>
-              <span class="node on">Ela entende e responde</span>
-              <span class="flow-link"><i></i></span>
-              <span class="node on">Marca ou orça</span>
-              <span class="flow-link"><i></i></span>
-              <span class="node on">Chama você para fechar</span>
-            </div>
-            <div class="tile-copy">
-              <h3>Do "oi" à venda, no automático</h3>
-              <p>Ela faz as perguntas certas, separa quem está pronto para comprar e deixa para você só o que precisa da sua decisão.</p>
-            </div>
-          </article>
-
-          <article class="tile" data-reveal data-delay="120">
-            <h3>Você continua no controle</h3>
-            <p>Dá para assumir a conversa, pausar o atendimento inteligente e voltar quando quiser.</p>
-            <div class="controls" aria-hidden="true">
-              <span class="control-row">Assumir conversa <b>Você atende</b></span>
-              <span class="control-row">Pausar atendimento inteligente <b class="is-off">Pausado</b></span>
-              <span class="control-row">Devolver para a Pulso <b>A Pulso atende</b></span>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section id="como-funciona" class="sect sect-alt" aria-labelledby="como-funciona-title">
-      <div class="wrap">
-        <header class="sect-head" data-reveal>
-          <p class="eyebrow"><span></span> Como funciona</p>
-          <h2 id="como-funciona-title">Do primeiro "oi" à venda confirmada, e você só entra para decidir</h2>
-          <p>À esquerda, os passos. No meio, o que o cliente vê no WhatsApp. À direita, o que aparece no seu painel.</p>
-        </header>
-
-        <div class="how">
-          <div class="steps" role="tablist" aria-label="Passos do atendimento" id="how-steps">
-            <button class="step" type="button" role="tab" aria-selected="true" aria-controls="how-phone-wrap" data-i="0">
-              <span class="n">1</span>
-              <span class="step-text"><strong>O cliente chama no WhatsApp</strong><span class="d">A qualquer hora, até de madrugada. A Pulso responde na hora, no seu número.</span></span>
-            </button>
-            <button class="step" type="button" role="tab" aria-selected="false" aria-controls="how-phone-wrap" data-i="1">
-              <span class="n">2</span>
-              <span class="step-text"><strong>Ela responde com o que você ensinou</strong><span class="d">Preço, desconto e condição saem do catálogo e das regras da sua empresa. Nada inventado.</span></span>
-            </button>
-            <button class="step" type="button" role="tab" aria-selected="false" aria-controls="how-phone-wrap" data-i="2">
-              <span class="n">3</span>
-              <span class="step-text"><strong>Chama você quando a decisão é sua</strong><span class="d">O pedido fora da regra chega no painel com o contexto pronto. A Pulso espera a sua decisão e continua dali.</span></span>
-            </button>
-            <button class="step" type="button" role="tab" aria-selected="false" aria-controls="how-phone-wrap" data-i="3">
-              <span class="n">4</span>
-              <span class="step-text"><strong>Você confirma o pagamento</strong><span class="d">A Pulso recebe o comprovante e organiza o pedido. Quem confirma o pagamento é uma pessoa autorizada.</span></span>
-            </button>
-          </div>
-
-          <div class="how-phone" id="how-phone-wrap" aria-hidden="true" tabindex="-1">
-            <div class="iphone sm" id="how-phone"></div>
-            <span class="example-label">Exemplo de conversa</span>
-          </div>
-
-          <div class="how-side">
-            <span class="lbl">No seu painel</span>
-            <div id="how-card" aria-live="polite"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="na-pratica" class="sect" aria-labelledby="na-pratica-title">
-      <div class="wrap">
-        <header class="sect-head" data-reveal>
-          <p class="eyebrow"><span></span> Exemplo de conversa</p>
-          <h2 id="na-pratica-title">Se o seu cliente pergunta, a Pulso responde</h2>
-          <p>Conversa de exemplo, com nome e horários ilustrativos, só para você ver o formato do atendimento. Não é uma conversa real.</p>
-        </header>
-        <div class="wa-example">
-          <div class="wa-example-phone">
-            <div class="iphone" id="example-phone" aria-hidden="true"></div>
-            <p class="example-label"><strong>Exemplo ilustrativo.</strong> Nome, serviço e horários são fictícios.</p>
-          </div>
-          <ul class="example-points">
-            <li><strong>Responde na hora</strong><span>Mesmo fora do horário comercial, no número da sua empresa.</span></li>
-            <li><strong>Consulta a agenda antes de oferecer horário</strong><span>Só sugere o que está livre na sua agenda.</span></li>
-            <li><strong>Não inventa preço nem condição</strong><span>O que ela diz vem do catálogo e das regras que você ensinou.</span></li>
-            <li><strong>Chama uma pessoa quando a decisão é sua</strong><span>Pedido fora da regra vira uma pendência no painel, com o contexto pronto.</span></li>
-          </ul>
-        </div>
-      </div>
-    </section>
-    <section id="diagnostico" class="diagnosis-section" aria-labelledby="diagnostico-title">
-      <div class="diagnosis-glow" aria-hidden="true"></div>
-      <div class="container-page diagnosis-layout">
-        <div class="diagnosis-intro" data-reveal><p class="eyebrow accent-eyebrow"><span></span> Diagnóstico rápido</p><h2 id="diagnostico-title" data-word-reveal>Onde seu WhatsApp está deixando clientes esperando?</h2><p>Responda quatro perguntas rápidas e veja por onde a Pulso poderia começar no seu atendimento.</p></div>
-        <div class="diagnosis-card" id="diagnosis-app" data-reveal>
-          <div class="diagnosis-progress-bars" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></div>
-          <div class="diagnosis-meta"><div><span id="diagnosis-label">Pergunta 01</span><h3 id="diagnosis-question">O que mais te dá trabalho no WhatsApp hoje?</h3></div><b id="diagnosis-count">01 / 04</b></div>
-          <p id="diagnosis-help">Escolha o que mais pesa na sua rotina.</p>
-          <div class="diagnosis-options" id="diagnosis-options" role="radiogroup" aria-label="O que mais te dá trabalho no WhatsApp hoje?"></div>
-          <div class="diagnosis-actions"><button class="text-button" id="diagnosis-back" type="button" disabled>Voltar</button><button class="button" id="diagnosis-next" type="button" disabled>Próximo <span aria-hidden="true">›</span></button></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="seguranca" class="section-space" aria-labelledby="seguranca-title">
-      <div class="container-page security-wrap">
-        <header class="section-heading centered" data-reveal>
-          <p class="eyebrow accent-eyebrow"><span></span> Segurança</p>
-          <h2 id="seguranca-title" data-word-reveal>Ela atende sozinha, mas quem manda continua sendo você.</h2>
-          <p>A Pulso trabalha dentro das regras da sua empresa. Se faltar uma decisão, o cliente pedir alguém ou alguma coisa sair do combinado, ela chama sua equipe.</p>
-        </header>
-        <div class="security-grid">
-          <article class="security-card" data-reveal>
-            <div><span class="security-icon">✓</span><h3>Não promete qualquer coisa.</h3><p>Preço, prazo, desconto e condições seguem o que sua empresa definiu. Se a informação não estiver clara ou depender de uma decisão, a Pulso pergunta em vez de inventar.</p></div>
-            <div class="security-state-stack"><span><small>Preço do catálogo</small><b>Aprovado</b></span><span><small>Prazo combinado</small><b>Confirmado</b></span><span><small>Desconto fora da regra</small><b>Precisa de você</b></span></div>
-          </article>
-          <article class="security-card" data-reveal>
-            <div><span class="security-icon">◉</span><h3>Você continua no controle.</h3><p>Quer entrar na conversa? É só assumir. Também dá para pausar todo o atendimento inteligente e reativar quando quiser.</p></div>
-            <div class="security-control-stack"><button type="button">Assumir conversa</button><button type="button">Pausar atendimento inteligente</button><small>A Pulso para de responder até você reativar.</small></div>
-          </article>
-          <article class="security-card" data-reveal>
-            <div><span class="security-icon">||</span><h3>Quando precisa de uma pessoa, ela sabe parar.</h3><p>Se o cliente pedir alguém da equipe ou surgir uma situação que a Pulso não pode resolver sozinha, ela avisa e fica em silêncio enquanto uma pessoa atende.</p></div>
-            <div class="security-human-state"><span>Cliente pediu uma pessoa</span><span>Equipe avisada</span><strong>Pulso em silêncio</strong></div>
-          </article>
-          <article class="security-card accent-security" data-reveal>
-            <div><span class="security-icon">↔</span><h3>Cada empresa no seu lugar.</h3><p>Conversas, regras, materiais e informações de um negócio não se misturam com os de outro.</p></div>
-            <div class="security-company-state"><span>Empresa A</span><i></i><span>Empresa B</span></div>
-          </article>
-        </div>
-        <div class="security-pix-note" data-reveal><div><strong>Comprovante não é confirmação de pagamento.</strong><p>A Pulso pode receber o comprovante e organizar o pedido, mas uma pessoa autorizada confirma o pagamento antes de a venda seguir como paga.</p></div><span>Conferência humana</span></div>
-        <p class="security-closing-note" data-reveal>A Pulso trabalha sozinha dentro das suas regras. Quando chega no limite, chama você.</p>
-      </div>
-    </section>
-
-    <section id="como-comecar" class="sect" aria-labelledby="como-comecar-title">
-      <div class="wrap">
-        <header class="sect-head" data-reveal>
-          <p class="eyebrow"><span></span> Como começar</p>
-          <h2 id="como-comecar-title">Sua vendedora atendendo ainda hoje, em 3 passos</h2>
-          <p>Se você sabe explicar a empresa para uma funcionária nova, você sabe configurar a Pulso.</p>
-        </header>
-
-        <div class="three">
-          <article class="three-item" data-reveal>
-            <div class="shot" aria-hidden="true">
-              <div class="mini">
-                <span class="mini-title"><img src="assets/pulso-mark.svg" alt=""> Conectar WhatsApp</span>
-                <ul class="mini-list">
-                  <li>Número da empresa lido pelo painel</li>
-                  <li>O número continua o mesmo</li>
-                  <li>Você acompanha tudo pelo painel</li>
-                </ul>
-                <span class="mini-ok">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
-                  Conectado
-                </span>
-              </div>
-            </div>
-            <h3><span class="n">1</span> Conecte o seu WhatsApp</h3>
-            <p>Conecte o número da empresa pelo painel. O número continua o mesmo.</p>
-          </article>
-
-          <article class="three-item" data-reveal data-delay="80">
-            <div class="shot" aria-hidden="true">
-              <div class="mini">
-                <span class="mini-title"><img src="assets/pulso-mark.svg" alt=""> Entendi assim</span>
-                <dl class="mini-facts">
-                  <div><dt>Serviços</dt><dd>O que a empresa faz</dd></div>
-                  <div><dt>Horários</dt><dd>Quando atende</dd></div>
-                  <div><dt>Condições</dt><dd>Regras que você definiu</dd></div>
-                  <div><dt>Chamar você</dt><dd>Quando a decisão é sua</dd></div>
-                </dl>
-              </div>
-            </div>
-            <h3><span class="n">2</span> Explique o seu negócio</h3>
-            <p>Ela pergunta o essencial, por texto ou áudio, e mostra o que entendeu para você conferir.</p>
-          </article>
-
-          <article class="three-item" data-reveal data-delay="160">
-            <div class="shot" aria-hidden="true">
-              <div class="mini">
-                <span class="toggle-row">Atendimento inteligente<span class="mini-toggle" aria-hidden="true"><i></i></span></span>
-                <div class="mini-wa">
-                  <span class="bmsg me">Oi! Queria um horário essa semana.</span>
-                  <span class="bmsg ai">Oi! Tenho quinta às 10h e sexta às 15h. Qual fica melhor?</span>
-                </div>
-              </div>
-            </div>
-            <h3><span class="n">3</span> Teste e ligue a Pulso</h3>
-            <p>Converse com ela como se fosse um cliente. Gostou? Liga, e ela começa a atender.</p>
-          </article>
-        </div>
-
-        <div class="center-cta" data-reveal><a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Começar agora</a></div>
-      </div>
-    </section>
-
-    <section id="funil" class="sect" aria-labelledby="funil-title">
-      <div class="wrap">
-        <header class="sect-head" data-reveal>
-          <p class="eyebrow"><span></span> Funil de vendas</p>
-          <h2 id="funil-title">Cada conversa vira um cartão. <span class="hl">A IA move.</span></h2>
-          <p>Conforme a venda anda no WhatsApp, a Pulso leva o cartão para a etapa seguinte. Você olha o quadro e sabe quem está perto de comprar.</p>
-        </header>
-
-        <div class="funil" data-reveal>
-          <div class="funil-shell" aria-hidden="true">
-            <div class="funil-head">
-              <strong><img src="assets/pulso-mark.svg" alt=""> Funil de vendas</strong>
-              <span>Todos os clientes</span>
-            </div>
-            <div class="funil-board">
-              <div class="funil-col" data-stage="novo">
-                <h4>Novo</h4>
-                <div class="funil-card"><strong>Perguntou sobre NR-35</strong><span>Chegou agora no WhatsApp</span></div>
-              </div>
-              <div class="funil-col" data-stage="atendimento">
-                <h4>Em atendimento</h4>
-                <div class="funil-card"><strong>Turma in company</strong><span>Pediu detalhes de data</span></div>
-              </div>
-              <div class="funil-col" data-stage="orcamento-enviado">
-                <h4>Orçamento enviado</h4>
-                <div class="funil-card"><strong>PGR</strong><span>Aguardando resposta</span><span class="tag">A IA moveu</span></div>
-              </div>
-              <div class="funil-col" data-stage="comprovante">
-                <h4>Comprovante</h4>
-                <div class="funil-card"><strong>NR-10</strong><span>Comprovante recebido</span></div>
-              </div>
-              <div class="funil-col" data-stage="comprou">
-                <h4>Comprou</h4>
-                <div class="funil-card is-won"><strong>NR-35</strong><span>Pagamento confirmado por você</span></div>
-              </div>
-            </div>
-          </div>
-          <p class="vis-note"><strong>Exemplo ilustrativo.</strong> Sem nomes, valores ou conversas reais.</p>
-        </div>
-
-        <div class="center-cta" data-reveal><a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Começar agora</a></div>
-      </div>
-    </section>
-
-    <section id="integracoes" class="sect sect-alt" aria-labelledby="integracoes-title">
-      <div class="wrap">
-        <header class="sect-head" data-reveal>
-          <p class="eyebrow"><span></span> Google Agenda</p>
-          <h2 id="integracoes-title">Ela consulta a agenda e <span class="hl">marca sozinha</span></h2>
-          <p>Conecte sua conta Google uma vez. A partir daí, a Pulso consulta seus horários livres e marca direto na sua agenda, sem você abrir nada.</p>
-        </header>
-
-        <div class="integ">
-          <div class="integ-col">
-            <article class="icard" data-reveal>
-              <h3>Só oferece horário livre</h3>
-              <p>Antes de responder, ela olha a sua agenda. Nada de marcar em cima de outro compromisso.</p>
-              <div class="week" aria-hidden="true">
-                <div class="week-days"><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span></div>
-                <div class="week-slots">
-                  <i></i><i class="busy"></i><i class="free"></i><i></i><i class="busy"></i>
-                  <i class="free"></i><i></i><i class="busy"></i><i class="free pick"></i><i></i>
-                  <i></i><i class="free"></i><i></i><i class="busy"></i><i class="free"></i>
-                </div>
-                <div class="week-legend">
-                  <span><i class="busy"></i>Ocupado</span><span><i class="free"></i>Livre</span><span><i class="pick"></i>Marcado</span>
-                </div>
+                <div class="build-phone"><div class="iphone xs" id="b-phone"></div></div>
               </div>
             </article>
-
-            <article class="icard" data-reveal data-delay="80">
-              <h3>Evento completo</h3>
-              <p>Nome do cliente, serviço e WhatsApp vão para o evento. Você abre a agenda e sabe quem vem.</p>
-              <div class="evmini" aria-hidden="true">
-                <strong>Avaliação — cliente do WhatsApp</strong>
-                <span>Sexta, 10:00 às 11:00</span>
-                <span>Contato pelo WhatsApp — marcado pela Pulso</span>
+            <article class="tile reveal" style="transition-delay:80ms">
+              <div class="cal-feed" aria-hidden="true"><div class="cal-track" id="cal-track"></div></div>
+              <h3>Marca no seu Google Agenda</h3>
+              <p>Ela consulta seus horários livres e cria o evento sozinha. Consulta, turma, visita ou banho e tosa.</p>
+            </article>
+            <article class="tile t-flow reveal" style="transition-delay:160ms">
+              <div class="flow" aria-hidden="true" id="flow">
+                <span class="node"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Cliente chama no WhatsApp</span>
+                <span class="link"><i></i></span>
+                <span class="node"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Ela entende e responde</span>
+                <span class="link"><i></i></span>
+                <span class="node"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Marca ou orça</span>
+                <span class="link"><i></i></span>
+                <span class="node"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Chama você para fechar</span>
+              </div>
+              <div style="display:grid;gap:10px">
+                <h3 style="font-size:21px">Do "oi" à venda, no automático</h3>
+                <p>Ela faz as perguntas certas, separa quem está pronto para comprar e deixa para você só o que precisa da sua decisão.</p>
               </div>
             </article>
-          </div>
-
-          <div class="integ-col">
-            <article class="icard" data-reveal data-delay="120">
-              <h3>Você fica sabendo</h3>
-              <p>Cada horário marcado aparece no painel e no seu celular.</p>
-              <div class="gnotif" aria-hidden="true">
-                <img src="assets/pulso-mark.svg" alt="">
-                <div><strong>Pulso — horário marcado</strong><span>Sexta, 10h — avaliação</span></div>
+            <article class="tile reveal" style="transition-delay:120ms" id="kpi-tile">
+              <div class="kpis" aria-hidden="true">
+                <div><strong data-count="9">0</strong><span>Conversas hoje</span></div>
+                <div><strong data-count="2">0</strong><span>Viraram venda</span></div>
+                <div><strong data-count="38" data-suffix=" s">0</strong><span>Resposta da IA</span></div>
               </div>
-              <div class="gnotif is-soft" aria-hidden="true">
-                <img src="assets/pulso-mark.svg" alt="">
-                <div><strong>Pulso — horário marcado</strong><span>Quinta, 14h — retorno</span></div>
-              </div>
-            </article>
-
-            <article class="icard" data-reveal data-delay="200">
-              <h3>Serve para qualquer agenda</h3>
-              <p>Se o seu negócio trabalha com horário, ela marca.</p>
-              <div class="pills">
-                <span>Consultas</span><span>Turmas</span><span>Visitas técnicas</span><span>Banho e tosa</span><span>Avaliações</span><span>Aulas</span>
-              </div>
+              <div aria-hidden="true"><div class="bars" id="bars"><i data-h="38"></i><i data-h="52"></i><i data-h="45"></i><i data-h="66"></i><i data-h="58"></i><i data-h="80"></i><i data-h="96"></i></div>
+                <div class="bars-l"><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span><span>D</span></div></div>
+              <h3>Você vê tudo, na hora</h3>
+              <p>Quantas conversas chegaram, quantas viraram venda e quem está esperando você.</p>
             </article>
           </div>
         </div>
+      </section>
 
-        <aside class="gcal-note" data-reveal>
-          <h3>Antes de conectar</h3>
-          <p>O Google vai mostrar <strong>“O Google não verificou este app”</strong>. Isso é esperado enquanto o acesso está em validação. Toque em <strong>Avançado</strong> e depois em <strong>Acessar Pulso (não seguro)</strong>.</p>
-          <p>É seguro: o login é o oficial do Google e a Pulso só pede seu e-mail para identificar a conta, os eventos e os horários livres da agenda. Não pede acesso a e-mails, Drive ou contatos. Você pode desconectar a agenda no painel e revogar o acesso quando quiser em <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">myaccount.google.com/permissions</a>.</p>
-          <p class="vis-note"><strong>Imagens ilustrativas.</strong> Sem dados reais de agenda.</p>
-        </aside>
-      </div>
-    </section>
+      <!-- =========================== COMO FUNCIONA =========================== -->
+      <section class="sec" id="como-funciona">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <h2>Do primeiro "oi" à venda confirmada, <span class="hl">e você só entra para decidir</span></h2>
+            <p>À esquerda, os passos. No meio, o que o cliente vê no WhatsApp. À direita, o que aparece no seu painel.</p>
+          </div>
+          <div class="how">
+            <div class="steps reveal" role="tablist" aria-label="Passos da venda" id="steps">
+              <button class="step" role="tab" aria-selected="true" data-i="0"><span class="n">1</span><span><strong>O cliente chama no WhatsApp</strong><span class="d">A qualquer hora, até de madrugada. A Pulso responde na hora, no seu número.</span></span><span class="bar"><i></i></span></button>
+              <button class="step" role="tab" aria-selected="false" data-i="1"><span class="n">2</span><span><strong>Ela responde com o que você ensinou</strong><span class="d">Preço, desconto no Pix e parcelamento saem do seu catálogo e da sua política. Nada inventado.</span></span><span class="bar"><i></i></span></button>
+              <button class="step" role="tab" aria-selected="false" data-i="2"><span class="n">3</span><span><strong>Chama você quando a decisão é sua</strong><span class="d">O pedido fora da política aparece no painel com o que o cliente quer e o que você permite. Um toque e ela avisa o cliente.</span></span><span class="bar"><i></i></span></button>
+              <button class="step" role="tab" aria-selected="false" data-i="3"><span class="n">4</span><span><strong>Você confirma o pagamento</strong><span class="d">Ela pede o comprovante, você confere e confirma. O cliente vai para Comprou no seu funil.</span></span><span class="bar"><i></i></span></button>
+            </div>
+            <div class="how-phone reveal" aria-hidden="true"><div class="iphone" id="how-phone"></div></div>
+            <div class="how-side" aria-live="polite"><div class="lbl">No seu painel</div><div id="how-card"></div></div>
+          </div>
+        </div>
+      </section>
 
-    <section id="duvidas" class="sect faq-section" aria-labelledby="duvidas-title">
+      <!-- =========================== CASOS DE USO =========================== -->
+      <section class="sec">
+        <div class="wrap uses">
+          <div class="uses-copy reveal">
+            <h2>Se o seu cliente pergunta, <span class="hl">a Pulso responde</span></h2>
+            <p>Clínica, loja, oficina ou curso: as perguntas se repetem o dia inteiro. Cada uma sem resposta é uma venda que vai para o concorrente.</p>
+            <div class="qlist" role="tablist" aria-label="Perguntas comuns" id="qlist"></div>
+          </div>
+          <div class="uses-phone reveal" aria-hidden="true"><div class="iphone" id="uses-phone"></div></div>
+        </div>
+      </section>
+
+      <!-- ============================ TRÊS PASSOS ============================ -->
+      <section class="sec">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <h2>Sua vendedora atendendo ainda hoje, <span class="hl">em 3 passos</span></h2>
+            <p>Se você sabe explicar a empresa para uma funcionária nova, você sabe configurar a Pulso.</p>
+          </div>
+          <div class="three" id="three">
+            <div class="three-item reveal">
+              <div class="shot" aria-hidden="true"><div class="mini">
+                <span class="mini-title"><img src="assets/pulso-mark.svg" alt="">Conectar WhatsApp</span>
+                <div class="qr-row"><div class="qr" id="qr"></div><small>Abra o WhatsApp da empresa, toque em Aparelhos conectados e aponte para o código.</small></div>
+                <span class="mini-ok" id="s1-ok"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>Aguardando leitura…</span></span>
+              </div></div>
+              <h3><span class="n">1</span>Conecte o seu WhatsApp</h3>
+              <p>Escaneie o código com o celular da empresa. O número continua o mesmo.</p>
+            </div>
+            <div class="three-item reveal" style="transition-delay:80ms">
+              <div class="shot" aria-hidden="true"><div class="mini" id="s2"></div></div>
+              <h3><span class="n">2</span>Explique o seu negócio</h3>
+              <p>Ela faz 7 perguntas, por texto ou áudio, e mostra o que entendeu para você conferir.</p>
+            </div>
+            <div class="three-item reveal" style="transition-delay:160ms">
+              <div class="shot" aria-hidden="true"><div style="width:100%;max-width:290px"><div class="toggle-row">IA atendendo<span class="ui-toggle" role="presentation" aria-checked="false" id="s3-t"></span></div><div class="shot-wa" id="s3"></div></div></div>
+              <h3><span class="n">3</span>Teste e ligue a IA</h3>
+              <p>Converse com ela como se fosse um cliente. Gostou? Liga, e ela começa a atender.</p>
+            </div>
+          </div>
+          <div class="center-cta reveal"><a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Começar agora</a></div>
+        </div>
+      </section>
+
+      <!-- ========================== VISÃO DO PRODUTO ========================== -->
+      <section class="sec">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <h2>Tudo o que o seu atendimento precisa, <span class="hl">num lugar só</span></h2>
+            <p>Um painel simples, feito para abrir entre um atendimento e outro.</p>
+          </div>
+          <div class="ov">
+            <div class="ov-list reveal" role="tablist" aria-label="Partes do painel" id="ov-list">
+              <button class="ov-item" role="tab" aria-selected="true" data-i="0"><span class="num">01</span><span><strong>Hoje</strong><span class="d">Os números do dia e quem está esperando você, em ordem de chegada.</span></span><span class="bar"><i></i></span></button>
+              <button class="ov-item" role="tab" aria-selected="false" data-i="1"><span class="num">02</span><span><strong>Atendimento</strong><span class="d">Todas as conversas do WhatsApp, com quem está atendendo cada uma: a IA ou você.</span></span><span class="bar"><i></i></span></button>
+              <button class="ov-item" role="tab" aria-selected="false" data-i="2"><span class="num">03</span><span><strong>Meu Assistente</strong><span class="d">A conversa em que você ensina a empresa, e a ficha com tudo o que ela entendeu.</span></span><span class="bar"><i></i></span></button>
+              <button class="ov-item" role="tab" aria-selected="false" data-i="3"><span class="num">04</span><span><strong>Agenda</strong><span class="d">Os horários que ela marcou, lado a lado com os seus compromissos do Google Agenda.</span></span><span class="bar"><i></i></span></button>
+            </div>
+            <div class="browser reveal" aria-hidden="true">
+              <div class="browser-bar"><i></i><i></i><i></i><span id="ov-url">pulso / Hoje</span></div>
+              <div class="ov-view">
+                <div class="ov-screen on" data-i="0">
+                  <h4>Boa tarde, Rafael. <em>2 clientes estão esperando você.</em></h4>
+                  <div class="m4"><div><span>Conversas hoje</span><strong>9</strong></div><div><span>Vendas</span><strong>2</strong></div><div><span>Conversão</span><strong>22,2%</strong></div><div><span>Resposta da IA</span><strong>38 s</strong></div></div>
+                  <div class="plist">
+                    <div class="prow"><span class="avatar" data-tone="4">JF</span><div><strong>Juliana Ferreira</strong><span>Pediu 6x no NR-35 · sua política é até 3x</span></div><span class="ui-badge" data-tone="warning">Condição</span><span class="act">Resolver</span></div>
+                    <div class="prow"><span class="avatar" data-tone="2">MA</span><div><strong>Marcos Andrade</strong><span>Orçamento do PGR para 40 funcionários</span></div><span class="ui-badge" data-tone="brand">Orçamento</span><span class="act">Resolver</span></div>
+                    <div class="prow"><span class="gtile" style="width:34px;height:34px;border-radius:50%"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:17px;height:17px"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><div><strong>3 horários marcados hoje</strong><span>Pela Pulso, direto no seu Google Agenda</span></div><span class="ui-badge" data-tone="success">Agenda</span></div>
+                  </div>
+                </div>
+                <div class="ov-screen" data-i="1">
+                  <div class="inbox">
+                    <div class="inbox-list">
+                      <div class="irow on"><span class="avatar" data-tone="1">AL</span><div><strong>Ana Lopes<small>23:47</small></strong><span>Como funciona o NR-35?</span><span class="who-tag">IA atendendo</span></div></div>
+                      <div class="irow"><span class="avatar" data-tone="5">DM</span><div><strong>Diego Martins<small>06:12</small></strong><span>Vocês atendem em Praia Grande?</span><span class="who-tag">IA atendendo</span></div></div>
+                      <div class="irow"><span class="avatar" data-tone="3">TN</span><div><strong>Thiago Nunes<small>09:30</small></strong><span>Fechado, aguardo a proposta</span><span class="who-tag you">Você atendendo</span></div></div>
+                      <div class="irow"><span class="avatar" data-tone="4">JF</span><div><strong>Juliana Ferreira<small>10:20</small></strong><span>Dá pra fazer em 6x?</span><span class="who-tag">IA atendendo</span></div></div>
+                    </div>
+                    <div class="inbox-chat">
+                      <div class="wa-msg tail" data-dir="in"><span class="wa-text">Oi! Como funciona o treinamento de NR-35?</span><span class="wa-meta">23:47</span></div>
+                      <div class="wa-msg tail" data-dir="out"><span class="wa-text">Oi, Ana! É um treinamento de 8 horas, com parte prática e certificado. Sai R$ 150,00 por pessoa. Pra quantas pessoas seria?</span><span class="wa-meta">23:47</span></div>
+                      <div class="wa-msg tail" data-dir="in"><span class="wa-text">Somos 5.</span><span class="wa-meta">23:48</span></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ov-screen" data-i="2">
+                  <div class="ficha">
+                    <div class="ficha-chat">
+                      <span class="bub">Tem desconto no Pix? Parcela em quantas vezes?</span>
+                      <span class="bub me">5% no Pix e até 3x sem juros.</span>
+                      <span class="bub">Anotado. Quando eu devo chamar você?</span>
+                      <span class="bub me">Orçamento de PGR e qualquer pedido de mais parcelas.</span>
+                    </div>
+                    <div class="ficha-card">
+                      <b>Entendi assim</b>
+                      <div><span>Serviços</span><strong>NR-35, NR-10, PGR</strong></div>
+                      <div><span>Pix</span><strong>5% de desconto</strong></div>
+                      <div><span>Parcelas</span><strong>até 3x sem juros</strong></div>
+                      <div><span>Chamar você</span><strong>PGR e mais parcelas</strong></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ov-screen" data-i="3">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h4>Semana de 14 a 18</h4><span class="sync"><span class="gtile"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>Sincronizado com o Google Agenda</span></div>
+                  <div class="week" id="week"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================== FUNIL =============================== -->
+      <section class="sec">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <h2>Conheça o <span class="hl">funil de vendas</span></h2>
+            <p>Cada conversa vira um cartão. Conforme a venda anda no WhatsApp, a IA leva o cartão para a próxima etapa.</p>
+          </div>
+          <div class="crm reveal" aria-hidden="true">
+            <div class="iphone sm" id="crm-phone"></div>
+            <div class="browser">
+              <div class="browser-bar"><i></i><i></i><i></i><span>pulso / CRM</span></div>
+              <div class="crm-head"><strong><img src="assets/pulso-mark.svg" alt="">Funil de vendas</strong><span>Todos os clientes</span></div>
+              <div class="fun-board" id="fun-board">
+                <div class="board-col" data-stage="novo"><h4>Novo</h4><div class="b-card"><strong>Ana Beatriz</strong><span>Perguntou sobre NR-35</span></div></div>
+                <div class="board-col" data-stage="atendimento"><h4>Em atendimento</h4><div class="b-card"><strong>Thiago Nunes</strong><span>Turma in company</span><span class="tags"><i>Você</i></span></div></div>
+                <div class="board-col" data-stage="orcamento-enviado"><h4>Orçamento enviado</h4><div class="b-card"><strong>Fernanda Rocha</strong><span>PGR · <b>R$ 3.200,00</b></span></div></div>
+                <div class="board-col" data-stage="comprovante"><h4>Comprovante</h4><div class="b-card"><strong>Camila Duarte</strong><span>NR-10 · <b>R$ 427,50</b></span></div></div>
+                <div class="board-col" data-stage="comprou"><h4>Comprou</h4><div class="b-card"><strong>Luciana Prado</strong><span>NR-35 · <b>R$ 855,00</b></span></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="center-cta reveal"><a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Começar agora</a></div>
+        </div>
+      </section>
+
+      <!-- ============================ INTEGRAÇÕES ============================ -->
+      <section class="sec" id="integracoes">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <h2>Integração com o <span class="hl">Google Agenda</span></h2>
+            <p>Conecte sua conta Google uma vez. A partir daí, a Pulso consulta seus horários livres e marca direto na sua agenda, sem você abrir nada.</p>
+          </div>
+          <div class="integ">
+            <div class="icol">
+              <article class="icard reveal">
+                <h3>Só oferece horário livre</h3>
+                <p>Antes de responder, ela olha a sua agenda. Nada de marcar em cima de outro compromisso.</p>
+                <div class="demo-box" aria-hidden="true">
+                  <div class="daylab"><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span></div>
+                  <div class="daygrid" id="daygrid"></div>
+                  <div class="legend"><span><i style="background:rgb(26 115 232 / 55%)"></i>Ocupado</span><span><i style="background:rgb(171 152 236 / 40%)"></i>Livre</span><span><i style="background:var(--accent-on-dark)"></i>Marcado</span></div>
+                </div>
+              </article>
+              <article class="icard reveal" style="transition-delay:80ms">
+                <h3>Evento completo</h3>
+                <p>Nome do cliente, serviço e WhatsApp vão para o evento. Você abre a agenda e sabe quem vem.</p>
+                <div class="evmini" aria-hidden="true"><strong>Limpeza de pele · Ana Lima</strong><span>Sexta, 10:00 às 11:00</span><span>WhatsApp (13) 9 8888-0000 · marcado pela Pulso</span></div>
+              </article>
+            </div>
+            <div class="wf-wrap reveal" aria-hidden="true">
+              <div class="wf">
+                <div class="wf-top"><strong><img src="assets/pulso-mark.svg" alt="">Integração</strong><span>Ativa</span></div>
+                <div class="wf-title"><strong>Agendou pelo WhatsApp</strong><small>4 etapas · roda a cada pedido de horário</small></div>
+                <div class="wf-steps" id="wf-steps"></div>
+                <div class="wf-foot" id="wf-foot"><i></i><span>Aguardando um cliente…</span></div>
+              </div>
+            </div>
+            <div class="icol">
+              <article class="icard reveal" style="transition-delay:120ms">
+                <h3>Você fica sabendo</h3>
+                <p>Cada horário marcado aparece no painel e no seu celular.</p>
+                <div style="display:grid;gap:8px" aria-hidden="true"><div class="notif"><img src="assets/pulso-mark.svg" alt=""><div><strong>Pulso · horário marcado</strong><span>Ana Lima · limpeza de pele · sex 10h</span></div></div><div class="notif" style="animation-delay:1.5s;opacity:.85"><img src="assets/pulso-mark.svg" alt=""><div><strong>Pulso · horário marcado</strong><span>Thor · banho e tosa · qui 14h</span></div></div></div>
+              </article>
+              <article class="icard reveal" style="transition-delay:200ms">
+                <h3>Serve para qualquer agenda</h3>
+                <p>Se o seu negócio trabalha com horário, ela marca.</p>
+                <div class="pills"><span>Consultas</span><span>Turmas</span><span>Visitas técnicas</span><span>Banho e tosa</span><span>Avaliações</span><span>Aulas</span></div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================== ANTES E DEPOIS ========================== -->
+      <section class="sec">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <h2>O mesmo WhatsApp, <span class="hl">outro resultado</span></h2>
+            <p>Compare o dia a dia de quem atende no improviso com o de quem tem a Pulso.</p>
+          </div>
+          <div class="ba reveal">
+            <div class="ba-col">
+              <h3>Hoje</h3>
+              <ul>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>Cliente espera horas por uma resposta e desiste</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>Você repete preço e condição o dia inteiro</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>Horário marcado no papel, com risco de choque</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>Ninguém sabe em que ponto está cada cliente</li>
+              </ul>
+            </div>
+            <div class="ba-col ba-after">
+              <h3><img src="assets/pulso-mark.svg" alt="">Com a Pulso</h3>
+              <ul>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Resposta na hora, 24 horas por dia</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Ela responde com o seu catálogo e a sua política</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Horário marcado direto no Google Agenda</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Cada cliente na etapa certa do funil</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================== PREÇO =============================== -->
+      <section class="sec" id="preco">
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <h2>Comece hoje, <span class="hl">com 7 dias grátis</span></h2>
+            <p>Um plano só, com tudo incluído.</p>
+          </div>
+          <div class="price-wrap">
+            <div class="price reveal">
+              <div class="price-top"><strong>Plano Pulso</strong><span>7 dias grátis</span></div>
+              <div class="price-val"><b>R$ 197</b><span>por mês</span></div>
+              <ul>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Vendedora com IA no seu WhatsApp, 24 horas</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Integração com o Google Agenda</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Painel com conversas, pendências e funil de vendas</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Configuração conversando, com teste antes de ligar</li>
+                <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Avisos no celular quando um cliente espera por você</li>
+              </ul>
+              <a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Começar o teste grátis</a>
+              <small>Depois do teste, pagamento mensal por Pix. Cancele pelo próprio painel.</small>
+            </div>
+            <div class="trial reveal" style="transition-delay:100ms">
+              <h3>Como são os seus 7 dias</h3>
+              <p>Tudo liberado desde o primeiro minuto.</p>
+              <ol>
+                <li><b>Dia 1</b><span><strong>Conecta e explica</strong>WhatsApp conectado e a empresa ensinada em uma conversa.</span></li>
+                <li><b>Dia 1</b><span><strong>Testa e liga</strong>Você conversa com ela como cliente e liga a IA quando gostar.</span></li>
+                <li><b>Dia 2 a 7</b><span><strong>Acompanha as vendas</strong>Veja no painel o que ela respondeu, marcou e vendeu.</span></li>
+                <li><b>Dia 7</b><span><strong>Decide</strong>Quer continuar? Paga por Pix no painel. Não quer? É só não pagar.</span></li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- =============================== DÚVIDAS =============================== -->
+    <section class="sec faq-sec" id="duvidas">
       <div class="wrap">
-        <header class="sect-head" data-reveal>
-          <p class="eyebrow"><span></span> Dúvidas</p>
-          <h2 id="duvidas-title">Ficou com dúvida? A gente responde.</h2>
-          <p>O que as pessoas mais perguntam antes de colocar a Pulso para atender.</p>
-        </header>
-        <div class="faq-list">
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-1" aria-expanded="false" aria-controls="faq-panel-1">A Pulso funciona no meu próprio WhatsApp?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-1" role="region" aria-labelledby="faq-button-1" hidden>
-              <p>Sim. O cliente continua falando com sua empresa pelo WhatsApp normalmente. A configuração depende de como sua empresa usa o WhatsApp hoje.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-2" aria-expanded="false" aria-controls="faq-panel-2">Ela consegue falar do jeito da minha empresa?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-2" role="region" aria-labelledby="faq-button-2" hidden>
-              <p>Sim. Antes de começar, configuramos seus serviços, regras, dúvidas comuns, limites e o jeito que sua empresa costuma conversar com os clientes.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-3" aria-expanded="false" aria-controls="faq-panel-3">Ela entende áudio, foto e documentos?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-3" role="region" aria-labelledby="faq-button-3" hidden>
-              <p>Sim. A Pulso consegue usar essas informações durante o atendimento para entender melhor o que o cliente precisa e continuar a conversa.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-4" aria-expanded="false" aria-controls="faq-panel-4">E se meu preço depender de orçamento?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-4" role="region" aria-labelledby="faq-button-4" hidden>
-              <p>Se o valor já estiver definido, a Pulso pode informar. Se depender de cada caso, ela coleta as informações necessárias e chama você só para a decisão que falta. Depois, continua o atendimento quando puder.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-5" aria-expanded="false" aria-controls="faq-panel-5">O que acontece quando eu ou alguém da equipe assume a conversa?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-5" role="region" aria-labelledby="faq-button-5" hidden>
-              <p>A Pulso para de responder e deixa o atendimento com a pessoa da equipe. Quando fizer sentido, a conversa pode voltar para a Pulso.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-6" aria-expanded="false" aria-controls="faq-panel-6">Ela pode confirmar um PIX sozinha?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-6" role="region" aria-labelledby="faq-button-6" hidden>
-              <p>Não. A Pulso pode enviar a cobrança, receber o comprovante e organizar o pedido, mas uma pessoa autorizada confirma o pagamento antes de a venda seguir como paga.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-7" aria-expanded="false" aria-controls="faq-panel-7">Posso adicionar pessoas da minha equipe?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-7" role="region" aria-labelledby="faq-button-7" hidden>
-              <p>Sim. Você pode adicionar pessoas e definir o que cada uma pode fazer, como acompanhar conversas, assumir atendimentos ou aprovar determinadas ações.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-8" aria-expanded="false" aria-controls="faq-panel-8">O que acontece fora do horário de atendimento?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-8" role="region" aria-labelledby="faq-button-8" hidden>
-              <p>A Pulso responde normalmente, avisa que sua equipe está fora do expediente e continua a conversa até onde as regras da sua empresa permitirem.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-9" aria-expanded="false" aria-controls="faq-panel-9">A Pulso substitui minha equipe?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-9" role="region" aria-labelledby="faq-button-9" hidden>
-              <p>Não é essa a ideia. Ela cuida do que consegue resolver sozinha e chama sua equipe quando realmente precisa de uma pessoa.</p>
-            </div>
-          </article>
-          <article class="faq-item">
-            <h3 class="faq-term">
-              <button class="faq-toggle" type="button" id="faq-button-10" aria-expanded="false" aria-controls="faq-panel-10">Como funciona a conexão com o Google Agenda?<span class="faq-icon" aria-hidden="true"></span></button>
-            </h3>
-            <div class="faq-answer" id="faq-panel-10" role="region" aria-labelledby="faq-button-10" hidden>
-              <p>Você conecta sua conta Google uma vez e a Pulso consulta os horários livres da agenda. Enquanto a verificação do Google não termina, o Google mostra o aviso “O Google não verificou este app”. Isso é esperado e não muda o que a Pulso acessa: e-mail, eventos e horários livres. Você pode desconectar no painel ou revogar o acesso no Google.</p>
-            </div>
-          </article>
+        <div class="sec-head reveal"><h2>Ficou alguma dúvida?</h2></div>
+        <div class="faq reveal">
+          <details><summary>A IA pode inventar preço ou prometer o que não pode?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Ela responde só com o catálogo e a política que você ensinou. Se o pedido passar do limite, como mais parcelas ou um desconto maior, ela avisa o cliente que vai confirmar e chama você.</p></details>
+          <details><summary>Como funciona com o Google Agenda?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Você conecta sua conta Google no painel. Quando um cliente pede horário, ela consulta sua agenda, oferece só os horários livres e cria o evento com o nome do cliente, o serviço e o WhatsApp.</p></details>
+          <details><summary>Quando ela me chama?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Em orçamento fora do catálogo, condição fora da política, comprovante de pagamento, pergunta que ela não sabe responder e quando o cliente pede uma pessoa.</p></details>
+          <details><summary>Posso responder o cliente eu mesmo?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Pode, pelo próprio WhatsApp. Quando você responde, a IA espera 15 minutos antes de voltar à conversa. O painel mostra quem está atendendo cada cliente.</p></details>
+          <details><summary>Quem confirma os pagamentos?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Só você. A IA pede o comprovante e avisa no painel. A venda só vai para Comprou quando você confirma.</p></details>
+          <details><summary>Preciso saber programar?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Não. Você configura conversando: ela faz 7 perguntas sobre a empresa, mostra o que entendeu e você testa antes de ligar. Se tiver site, ela lê as páginas públicas para adiantar.</p></details>
+          <details><summary>Como funciona o teste grátis?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>São 7 dias com tudo liberado. Depois, o pagamento é mensal por Pix, pelo QR code no próprio painel.</p></details>
         </div>
       </div>
     </section>
 
-    <section id="final" class="final" aria-labelledby="final-title">
+    <section class="final faq-sec">
       <div class="wrap">
-        <div class="final-in" data-reveal>
-          <h2 id="final-title">Seu próximo cliente vai chamar hoje. <span>Quem vai responder?</span></h2>
+        <div class="final-in reveal">
+          <h2>Seu próximo cliente vai chamar hoje. <span class="hl" style="color:var(--accent-on-dark)">Quem vai responder?</span></h2>
           <p>Configure conversando, teste e ligue. Em poucos minutos a Pulso já está atendendo.</p>
-          <a class="cta cta-light" href="https://pulsoadm.dashblock.fun/cadastro">Testar grátis</a>
+          <a class="cta" href="https://pulsoadm.dashblock.fun/cadastro">Testar grátis por 7 dias</a>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="foot">
+  <footer class="foot faq-sec">
     <div class="wrap">
       <div class="foot-in">
-        <div class="foot-brand">
-          <a href="#topo" aria-label="Pulso, início"><img src="assets/pulso-wordmark-light.svg" alt="Pulso" width="92" height="15"></a>
-          <p>Vendedor virtual no WhatsApp para pequenas e médias empresas.</p>
-          <a class="foot-wa" href="https://wa.me/5513991597588" data-whatsapp-cta target="_blank" rel="noopener">Falar no WhatsApp</a>
-        </div>
-        <div>
-          <h4>Produto</h4>
-          <a href="#produto">O que faz</a>
-          <a href="#como-funciona">Como funciona</a>
-          <a href="#na-pratica">Exemplo</a>
-          <a href="#funil">Funil de vendas</a>
-          <a href="#integracoes">Google Agenda</a>
-        </div>
-        <div>
-          <h4>Começar</h4>
-          <a href="https://pulsoadm.dashblock.fun/cadastro">Testar grátis</a>
-          <a href="https://pulsoadm.dashblock.fun/">Entrar</a>
-          <a href="#como-comecar">Como começar</a>
-          <a href="#duvidas">Dúvidas</a>
-        </div>
+        <div><img src="assets/pulso-wordmark-light.svg" alt="Pulso" width="92" height="15"><p>Vendedora com IA no WhatsApp para pequenas e médias empresas.</p></div>
+        <div><h4>Produto</h4><a href="#recursos">Recursos</a><a href="#como-funciona">Como funciona</a><a href="#integracoes">Integrações</a><a href="#preco">Preço</a></div>
+        <div><h4>Conta</h4><a href="https://pulsoadm.dashblock.fun/">Entrar</a><a href="https://pulsoadm.dashblock.fun/cadastro">Criar conta</a><a href="https://pulsoadm.dashblock.fun/">Ver o painel</a></div>
+        <div><h4>Legal</h4><a href="#" data-soon>Termos de uso</a><a href="https://pulsoadm.dashblock.fun/privacidade/">Política de privacidade</a></div>
       </div>
-      <p class="foot-copy">© 2026 Pulso · atendimento inteligente</p>
+      <p class="foot-copy">© 2026 Pulso</p>
     </div>
   </footer>
+  <div class="ui-toast-region" id="toasts" role="status" aria-live="polite"></div>
+
+  <script>
+  (function () {
+    'use strict';
+    var $ = function (s, r) { return (r || document).querySelector(s); };
+    var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+    var RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var I = {
+      check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', bell: '<path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4Z"/><path d="M10 21h4"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+      tag: '<path d="M3 12V4h8l10 10-8 8Z"/><circle cx="7.5" cy="7.5" r="1.5"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.5"/>',
+      moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>', doc: '<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
+      chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>', wa: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.6-2-1-1 .9a3.5 3.5 0 0 1-1.8-1.8l.9-1-1-2Z"/>',
+      search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', clinic: '<path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10Z"/>',
+      shirt: '<path d="M8 3 3 6l2 4 2-1v11h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0Z"/>', sofa: '<path d="M4 11V9a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2"/><path d="M3 12a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3Z"/><path d="M5 17v2M19 17v2"/>',
+      paw: '<circle cx="7" cy="10" r="2"/><circle cx="17" cy="10" r="2"/><circle cx="10" cy="6" r="2"/><circle cx="14" cy="6" r="2"/><path d="M12 12c-3 0-5 3-5 5a2 2 0 0 0 2 2c1 0 2-.6 3-.6s2 .6 3 .6a2 2 0 0 0 2-2c0-2-2-5-5-5Z"/>',
+      book: '<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2Z"/><path d="M4 19V5M8 7h6"/>', tooth: '<path d="M7 3c-2 0-4 2-4 5 0 4 2 5 2.5 9 .3 2 1 4 2.2 4 1.6 0 1.3-5 4.3-5s2.7 5 4.3 5c1.2 0 1.9-2 2.2-4 .5-4 2.5-5 2.5-9 0-3-2-5-4-5-2 0-3 1-5 1S9 3 7 3Z"/>',
+      scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/>', wrench: '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 8-8-1.3-1.3a4 4 0 0 1-5-5L14 2Z"/>',
+      home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>', dumbbell: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>',
+    };
+    var svg = function (n, w) { return '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 1.9) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + I[n] + '</svg>'; };
+    var check = '<svg class="done-check" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><path d="m14.5 24.5 6.5 6.5 12.5-13"/></svg>';
+    var ticks = '<svg class="wa-ticks" data-read="true" viewBox="0 0 18 11" aria-hidden="true"><path d="M1 6.2 4 9.2 11 1.6"/><path d="M7.4 8.6 8 9.2 15 1.6"/></svg>';
+    var MARK = '<img src="assets/pulso-mark.svg" alt="">';
+    var GT = '<span class="gtile">' + svg('cal', 2) + '</span>';
+
+    /* ---------- topo: menu, fundo escuro, rolagem ---------- */
+    var nav = $('#nav'), dark = $('.dark');
+    function navTone() { var r = dark.getBoundingClientRect(); nav.classList.toggle('on-dark', r.top < 40 && r.bottom > 40); }
+    addEventListener('scroll', navTone, { passive: true }); navTone();
+    $('#burger').addEventListener('click', function () { var o = nav.classList.toggle('open'); this.setAttribute('aria-expanded', o); });
+    $$('#nav-links a').forEach(function (a) { a.addEventListener('click', function () { nav.classList.remove('open'); $('#burger').setAttribute('aria-expanded', 'false'); }); });
+    $$('[data-soon]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); toast('Documento em preparação.'); }); });
+    function toast(msg) { var r = $('#toasts'), t = document.createElement('div'); t.className = 'ui-toast'; t.textContent = msg; r.appendChild(t); setTimeout(function () { t.classList.add('is-leaving'); setTimeout(function () { t.remove(); }, 220); }, 2600); }
+
+    /* ---------- aparecer ao rolar ---------- */
+    var HAS_IO = 'IntersectionObserver' in window;
+    var io = HAS_IO ? new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { threshold: 0.12 }) : null;
+    $$('.reveal').forEach(function (el) { if (io && !RM) io.observe(el); else el.classList.add('in'); });
+
+    /* ---------- cenas: só rodam enquanto estão na tela ---------- */
+    function Timeline() { this.token = 0; }
+    Timeline.prototype.reset = function () { return ++this.token; };
+    Timeline.prototype.at = function (tok, ms, fn) { var self = this; setTimeout(function () { if (tok === self.token) fn(); }, RM ? Math.min(ms, 40) : ms); };
+    Timeline.prototype.again = function (tok, ms, fn) { if (!RM) this.at(tok, ms, fn); };
+    function live(el, start, stop) {
+      if (!HAS_IO) { start(); return; }
+      var on = false;
+      new IntersectionObserver(function (es) { es.forEach(function (e) {
+        if (e.isIntersecting && !on) { on = true; start(); }
+        else if (!e.isIntersecting && on) { on = false; if (stop) stop(); }
+      }); }, { threshold: 0.2 }).observe(el);
+    }
+    function typeInto(tl, t, el, text, start, speed, done) {
+      for (var i = 1; i <= text.length; i++) (function (i) { tl.at(t, start + i * speed, function () { el.innerHTML = esc(text.slice(0, i)) + '<i class="caret"></i>'; if (i === text.length && done) done(); }); })(i);
+      return start + text.length * speed;
+    }
+    function flip(card, toParent, before, cls) {
+      var a = card.getBoundingClientRect();
+      toParent.insertBefore(card, before || null);
+      var b = card.getBoundingClientRect();
+      card.classList.remove('moved', 'won', 'mine'); void card.offsetWidth;
+      if (!RM) card.animate([{ transform: 'translate(' + (a.left - b.left) + 'px,' + (a.top - b.top) + 'px)' }, { transform: 'translate(' + (a.left - b.left) / 2 + 'px,' + ((a.top - b.top) / 2 - 18) + 'px) scale(1.05) rotate(-1.5deg)', offset: 0.5 }, { transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.22,1,.36,1)' });
+      if (cls) cls.split(' ').forEach(function (c) { card.classList.add(c); });
+    }
+    function countUp(el) {
+      var to = +el.dataset.count, suf = el.dataset.suffix || '';
+      if (RM) { el.textContent = to + suf; return; }
+      var t0 = performance.now(); (function step(now) { var k = Math.min(1, (now - t0) / 1100), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(to * e) + suf; if (k < 1) requestAnimationFrame(step); })(t0);
+    }
+
+    /* =====================================================================
+     * Celular do cliente: verde à direita é o cliente, branco à esquerda é a
+     * empresa respondendo pela Pulso. Visual do WhatsApp no iPhone.
+     * ===================================================================== */
+    function Phone(el) {
+      el.innerHTML = '<div class="screen">'
+        + '<div class="ios-bar"><span>9:41</span><span class="island"></span><span class="ics">'
+        + '<svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>'
+        + '<svg viewBox="0 0 16 12" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round"><path d="M1.5 4.5a9.5 9.5 0 0 1 13 0M4 7.3a6 6 0 0 1 8 0"/><circle cx="8" cy="10" r="1" fill="#000"/></svg>'
+        + '<svg viewBox="0 0 27 12"><rect x="0.5" y="0.5" width="23" height="11" rx="3.5" fill="none" stroke="#000" stroke-opacity=".4"/><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="24.5" y="4" width="2" height="4" rx="1" fill-opacity=".4"/></svg>'
+        + '</span></div>'
+        + '<div class="ios-head"><span class="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>12</span><span class="av"></span><span class="who"><strong></strong><span>Conta comercial</span></span>'
+        + '<span class="acts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg></span></div>'
+        + '<div class="wa-body"></div>'
+        + '<div class="ios-foot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">' + I.cam + '</svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></div>'
+        + '<span class="home-ind"></span></div>';
+      this.body = $('.wa-body', el); this.st = $('.who span', el); this.name = $('.who strong', el); this.av = $('.av', el); this.prev = null;
+    }
+    Phone.prototype.set = function (name, initials, color) { this.name.textContent = name; this.av.textContent = initials; this.av.style.setProperty('--av', color); this.st.textContent = 'Conta comercial'; };
+    Phone.prototype.clear = function () { this.body.innerHTML = ''; this.prev = null; this.st.textContent = 'Conta comercial'; };
+    Phone.prototype.leave = function () { $$('.wa-body > *', this.body.parentNode).forEach(function (x) { x.classList.add('leaving'); }); };
+    Phone.prototype.typing = function () { this.st.textContent = 'digitando…'; var el = document.createElement('div'); el.className = 'wa-msg wa-typing' + (this.prev !== 'in' ? ' tail' : ''); el.dataset.dir = 'in'; el.innerHTML = '<i></i><i></i><i></i>'; this.body.appendChild(el); return el; };
+    Phone.prototype.stopTyping = function (el) { if (el) el.remove(); this.st.textContent = 'Conta comercial'; };
+    Phone.prototype.add = function (m, still) {
+      var kind = m[0], el = document.createElement('div');
+      if (kind === 'day') { el.className = 'wa-day' + (still ? ' no-anim' : ''); el.textContent = m[1]; this.body.appendChild(el); this.prev = null; return el; }
+      var dir = kind === 'in' ? 'in' : 'out';
+      el.className = 'wa-msg' + (this.prev !== dir ? ' tail' : '') + (still ? ' no-anim' : ''); el.dataset.dir = dir;
+      var top = '';
+      if (kind === 'doc') top = '<div class="wa-doc"><span class="pdf">PDF</span><div><strong>' + esc(m[1]) + '</strong><small>1 página · PDF</small></div></div>';
+      if (kind === 'photo') top = '<span class="wa-photo"><svg viewBox="0 0 24 24" width="70" height="46" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' + I.sofa + '</svg></span>';
+      var text = kind === 'doc' ? '' : '<span class="wa-text">' + esc(m[1]) + '</span>';
+      el.innerHTML = top + text + '<span class="wa-meta">' + (m[2] || '') + (dir === 'out' ? ticks : '') + '</span>';
+      this.body.appendChild(el); this.prev = dir; return el;
+    };
+    /* roda uma lista de mensagens; ações especiais: ['typing'], ['pause', ms], ['fn', função] */
+    function play(phone, tl, t, lines, done, opts) {
+      opts = opts || {}; var k = 0, typing;
+      (function run() {
+        if (k >= lines.length) { if (done) done(); return; }
+        var m = lines[k++];
+        if (m[0] === 'pause') { tl.at(t, m[1], run); return; }
+        if (m[0] === 'fn') { m[1](); run(); return; }
+        if (m[0] === 'typing') { typing = phone.typing(); tl.at(t, opts.typing || 1300, function () { phone.stopTyping(typing); run(); }); return; }
+        phone.add(m); tl.at(t, m[0] === 'day' ? 250 : (m[0] === 'in' ? (opts.inGap || 1700) : (opts.outGap || 1000)), run);
+      })();
+    }
+    function pcard(top, icon, title, sub, extra, cls) {
+      return '<div class="pc-top">' + top + '</div><div class="pc-row"><span class="ic ' + (cls || '') + '">' + svg(icon) + '</span><span><strong>' + esc(title) + '</strong><small>' + esc(sub) + '</small></span></div>' + (extra || '');
+    }
+    var TOP_PANEL = function (time) { return MARK + 'Seu painel na Pulso' + (time ? '<time>' + time + '</time>' : ''); };
+    var TOP_G = function (time) { return GT + 'Google Agenda' + (time ? '<time>' + time + '</time>' : ''); };
+
+    /* ---------- luz do fundo do topo segue o mouse ---------- */
+    (function spot() {
+      var hero = $('#topo'), sp = $('.hero-bg .spot');
+      if (RM || !matchMedia('(pointer: fine)').matches) return;
+      hero.addEventListener('pointermove', function (e) { var r = hero.getBoundingClientRect(); sp.style.setProperty('--mx', (e.clientX - r.left) + 'px'); sp.style.setProperty('--my', (e.clientY - r.top) + 'px'); });
+    })();
+
+    /* ---------- título com a palavra que troca ---------- */
+    (function rot() {
+      var spans = $$('#rot span'), i = 0;
+      if (RM) return;
+      setInterval(function () { spans[i].classList.remove('on'); i = (i + 1) % spans.length; spans[i].classList.add('on'); }, 2200);
+    })();
+
+    /* ---------- faixa de segmentos ---------- */
+    (function marquee() {
+      var items = [['clinic', 'Clínicas'], ['shirt', 'Lojas de roupas'], ['sofa', 'Tapeçarias'], ['paw', 'Pet shops'], ['book', 'Cursos e treinamentos'], ['tooth', 'Odontologia'], ['scissors', 'Salões de beleza'], ['wrench', 'Oficinas'], ['home', 'Imobiliárias'], ['dumbbell', 'Academias']];
+      var html = items.map(function (x) { return '<span>' + svg(x[0], 1.7) + x[1] + '</span>'; }).join('');
+      $('#marquee').innerHTML = html + html;
+    })();
+
+    /* =====================================================================
+     * TOPO: o celular atende e o painel aparece dos lados, fora do celular.
+     * ===================================================================== */
+    (function hero() {
+      var phone = new Phone($('#hero-phone')), L = $('#fcol'), R = L, cap = $('#f-cap'), seg = $('#seg'), tl = new Timeline(), cur = 0;
+      function addCard(col, html) {
+        var c = document.createElement('div'); c.className = 'pcard'; c.innerHTML = html; col.appendChild(c);
+        $$('.pcard:not(.leaving)', col).forEach(function (old) { if (old === c) return; old.classList.add('leaving'); setTimeout(function () { old.remove(); }, 260); });
+        cap.innerHTML = ''; var cc = document.createElement('div'); cc.className = 'pcard'; cc.innerHTML = html; cap.appendChild(cc);
+        return c;
+      }
+      function clearCards() { $$('.pcard', L).forEach(function (c) { c.classList.add('leaving'); setTimeout(function () { c.remove(); }, 260); }); cap.innerHTML = ''; }
+      var SC = [
+        { name: 'Clínica Aurora Dermato', ini: 'CA', color: '#b5607e', run: function (t) {
+          return [
+            ['day', 'Hoje'],
+            ['out', 'Oi! Vocês fazem limpeza de pele? Quanto custa?', '14:05'],
+            ['fn', function () { addCard(L, pcard(TOP_PANEL('14:05'), 'chat', 'Nova conversa', 'Ana Lima · a IA já está respondendo')); }],
+            ['typing'],
+            ['in', 'Oi, Ana! Fazemos sim. A limpeza de pele custa R$ 180,00 e leva cerca de 1 hora. Quer que eu veja um horário pra você?', '14:05'],
+            ['fn', function () { addCard(L, pcard(TOP_PANEL(), 'tag', 'Respondeu com o seu catálogo', 'Limpeza de pele · R$ 180,00 · 1 hora')); }],
+            ['out', 'Quero! Pode ser sexta de manhã?', '14:06'],
+            ['fn', function () { addCard(R, pcard(TOP_G('14:06'), 'search', 'Consultando sexta de manhã', 'Seus horários na agenda', '<div class="slots"><span class="busy">8h</span><span>9h</span><span>10h</span><span class="busy">11h</span></div>', 'g')); }],
+            ['typing'],
+            ['in', 'Sexta tenho às 9h ou às 10h. Qual fica melhor?', '14:06'],
+            ['out', '10h!', '14:07'],
+            ['typing'],
+            ['in', 'Prontinho, Ana! Sexta às 10h está marcada. Te espero na Clínica Aurora.', '14:07'],
+            ['fn', function () { var s = $$('.slots span', R)[2]; if (s) s.className = 'pick'; tl.at(t, 900, function () { addCard(R, pcard(TOP_G('14:07'), 'cal', 'Consulta marcada', 'Sexta, 10h · Ana Lima · limpeza de pele', '', 'g')); }); }],
+          ]; } },
+        { name: 'Linho & Algodão', ini: 'LA', color: '#3f7a6a', run: function (t) {
+          return [
+            ['day', 'Hoje'],
+            ['out', 'Esse vestido azul ainda tem no M?', '19:20'],
+            ['fn', function () { addCard(L, pcard(TOP_PANEL('19:20'), 'chat', 'Nova conversa', 'Carla Mendes · a IA já está respondendo')); }],
+            ['typing'],
+            ['in', 'Tem sim! O vestido de linho azul no M sai R$ 189,90, ou R$ 180,40 no Pix. Quer que eu separe pra você?', '19:20'],
+            ['fn', function () { addCard(L, pcard(TOP_PANEL(), 'tag', 'Seguiu a sua política', 'Vestido de linho azul · 5% no Pix')); }],
+            ['out', 'Quero! Já fiz o Pix.', '19:22'],
+            ['doc', 'comprovante-pix.pdf', '19:22'],
+            ['fn', function () {
+              var c = addCard(R, pcard(TOP_PANEL('19:22'), 'bell', 'A IA chamou você', 'Comprovante de R$ 180,40 para conferir', '<div class="btns"><span>Ver</span><span class="ok">Confirmar pagamento</span></div>'));
+              tl.at(t, 1900, function () { var b = $('.ok', c); if (b) b.classList.add('press'); });
+              tl.at(t, 2250, function () { c.innerHTML = pcard(TOP_PANEL('19:23'), 'check', 'Venda confirmada', 'Carla Mendes · R$ 180,40', '<span class="stage-badge">Foi para Comprou</span>', 'ok'); cap.innerHTML = '<div class="pcard">' + c.innerHTML + '</div>'; });
+            }],
+            ['pause', 2600],
+            ['typing'],
+            ['in', 'Pagamento confirmado, Carla! Seu vestido sai amanhã e eu te mando o rastreio por aqui.', '19:23'],
+          ]; } },
+      ];
+      function progress(p) { var bar = $('button[aria-pressed="true"] .bar', seg); if (bar) { bar.style.transition = 'width 500ms linear'; bar.style.width = Math.round(p * 100) + '%'; } }
+      function set(i) {
+        var t = tl.reset(), s = SC[i]; cur = i;
+        $$('button', seg).forEach(function (b, j) { b.setAttribute('aria-pressed', j === i); var bar = $('.bar', b); bar.style.transition = 'none'; bar.style.width = '0'; });
+        clearCards(); phone.leave();
+        tl.at(t, 300, function () {
+          phone.clear(); phone.set(s.name, s.ini, s.color);
+          var lines = s.run(t), total = lines.length, k = 0;
+          var tracked = lines.map(function (m) { return m[0] === 'fn' ? m : m; });
+          if (RM) { lines.forEach(function (m) { if (m[0] === 'fn') m[1](); else if (m[0] !== 'typing' && m[0] !== 'pause') phone.add(m, true); }); return; }
+          var wrapped = []; lines.forEach(function (m) { wrapped.push(m); wrapped.push(['fn', function () { k++; progress(k / total); }]); });
+          play(phone, tl, t, wrapped, function () { progress(1); tl.again(t, 3800, function () { set((cur + 1) % SC.length); }); }, { inGap: 1900 });
+        });
+      }
+      seg.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) set(+b.dataset.i); });
+      live($('.demo-stage'), function () { set(cur); }, function () { tl.reset(); });
+    })();
+
+    /* =====================================================================
+     * GRADE DE DESTAQUES
+     * ===================================================================== */
+    (function build() {
+      var msgs = $('#b-msgs'), input = $('#b-input'), phone = new Phone($('#b-phone')), tl = new Timeline(), round = 0;
+      phone.set('Blessing Treinamentos', 'BT', '#6e58a8');
+      var R = [
+        { ask: 'Adiciona o NR-10 por R$ 180 por pessoa', ans: 'Pronto, incluí o <b>NR-10</b> por <b>R$ 180,00 por pessoa</b>. Testa ao lado.', note: 'Catálogo atualizado',
+          chat: [['out', 'Vocês têm NR-10 também?', '10:02'], ['typing'], ['in', 'Temos sim! O NR-10 sai R$ 180,00 por pessoa, com certificado. Pra quantas pessoas seria?', '10:02']] },
+        { ask: 'Muda o desconto do Pix para 8%', ans: 'Feito. O Pix agora tem <b>8% de desconto</b> em todos os treinamentos.', note: 'Política atualizada',
+          chat: [['out', 'Quanto fica o NR-35 no Pix?', '10:05'], ['typing'], ['in', 'No Pix o NR-35 sai R$ 138,00 por pessoa, já com 8% de desconto.', '10:05']] },
+      ];
+      function msg(cls, html) { var d = document.createElement('div'); d.className = 'bmsg ' + cls; d.innerHTML = html; msgs.appendChild(d); while (msgs.children.length > 6) msgs.firstChild.remove(); return d; }
+      function go() {
+        var t = tl.reset(), r = R[round % R.length]; round++;
+        input.innerHTML = '<span class="ph">Peça um ajuste…</span>';
+        var end = typeInto(tl, t, input, r.ask, 600, 45);
+        tl.at(t, end + 400, function () { input.innerHTML = '<span class="ph">Peça um ajuste…</span>'; msg('me', esc(r.ask)); });
+        var typing;
+        tl.at(t, end + 900, function () { typing = msg('ai typing', '<i></i><i></i><i></i>'); });
+        tl.at(t, end + 2100, function () { typing.remove(); msg('ai', r.ans); msg('note', '✦ ' + r.note); });
+        tl.at(t, end + 2900, function () { phone.clear(); play(phone, tl, t, r.chat, function () { tl.again(t, 3200, go); }, { typing: 1200 }); });
+      }
+      live($('.build'), go, function () { tl.reset(); });
+    })();
+
+    (function calFeed() {
+      var EV = [['Limpeza de pele · Ana Lima', 'Sexta, 10:00 · Clínica Aurora'], ['Banho e tosa · Thor', 'Amanhã, 14:00 · Banho Bom Pet'], ['Turma NR-35 · 12 pessoas', 'Dia 18, 08:00 · Blessing'], ['Visita técnica · Marcos', 'Segunda, 09:00 · Arte Estofados'], ['Avaliação · Paulo Reis', 'Terça, 18:00 · Sorriso Prime'], ['Prova de vestido · Carla', 'Quarta, 16:30 · Linho & Algodão']];
+      var html = EV.map(function (e) { return '<div class="ev">' + GT + '<div><strong>' + esc(e[0]) + svg('check', 2.4) + '</strong><span>' + esc(e[1]) + '</span></div></div>'; }).join('');
+      $('#cal-track').innerHTML = html + html;
+    })();
+
+    (function kpis() {
+      var tile = $('#kpi-tile');
+      live(tile, function () {
+        $$('[data-count]', tile).forEach(countUp);
+        $$('#bars i').forEach(function (b, i) { b.style.height = '0'; setTimeout(function () { b.style.height = b.dataset.h + '%'; }, RM ? 0 : 120 + i * 90); });
+      });
+    })();
+
+    (function flow() {
+      var nodes = $$('#flow .node'), links = $$('#flow .link'), tl = new Timeline();
+      function go() {
+        var t = tl.reset();
+        nodes.forEach(function (n) { n.classList.remove('on', 'done'); }); links.forEach(function (l) { l.classList.remove('on'); });
+        nodes.forEach(function (n, i) {
+          tl.at(t, 400 + i * 1100, function () { if (i > 0) { nodes[i - 1].classList.remove('on'); nodes[i - 1].classList.add('done'); } n.classList.add('on'); });
+          if (i < links.length) tl.at(t, 400 + i * 1100 + 600, function () { links[i].classList.add('on'); });
+        });
+        tl.at(t, 400 + nodes.length * 1100 + 400, function () { nodes[nodes.length - 1].classList.remove('on'); nodes[nodes.length - 1].classList.add('done'); });
+        tl.again(t, 400 + nodes.length * 1100 + 2200, go);
+      }
+      live($('#flow'), go, function () { tl.reset(); });
+    })();
+
+    /* =====================================================================
+     * COMO FUNCIONA: a mesma venda em 4 passos. Celular no meio, painel ao lado.
+     * ===================================================================== */
+    (function how() {
+      var phone = new Phone($('#how-phone')), slot = $('#how-card'), steps = $$('.step'), tl = new Timeline(), cur = 0;
+      phone.set('Blessing Treinamentos', 'BT', '#6e58a8');
+      function card(html) { slot.innerHTML = '<div class="pcard">' + html + '</div>'; return $('.pcard', slot); }
+      var STORY = [
+        { dur: 7000, chat: [['day', 'Hoje'], ['out', 'Oi! Vocês dão treinamento de NR-35? Somos 12 na empresa.', '23:47'], ['typing']],
+          at: 1200, card: function () { card(pcard(TOP_PANEL('23:47'), 'moon', 'Nova conversa às 23:47', 'Juliana Ferreira · a IA já está respondendo')); } },
+        { dur: 8000, chat: [['typing'], ['in', 'Damos sim! O NR-35 sai R$ 150,00 por pessoa, com certificado. Para 12 pessoas fica R$ 1.800,00, em até 3x sem juros, ou R$ 1.710,00 no Pix.', '23:47']],
+          at: 1500, card: function (t) {
+            var c = card('<div class="pc-top">' + MARK + 'De onde veio a resposta</div><strong style="font-size:14px">Do que você ensinou para ela</strong><div class="chips"></div>');
+            [['Catálogo', 'NR-35 · R$ 150,00 por pessoa'], ['Política', 'até 3x sem juros'], ['Política', '5% de desconto no Pix']].forEach(function (x, i) {
+              tl.at(t, 500 + i * 450, function () { var ch = $('.chips', c); if (ch) ch.insertAdjacentHTML('beforeend', '<span><b>' + x[0] + '</b>' + esc(x[1]) + '</span>'); });
+            });
+          } },
+        { dur: 10500, chat: [['out', 'Dá pra fazer em 6x?', '23:49'], ['typing'], ['in', 'Hoje parcelamos em até 3x, mas vou confirmar com a equipe e já te falo!', '23:49'], ['pause', 4000], ['typing'], ['in', 'Boa notícia: liberamos em 6x de R$ 300,00. Posso reservar a turma?', '08:12']],
+          at: 3400, card: function (t) {
+            var c = card(pcard(TOP_PANEL('08:10'), 'bell', 'A IA chamou você', 'Juliana Ferreira pediu 6x no NR-35', '<div class="opts"><div><span>Pedido do cliente</span><strong>6x</strong></div><div><span>Sua política</span><strong>até 3x</strong></div></div><div class="btns"><span>Recusar</span><span class="pri">Aceitar 6x</span></div>'));
+            tl.at(t, 2200, function () { var a = $('.pri', c); if (a) a.classList.add('press'); });
+            tl.at(t, 2500, function () { c.insertAdjacentHTML('beforeend', '<div class="done-veil">' + check + '<span>Aceito · a IA avisa a cliente</span></div>'); });
+          } },
+        { dur: 9500, chat: [['out', 'Fechado! Segue o comprovante.', '08:20'], ['doc', 'comprovante-nr35.pdf', '08:20'], ['pause', 3200], ['typing'], ['in', 'Pagamento confirmado! Sua turma de NR-35 está reservada. Te mando os detalhes por aqui.', '08:24']],
+          at: 1800, card: function (t) {
+            var c = card(pcard(TOP_PANEL('08:20'), 'doc', 'Comprovante para conferir', 'Juliana Ferreira · NR-35 · R$ 1.800,00', '<div class="btns"><span>Ver comprovante</span><span class="ok">Confirmar pagamento</span></div>'));
+            tl.at(t, 1800, function () { var a = $('.ok', c); if (a) a.classList.add('press'); });
+            tl.at(t, 2100, function () { card(pcard(TOP_PANEL('08:21'), 'check', 'Venda confirmada · R$ 1.800,00', 'Juliana Ferreira · NR-35 · 12 pessoas', '<span class="stage-badge">Foi para Comprou</span>', 'ok')); });
+          } },
+      ];
+      function instant(i) { STORY[i].chat.forEach(function (m) { if (m[0] !== 'typing' && m[0] !== 'pause') phone.add(m, true); }); }
+      function show(i) {
+        var t = tl.reset(), st = STORY[i]; cur = i;
+        steps.forEach(function (s, j) { s.setAttribute('aria-selected', j === i); s.tabIndex = j === i ? 0 : -1; var b = $('.bar i', s); b.style.transition = 'none'; b.style.width = '0%'; });
+        var bar = $('.bar i', steps[i]); void bar.offsetWidth;
+        if (!RM) bar.style.transition = 'width ' + st.dur + 'ms linear'; bar.style.width = '100%';
+        phone.clear(); for (var j = 0; j < i; j++) instant(j);
+        slot.innerHTML = '';
+        tl.at(t, st.at, function () { st.card(t); });
+        if (RM) { instant(i); return; }
+        var lines = st.chat.slice(); var endsTyping = lines[lines.length - 1][0] === 'typing';
+        if (endsTyping) lines.pop();
+        play(phone, tl, t, lines, function () { if (endsTyping) phone.typing(); });
+        tl.again(t, st.dur, function () { show((cur + 1) % STORY.length); });
+      }
+      steps.forEach(function (s) {
+        s.addEventListener('click', function () { show(+s.dataset.i); });
+        s.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); var n = (cur + (e.key === 'ArrowDown' ? 1 : STORY.length - 1)) % STORY.length; show(n); steps[n].focus(); } });
+      });
+      live($('#how-phone'), function () { show(cur); }, function () { tl.reset(); });
+    })();
+
+    /* =====================================================================
+     * CASOS DE USO: uma pergunta por segmento, respondida no celular.
+     * ===================================================================== */
+    (function uses() {
+      var Q = [
+        { tag: 'Clínica', q: '"Quanto custa?"', d: 'Responde com o preço que você ensinou, explica o que está incluso e já oferece um horário.', biz: ['Clínica Aurora Dermato', 'CA', '#b5607e'],
+          chat: [['out', 'Quanto custa a limpeza de pele?', '09:12'], ['typing'], ['in', 'A limpeza de pele custa R$ 180,00, com extração e máscara calmante. Quer que eu veja um horário pra você?', '09:12']] },
+        { tag: 'Loja', q: '"Tem no tamanho M?"', d: 'Confere o que você cadastrou e já oferece o desconto do Pix.', biz: ['Linho & Algodão', 'LA', '#3f7a6a'],
+          chat: [['out', 'Esse vestido azul tem no M?', '19:20'], ['typing'], ['in', 'Tem sim! Sai R$ 189,90, ou R$ 180,40 no Pix. Quer que eu separe pra você?', '19:20']] },
+        { tag: 'Tapeçaria', q: 'Uma foto do sofá', d: 'Recebe a foto, pergunta o que falta e chama você para orçar.', biz: ['Arte Estofados', 'AE', '#9a6a3c'],
+          chat: [['photo', 'Quanto fica pra reformar?', '10:14'], ['typing'], ['in', 'Recebi! Você quer trocar só o tecido ou a espuma também? Com isso já passo pro responsável orçar.', '10:14']] },
+        { tag: 'Pet shop', q: '"Tem horário amanhã?"', d: 'Olha a sua agenda e oferece só os horários livres.', biz: ['Banho Bom Pet', 'BB', '#4f6fb0'],
+          chat: [['out', 'Tem horário amanhã pra banho e tosa?', '16:30'], ['typing'], ['in', 'Tenho amanhã às 9h ou às 14h. Banho e tosa porte pequeno sai R$ 85,00. Qual prefere?', '16:30']] },
+        { tag: 'Cursos', q: '"Dá pra parcelar em 6x?"', d: 'Segue a sua política e, se o pedido passar do limite, chama você.', biz: ['Blessing Treinamentos', 'BT', '#6e58a8'],
+          chat: [['out', 'Dá pra parcelar o NR-35 em 6x?', '11:02'], ['typing'], ['in', 'Hoje parcelamos em até 3x sem juros. Vou confirmar com a equipe e já te falo!', '11:02']] },
+      ];
+      var list = $('#qlist'), phone = new Phone($('#uses-phone')), tl = new Timeline(), cur = 0, DUR = 6500;
+      list.innerHTML = Q.map(function (x, i) { return '<button class="q" role="tab" aria-selected="false" data-i="' + i + '"><span class="row"><span class="seg-tag">' + x.tag + '</span><span class="qt">' + esc(x.q) + '</span></span><span class="d">' + esc(x.d) + '</span><span class="bar"><i></i></span></button>'; }).join('');
+      var items = $$('.q', list);
+      function show(i) {
+        var t = tl.reset(), x = Q[i]; cur = i;
+        items.forEach(function (b, j) { b.setAttribute('aria-selected', j === i); var bi = $('.bar i', b); bi.style.transition = 'none'; bi.style.width = '0'; });
+        var bi = $('.bar i', items[i]); void bi.offsetWidth; if (!RM) bi.style.transition = 'width ' + DUR + 'ms linear'; bi.style.width = '100%';
+        phone.leave();
+        tl.at(t, 260, function () { phone.clear(); phone.set(x.biz[0], x.biz[1], x.biz[2]); phone.add(['day', 'Hoje'], true); play(phone, tl, t, x.chat); });
+        tl.again(t, DUR, function () { show((cur + 1) % Q.length); });
+      }
+      list.addEventListener('click', function (e) { var b = e.target.closest('.q'); if (b) show(+b.dataset.i); });
+      live($('#uses-phone'), function () { show(cur); }, function () { tl.reset(); });
+    })();
+
+    /* =====================================================================
+     * TRÊS PASSOS: cada imagem se mexe
+     * ===================================================================== */
+    (function three() {
+      var h = 7, n = 21, cells = '';
+      var rnd = function () { h ^= h << 13; h >>>= 0; h ^= h >> 17; h ^= h << 5; h >>>= 0; return h / 4294967296; };
+      var finder = function (x, y) { return '<rect x="' + x + '" y="' + y + '" width="7" height="7" fill="#2a2342"/><rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="5" height="5" fill="#fff"/><rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="3" height="3" fill="#6e58a8"/>'; };
+      for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) { var inF = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9); if (!inF && rnd() > 0.52) cells += '<rect x="' + x + '" y="' + y + '" width="1" height="1"/>'; }
+      $('#qr').innerHTML = '<svg viewBox="-1 -1 ' + (n + 2) + ' ' + (n + 2) + '" shape-rendering="crispEdges"><g fill="#2a2342">' + cells + '</g>' + finder(0, 0) + finder(n - 7, 0) + finder(0, n - 7) + '</svg>';
+      var tl = new Timeline(), ok = $('#s1-ok'), s2 = $('#s2'), s3 = $('#s3'), tg = $('#s3-t');
+      function go() {
+        var t = tl.reset();
+        ok.classList.remove('on'); $('span', ok).textContent = 'Aguardando leitura…';
+        tl.at(t, 2400, function () { ok.classList.add('on'); $('span', ok).textContent = 'WhatsApp conectado'; });
+        s2.innerHTML = '';
+        tl.at(t, 300, function () { s2.insertAdjacentHTML('beforeend', '<span class="bub">O que você vende e quanto custa?</span>'); });
+        tl.at(t, 1300, function () { s2.insertAdjacentHTML('beforeend', '<span class="bub me">NR-35 a R$ 150 e NR-10 a R$ 180, por pessoa.</span>'); });
+        tl.at(t, 2300, function () { s2.insertAdjacentHTML('beforeend', '<table><tbody></tbody></table>'); });
+        [['NR-35', 'R$ 150,00'], ['NR-10', 'R$ 180,00']].forEach(function (r, i) { tl.at(t, 2500 + i * 350, function () { var tb = $('tbody', s2); if (tb) tb.insertAdjacentHTML('beforeend', '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'); }); });
+        s3.innerHTML = ''; tg.setAttribute('aria-checked', 'false');
+        var p3 = { prev: null };
+        var addw = function (dir, text, time) { s3.insertAdjacentHTML('beforeend', '<div class="wa-msg' + (p3.prev !== dir ? ' tail' : '') + '" data-dir="' + dir + '" style="align-self:' + (dir === 'out' ? 'flex-end' : 'flex-start') + '"><span class="wa-text">' + esc(text) + '</span><span class="wa-meta">' + time + (dir === 'out' ? ticks : '') + '</span></div>'); p3.prev = dir; };
+        tl.at(t, 600, function () { addw('out', 'Tem turma de NR-35 esse mês?', '10:21'); });
+        tl.at(t, 1700, function () { addw('in', 'Tem sim! Dia 18, das 8h às 17h. Quer que eu reserve sua vaga?', '10:21'); });
+        tl.at(t, 2800, function () { addw('out', 'Quero!', '10:22'); });
+        tl.at(t, 3600, function () { tg.setAttribute('aria-checked', 'true'); });
+        tl.again(t, 7500, go);
+      }
+      live($('#three'), go, function () { tl.reset(); });
+    })();
+
+    /* =====================================================================
+     * VISÃO DO PRODUTO: troca de tela sozinha
+     * ===================================================================== */
+    (function overview() {
+      var items = $$('.ov-item'), screens = $$('.ov-screen'), url = $('#ov-url'), tl = new Timeline(), cur = 0, DUR = 6000;
+      var NAMES = ['Hoje', 'Atendimento', 'Meu Assistente', 'Agenda'];
+      // agenda da semana
+      var days = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], hours = ['8h', '10h', '14h', '16h'];
+      var EV = { '0-0': ['Turma NR-35', 'Blessing'], '1-2': ['Consulta', 'Paulo Reis'], '2-1': ['Reunião', 'Fornecedor'], '3-3': ['Visita técnica', 'Marcos'], '4-1': ['Limpeza de pele', 'Ana Lima', 'new'], '2-3': ['Avaliação', 'Camila', 'new'] };
+      var html = '<div class="hd"></div>' + days.map(function (d) { return '<div class="hd">' + d + '</div>'; }).join('');
+      hours.forEach(function (hh, r) { html += '<div class="hr">' + hh + '</div>'; days.forEach(function (d, c) { var e = EV[c + '-' + r]; html += '<div>' + (e ? '<span class="evb ' + (e[2] || '') + '" style="animation-delay:' + (r * 80 + c * 40) + 'ms">' + e[0] + '<small>' + e[1] + (e[2] ? ' · pela Pulso' : '') + '</small></span>' : '') + '</div>'; }); });
+      $('#week').innerHTML = html;
+      function show(i) {
+        var t = tl.reset(); cur = i;
+        items.forEach(function (b, j) { b.setAttribute('aria-selected', j === i); var bi = $('.bar i', b); bi.style.transition = 'none'; bi.style.width = '0'; });
+        var bi = $('.bar i', items[i]); void bi.offsetWidth; if (!RM) bi.style.transition = 'width ' + DUR + 'ms linear'; bi.style.width = '100%';
+        screens.forEach(function (s, j) { s.classList.toggle('on', j === i); });
+        if (i === 3) $$('#week .evb').forEach(function (e) { e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; });
+        url.textContent = 'pulso / ' + NAMES[i];
+        tl.again(t, DUR, function () { show((cur + 1) % items.length); });
+      }
+      items.forEach(function (b) { b.addEventListener('click', function () { show(+b.dataset.i); }); });
+      live($('.ov-view'), function () { show(cur); }, function () { tl.reset(); });
+    })();
+
+    /* =====================================================================
+     * FUNIL: a conversa no celular move o cartão no quadro
+     * ===================================================================== */
+    (function crm() {
+      var phone = new Phone($('#crm-phone')), cols = $$('#fun-board .board-col'), tl = new Timeline(), card;
+      phone.set('Blessing Treinamentos', 'BT', '#6e58a8');
+      function to(i, cls) { if (!card) return; flip(card, cols[i], cols[i].children[1], cls); }
+      function go() {
+        var t = tl.reset();
+        if (card) card.remove();
+        card = document.createElement('div'); card.className = 'b-card hot'; card.innerHTML = '<strong>Marcos Andrade</strong><span>PGR · 40 funcionários</span>';
+        phone.clear();
+        play(phone, tl, t, [
+          ['day', 'Hoje'],
+          ['out', 'Oi! Vocês fazem PGR pra construtora?', '09:02'],
+          ['fn', function () { cols[0].insertBefore(card, cols[0].children[1]); card.style.animation = 'pop-in 360ms cubic-bezier(.22,1,.36,1)'; }],
+          ['typing'],
+          ['in', 'Fazemos sim! Quantos funcionários são e em qual cidade?', '09:02'],
+          ['fn', function () { to(1, 'moved'); }],
+          ['out', '40 funcionários, em Santos.', '09:03'],
+          ['typing'],
+          ['in', 'Marcos, o PGR fica em R$ 4.800,00, ou R$ 4.560,00 no Pix. Posso agendar a visita técnica?', '09:15'],
+          ['fn', function () { $('span', card).innerHTML = 'PGR · <b>R$ 4.800,00</b>'; to(2, 'moved'); }],
+          ['out', 'Fechado! Segue o comprovante.', '09:20'],
+          ['doc', 'comprovante-pgr.pdf', '09:20'],
+          ['fn', function () { $('span', card).innerHTML = 'PGR · <b>R$ 4.560,00</b>'; to(3, 'moved'); }],
+          ['pause', 2200],
+          ['fn', function () { to(4, 'won mine'); }],
+          ['typing'],
+          ['in', 'Pagamento confirmado! Vamos marcar a visita técnica.', '09:24'],
+        ], function () { tl.again(t, 4000, go); }, { inGap: 1800, outGap: 1200 });
+      }
+      live($('.crm'), go, function () { tl.reset(); });
+    })();
+
+    /* =====================================================================
+     * INTEGRAÇÕES: o fluxo com o Google Agenda rodando
+     * ===================================================================== */
+    (function integ() {
+      var wrap = $('#wf-steps'), foot = $('#wf-foot'), grid = $('#daygrid'), tl = new Timeline(), round = 0;
+      var CL = [
+        { who: 'Ana Lima', what: 'limpeza de pele', when: 'sex 10h', slots: 'Quinta 15h · Sexta 9h · Sexta 10h', pick: 14 },
+        { who: 'Thor (shih-tzu)', what: 'banho e tosa', when: 'qui 14h', slots: 'Quinta 9h · Quinta 14h', pick: 8 },
+      ];
+      var BUSY = [0, 2, 5, 6, 11, 13, 17, 18];
+      function drawGrid(pick) { var h = ''; for (var i = 0; i < 20; i++) h += '<span class="' + (BUSY.indexOf(i) >= 0 ? 'busy' : 'free') + (i === pick ? ' pk' : '') + '"></span>'; grid.innerHTML = h; }
+      drawGrid(-1);
+      function step(lab, icoCls, ico, title, sub) {
+        return '<div class="wf-step"><span class="lab">' + lab + '</span><div class="wf-box"><span class="ico ' + icoCls + '">' + ico + '</span><div><strong>' + esc(title) + '</strong><span>' + esc(sub) + '</span></div><span class="st"></span></div></div>';
+      }
+      function go() {
+        var t = tl.reset(), c = CL[round % CL.length]; round++;
+        drawGrid(-1);
+        wrap.innerHTML = step('Etapa 1 · Pulso: pedido no WhatsApp', '', MARK, c.who + ' pediu horário', c.what)
+          + step('Etapa 2 · Google Agenda: consultar horários livres', 'g', svg('search'), 'Horários livres encontrados', c.slots)
+          + step('Etapa 3 · Google Agenda: criar evento', 'g', svg('cal'), c.what.charAt(0).toUpperCase() + c.what.slice(1) + ' · ' + c.who, c.when + ' · com nome, serviço e WhatsApp')
+          + step('Etapa 4 · WhatsApp: confirmar com o cliente', 'w', svg('wa'), 'Confirmação enviada', 'Horário confirmado para ' + c.when);
+        var stepsEl = $$('.wf-step', wrap);
+        foot.className = 'wf-foot run'; $('span', foot).textContent = 'Executando…';
+        stepsEl.forEach(function (s, i) {
+          tl.at(t, 500 + i * 1500, function () { s.classList.add('run'); $('.st', s).innerHTML = '<span class="spin"></span>'; if (i === 1) $$('span', grid).forEach(function (x, k) { x.style.transitionDelay = (k * 25) + 'ms'; }); });
+          tl.at(t, 500 + i * 1500 + 1100, function () { s.classList.remove('run'); s.classList.add('ok'); $('.st', s).innerHTML = '<span class="okb">' + svg('check', 3) + '</span>'; if (i === 2) { var p = $$('span', grid)[c.pick]; if (p) p.className = 'pick'; } });
+        });
+        tl.at(t, 500 + stepsEl.length * 1500, function () { foot.className = 'wf-foot done'; $('span', foot).textContent = 'Concluído · ' + c.who + ' marcado para ' + c.when; });
+        tl.again(t, 500 + stepsEl.length * 1500 + 3200, go);
+      }
+      live($('.wf'), go, function () { tl.reset(); });
+    })();
+  })();
+  </script>
 </body>
 </html>
