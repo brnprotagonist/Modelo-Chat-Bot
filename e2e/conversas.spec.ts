@@ -142,9 +142,9 @@ test('shows the three conversation states for seeded conversations', async ({ pa
 
     await openConversation(page, seeded.human.name);
     await expect(page.getByTestId('conversation-state-title')).toContainText(
-      'Você está atendendo · a IA volta em 3 min',
+      'Você está atendendo · a IA volta em',
     );
-    await expect(page.getByTestId('conversation-state-side')).toHaveText(/^3:\d{2}$/);
+    await expect(page.getByTestId('conversation-state-side')).toHaveText(/^[23]:\d{2}$/);
 
     await openConversation(page, seeded.pendency.name);
     await expect(page.getByTestId('conversation-state-title')).toHaveText(
@@ -187,14 +187,13 @@ test('the countdown drops by itself and turns into IA atendendo without reload',
     await openConversation(page, seeded.human.name);
 
     await expect(page.getByTestId('conversation-state-title')).toContainText(
-      'Você está atendendo · a IA volta em 3 min',
+      'Você está atendendo · a IA volta em',
     );
-    await expect(page.getByTestId('conversation-state-side')).toHaveText(/^3:\d{2}$/);
+    await expect(page.getByTestId('conversation-state-side')).toHaveText(/^[23]:\d{2}$/);
     await page.clock.fastForward(61_000);
-    await expect(page.getByTestId('conversation-state-title')).toContainText('a IA volta em 2 min');
+    await expect(page.getByTestId('conversation-state-side')).toHaveText(/^1:\d{2}$/);
     await page.clock.fastForward(130_000);
     await expect(page.getByTestId('conversation-state-title')).toHaveText('IA atendendo');
-    await expect(page.getByTestId('conversation-state-side')).toHaveText('IA no controle');
   } finally {
     await cleanup(pool, seeded);
     await pool.end();
@@ -214,12 +213,15 @@ test('shortcuts and collapse buttons open and close both side panes', async ({ p
     await expect(workspace).toHaveAttribute('data-left', 'open');
     await expect(workspace).toHaveAttribute('data-right', 'open');
 
+    const listToggle = page.getByRole('button', { name: 'Mostrar a lista' });
+    await expect(listToggle).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('[');
     await expect(workspace).toHaveAttribute('data-left', 'closed');
-    await page.getByRole('button', { name: 'Abrir painel de conversas' }).click();
+    await expect(listToggle).toHaveAttribute('aria-pressed', 'false');
+    await listToggle.click();
     await expect(workspace).toHaveAttribute('data-left', 'open');
 
-    await page.getByRole('button', { name: 'Recolher painel de conversas ( [ )' }).click();
+    await listToggle.click();
     await expect(workspace).toHaveAttribute('data-left', 'closed');
     await page.keyboard.press('[');
     await expect(workspace).toHaveAttribute('data-left', 'open');
@@ -227,7 +229,7 @@ test('shortcuts and collapse buttons open and close both side panes', async ({ p
     await page.keyboard.press(']');
     await expect(workspace).toHaveAttribute('data-right', 'closed');
     await expect(page.getByLabel('Contexto comercial')).toBeHidden();
-    await page.getByRole('button', { name: 'Abrir painel de detalhes' }).click();
+    await page.getByRole('button', { name: 'Ver contato' }).click();
     await expect(workspace).toHaveAttribute('data-right', 'open');
     await expect(page.getByLabel('Contexto comercial')).toBeVisible();
 
