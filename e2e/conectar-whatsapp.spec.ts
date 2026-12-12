@@ -338,8 +338,9 @@ test('a volta conectada abre dentro do painel, mostra o número e o aviso das ta
   await expect(why).toHaveAttribute('aria-expanded', 'false');
   await expect(notice.getByText(/não depende dessas tarefas/)).toBeHidden();
 
+  // Tutorial contínuo: "Continuar" vai ao próximo passo pendente, não volta à aba.
   await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(page).toHaveURL(/#perfil\/whatsapp$/);
+  await expect(page).toHaveURL(/\/ligar-ia$/);
 });
 
 test.describe('390px conectado', () => {

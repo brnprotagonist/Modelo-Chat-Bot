@@ -188,8 +188,9 @@ async function publishAssistant(page: Page) {
     .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
-  await expect(publication).toContainText(/\d+ publicada para o atendimento/);
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  // Tutorial contínuo: publicar leva direto ao próximo passo, sem procurar.
+  await expect(page).toHaveURL(/#perfil\/(whatsapp|assinatura)/);
+  await expect(page.getByRole('dialog', { name: 'Mais ajustes' })).toHaveCount(0);
 }
 
 async function configureAssistant(page: Page) {
@@ -348,11 +349,9 @@ async function runHappyPath(page: Page, label: string) {
   await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
   await expectNoVendorName(page);
   await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(page).toHaveURL(/#perfil\/whatsapp$/);
-  await goHome(page);
-  await expect(step(page, 'enable')).toHaveAttribute('aria-current', 'step');
-
-  await step(page, 'enable').getByRole('link').click();
+  // Tutorial contínuo: "Continuar" leva direto ao próximo passo, Ligar a IA.
+  await expect(page).toHaveURL(/\/ligar-ia$/);
+  await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
   await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
   await page
     .getByRole('dialog', { name: 'Ligar a IA agora?' })

@@ -72,8 +72,9 @@ let state: StoreState = {
   celebration: null,
   reopened: false,
 };
-let previousFacts: Facts | null = null;
+let previousProgress: Progress | null = null;
 let inFlight = false;
+let rerun = false;
 let timer: number | null = null;
 let celebrationTimer: number | null = null;
 
@@ -99,7 +100,12 @@ function scheduleCelebrationClear() {
 }
 
 export async function refreshFirstSteps() {
-  if (inFlight || state.status === 'hidden') return;
+  if (state.status === 'hidden') return;
+  // Um pedido durante outra leitura roda logo depois dela (ex.: logo após publicar).
+  if (inFlight) {
+    rerun = true;
+    return;
+  }
   inFlight = true;
   try {
     const progress = await loadProgress();
@@ -109,9 +115,16 @@ export async function refreshFirstSteps() {
       return;
     }
     let celebration = state.celebration;
+    const previousFacts = previousProgress?.facts;
+    const advance = previousProgress ? nextStepAfter(previousProgress, progress) : null;
     if (previousFacts) {
       if (!previousFacts.assistantPublished && progress.facts.assistantPublished) {
-        celebration = { kind: 'publish', message: 'Publicado! A IA já pode trabalhar.' };
+        celebration = {
+          kind: 'publish',
+          message: advance
+            ? `Publicado! Próximo passo: ${advance.label}.`
+            : 'Publicado! A IA já pode trabalhar.',
+        };
         scheduleCelebrationClear();
       } else if (!previousFacts.firstConversation && progress.facts.firstConversation) {
         celebration = {
@@ -119,10 +132,14 @@ export async function refreshFirstSteps() {
           message: 'Primeira conversa real! A IA está atendendo.',
         };
         scheduleCelebrationClear();
+      } else if (advance) {
+        celebration = { kind: 'publish', message: `Feito! Próximo passo: ${advance.label}.` };
+        scheduleCelebrationClear();
       }
     }
-    previousFacts = progress.facts;
+    previousProgress = progress;
     publish({ status: 'ready', progress, error: '', celebration });
+    if (advance) goTo(advance.href);
   } catch (error) {
     if ((error as { forbidden?: boolean }).forbidden) {
       publish({ status: 'hidden', error: '', progress: null });
@@ -136,6 +153,10 @@ export async function refreshFirstSteps() {
     });
   } finally {
     inFlight = false;
+    if (rerun) {
+      rerun = false;
+      void refreshFirstSteps();
+    }
   }
 }
 
@@ -250,6 +271,45 @@ export function stepsFromProgress(
       href: '#conversas',
     },
   ];
+}
+
+/** A pessoa está na tela onde se faz este passo. */
+function onStepPage(step: StepView): boolean {
+  const { hash, pathname } = window.location;
+  return step.href.startsWith('#') ? hash.startsWith(step.href) : pathname === step.href;
+}
+
+function goTo(href: string) {
+  window.location.assign(href.startsWith('#') ? `/${href}` : href);
+}
+
+/**
+ * Tutorial contínuo: quando o passo atual termina (ou muda de tela, como a
+ * assinatura que libera a conexão) e a pessoa ainda está na tela dele, o painel
+ * leva ao próximo passo. Fora da tela do passo, ninguém é tirado do lugar.
+ * "Ligar a IA" tem a própria comemoração e o próprio botão.
+ */
+export function nextStepAfter(before: Progress, after: Progress): StepView | null {
+  if (!after.selfService) return null;
+  const was = stepsFromProgress(before).find((step) => !step.done);
+  const next = stepsFromProgress(after).find((step) => !step.done);
+  if (!was || !next || was.key === 'enable') return null;
+  if (was.key === next.key && was.href === next.href) return null;
+  if (!onStepPage(was) || onStepPage(next)) return null;
+  return next;
+}
+
+/** "Continuar" depois de conectar: vai ao próximo passo pendente do tutorial. */
+export async function goToNextFirstStep(fallback: string) {
+  try {
+    const progress = await loadProgress();
+    const next = progress.selfService
+      ? stepsFromProgress(progress).find((step) => !step.done)
+      : undefined;
+    goTo(next && next.key !== 'conversation' ? next.href : fallback);
+  } catch {
+    goTo(fallback);
+  }
 }
 
 function CheckIcon() {

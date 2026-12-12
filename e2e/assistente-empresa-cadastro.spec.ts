@@ -138,6 +138,7 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   expect((await published).status()).toBe(200);
+  // Só 1 de 3 perguntas testadas: o próximo passo é na mesma tela, então ela fica.
   await expect(review).toContainText('publicada para o atendimento.');
 
   const after = await (await page.request.get(`${api}/api/settings/assistant`)).json();

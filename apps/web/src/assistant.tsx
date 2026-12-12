@@ -17,6 +17,7 @@ import { PopupSection } from './ui/popup.js';
 import { PublishReview, type PublishReviewProps } from './assistant-publish-review.js';
 import { AssistantServiceList } from './assistant-service-list.js';
 import { timeAgo } from './relative-time.js';
+import { refreshFirstSteps } from './first-steps.js';
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type CompanyConfiguration = Pick<
@@ -862,6 +863,8 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       }
       const publication = (await response.json()) as { version: number };
       const data = await confirmPublication(publication.version);
+      // No tutorial, a publicação leva direto ao próximo passo dos Primeiros passos.
+      if (action === 'publish') void refreshFirstSteps();
       setPublishApproved(false);
       setRestoreApproved(false);
       setRestoreVersion(0);

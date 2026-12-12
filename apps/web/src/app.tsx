@@ -55,6 +55,7 @@ import {
   turnstileSiteKey,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
+import { goToNextFirstStep } from './first-steps.js';
 import { SuspendedCompanyPage } from './suspended-company.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
@@ -1201,7 +1202,7 @@ function PanelApp() {
       <ErrorBoundary resetKey={sessionContextKey(session)}>
         {setupShell(
           'perfil',
-          <ConnectReturnRoute onContinue={() => window.location.assign('/#perfil/whatsapp')} />,
+          <ConnectReturnRoute onContinue={() => void goToNextFirstStep('/#perfil/whatsapp')} />,
         )}
       </ErrorBoundary>
     );
