@@ -32,13 +32,14 @@ export async function createStaticPanelServer({ root, apiOrigin }) {
     'Permissions-Policy': 'camera=(), geolocation=(), microphone=(self)',
     'Content-Security-Policy': [
       "default-src 'self'",
-      "script-src 'self'",
+      // Turnstile do cadastro e do login: script e iframe vêm da Cloudflare.
+      "script-src 'self' https://challenges.cloudflare.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' blob: data:",
       "font-src 'self'",
       "media-src 'self' blob:",
       "connect-src 'self'" + (apiOrigin ? ' ' + new URL(apiOrigin).origin : ''),
-      "frame-src 'self' blob:",
+      "frame-src 'self' blob: https://challenges.cloudflare.com",
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",

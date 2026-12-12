@@ -44,6 +44,12 @@ describe('production static panel server', () => {
     expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     expect(r.headers.get('cache-control')).toContain('no-cache');
   });
+
+  it('permite o script e o iframe do Turnstile no cadastro e no login', async () => {
+    const csp = (await fetch(base + '/cadastro')).headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("script-src 'self' https://challenges.cloudflare.com");
+    expect(csp).toContain("frame-src 'self' blob: https://challenges.cloudflare.com");
+  });
   it('supports HEAD without returning a response body', async () => {
     const get = await fetch(base + '/');
     const head = await fetch(base + '/', { method: 'HEAD' });
