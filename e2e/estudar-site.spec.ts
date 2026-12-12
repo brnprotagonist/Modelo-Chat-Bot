@@ -91,15 +91,12 @@ test.describe('estudar o site da empresa', () => {
       'R$ 150 por sessão de avaliação',
     );
 
+    await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
     await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
     const summary = page.getByRole('region', { name: 'Resumo da configuração' });
     await expect(summary).toContainText('Vindo do site');
     await expect(summary).toContainText('Confirme este preço');
     await expect(summary).toContainText('R$ 150 por sessão de avaliação');
-    // Cenários anteriores deixam no mesmo tenant um rascunho diferente do publicado.
-    // Esse rascunho é protegido como edição do dono, e a proposta do site espera o aceite.
-    const useProposal = page.getByRole('button', { name: 'Usar proposta no rascunho' });
-    if (await useProposal.isVisible()) await useProposal.click();
     await page.keyboard.press('Escape');
 
     // O rascunho salva sozinho e não carrega preço do site no catálogo.

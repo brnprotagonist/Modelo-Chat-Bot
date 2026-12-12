@@ -10,6 +10,7 @@ import {
 } from './assistant-company.js';
 import { buildSiteDataBlock, type ReadSiteResult } from './site-reader/index.js';
 import type { ConfiguratorAgendaContext } from './assistant-configurator-agenda.js';
+import { generalExamples, segmentExample } from './business-segments.js';
 
 export const CONFIGURATOR_MODEL = 'openai/gpt-6-luna';
 
@@ -198,32 +199,35 @@ const decisionRequirements = new Set<(typeof requirementKeys)[number]>([
   'installments',
   'deposit',
 ]);
+/** Exemplos sem ramo conhecido; o ramo do negócio troca por exemplos do setor. */
 export const requirementExamples: Record<(typeof requirementKeys)[number], string> = {
   identity: 'Lia',
-  business:
-    'Somos uma tapeçaria em São Paulo: reformamos sofás, poltronas e cadeiras de escritório para famílias e pequenos escritórios.',
-  objective:
-    'Entender o que a pessoa precisa, explicar como funciona a visita e agendar o orçamento sem prometer preço fechado.',
   personality: 'Próximo e direto, como alguém da equipe que atende bem e vai ao ponto.',
-  pricing: 'Exemplo: cada móvel é orçado na visita; não trabalhamos com preço fixo.',
-  customerData: 'Nome, tipo de móvel e bairro, para verificar a visita.',
-  handoff:
-    'Exemplo: chamar uma pessoa quando o cliente pedir desconto, prazo fechado ou garantia; o assistente não promete data de entrega.',
-  discount: 'Exemplo: não dou desconto.',
-  installments: 'Exemplo: não parcelo.',
-  deposit: 'Exemplo: não peço sinal.',
+  ...generalExamples,
 };
+
+// Exemplo do modelo que cita preço, deixa placeholder de valor ou vem entre aspas não serve:
+// o cartão já mostra as aspas e o exemplo nunca sugere um valor.
+const unsafeExample = /R\$|\b(?:BRL|USD|EUR)\b|\d[.,]\d{2}\b|(?<!\p{L})[Xx]{1,3}(?!\p{L})/u;
+const edgeQuotes = /^["“”'‘’«»\s]+|["“”'‘’«»\s]+$/g;
 
 export function configuratorExample(
   nextRequirement: (typeof requirementKeys)[number],
   proposed?: string | null,
+  businessText = '',
 ) {
-  const provided =
+  const cleaned =
     proposed
-      ?.trim()
+      ?.replace(edgeQuotes, '')
       .replace(/^exemplo\s*:\s*/i, '')
+      .replace(edgeQuotes, '')
       .slice(0, 470) ?? '';
-  const base = provided || requirementExamples[nextRequirement].replace(/^exemplo\s*:\s*/i, '');
+  const provided = unsafeExample.test(cleaned) ? '' : cleaned;
+  const fallback =
+    nextRequirement === 'identity' || nextRequirement === 'personality'
+      ? requirementExamples[nextRequirement]
+      : segmentExample(nextRequirement, businessText);
+  const base = provided || fallback.replace(/^exemplo\s*:\s*/i, '');
   return decisionRequirements.has(nextRequirement) ? `Exemplo: ${base}` : base;
 }
 
@@ -236,6 +240,7 @@ export function nextConfiguratorQuestion(
   },
 ) {
   const { missingFields } = normalizeConfiguration(configuration, configuration.companyName);
+  const businessText = `${configuration.businessSummary} ${configuration.companyName}`;
   const companyPending = companyFields.filter(
     (key) => missingFields.includes(key) && !configuration.companyFieldsReviewed.includes(key),
   );
@@ -251,14 +256,14 @@ export function nextConfiguratorQuestion(
     return {
       nextQuestion: proposal.nextQuestion.trim(),
       nextRequirement: proposedField,
-      nextExample: configuratorExample(proposedField, proposal.nextExample),
+      nextExample: configuratorExample(proposedField, proposal.nextExample, businessText),
     };
   }
   const nextRequirement = allowed[0] ?? null;
   return {
     nextQuestion: nextRequirement ? questions[nextRequirement] : null,
     nextRequirement,
-    nextExample: nextRequirement ? configuratorExample(nextRequirement, null) : null,
+    nextExample: nextRequirement ? configuratorExample(nextRequirement, null, businessText) : null,
   };
 }
 
@@ -330,6 +335,7 @@ function emptyConfiguration(companyName: string): Configuration {
 
 /** Dados salvos do Meu Assistente (rascunho e/ou perfil publicado) usados para iniciar a conversa. */
 export type ConfiguratorProfileSource = {
+  updatedAt?: Date | string | null | undefined;
   assistantName?: string | null | undefined;
   personality?: Configuration['personality'] | null | undefined;
   objectiveText?: string | null | undefined;
@@ -465,6 +471,40 @@ function mergeStoredWithSaved(
   return merged;
 }
 
+/**
+ * Serviços editados à mão no painel vão para o rascunho, não para a conversa.
+ * Quando o rascunho foi salvo depois da última mensagem, a lista dele é a mais
+ * recente e a configuradora passa a enxergar a edição do dono.
+ */
+function withNewerDraftCatalog(
+  configuration: Configuration,
+  draft: ConfiguratorProfileSource | null | undefined,
+  messages: ReadonlyArray<{ createdAt?: string }> | undefined,
+): Configuration {
+  const entries = draft?.companyConfiguration?.catalogEntries;
+  if (!draft?.updatedAt || !Array.isArray(entries)) return configuration;
+  const draftAt = new Date(draft.updatedAt).getTime();
+  const lastTurnAt = Math.max(
+    0,
+    ...(messages ?? []).map((message) => Date.parse(message.createdAt ?? '') || 0),
+  );
+  if (!(draftAt > lastTurnAt)) return configuration;
+  const policy = draft.companyConfiguration?.pricingPolicy;
+  return configurationSchema.parse({
+    ...configuration,
+    pricingPolicy: policy && policy !== 'PENDING' ? policy : configuration.pricingPolicy,
+    proposedCatalogEntries: entries.map((entry) => ({
+      kind: entry.kind,
+      name: entry.name,
+      priceCents: entry.priceCents,
+      currency: entry.currency ?? 'BRL',
+      unit: entry.unit,
+      scope: entry.scope ?? '',
+      durationDays: entry.durationDays ?? null,
+    })),
+  });
+}
+
 /** Saudação de quem já tem assistente: revisa o que existe em vez de recomeçar do zero. */
 function existingAssistantWelcome(assistantName: string, nextQuestion: string | null) {
   const name = assistantName.trim();
@@ -493,9 +533,13 @@ export function configuratorStateFrom(
     ? saved && hasSaved
       ? saved
       : (storedConfiguration ?? initial.configuration)
-    : saved && hasSaved
-      ? mergeStoredWithSaved(storedConfiguration, saved, companyName)
-      : storedConfiguration;
+    : withNewerDraftCatalog(
+        saved && hasSaved
+          ? mergeStoredWithSaved(storedConfiguration, saved, companyName)
+          : storedConfiguration,
+        sources?.draft,
+        stored?.messages,
+      );
   const normalized = normalizeConfiguration(configuration, companyName);
   const { nextQuestion, nextRequirement, nextExample } = nextConfiguratorQuestion(
     normalized.configuration,
@@ -547,6 +591,8 @@ export function initialConfiguratorState(companyName: string) {
     nextQuestion: questions.business as string | null,
     nextRequirement: 'business' as (typeof requirementKeys)[number] | null,
     nextExample: requirementExamples.business as string | null,
+    /** Campos que a última resposta mudou; o painel leva só esses ao rascunho. */
+    lastUpdatedFields: [] as string[],
     usage: {
       inputTokens: 0,
       outputTokens: 0,
@@ -704,6 +750,12 @@ export function applySiteResult(
     nextQuestion,
     nextRequirement,
     nextExample,
+    lastUpdatedFields: [
+      ...fields,
+      ...(JSON.stringify(entries) !== JSON.stringify(state.configuration.proposedCatalogEntries)
+        ? ['proposedCatalogEntries']
+        : []),
+    ],
     site: {
       url: site.url,
       host: site.host,
@@ -828,7 +880,7 @@ export function createConfiguratorProvider(input: {
           instructions: `Você é a configuradora do painel, separada da Eve comercial. Retorne apenas JSON do schema.
 updatedFields lista só campos de dados alterados pela mensagem atual, inclusive remoções explícitas. Não liste campos inalterados.
 Atualize a configuração acumulada com a mensagem e preserve respostas anteriores/correções. Faça uma pergunta principal SOMENTE sobre o que falta. nextRequirement identifica o requisito de nextQuestion; ambos null quando não houver pergunta. reply: uma confirmação curta, sem pergunta, resumo completo ou confirmação genérica repetida.
-nextExample é uma resposta de exemplo para a pergunta atual, em português, no tom do proprietário, com fatos e serviços que ele já informou; até 300 caracteres. Em requisitos de decisão (pricing e handoff: preço, quando chamar uma pessoa, o que o assistente pode prometer) comece com "Exemplo: " e nunca apresente valores, prazos ou promessas como se fossem da empresa. nextExample é só texto de apoio: nunca grave esse valor em um campo da configuração, no Playbook ou no catálogo. Use null quando nextQuestion for null.
+nextExample é uma resposta de exemplo para a pergunta atual, em português, no tom do proprietário, com fatos e serviços que ele já informou e no ramo deste negócio (uma loja de roupa recebe exemplo de loja de roupa; nunca use outro ramo, como móveis ou cursos, se o negócio não for desse ramo); até 300 caracteres, sem aspas, sem R$, sem valores e sem placeholders como X. Em requisitos de decisão (pricing e handoff: preço, quando chamar uma pessoa, o que o assistente pode prometer) comece com "Exemplo: " e nunca apresente valores, prazos ou promessas como se fossem da empresa. nextExample é só texto de apoio: nunca grave esse valor em um campo da configuração, no Playbook ou no catálogo. Use null quando nextQuestion for null.
 Primeiro conclua business (atividade/produtos/serviços/público), objective (função inicial), pricing (pergunte expressamente se há preços fixos), customerData (dados obrigatórios ou nenhum), handoff (quando chamar humano E limites). Depois pergunte a política comercial, uma pergunta por vez: discount ("Você dá desconto?"), installments ("Parcela?") e deposit ("Pede sinal ou entrada?"). Por fim personalize identity (nome do assistente) e personality (tom/concisão). Nome da empresa selecionada já é conhecido. Preserve nome/tom adiantados; não pergunte novamente.
 Política comercial: responda em commercialPolicy. "Não" → discount {offered:false,maxPercentPix:null}, installments {offered:false,maxInstallments:null,withInterest:null} ou deposit {required:false,percent:null}. "Sim" → offered/required true com o número dito: desconto e sinal são percentuais inteiros de 1 a 100; parcelas são inteiro de 2 a 24; withInterest é true/false quando o dono disser com/sem juros e null quando não disser. "dou 5% no Pix e parcelo em 3x" → discount {offered:true,maxPercentPix:5} e installments {offered:true,maxInstallments:3,withInterest:null}. Nunca invente desconto, parcela ou sinal; preserve respostas anteriores. Pergunta sem resposta fica null e continua em pendingFields.
 Resposta parcial NÃO fecha requisito: preserve o trecho informado e peça SOMENTE o detalhe restante. Em handoff, limites já informados → pergunte apenas quando chamar humano; encaminhamento já informado → pergunte apenas os limites. Não repita a pergunta composta inteira. A personalidade padrão não é escolha do proprietário.
@@ -1031,6 +1083,7 @@ export function applyConfiguratorResult(
     nextQuestion,
     nextRequirement,
     nextExample,
+    lastUpdatedFields: [...output.updatedFields],
     messages: [
       ...state.messages,
       { id: crypto.randomUUID(), role: 'user' as const, content: message, createdAt: at },

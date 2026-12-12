@@ -21,6 +21,7 @@ async function openSavedAssistant(page: Page) {
   });
   expect(saved.status()).toBe(200);
   await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();
   return simulator;
@@ -36,7 +37,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   const simulator = await openSavedAssistant(page);
   const testStep = page
     .getByRole('list', { name: 'Etapas da configuração' })
-    .getByRole('button', { name: /^Testar\b/ });
+    .getByRole('button', { name: 'Etapa 2: Testar' });
   await expect(testStep).toContainText('0 de 3 perguntas');
   const log = simulator.getByRole('log', { name: 'Conversa de teste' });
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
@@ -67,6 +68,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
     animations: 'disabled',
   });
 
+  await page.getByRole('button', { name: 'Etapa 1: Conversar' }).click();
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   await page
     .getByLabel('Objetivo do assistente')
@@ -77,6 +79,7 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   await page.locator('.ui-popup-footer').getByRole('button', { name: 'Salvar rascunho' }).click();
   expect((await save).status()).toBe(200);
   await page.keyboard.press('Escape');
+  await testStep.click();
   await expect(testStep).toContainText('0 de 3 perguntas');
   await expect(simulator.getByRole('button', { name: 'Salvar rascunho para testar' })).toHaveCount(
     0,
@@ -94,7 +97,6 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   expect(calls[2]!.messages).toHaveLength(1);
 
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole('tab', { name: 'Testar', exact: true }).click();
   await expect(simulator).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({
@@ -195,21 +197,24 @@ test('journey links configuration review test and publication without automatic 
   });
   const steps = page.getByRole('list', { name: 'Etapas da configuração' });
   await expect(steps.getByRole('button')).toHaveCount(3);
-  const conversar = steps.getByRole('button', { name: /^Conversar\b/ });
-  const testar = steps.getByRole('button', { name: /^Testar\b/ });
-  const publicar = steps.getByRole('button', { name: /^Publicar\b/ });
+  const conversar = steps.getByRole('button', { name: 'Etapa 1: Conversar' });
+  const testar = steps.getByRole('button', { name: 'Etapa 2: Testar' });
+  const publicar = steps.getByRole('button', { name: 'Etapa 3: Publicar' });
   await conversar.click();
   await expect(page.getByLabel('Mensagem para a configuradora')).toBeFocused();
-  const company = page.getByRole('button', { name: 'Ver ficha', exact: true });
-  await company.click();
-  await expect(page.getByRole('dialog', { name: 'Dados da empresa' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(company).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Ver ficha', exact: true })).toHaveCount(0);
   await testar.click();
   await expect(
     simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true }),
   ).toBeFocused();
   await publicar.click();
+  await expect(simulator).toBeHidden();
+  const company = page.getByRole('button', { name: 'Ver ficha', exact: true });
+  await company.click();
+  await expect(page.getByRole('dialog', { name: 'Dados da empresa' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(company).toBeFocused();
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Revisar e publicar' })).toBeVisible();
   await page.keyboard.press('Escape');
   expect(calls).toEqual([]);
@@ -239,7 +244,7 @@ test('invalid simulation responses never mark a draft as tested', async ({ page 
   const simulator = await openSavedAssistant(page);
   const testStep = page
     .getByRole('list', { name: 'Etapas da configuração' })
-    .getByRole('button', { name: /^Testar\b/ });
+    .getByRole('button', { name: 'Etapa 2: Testar' });
   await page.route(
     '**/api/settings/assistant/simulations',
     (route) =>
@@ -269,7 +274,7 @@ test('a cancelled response cannot mark the saved revision after an edit is rever
   const simulator = await openSavedAssistant(page);
   const testStep = page
     .getByRole('list', { name: 'Etapas da configuração' })
-    .getByRole('button', { name: /^Testar\b/ });
+    .getByRole('button', { name: 'Etapa 2: Testar' });
   let release!: () => void;
   let complete!: () => void;
   const waiting = new Promise<void>((resolve) => {
@@ -296,17 +301,21 @@ test('a cancelled response cannot mark the saved revision after an edit is rever
     await input.fill('Mensagem durante edição.');
     await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
     await expect(simulator.getByRole('button', { name: 'Consultando IA…' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Etapa 1: Conversar' }).click();
     await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
     await page.getByLabel('Objetivo do assistente').fill('Edição temporária antes da resposta.');
     await page.keyboard.press('Escape');
+    await testStep.click();
     await expect(input).toHaveValue('Mensagem durante edição.');
     release();
     await delivered;
+    await page.getByRole('button', { name: 'Etapa 1: Conversar' }).click();
     await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
     await page
       .getByLabel('Objetivo do assistente')
       .fill('Entender o pedido e encaminhar para atendimento.');
     await page.keyboard.press('Escape');
+    await testStep.click();
     await expect(
       simulator.getByRole('button', { name: 'Enviar teste', exact: true }),
     ).toBeEnabled();

@@ -255,6 +255,7 @@ test('o simulador explica o rascunho salvo uma vez só', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
   await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   const simulator = page.locator('.assistant-simulator');
   await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();
 

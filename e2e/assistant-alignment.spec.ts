@@ -48,6 +48,7 @@ test('saved business, prices and course scope reach the test before one coherent
   expect((await (await page.request.get(endpoint + '/catalog')).json()).entries).toEqual(
     beforeCatalog.entries,
   );
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   await simulator
     .getByRole('textbox', { name: 'Mensagem de teste', exact: true })
     .fill('Quanto custa o treinamento empresarial completo de três dias?');

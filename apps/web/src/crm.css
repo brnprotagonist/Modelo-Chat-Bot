@@ -579,6 +579,8 @@
 .crm .crm-card {
   position: relative;
   display: grid;
+  /* Trilha do tamanho do cartão: a faixa de pendência com margem negativa não alarga o conteúdo. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
   padding: 12px;
@@ -770,9 +772,11 @@
 
 .crm-card-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
   color: var(--ui-muted);
   font-size: var(--ui-text-2xs);
 }
@@ -781,6 +785,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .crm .tnum {

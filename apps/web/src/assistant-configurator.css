@@ -106,8 +106,8 @@
 
 .asst-topics {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
   padding: 0 16px 12px 18px;
   scrollbar-width: none;
   box-shadow: inset 0 -1px 0 var(--ui-line-soft);
@@ -418,6 +418,7 @@
 
 .assistant-example-text {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 13px;
   color: var(--ui-text);
 }
@@ -549,7 +550,12 @@
 .assistant-chat-feedback {
   display: grid;
   gap: 6px;
+  padding: 0 6px;
   font-size: var(--ui-text-xs);
+}
+
+.assistant-chat-feedback:empty {
+  display: none;
 }
 
 .assistant-chat-feedback p {
@@ -558,7 +564,7 @@
 
 .assistant-text-button {
   justify-self: start;
-  padding: 4px 0;
+  padding: 4px 6px;
   border: 0;
   background: none;
   color: var(--ui-muted-strong);
@@ -654,4 +660,35 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Ramo da empresa no início da conversa. */
+.assistant-segment-choices {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.assistant-segment-choices p {
+  margin: 0;
+}
+
+.assistant-segment-choices > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* No celular, os tópicos ficam numa linha rolável com esmaecido na borda: em
+ * várias linhas eles empurravam o campo de mensagem para fora do cartão. */
+@media (max-width: 600px) {
+  .asst-topics {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+}
+
+.asst-composer {
+  flex: none;
 }

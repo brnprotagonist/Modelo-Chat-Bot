@@ -15,7 +15,7 @@
 
 .tour-spotlight {
   position: fixed;
-  border-radius: var(--ui-radius-sm);
+  border-radius: 16px;
   box-shadow: 0 0 0 100vmax var(--ui-tour-veil);
   pointer-events: none;
   transition:

@@ -72,24 +72,19 @@ export const tourSteps: Record<TourScreen, TourStep[]> = {
   ],
   assistente: [
     {
-      anchor: 'assistant-toolbar',
-      title: 'Salvo sozinho',
-      text: 'O rascunho salva enquanto você edita. Publicar só vale depois da sua confirmação.',
+      anchor: 'assistant-steps',
+      title: 'Três passos',
+      text: '1. Converse e responda as perguntas. 2. Teste como se fosse um cliente. 3. Publique no WhatsApp.',
     },
     {
       anchor: 'assistant-workspace-editor',
       title: 'Conte o negócio',
-      text: 'A entrevista vira o rascunho do assistente. Cada resposta tem um exemplo para usar como base.',
+      text: 'Responda no chat, por texto ou áudio. Cada pergunta traz um exemplo do seu ramo para usar como base.',
     },
     {
-      anchor: 'assistant-workspace-preview',
-      title: 'Teste antes de publicar',
-      text: 'Converse com a IA como um cliente. O teste não envia mensagem pelo WhatsApp.',
-    },
-    {
-      anchor: 'assistant-steps',
-      title: 'Quatro etapas',
-      text: 'Configurar, revisar, testar e publicar. O passo atual fica destacado.',
+      anchor: 'assistant-step-nav',
+      title: 'Siga em frente',
+      text: 'Toque em Continuar quando quiser. Tudo salva sozinho e nada vai para o WhatsApp antes de você publicar.',
     },
   ],
   perfil: [
@@ -121,7 +116,7 @@ export const tourReplayEvent = 'pulso:tour-replay';
 
 type SeenAnswer = { seen: TourScreen[] };
 
-const PADDING = 6;
+const PADDING = 10;
 const GAP = 12;
 const BALLOON_ESTIMATE = 190;
 

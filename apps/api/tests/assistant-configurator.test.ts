@@ -280,7 +280,9 @@ describe('configurator proposals are untrusted configuration', () => {
           nextRequirement: key,
         });
         expect(direct.nextRequirement).toBe(key);
-        expect(direct.nextExample).toBe(requirementExamples[key]);
+        expect(direct.nextExample).toBe(
+          configuratorExample(key, null, `${configuration.businessSummary} Empresa A`),
+        );
         const next = applyConfiguratorResult(
           state,
           'Oi',
@@ -305,7 +307,7 @@ describe('configurator proposals are untrusted configuration', () => {
           'Empresa A',
         );
         expect(next.nextRequirement).toBe(key);
-        expect(next.nextExample).toBe(requirementExamples[key]);
+        expect(next.nextExample).toBe(direct.nextExample);
       },
     );
     it.each(requirementKeys)('serves a Portuguese example for %s on the first question', (key) => {
@@ -331,10 +333,27 @@ describe('configurator proposals are untrusted configuration', () => {
         expect(configuratorExample(key, 'Exemplo: texto do dono.')).toBe('texto do dono.');
       },
     );
+    it('uses the example of the business segment when the provider omits it', () => {
+      expect(configuratorExample('pricing', null, 'Jota é desenvolvedor de software.')).toBe(
+        'Exemplo: cada projeto é orçado depois de entender o escopo; não temos preço fixo.',
+      );
+      expect(configuratorExample('customerData', null, 'Loja de roupas femininas')).toBe(
+        'Nome, peça de interesse, tamanho e cor.',
+      );
+      expect(configuratorExample('pricing', null, '')).not.toMatch(/móvel|curso/);
+    });
+    it('drops quotes and price placeholders from the provider example', () => {
+      expect(configuratorExample('pricing', '"Exemplo: cada projeto tem orçamento próprio."')).toBe(
+        'Exemplo: cada projeto tem orçamento próprio.',
+      );
+      expect(
+        configuratorExample('pricing', '“O modn custa R$ X por unidade.”', 'Desenvolvo software.'),
+      ).toBe('Exemplo: cada projeto é orçado depois de entender o escopo; não temos preço fixo.');
+    });
     it('returns the example adapted to the business without writing it to the draft', () => {
       const state = initialConfiguratorState('Empresa A');
       const configuration = onlyPending('pricing');
-      const example = 'Exemplo: bolo de 2 kg custa R$ 180 e o de 3 kg custa R$ 250.';
+      const example = 'Exemplo: bolo de 2 kg sai por encomenda, com sabor à escolha.';
       const next = applyConfiguratorResult(
         state,
         'Vendemos bolo por encomenda.',
@@ -356,7 +375,7 @@ describe('configurator proposals are untrusted configuration', () => {
       expect(next.configuration.pricingPolicy).toBe('PENDING');
       expect(next.configuration.proposedCatalogEntries).toEqual([]);
       expect(next.configuration.pendingFields).toContain('pricing');
-      expect(next.messages.at(-1)?.content).not.toContain('R$ 180');
+      expect(next.messages.at(-1)?.content).not.toContain('2 kg');
     });
     it('returns no example when there is no next question', () => {
       const state = initialConfiguratorState('Empresa A');

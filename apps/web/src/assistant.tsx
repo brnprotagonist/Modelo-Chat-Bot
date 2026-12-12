@@ -26,33 +26,99 @@ type CompanyConfiguration = Pick<
   catalogEntries: ConfiguratorConfiguration['proposedCatalogEntries'];
   configuratorRevision?: number | null;
 };
-function companyProposal(
+export type DraftFields = {
+  assistantName: string;
+  personality: Personality;
+  objectiveText: string;
+  instructionsText: string;
+  companyConfiguration: CompanyConfiguration | null;
+};
+
+/** JSON com as chaves em ordem: o servidor devolve o JSONB em outra ordem. */
+export function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.entries(item as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : item,
+  );
+}
+
+/** Conteúdo do rascunho sem a revisão de origem, que não muda o que a IA faz. */
+export function draftContent(fields: DraftFields): string {
+  const company = fields.companyConfiguration;
+  return stableJson({
+    ...fields,
+    companyConfiguration: company ? { ...company, configuratorRevision: null } : null,
+  });
+}
+
+/**
+ * Leva a conversa para o rascunho campo a campo. Entra o que a resposta mudou
+ * (o dono pediu no chat) e o que o rascunho ainda não tem; uma edição manual
+ * que o chat não tocou fica como está. Assim o chat e a lista "Faltam
+ * perguntas" leem a mesma coisa.
+ */
+export function mergeConversationIntoDraft(
+  draft: DraftFields,
   config: ConfiguratorConfiguration,
+  updatedFields: readonly string[] | null,
   sourceRevision: number | null,
-  previous?: CompanyConfiguration | null,
-): CompanyConfiguration {
-  // Uma resposta da configuradora só pode completar o rascunho: campo que veio
-  // vazio mantém o que o dono já tinha salvo.
+): DraftFields {
+  const changed = (key: keyof ConfiguratorConfiguration) => Boolean(updatedFields?.includes(key));
+  const text = (value: string, current: string, key: keyof ConfiguratorConfiguration) =>
+    value.trim() && (changed(key) || !current.trim() || current.startsWith('PENDENTE'))
+      ? value
+      : current;
+  const company = draft.companyConfiguration;
+  const policy = config.commercialPolicy ?? { discount: null, installments: null, deposit: null };
+  const currentPolicy = company?.commercialPolicy ?? {
+    discount: null,
+    installments: null,
+    deposit: null,
+  };
+  const policyChanged = changed('commercialPolicy');
+  const pick = <T,>(next: T | null, current: T | null) =>
+    next !== null && (policyChanged || current === null) ? next : current;
+  const catalog = company?.catalogEntries ?? [];
   return {
-    businessSummary: config.businessSummary || previous?.businessSummary || '',
-    pricingPolicy:
-      config.pricingPolicy !== 'PENDING'
-        ? config.pricingPolicy
-        : (previous?.pricingPolicy ?? 'PENDING'),
-    requiredCustomerData: config.requiredCustomerData || previous?.requiredCustomerData || '',
-    handoffRules: config.handoffRules || previous?.handoffRules || '',
-    commercialPolicy: {
-      discount: config.commercialPolicy?.discount ?? previous?.commercialPolicy?.discount ?? null,
-      installments:
-        config.commercialPolicy?.installments ?? previous?.commercialPolicy?.installments ?? null,
-      deposit: config.commercialPolicy?.deposit ?? previous?.commercialPolicy?.deposit ?? null,
+    assistantName: text(config.assistantName, draft.assistantName, 'assistantName'),
+    personality: changed('personality') ? config.personality : draft.personality,
+    objectiveText: text(config.objectiveText, draft.objectiveText, 'objectiveText'),
+    instructionsText: text(config.instructionsText, draft.instructionsText, 'instructionsText'),
+    companyConfiguration: {
+      businessSummary: text(
+        config.businessSummary,
+        company?.businessSummary ?? '',
+        'businessSummary',
+      ),
+      pricingPolicy:
+        config.pricingPolicy !== 'PENDING' &&
+        (changed('pricingPolicy') || !company || company.pricingPolicy === 'PENDING')
+          ? config.pricingPolicy
+          : (company?.pricingPolicy ?? 'PENDING'),
+      requiredCustomerData: text(
+        config.requiredCustomerData,
+        company?.requiredCustomerData ?? '',
+        'requiredCustomerData',
+      ),
+      handoffRules: text(config.handoffRules, company?.handoffRules ?? '', 'handoffRules'),
+      commercialPolicy: {
+        discount: pick(policy.discount, currentPolicy.discount),
+        installments: pick(policy.installments, currentPolicy.installments),
+        deposit: pick(policy.deposit, currentPolicy.deposit),
+      },
+      catalogEntries:
+        config.proposedCatalogEntries.length &&
+        (changed('proposedCatalogEntries') || !catalog.length)
+          ? config.proposedCatalogEntries
+          : catalog,
+      configuratorRevision: sourceRevision ?? company?.configuratorRevision ?? null,
     },
-    catalogEntries: config.proposedCatalogEntries.length
-      ? config.proposedCatalogEntries
-      : (previous?.catalogEntries ?? []),
-    configuratorRevision: sourceRevision ?? previous?.configuratorRevision ?? null,
   };
 }
+
 /**
  * Um rascunho salvo que difere da versão publicada (ou tem texto sem nada
  * publicado) é do dono. Ele não pode ser sobrescrito por uma proposta nova
@@ -165,6 +231,8 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const [publicationMessage, setPublicationMessage] = useState('');
   const [publicationUnconfirmed, setPublicationUnconfirmed] = useState(false);
   const [mobileView, setMobileView] = useState<'chat' | 'simulator'>('chat');
+  /** Uma etapa por tela: 1. Conversar, 2. Testar, 3. Publicar. */
+  const [step, setStep] = useState<'conversar' | 'testar' | 'publicar'>('conversar');
   const [panel, setPanel] = useState<'company' | 'catalog' | 'advanced' | 'review' | null>(null);
   const confirm = useConfirm();
   const [configuratorState, setConfiguratorState] = useState<ConfiguratorState | null>(null);
@@ -199,7 +267,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const ownerProtection = useRef(false);
   const latestDraft = useRef(settings?.draft);
   latestDraft.current = settings?.draft;
-  const [proposalNeedsReview, setProposalNeedsReview] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [clock, setClock] = useState(() => Date.now());
 
@@ -210,51 +277,56 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     _missing: string[],
     resumedAt?: string,
     sourceRevision?: number,
+    updatedFields?: readonly string[] | null,
   ) {
-    // Resuming an older conversation must preserve the latest saved draft.
-    if (
-      resumedAt &&
-      latestDraft.current &&
-      Date.parse(latestDraft.current.updatedAt) >= Date.parse(resumedAt)
-    ) {
-      if (ownerProtected()) return;
-      if (!latestDraft.current.companyConfiguration && config.proposedCatalogEntries.length) {
-        setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
-        setNotice(
-          'Os serviços da conversa anterior foram recuperados para revisão. Salve a configuração completa para testar.',
-        );
-      }
-      return;
-    }
-    if (ownerProtected()) {
-      setProposalNeedsReview(true);
-      return;
-    }
-    setProposalNeedsReview(false);
-    setAssistantName(config.assistantName || settings?.draft?.assistantName || 'Assistente');
-    setPersonality(config.personality);
-    setObjectiveText(
-      config.objectiveText ||
-        settings?.draft?.objectiveText ||
-        'PENDENTE: definir o objetivo do atendimento.',
+    // Ao retomar a conversa, só completa o que falta no rascunho (efeito abaixo).
+    if (resumedAt) return;
+    const current: DraftFields = {
+      assistantName,
+      personality,
+      objectiveText,
+      instructionsText,
+      companyConfiguration,
+    };
+    const next = mergeConversationIntoDraft(
+      current,
+      config,
+      updatedFields ?? null,
+      sourceRevision ?? configurationRevision,
     );
-    setInstructionsText(config.instructionsText || settings?.draft?.instructionsText || '');
-    setProposals((entries) =>
-      config.proposedCatalogEntries.length ? config.proposedCatalogEntries : entries,
-    );
-    setCompanyConfiguration((previous) =>
-      companyProposal(config, sourceRevision ?? configurationRevision, previous),
-    );
+    // Só a ordem das chaves ou a revisão mudou: nada a salvar, e a confirmação de
+    // publicação continua marcada.
+    if (draftContent(next) === draftContent(current)) return;
+    setAssistantName(next.assistantName);
+    setPersonality(next.personality);
+    setObjectiveText(next.objectiveText);
+    setInstructionsText(next.instructionsText);
+    setCompanyConfiguration(next.companyConfiguration);
+    setProposals(next.companyConfiguration?.catalogEntries ?? []);
     setPublishApproved(false);
-    // A proposta aplicada também precisa ser salva sozinha; ela não é edição manual.
+    // A resposta do chat também é salva sozinha; ela não apaga edição manual.
     manualTouched.current = true;
-    setNotice(
-      'A configuração e os serviços estão no rascunho. Salve para testar; a publicação no WhatsApp exige sua revisão.',
-    );
+    setNotice('Suas respostas foram para o rascunho. Teste e publique quando estiver pronto.');
   }
+
+  // Ao abrir a página, o que o chat já sabe completa o rascunho. Destrava quem
+  // respondeu tudo no chat e via "Faltam perguntas" na publicação.
+  const conversationRevision = configuratorState?.revision;
+  useEffect(() => {
+    if (loading || !settings?.enabled || !settings.canEdit || !configuratorState) return;
+    applyConfiguration(
+      configuratorState.configuration,
+      configuratorState.missingFields,
+      undefined,
+      configuratorState.revision,
+      null,
+    );
+    // Só quando a página termina de carregar ou a conversa muda de revisão.
+  }, [loading, settings?.enabled, settings?.canEdit, conversationRevision]);
 
   function openConfiguration() {
     setPanel(null);
+    setStep('conversar');
     setMobileView('chat');
     requestAnimationFrame(() => {
       configuratorRef.current?.scrollIntoView({ block: 'start' });
@@ -266,6 +338,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
 
   function openSimulator() {
     setPanel(null);
+    setStep('testar');
     setMobileView('simulator');
     requestAnimationFrame(() => {
       simulatorRef.current?.scrollIntoView({ block: 'start' });
@@ -275,7 +348,13 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     });
   }
 
+  function openPublish() {
+    setPanel(null);
+    setStep('publicar');
+    requestAnimationFrame(() => window.scrollTo({ top: 0 }));
+  }
   function openAdvanced() {
+    setStep('publicar');
     setPanel('review');
   }
   function openCatalog(index: number | null = null) {
@@ -440,9 +519,22 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     objectiveText.length <= 2000 &&
     instructionsText.length <= 2000;
 
+  // Campos do editor na renderização atual: um salvamento que volta depois de uma
+  // resposta do chat não pode trazer de volta o texto antigo.
+  const editorKey = JSON.stringify([
+    assistantName,
+    personality,
+    objectiveText,
+    instructionsText,
+    companyConfiguration,
+  ]);
+  const latestEditorKey = useRef(editorKey);
+  latestEditorKey.current = editorKey;
+
   async function save(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (!settings?.canEdit || saving || loading || conflicted || !valid || !current()) return;
+    const sentKey = editorKey;
     setSaving(true);
     setError('');
     setNotice('');
@@ -504,12 +596,16 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       };
       if (!current()) return;
       setRevision(result.draft.revision);
-      manualTouched.current = false;
-      setAssistantName(result.draft.assistantName);
-      setPersonality(result.draft.personality);
-      setObjectiveText(result.draft.objectiveText);
-      setInstructionsText(result.draft.instructionsText ?? '');
-      setCompanyConfiguration(result.draft.companyConfiguration ?? null);
+      // Se o editor mudou durante o envio (por exemplo, uma resposta do chat), o
+      // texto novo fica e o salvamento automático roda de novo.
+      if (latestEditorKey.current === sentKey) {
+        manualTouched.current = false;
+        setAssistantName(result.draft.assistantName);
+        setPersonality(result.draft.personality);
+        setObjectiveText(result.draft.objectiveText);
+        setInstructionsText(result.draft.instructionsText ?? '');
+        setCompanyConfiguration(result.draft.companyConfiguration ?? null);
+      }
       setSettings((previous) =>
         previous
           ? {
@@ -544,8 +640,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     personality === settings.draft.personality &&
     objectiveText.trim() === settings.draft.objectiveText &&
     instructionsText.trim() === (settings.draft.instructionsText ?? '') &&
-    JSON.stringify(companyConfiguration) ===
-      JSON.stringify(settings.draft.companyConfiguration ?? null),
+    stableJson(companyConfiguration) === stableJson(settings.draft.companyConfiguration ?? null),
   );
   const draftIsPublished = Boolean(
     savedMatchesEditor &&
@@ -578,8 +673,8 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         settings.draft.personality !== (published?.personality ?? ''),
         settings.draft.objectiveText !== (published?.objectiveText ?? ''),
         (settings.draft.instructionsText ?? '') !== (published?.instructionsText ?? ''),
-        JSON.stringify(settings.draft.companyConfiguration ?? null) !==
-          JSON.stringify(published?.companyConfiguration ?? null),
+        stableJson(settings.draft.companyConfiguration ?? null) !==
+          stableJson(published?.companyConfiguration ?? null),
       ].filter(Boolean).length
     : 0;
   const testedForDraft = Boolean(
@@ -1115,6 +1210,62 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const journeyBusy = !settings.canEdit || loading || saving || publishing || configuratorBusy;
   const studio = Boolean(settings.capabilities?.configurator);
   const closePanel = () => setPanel(null);
+  const stepNav =
+    studio && settings.canEdit ? (
+      <nav className="assistant-step-nav" aria-label="Próximo passo" data-tour="assistant-step-nav">
+        {step === 'conversar' ? (
+          <>
+            <p>
+              {briefAnswered >= 7
+                ? 'Tudo respondido. Agora teste como se fosse um cliente.'
+                : `Responda as perguntas no chat (${briefAnswered} de 7). Pode testar quando quiser.`}
+            </p>
+            <Button variant="primary" disabled={journeyBusy} onClick={openSimulator}>
+              Continuar: testar
+              <span aria-hidden="true">→</span>
+            </Button>
+          </>
+        ) : step === 'testar' ? (
+          <>
+            <Button variant="ghost" disabled={journeyBusy} onClick={openConfiguration}>
+              Voltar para a conversa
+            </Button>
+            <Button variant="primary" disabled={journeyBusy} onClick={openPublish}>
+              Continuar: publicar
+              <span aria-hidden="true">→</span>
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" disabled={journeyBusy} onClick={openSimulator}>
+              Voltar para o teste
+            </Button>
+            <Button
+              variant="primary"
+              disabled={journeyBusy || !settings.capabilities?.publishing}
+              onClick={openAdvanced}
+            >
+              <Icon name="rocket" />
+              Revisar e publicar
+            </Button>
+          </>
+        )}
+      </nav>
+    ) : null;
+  const manualEdit =
+    studio && step === 'publicar' && settings.canEdit ? (
+      <section className="assistant-manual-edit" aria-label="Editar à mão">
+        <p>Prefere ajustar à mão?</p>
+        <Button variant="ghost" disabled={configuratorBusy} onClick={() => setPanel('company')}>
+          <Icon name="sliders" />
+          Ver ficha
+        </Button>
+        <Button variant="ghost" disabled={configuratorBusy} onClick={() => setPanel('advanced')}>
+          <Icon name="sliders" />
+          Mais ajustes
+        </Button>
+      </section>
+    ) : null;
 
   return (
     <Page
@@ -1153,10 +1304,12 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               Mais ajustes
             </Button>
           ) : null}
-          <Button variant="ghost" disabled={configuratorBusy} onClick={() => setPanel('company')}>
-            <Icon name="sliders" />
-            Ver ficha
-          </Button>
+          {!studio ? (
+            <Button variant="ghost" disabled={configuratorBusy} onClick={() => setPanel('company')}>
+              <Icon name="sliders" />
+              Ver ficha
+            </Button>
+          ) : null}
           {settings.canEdit ? (
             <Button
               variant="primary"
@@ -1170,7 +1323,11 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         </div>
       }
     >
-      <div className="assistant-page" aria-labelledby="assistant-title">
+      <div
+        className="assistant-page"
+        aria-labelledby="assistant-title"
+        {...(studio ? { 'data-step': step } : {})}
+      >
         <h2 id="assistant-title" className="sr-only">
           Meu Assistente
         </h2>
@@ -1200,13 +1357,27 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                   label: 'Publicar',
                   meta: versionMeta,
                   state: publicarState,
-                  action: openAdvanced,
+                  action: openPublish,
                   disabled: journeyBusy || !settings.capabilities?.publishing,
                 },
               ].map((item, index) => (
-                <li key={item.label} data-state={item.state}>
+                <li
+                  key={item.label}
+                  data-state={item.state}
+                  data-open={
+                    ['conversar', 'testar', 'publicar'][index] === step ? 'true' : undefined
+                  }
+                >
                   {index > 0 ? <span className="sep" aria-hidden="true" /> : null}
-                  <button type="button" onClick={item.action} disabled={item.disabled}>
+                  <button
+                    type="button"
+                    onClick={item.action}
+                    disabled={item.disabled}
+                    aria-label={`Etapa ${index + 1}: ${item.label}`}
+                    aria-current={
+                      ['conversar', 'testar', 'publicar'][index] === step ? 'step' : undefined
+                    }
+                  >
                     <span className="n" aria-hidden="true">
                       {item.state === 'done' ? <Icon name="check" /> : index + 1}
                     </span>
@@ -1218,27 +1389,9 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                 </li>
               ))}
             </ol>
-            <div className="assistant-tabs" role="tablist" aria-label="Visualização do assistente">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobileView === 'chat'}
-                onClick={() => setMobileView('chat')}
-              >
-                Conversar
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobileView === 'simulator'}
-                onClick={() => setMobileView('simulator')}
-              >
-                Testar
-              </button>
-            </div>
           </>
         ) : null}
-        {settings.capabilities?.publishing ? (
+        {settings.capabilities?.publishing && (!studio || step === 'publicar') ? (
           <div
             className="assistant-publication-status"
             data-version={settings.publishedVersion ? 'published' : 'draft'}
@@ -1273,7 +1426,11 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             ) : null}
           </div>
         ) : null}
-        <div className="assistant-workspace" data-mobile-view={studio ? mobileView : 'both'}>
+        <div
+          className="assistant-workspace"
+          data-mobile-view={studio ? mobileView : 'both'}
+          {...(studio ? { 'data-step': step } : {})}
+        >
           <div
             ref={configuratorRef}
             className="assistant-workspace-editor"
@@ -1283,19 +1440,11 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               <AssistantConfigurator
                 key={getSessionGeneration()}
                 canSave={valid && !saving && !loading && !conflicted}
-                saveNotice={
-                  error ||
-                  (proposalNeedsReview
-                    ? 'Sua edição manual foi preservada. Confira a nova proposta em Dados da empresa.'
-                    : saving
-                      ? 'Salvando rascunho…'
-                      : '')
-                }
+                saveNotice={error || (saving ? 'Salvando rascunho…' : '')}
                 onConfiguration={applyConfiguration}
                 onSession={reviewConfiguratorSession}
                 onBusyChange={setConfiguratorBusy}
                 onReset={() => {
-                  setProposalNeedsReview(false);
                   if (ownerProtected()) return;
                   setAssistantName(settings.draft?.assistantName ?? '');
                   setPersonality(settings.draft?.personality ?? 'FRIENDLY_CLOSE');
@@ -1424,46 +1573,55 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             )}
           </AssistantPanel>
         ) : null}
-        <section className="assistant-services" aria-labelledby="assistant-services-title">
-          <header>
-            <div>
-              <h3 id="assistant-services-title">Serviços</h3>
-              <p>O que a IA pode oferecer, com preço e condição que você aprovou.</p>
-            </div>
-            {studio && settings.canEdit ? (
-              <Button
-                variant="soft"
-                disabled={configuratorBusy}
-                onClick={() => openCatalog()}
-                aria-label="Adicionar serviço"
-              >
-                <Icon name="plus" />
-                Adicionar serviço
-              </Button>
+        {step !== 'publicar' ? stepNav : null}
+        {!studio || step === 'publicar' ? (
+          <section className="assistant-services" aria-labelledby="assistant-services-title">
+            <header>
+              <div>
+                <h3 id="assistant-services-title">Serviços</h3>
+                <p>O que a IA pode oferecer, com preço e condição que você aprovou.</p>
+              </div>
+              {studio && settings.canEdit ? (
+                <Button
+                  variant="soft"
+                  disabled={configuratorBusy}
+                  onClick={() => openCatalog()}
+                  aria-label="Adicionar serviço"
+                >
+                  <Icon name="plus" />
+                  Adicionar serviço
+                </Button>
+              ) : null}
+            </header>
+            {highlightService ? (
+              <p className="sr-only" role="status">
+                Serviço &quot;{highlightService}&quot; adicionado à lista.
+              </p>
             ) : null}
-          </header>
-          {highlightService ? (
-            <p className="sr-only" role="status">
-              Serviço &quot;{highlightService}&quot; adicionado à lista.
-            </p>
-          ) : null}
-          {studio ? (
-            <AssistantServiceList
-              services={companyConfiguration?.catalogEntries ?? proposals}
-              highlightName={highlightService}
-              canEdit={Boolean(settings.canEdit) && !configuratorBusy}
-              onAdd={() => openCatalog()}
-              onEdit={(index) => openCatalog(index)}
-              onRemove={(index) => void removeService(index)}
-            />
-          ) : (
-            <AssistantCatalog
-              key={getSessionGeneration()}
-              proposals={proposals}
-              highlightName={highlightService}
-            />
-          )}
-        </section>
+            {studio ? (
+              <AssistantServiceList
+                services={companyConfiguration?.catalogEntries ?? proposals}
+                highlightName={highlightService}
+                canEdit={Boolean(settings.canEdit) && !configuratorBusy}
+                onAdd={() => openCatalog()}
+                onEdit={(index) => openCatalog(index)}
+                onRemove={(index) => void removeService(index)}
+              />
+            ) : (
+              <AssistantCatalog
+                key={getSessionGeneration()}
+                proposals={proposals}
+                highlightName={highlightService}
+              />
+            )}
+          </section>
+        ) : null}
+        {step === 'publicar' ? (
+          <>
+            {manualEdit}
+            {stepNav}
+          </>
+        ) : null}
         {panel && panel !== 'catalog' ? (
           <AssistantPanel
             key={panel}
@@ -1487,24 +1645,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             footer={
               panel === 'company' ? (
                 <>
-                  {configuratorState && proposalNeedsReview ? (
-                    <Button
-                      variant="primary"
-                      onClick={() => {
-                        ownerProtection.current = false;
-                        manualEdits.current = false;
-                        manualTouched.current = false;
-                        applyConfiguration(
-                          configuratorState.configuration,
-                          configuratorState.missingFields,
-                          undefined,
-                          configuratorState.revision,
-                        );
-                      }}
-                    >
-                      Usar proposta no rascunho
-                    </Button>
-                  ) : null}
                   <Button
                     variant="ghost"
                     onClick={() => {

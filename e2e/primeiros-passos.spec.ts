@@ -84,9 +84,7 @@ async function saveTestPublish(page: Page) {
   await expect(form.getByRole('status')).toContainText('Rascunho salvo');
   await page.getByRole('button', { name: 'Fechar painel' }).click();
 
-  if ((page.viewportSize()?.width ?? 1440) <= 980) {
-    await page.getByRole('tab', { name: 'Testar', exact: true }).click();
-  }
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
   for (const question of ['Oi!', 'Qual o prazo?', 'Como pago?']) {

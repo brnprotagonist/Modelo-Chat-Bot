@@ -240,14 +240,6 @@ export function AssistantServicePanel({
           <option value="UNIT">Por unidade</option>
           <option value="COURSE">Por curso completo</option>
         </select>
-        <div className="assistant-service-examples" aria-label="Exemplos de base do preço">
-          <button type="button" onClick={() => setUnit('SESSION')}>
-            por sessão
-          </button>
-          <button type="button" onClick={() => setUnit('COURSE')}>
-            por curso completo
-          </button>
-        </div>
       </PopupSection>
       <PopupSection title="O que a IA pode dizer" icon="chat">
         <label htmlFor="assistant-service-scope">
@@ -258,17 +250,9 @@ export function AssistantServicePanel({
           rows={2}
           maxLength={500}
           value={scope}
-          placeholder="Ex.: sessão de 40 minutos com avaliação"
+          placeholder="O que vem junto, duração ou forma de entrega"
           onChange={(event) => setScope(event.target.value)}
         />
-        <div className="assistant-service-examples" aria-label="Exemplos do que está incluído">
-          <button type="button" onClick={() => setScope('Sessão de 40 minutos')}>
-            Sessão de 40 minutos
-          </button>
-          <button type="button" onClick={() => setScope('Avaliação inclusa')}>
-            Avaliação inclusa
-          </button>
-        </div>
       </PopupSection>
       {error ? (
         <p className="error" role="alert">
