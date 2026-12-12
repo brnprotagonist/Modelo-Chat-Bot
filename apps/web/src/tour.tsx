@@ -88,8 +88,8 @@ export const tourSteps: Record<TourScreen, TourStep[]> = {
     },
     {
       anchor: 'assistant-steps',
-      title: 'Quatro etapas',
-      text: 'Configurar, revisar, testar e publicar. O passo atual fica destacado.',
+      title: 'Três etapas',
+      text: 'Conversar, testar e publicar. O passo atual fica destacado.',
     },
   ],
   perfil: [
@@ -121,7 +121,7 @@ export const tourReplayEvent = 'pulso:tour-replay';
 
 type SeenAnswer = { seen: TourScreen[] };
 
-const PADDING = 6;
+const PADDING = 10;
 const GAP = 12;
 const BALLOON_ESTIMATE = 190;
 

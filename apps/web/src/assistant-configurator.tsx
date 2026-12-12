@@ -94,6 +94,23 @@ const siteFieldLabels: Record<string, string> = {
   requiredCustomerData: 'Dados para atender',
   handoffRules: 'Encaminhamento humano e limites',
 };
+/** Ramo escolhido no início: preenche a primeira resposta no formato do setor. */
+export const businessSegments = [
+  [
+    'Loja de roupa',
+    'Somos uma loja de roupas em [cidade]: vendemos [tipo de peça] para [público].',
+  ],
+  ['Beleza e estética', 'Somos um salão de beleza em [cidade]: fazemos [serviços] para [público].'],
+  ['Saúde', 'Somos uma clínica de [especialidade] em [cidade]: atendemos [público].'],
+  [
+    'Alimentação',
+    'Somos um(a) [restaurante, lanchonete, confeitaria] em [cidade]: vendemos [o quê].',
+  ],
+  ['Educação e cursos', 'Damos aulas de [assunto] em [cidade ou online] para [público].'],
+  ['Tecnologia e software', 'Desenvolvo [sites, sistemas, aplicativos] para [tipo de cliente].'],
+  ['Reforma e serviços', 'Fazemos [serviço] em [cidade] para [casas, empresas].'],
+  ['Outro ramo', 'Somos uma empresa de [ramo] em [cidade]: vendemos [o quê] para [público].'],
+] as const;
 const tones = {
   FRIENDLY_CLOSE: 'Simpático e próximo',
   PROFESSIONAL_DIRECT: 'Profissional e objetivo',
@@ -109,6 +126,21 @@ export const assistantQuestionLabels: Record<string, string> = {
   pricing: 'Preços fixos ou sob orçamento',
   customerData: 'Dados que o cliente informa',
   handoff: 'Quando chamar uma pessoa e limites',
+  discount: 'Você dá desconto?',
+  installments: 'Parcela?',
+  deposit: 'Pede sinal ou entrada?',
+};
+
+/** Texto da pergunta, igual ao do backend, para a faixa de pergunta em aberto. */
+const assistantQuestionPrompts: Record<string, string> = {
+  identity: 'Como quer chamar seu assistente?',
+  business: 'O que sua empresa faz e quem costuma procurar seus produtos ou serviços?',
+  objective: 'Qual deve ser a primeira função do assistente no atendimento?',
+  personality: 'Como prefere o jeito de conversar: próximo, objetivo ou descontraído?',
+  pricing: 'Há produtos ou serviços com preço fixo, ou tudo depende de orçamento?',
+  customerData:
+    'O que o cliente precisa informar antes do orçamento ou encaminhamento? Pode ser nada obrigatório.',
+  handoff: 'Quando devemos chamar uma pessoa da equipe e o que o assistente não pode prometer?',
   discount: 'Você dá desconto?',
   installments: 'Parcela?',
   deposit: 'Pede sinal ou entrada?',
@@ -175,6 +207,7 @@ export function AssistantConfigurator(props: {
   const [siteUrl, setSiteUrl] = useState('');
   const [focusedTopic, setFocusedTopic] = useState('');
   const [focusedQuestion, setFocusedQuestion] = useState<string | null>(null);
+  const answeredFocus = useRef(false);
   const confirm = useConfirm();
   const [conflict, setConflict] = useState(false);
   const generation = useRef(getSessionGeneration());
@@ -239,6 +272,19 @@ export function AssistantConfigurator(props: {
     if (key && assistantQuestionLabels[key]) setFocusedQuestion(key);
   }, []);
 
+  // A pergunta em aberto fecha sozinha quando a resposta preenche o campo.
+  useEffect(() => {
+    if (!focusedQuestion || !state || !answeredFocus.current) return;
+    if (state.missingFields.includes(focusedQuestion)) return;
+    answeredFocus.current = false;
+    setFocusedQuestion(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('pergunta')) {
+      url.searchParams.delete('pergunta');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }, [focusedQuestion, state]);
+
   useEffect(() => {
     if (!focusedQuestion) return;
     const element = document.querySelector<HTMLElement>('.assistant-question-focus');
@@ -282,8 +328,15 @@ export function AssistantConfigurator(props: {
       !active()
     )
       return;
+    // Com uma pergunta em aberto, a resposta vai marcada com o assunto para a IA
+    // gravar no campo certo, mesmo que a última pergunta do chat fosse outra.
+    const outgoing =
+      focusedQuestion && assistantQuestionPrompts[focusedQuestion]
+        ? `Sobre "${assistantQuestionPrompts[focusedQuestion]}": ${content}`.slice(0, 2000)
+        : content;
+    if (focusedQuestion) answeredFocus.current = true;
     inFlight.current = true;
-    setPendingMessage(content);
+    setPendingMessage(outgoing);
     setMessage('');
     setBusy(true);
     setError('');
@@ -293,7 +346,7 @@ export function AssistantConfigurator(props: {
         method: 'POST',
         signal: controller.current!.signal,
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ expectedRevision: state.revision, message: content }),
+        body: JSON.stringify({ expectedRevision: state.revision, message: outgoing }),
       });
       if (!active()) return;
       if (response.status === 409) setConflict(true);
@@ -618,7 +671,10 @@ export function AssistantConfigurator(props: {
           <div>
             <span>Pergunta obrigatória em aberto</span>
             <strong>{assistantQuestionLabels[focusedQuestion]}</strong>
-            <p>Responda abaixo, por texto ou áudio, para liberar a IA.</p>
+            <p>
+              {assistantQuestionPrompts[focusedQuestion]} Responda abaixo, por texto ou áudio, para
+              liberar a IA.
+            </p>
           </div>
           <button
             type="button"
@@ -687,6 +743,27 @@ export function AssistantConfigurator(props: {
                       Estudar site
                     </Button>
                   </form>
+                  {c && !c.businessSummary ? (
+                    <div className="assistant-segment-choices">
+                      <p>Ou comece pelo ramo da empresa:</p>
+                      <div role="group" aria-label="Ramo da empresa">
+                        {businessSegments.map(([label, template]) => (
+                          <button
+                            key={label}
+                            type="button"
+                            className="asst-qchip"
+                            disabled={!state || busy || recording || conflict}
+                            onClick={() => {
+                              setMessage(template);
+                              composer.current?.focus();
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                   <p className="asst-iv-help">
                     Pode responder por texto ou áudio. Preços e prazos do site ficam como “Confirme
                     este preço” até você aprovar.

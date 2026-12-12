@@ -66,129 +66,6 @@
   gap: var(--ui-space-2);
 }
 
-/* Etapas do assistente: trilho único, um card só, metadados visíveis. */
-.assistant-steps {
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0;
-  padding: var(--ui-space-1);
-  margin: 0 0 var(--ui-space-4);
-  border: 1px solid var(--ui-line-soft);
-  border-radius: var(--ui-radius-lg);
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-card);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-xs);
-}
-
-.assistant-steps li {
-  display: flex;
-  align-items: center;
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.assistant-steps li + li::before {
-  content: '';
-  flex-shrink: 0;
-  width: 1px;
-  height: 26px;
-  margin: 0 var(--ui-space-1);
-  background: var(--ui-line-soft);
-}
-
-.assistant-steps li button {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  padding: var(--ui-space-2);
-  border: 0;
-  border-radius: var(--ui-radius-sm);
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-ease),
-    color var(--ui-duration-fast) var(--ui-ease);
-}
-
-.assistant-steps li button:hover:not(:disabled) {
-  background: var(--ui-surface-soft);
-}
-
-.assistant-steps li button > span {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-surface);
-  color: var(--ui-muted-strong);
-  font-size: var(--ui-text-2xs);
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.assistant-steps li button > div {
-  display: grid;
-  gap: 1px;
-  line-height: 1.25;
-  min-width: 0;
-}
-
-.assistant-steps strong {
-  font-weight: 650;
-  color: inherit;
-}
-
-.assistant-steps small {
-  overflow: hidden;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-2xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.assistant-steps li.current {
-  color: var(--ui-text);
-}
-
-.assistant-steps li.current button {
-  background: var(--ui-brand-tint);
-}
-
-.assistant-steps li.current small {
-  color: var(--ui-brand-ink);
-}
-
-.assistant-steps li.current button > span,
-.assistant-steps li.completed button > span {
-  border-color: transparent;
-  background: var(--ui-brand);
-  color: var(--ui-surface);
-}
-
-.assistant-steps li.current button > span {
-  background: var(--ui-brand-strong);
-}
-
-.assistant-steps li button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.assistant-steps li button:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-
 /* Abas "Entrevista" / "Teste" só no celular. */
 .assistant-tabs {
   display: none;
@@ -579,21 +456,6 @@ body:has(.ui-popup[open]) {
     width: 100%;
   }
 
-  .assistant-steps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: var(--ui-text-xs);
-  }
-
-  .assistant-steps li + li::before {
-    display: none;
-  }
-
-  .assistant-steps small {
-    display: block;
-  }
-
   .assistant-site-lookup {
     grid-template-columns: 1fr;
   }
@@ -739,6 +601,8 @@ body:has(.ui-popup[open]) {
  * ===================================================================== */
 .assistant-steps {
   list-style: none;
+  width: fit-content;
+  max-width: 100%;
   margin: 0 0 18px;
   padding: 0;
   display: flex;
