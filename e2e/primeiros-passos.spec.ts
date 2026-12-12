@@ -104,8 +104,9 @@ async function saveTestPublish(page: Page) {
     .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
-  await expect(publication).toContainText(/\d+ publicada para o atendimento/);
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  // Tutorial contínuo: publicar leva direto ao próximo passo, sem procurar.
+  await expect(page).toHaveURL(/#perfil\/(whatsapp|assinatura)/);
+  await expect(page.getByRole('dialog', { name: 'Mais ajustes' })).toHaveCount(0);
 }
 
 test.describe('desktop 1440', () => {

@@ -134,8 +134,9 @@ async function publishAssistant(page: Page) {
     .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
-  await expect(publication).toContainText(/\d+ publicada para o atendimento/);
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  // Tutorial contínuo: publicar leva direto ao próximo passo, sem procurar.
+  await expect(page).toHaveURL(/#perfil\/(whatsapp|assinatura)/);
+  await expect(page.getByRole('dialog', { name: 'Mais ajustes' })).toHaveCount(0);
 }
 
 async function insertConnection(tenantId: string) {
@@ -216,10 +217,10 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
   await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
   await expectNoVendorName(page);
   await page.getByRole('button', { name: 'Continuar' }).click();
-  await expect(page).toHaveURL(/#perfil\/whatsapp$/);
+  // Tutorial contínuo: "Continuar" leva direto ao próximo passo, Ligar a IA.
+  await expect(page).toHaveURL(/\/ligar-ia$/);
   await expect(step(page, 'connect')).toHaveAttribute('data-done', 'true');
-
-  await step(page, 'enable').getByRole('link').click();
+  await expect(step(page, 'enable')).toHaveAttribute('aria-current', 'step');
   await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
   await expect(page.getByText('Ao ligar a IA, começa seu teste grátis de 7 dias.')).toBeVisible();
   await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
