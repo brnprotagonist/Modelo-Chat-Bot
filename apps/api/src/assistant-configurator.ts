@@ -591,6 +591,8 @@ export function initialConfiguratorState(companyName: string) {
     nextQuestion: questions.business as string | null,
     nextRequirement: 'business' as (typeof requirementKeys)[number] | null,
     nextExample: requirementExamples.business as string | null,
+    /** Campos que a última resposta mudou; o painel leva só esses ao rascunho. */
+    lastUpdatedFields: [] as string[],
     usage: {
       inputTokens: 0,
       outputTokens: 0,
@@ -748,6 +750,12 @@ export function applySiteResult(
     nextQuestion,
     nextRequirement,
     nextExample,
+    lastUpdatedFields: [
+      ...fields,
+      ...(JSON.stringify(entries) !== JSON.stringify(state.configuration.proposedCatalogEntries)
+        ? ['proposedCatalogEntries']
+        : []),
+    ],
     site: {
       url: site.url,
       host: site.host,
@@ -1075,6 +1083,7 @@ export function applyConfiguratorResult(
     nextQuestion,
     nextRequirement,
     nextExample,
+    lastUpdatedFields: [...output.updatedFields],
     messages: [
       ...state.messages,
       { id: crypto.randomUUID(), role: 'user' as const, content: message, createdAt: at },

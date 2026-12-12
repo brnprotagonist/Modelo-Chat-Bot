@@ -231,13 +231,16 @@ test('sent text appears immediately while a slow response is pending, without re
   }
 });
 
-test('manual edits survive a new proposal until the owner explicitly applies it', async ({
+test('a chat answer reaches the draft and keeps the manual edits it did not touch', async ({
   page,
 }) => {
+  const manualObjective = 'Objetivo manual que o chat não tocou';
   await signIn(page);
   const chat = await openConfigurator(page);
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  await page.getByLabel('Nome do assistente', { exact: true }).fill('Nome manual preservado');
+  await page
+    .getByRole('textbox', { name: 'Objetivo do assistente', exact: true })
+    .fill(manualObjective);
   await page.keyboard.press('Escape');
   await chat
     .getByLabel('Mensagem para a configuradora')
@@ -246,24 +249,18 @@ test('manual edits survive a new proposal until the owner explicitly applies it'
   const response = page.waitForResponse(endpoint + '/messages');
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
-  await expect(chat).toContainText('Sua edição manual foi preservada');
-  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue(
-    'Nome manual preservado',
-  );
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
-  await page.getByRole('button', { name: 'Usar proposta no rascunho', exact: true }).click();
-  await page.keyboard.press('Escape');
+  // O dono pediu no chat: o nome muda sem botão extra; o objetivo manual fica.
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
+  await expect(
+    page.getByRole('textbox', { name: 'Objetivo do assistente', exact: true }),
+  ).toHaveValue(manualObjective);
 });
 
-test('manual edits survive a reload and a new proposal until the owner explicitly applies it', async ({
+test('after a reload the chat still writes to the draft and keeps manual edits', async ({
   page,
 }, testInfo) => {
   const settings = 'http://localhost:3001/api/settings/assistant';
-  const manualName = `Nome manual que sobrevive ao recarregar ${testInfo.retry}`;
   const manualObjective = `Objetivo manual que sobrevive ao recarregar ${testInfo.retry}`;
   await signIn(page);
   await openConfigurator(page);
@@ -271,13 +268,14 @@ test('manual edits survive a reload and a new proposal until the owner explicitl
   const autosaved = page.waitForResponse(
     (response) => response.url() === settings && response.request().method() === 'PUT',
   );
-  await page.getByLabel('Nome do assistente', { exact: true }).fill(manualName);
+  await page.getByLabel('Nome do assistente', { exact: true }).fill('Nome manual');
   await page
     .getByRole('textbox', { name: 'Objetivo do assistente', exact: true })
     .fill(manualObjective);
   expect((await autosaved).status()).toBe(200);
   await page.keyboard.press('Escape');
 
+  // Relato de 12/12: depois de recarregar, as respostas do chat não chegavam ao rascunho.
   await page.reload();
   const chat = await openConfigurator(page);
   await chat
@@ -287,20 +285,13 @@ test('manual edits survive a reload and a new proposal until the owner explicitl
   const response = page.waitForResponse(endpoint + '/messages');
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await response).status()).toBe(200);
-  await expect(chat).toContainText('Sua edição manual foi preservada');
+  await expect(page.getByRole('button', { name: 'Usar proposta no rascunho' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue(manualName);
+  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
   await expect(
     page.getByRole('textbox', { name: 'Objetivo do assistente', exact: true }),
   ).toHaveValue(manualObjective);
-  await page.keyboard.press('Escape');
-
-  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
-  await page.getByRole('button', { name: 'Usar proposta no rascunho', exact: true }).click();
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
 });
 
 test('mobile panels respect reduced motion and preserve the two-view workspace', async ({
@@ -559,15 +550,7 @@ test('reset discards pending price proposals while preserving the published cata
   const proposed = page.waitForResponse(endpoint + '/messages');
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await proposed).status()).toBe(200);
-  // Um rascunho já editado pelo dono só aceita a proposta pelo botão explícito;
-  // num rascunho novo a conversa aplica direto. Nos dois casos o item entra.
-  await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
-  const useProposal = page.getByRole('button', {
-    name: 'Usar proposta no rascunho',
-    exact: true,
-  });
-  if (await useProposal.count()) await useProposal.click();
-  await page.keyboard.press('Escape');
+  // A resposta do chat entra direto no rascunho, sem botão de aceite.
   await expect(page.locator('.assistant-services .service-list')).toContainText('Serviço de teste');
   const reset = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'DELETE',

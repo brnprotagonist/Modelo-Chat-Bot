@@ -47,6 +47,8 @@ export type ConfiguratorSite = {
   readAt: string;
 };
 export type ConfiguratorState = {
+  /** Campos que a última resposta mudou (o painel leva só esses ao rascunho). */
+  lastUpdatedFields?: string[];
   revision: number;
   configuration: ConfiguratorConfiguration;
   messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; createdAt?: string }>;
@@ -183,6 +185,7 @@ export function AssistantConfigurator(props: {
     missing: string[],
     resumedAt?: string,
     sourceRevision?: number,
+    updatedFields?: readonly string[] | null,
   ) => void;
   onOpenAdvanced: () => void;
   onTest: () => void;
@@ -309,7 +312,14 @@ export function AssistantConfigurator(props: {
   }, [pendingAudio]);
 
   function apply(result: ConfiguratorState) {
-    props.onConfiguration(result.configuration, result.missingFields, undefined, result.revision);
+    // O painel leva ao rascunho só os campos que esta resposta mudou.
+    props.onConfiguration(
+      result.configuration,
+      result.missingFields,
+      undefined,
+      result.revision,
+      result.lastUpdatedFields ?? [],
+    );
   }
   async function send(event: FormEvent) {
     event.preventDefault();

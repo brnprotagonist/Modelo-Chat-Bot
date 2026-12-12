@@ -223,7 +223,8 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       pendingFields: ['pricing'],
       companyFieldsReviewed: ['business', 'objective', 'customerData', 'handoff'],
     });
-    const example = 'Exemplo: visita de medição R$ 120 e sofá de 3 lugares a partir de R$ 900.';
+    const example =
+      'Exemplo: a visita de medição é marcada pelo WhatsApp e o sofá é orçado na visita.';
     configure.mockResolvedValueOnce({
       inputTokens: 20,
       outputTokens: 20,

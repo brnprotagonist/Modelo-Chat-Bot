@@ -26,33 +26,79 @@ type CompanyConfiguration = Pick<
   catalogEntries: ConfiguratorConfiguration['proposedCatalogEntries'];
   configuratorRevision?: number | null;
 };
-function companyProposal(
+export type DraftFields = {
+  assistantName: string;
+  personality: Personality;
+  objectiveText: string;
+  instructionsText: string;
+  companyConfiguration: CompanyConfiguration | null;
+};
+
+/**
+ * Leva a conversa para o rascunho campo a campo. Entra o que a resposta mudou
+ * (o dono pediu no chat) e o que o rascunho ainda não tem; uma edição manual
+ * que o chat não tocou fica como está. Assim o chat e a lista "Faltam
+ * perguntas" leem a mesma coisa.
+ */
+export function mergeConversationIntoDraft(
+  draft: DraftFields,
   config: ConfiguratorConfiguration,
+  updatedFields: readonly string[] | null,
   sourceRevision: number | null,
-  previous?: CompanyConfiguration | null,
-): CompanyConfiguration {
-  // Uma resposta da configuradora só pode completar o rascunho: campo que veio
-  // vazio mantém o que o dono já tinha salvo.
+): DraftFields {
+  const changed = (key: keyof ConfiguratorConfiguration) => Boolean(updatedFields?.includes(key));
+  const text = (value: string, current: string, key: keyof ConfiguratorConfiguration) =>
+    value.trim() && (changed(key) || !current.trim() || current.startsWith('PENDENTE'))
+      ? value
+      : current;
+  const company = draft.companyConfiguration;
+  const policy = config.commercialPolicy ?? { discount: null, installments: null, deposit: null };
+  const currentPolicy = company?.commercialPolicy ?? {
+    discount: null,
+    installments: null,
+    deposit: null,
+  };
+  const policyChanged = changed('commercialPolicy');
+  const pick = <T,>(next: T | null, current: T | null) =>
+    next !== null && (policyChanged || current === null) ? next : current;
+  const catalog = company?.catalogEntries ?? [];
   return {
-    businessSummary: config.businessSummary || previous?.businessSummary || '',
-    pricingPolicy:
-      config.pricingPolicy !== 'PENDING'
-        ? config.pricingPolicy
-        : (previous?.pricingPolicy ?? 'PENDING'),
-    requiredCustomerData: config.requiredCustomerData || previous?.requiredCustomerData || '',
-    handoffRules: config.handoffRules || previous?.handoffRules || '',
-    commercialPolicy: {
-      discount: config.commercialPolicy?.discount ?? previous?.commercialPolicy?.discount ?? null,
-      installments:
-        config.commercialPolicy?.installments ?? previous?.commercialPolicy?.installments ?? null,
-      deposit: config.commercialPolicy?.deposit ?? previous?.commercialPolicy?.deposit ?? null,
+    assistantName: text(config.assistantName, draft.assistantName, 'assistantName'),
+    personality: changed('personality') ? config.personality : draft.personality,
+    objectiveText: text(config.objectiveText, draft.objectiveText, 'objectiveText'),
+    instructionsText: text(config.instructionsText, draft.instructionsText, 'instructionsText'),
+    companyConfiguration: {
+      businessSummary: text(
+        config.businessSummary,
+        company?.businessSummary ?? '',
+        'businessSummary',
+      ),
+      pricingPolicy:
+        config.pricingPolicy !== 'PENDING' &&
+        (changed('pricingPolicy') || !company || company.pricingPolicy === 'PENDING')
+          ? config.pricingPolicy
+          : (company?.pricingPolicy ?? 'PENDING'),
+      requiredCustomerData: text(
+        config.requiredCustomerData,
+        company?.requiredCustomerData ?? '',
+        'requiredCustomerData',
+      ),
+      handoffRules: text(config.handoffRules, company?.handoffRules ?? '', 'handoffRules'),
+      commercialPolicy: {
+        discount: pick(policy.discount, currentPolicy.discount),
+        installments: pick(policy.installments, currentPolicy.installments),
+        deposit: pick(policy.deposit, currentPolicy.deposit),
+      },
+      catalogEntries:
+        config.proposedCatalogEntries.length &&
+        (changed('proposedCatalogEntries') || !catalog.length)
+          ? config.proposedCatalogEntries
+          : catalog,
+      configuratorRevision: sourceRevision ?? company?.configuratorRevision ?? null,
     },
-    catalogEntries: config.proposedCatalogEntries.length
-      ? config.proposedCatalogEntries
-      : (previous?.catalogEntries ?? []),
-    configuratorRevision: sourceRevision ?? previous?.configuratorRevision ?? null,
   };
 }
+
 /**
  * Um rascunho salvo que difere da versão publicada (ou tem texto sem nada
  * publicado) é do dono. Ele não pode ser sobrescrito por uma proposta nova
@@ -199,7 +245,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const ownerProtection = useRef(false);
   const latestDraft = useRef(settings?.draft);
   latestDraft.current = settings?.draft;
-  const [proposalNeedsReview, setProposalNeedsReview] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [clock, setClock] = useState(() => Date.now());
 
@@ -210,48 +255,50 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     _missing: string[],
     resumedAt?: string,
     sourceRevision?: number,
+    updatedFields?: readonly string[] | null,
   ) {
-    // Resuming an older conversation must preserve the latest saved draft.
-    if (
-      resumedAt &&
-      latestDraft.current &&
-      Date.parse(latestDraft.current.updatedAt) >= Date.parse(resumedAt)
-    ) {
-      if (ownerProtected()) return;
-      if (!latestDraft.current.companyConfiguration && config.proposedCatalogEntries.length) {
-        setCompanyConfiguration(companyProposal(config, sourceRevision ?? configurationRevision));
-        setNotice(
-          'Os serviços da conversa anterior foram recuperados para revisão. Salve a configuração completa para testar.',
-        );
-      }
-      return;
-    }
-    if (ownerProtected()) {
-      setProposalNeedsReview(true);
-      return;
-    }
-    setProposalNeedsReview(false);
-    setAssistantName(config.assistantName || settings?.draft?.assistantName || 'Assistente');
-    setPersonality(config.personality);
-    setObjectiveText(
-      config.objectiveText ||
-        settings?.draft?.objectiveText ||
-        'PENDENTE: definir o objetivo do atendimento.',
+    // Ao retomar a conversa, só completa o que falta no rascunho (efeito abaixo).
+    if (resumedAt) return;
+    const current: DraftFields = {
+      assistantName,
+      personality,
+      objectiveText,
+      instructionsText,
+      companyConfiguration,
+    };
+    const next = mergeConversationIntoDraft(
+      current,
+      config,
+      updatedFields ?? null,
+      sourceRevision ?? configurationRevision,
     );
-    setInstructionsText(config.instructionsText || settings?.draft?.instructionsText || '');
-    setProposals((entries) =>
-      config.proposedCatalogEntries.length ? config.proposedCatalogEntries : entries,
-    );
-    setCompanyConfiguration((previous) =>
-      companyProposal(config, sourceRevision ?? configurationRevision, previous),
-    );
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    setAssistantName(next.assistantName);
+    setPersonality(next.personality);
+    setObjectiveText(next.objectiveText);
+    setInstructionsText(next.instructionsText);
+    setCompanyConfiguration(next.companyConfiguration);
+    setProposals(next.companyConfiguration?.catalogEntries ?? []);
     setPublishApproved(false);
-    // A proposta aplicada também precisa ser salva sozinha; ela não é edição manual.
+    // A resposta do chat também é salva sozinha; ela não apaga edição manual.
     manualTouched.current = true;
-    setNotice(
-      'A configuração e os serviços estão no rascunho. Salve para testar; a publicação no WhatsApp exige sua revisão.',
-    );
+    setNotice('Suas respostas foram para o rascunho. Teste e publique quando estiver pronto.');
   }
+
+  // Ao abrir a página, o que o chat já sabe completa o rascunho. Destrava quem
+  // respondeu tudo no chat e via "Faltam perguntas" na publicação.
+  const conversationRevision = configuratorState?.revision;
+  useEffect(() => {
+    if (loading || !settings?.enabled || !settings.canEdit || !configuratorState) return;
+    applyConfiguration(
+      configuratorState.configuration,
+      configuratorState.missingFields,
+      undefined,
+      configuratorState.revision,
+      null,
+    );
+    // Só quando a página termina de carregar ou a conversa muda de revisão.
+  }, [loading, settings?.enabled, settings?.canEdit, conversationRevision]);
 
   function openConfiguration() {
     setPanel(null);
@@ -440,9 +487,22 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     objectiveText.length <= 2000 &&
     instructionsText.length <= 2000;
 
+  // Campos do editor na renderização atual: um salvamento que volta depois de uma
+  // resposta do chat não pode trazer de volta o texto antigo.
+  const editorKey = JSON.stringify([
+    assistantName,
+    personality,
+    objectiveText,
+    instructionsText,
+    companyConfiguration,
+  ]);
+  const latestEditorKey = useRef(editorKey);
+  latestEditorKey.current = editorKey;
+
   async function save(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (!settings?.canEdit || saving || loading || conflicted || !valid || !current()) return;
+    const sentKey = editorKey;
     setSaving(true);
     setError('');
     setNotice('');
@@ -504,12 +564,16 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       };
       if (!current()) return;
       setRevision(result.draft.revision);
-      manualTouched.current = false;
-      setAssistantName(result.draft.assistantName);
-      setPersonality(result.draft.personality);
-      setObjectiveText(result.draft.objectiveText);
-      setInstructionsText(result.draft.instructionsText ?? '');
-      setCompanyConfiguration(result.draft.companyConfiguration ?? null);
+      // Se o editor mudou durante o envio (por exemplo, uma resposta do chat), o
+      // texto novo fica e o salvamento automático roda de novo.
+      if (latestEditorKey.current === sentKey) {
+        manualTouched.current = false;
+        setAssistantName(result.draft.assistantName);
+        setPersonality(result.draft.personality);
+        setObjectiveText(result.draft.objectiveText);
+        setInstructionsText(result.draft.instructionsText ?? '');
+        setCompanyConfiguration(result.draft.companyConfiguration ?? null);
+      }
       setSettings((previous) =>
         previous
           ? {
@@ -1283,19 +1347,11 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
               <AssistantConfigurator
                 key={getSessionGeneration()}
                 canSave={valid && !saving && !loading && !conflicted}
-                saveNotice={
-                  error ||
-                  (proposalNeedsReview
-                    ? 'Sua edição manual foi preservada. Confira a nova proposta em Dados da empresa.'
-                    : saving
-                      ? 'Salvando rascunho…'
-                      : '')
-                }
+                saveNotice={error || (saving ? 'Salvando rascunho…' : '')}
                 onConfiguration={applyConfiguration}
                 onSession={reviewConfiguratorSession}
                 onBusyChange={setConfiguratorBusy}
                 onReset={() => {
-                  setProposalNeedsReview(false);
                   if (ownerProtected()) return;
                   setAssistantName(settings.draft?.assistantName ?? '');
                   setPersonality(settings.draft?.personality ?? 'FRIENDLY_CLOSE');
@@ -1487,24 +1543,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             footer={
               panel === 'company' ? (
                 <>
-                  {configuratorState && proposalNeedsReview ? (
-                    <Button
-                      variant="primary"
-                      onClick={() => {
-                        ownerProtection.current = false;
-                        manualEdits.current = false;
-                        manualTouched.current = false;
-                        applyConfiguration(
-                          configuratorState.configuration,
-                          configuratorState.missingFields,
-                          undefined,
-                          configuratorState.revision,
-                        );
-                      }}
-                    >
-                      Usar proposta no rascunho
-                    </Button>
-                  ) : null}
                   <Button
                     variant="ghost"
                     onClick={() => {

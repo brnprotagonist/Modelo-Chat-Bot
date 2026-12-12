@@ -111,7 +111,7 @@ const app = await buildApp({
           }: Parameters<
             import('../src/assistant-configurator.js').ConfiguratorProvider['configure']
           >[0]) {
-            return {
+            const result = {
               inputTokens: 100,
               outputTokens: 100,
               output: {
@@ -305,6 +305,11 @@ const app = await buildApp({
                         : 'personality',
               },
             };
+            // Como o modelo real: pedir só o nome muda só o nome. As demais mensagens
+            // mantêm a lista completa de que os outros cenários dependem.
+            if (message.trim() === 'O nome do assistente deve ser Clara')
+              result.output.updatedFields = ['assistantName'];
+            return result;
           },
           async transcribe() {
             return { text: 'Quero chamar de Lia', inputTokens: 10, outputTokens: 10 };
