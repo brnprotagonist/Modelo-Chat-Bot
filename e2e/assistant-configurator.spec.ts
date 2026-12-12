@@ -62,6 +62,10 @@ test('studio resumes the saved assistant and keeps editors behind accessible pan
   await expect(chat).toContainText('Vamos revisar o assistente');
   await expect(chat).not.toContainText('Vamos configurar sua empresa');
   await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
+  // Uma etapa por tela: serviços e ajustes manuais ficam na etapa 3.
+  await expect(page.locator('.assistant-services')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ver ficha', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   await expect(
     page.locator('.assistant-services').locator('.service-list, .service-list-empty'),
   ).toBeVisible();
@@ -86,6 +90,7 @@ test('studio resumes the saved assistant and keeps editors behind accessible pan
       .getByRole('button', { name: 'Fechar painel' }),
   ).toBeFocused();
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Etapa 1: Conversar' }).click();
   await chat
     .getByLabel('Mensagem para a configuradora')
     .fill(
@@ -97,7 +102,10 @@ test('studio resumes the saved assistant and keeps editors behind accessible pan
   expect((await response).status()).toBe(200);
   await expect(page.locator('.assistant-steps')).toContainText('de 7 perguntas');
   await expect(chat).toContainText('Como prefere o jeito de conversar');
+  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeHidden();
+  await page.getByRole('button', { name: 'Continuar: testar' }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+  await expect(chat).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.screenshot({
     path: 'test-results/assistant-studio-desktop.png',
@@ -124,7 +132,9 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
       'background-color',
       surface,
     );
+    await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
     await expect(page.locator('.asst-wa')).toBeVisible();
+    await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
     await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
     await expect(dialog).toHaveCSS('color-scheme', theme);
@@ -148,7 +158,7 @@ test('studio and panels follow the panel theme in desktop and mobile', async ({ 
     fullPage: true,
     animations: 'disabled',
   });
-  await page.getByRole('tab', { name: 'Testar', exact: true }).click();
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/assistant-studio-light-mobile-preview.png',
@@ -311,6 +321,7 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
       .evaluate((node) => getComputedStyle(node).animationName),
   ).toBe('none');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.getByRole('dialog', { name: 'Adicionar serviço' })).toBeVisible();
   await page
@@ -323,7 +334,7 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
     'Rascunho de serviço preservado ao fechar',
   );
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Testar', exact: true }).click();
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await page.screenshot({
     path: 'test-results/assistant-studio-mobile.png',
@@ -551,10 +562,12 @@ test('reset discards pending price proposals while preserving the published cata
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await proposed).status()).toBe(200);
   // A resposta do chat entra direto no rascunho, sem botão de aceite.
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   await expect(page.locator('.assistant-services .service-list')).toContainText('Serviço de teste');
   const reset = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'DELETE',
   );
+  await page.getByRole('button', { name: 'Etapa 1: Conversar' }).click();
   await chat.getByRole('button', { name: 'Reiniciar conversa', exact: true }).click();
   const resetConfirm = page.getByRole('dialog', {
     name: 'Apagar esta conversa e começar novamente?',
@@ -562,6 +575,7 @@ test('reset discards pending price proposals while preserving the published cata
   await expect(resetConfirm).toContainText('O rascunho salvo será preservado.');
   await resetConfirm.getByRole('button', { name: 'Apagar conversa' }).click();
   expect((await reset).status()).toBe(200);
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   await expect(page.getByRole('button', { name: 'Preparar propostas para revisão' })).toHaveCount(
     0,
@@ -578,6 +592,7 @@ test('os quatro pop-ups do assistente abrem no centro em 1440 px e sobem da base
 }) => {
   await signIn(page);
   await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   const openers = [
     {
       opener: page.getByRole('button', { name: 'Adicionar serviço', exact: true }),
@@ -674,6 +689,7 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
 
   await page.getByRole('link', { name: 'Assistente' }).click();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   let summary = page.getByRole('region', { name: 'Resumo da configuração' });
   await expect(summary.getByRole('heading', { level: 3 })).toContainText('7/7 informações');
@@ -731,6 +747,7 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
   expect(partial.status()).toBe(200);
   await page.reload();
   await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
   summary = page.getByRole('region', { name: 'Resumo da configuração' });
   await expect(summary.getByRole('heading', { level: 3 })).toContainText('5/7 informações');

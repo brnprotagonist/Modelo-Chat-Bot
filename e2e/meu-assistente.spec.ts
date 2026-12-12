@@ -392,6 +392,7 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
       }),
     });
   });
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
     await page.getByRole('button', { name: /Adicionar serviço/ }).click();
@@ -505,6 +506,7 @@ test('the add-service error state offers Tentar de novo without saving', async (
       }),
     });
   });
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
   await dialog.getByLabel('Conte o serviço como você falaria').fill('Faço sobrancelha por R$ 70');
@@ -700,7 +702,9 @@ test('full width layout, example button, autosave and mobile tabs follow the app
     const editor = page.locator('.assistant-workspace-editor');
     await expect(editor).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(editor).toHaveCSS('border-top-width', '0px');
-    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+    // Uma etapa por tela: na etapa 1 só a conversa aparece.
+    await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
       false,
     );
@@ -730,12 +734,11 @@ test('full width layout, example button, autosave and mobile tabs follow the app
   ).toHaveValue(autosaveName);
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
-  const tabs = page.getByRole('tablist', { name: 'Visualização do assistente' });
-  await expect(tabs.getByRole('tab', { name: 'Conversar' })).toHaveAttribute(
-    'aria-selected',
-    'true',
+  await expect(page.getByRole('button', { name: 'Etapa 1: Conversar' })).toHaveAttribute(
+    'aria-current',
+    'step',
   );
-  await tabs.getByRole('tab', { name: 'Testar' }).click();
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
   await expect(page.locator('.asst-wa')).toBeVisible();
   await page.screenshot({

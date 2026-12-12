@@ -911,3 +911,80 @@ body:has(.ui-popup[open]) {
 .assistant-page .assistant-steps > li > button > .copy > small {
   display: none;
 }
+
+/* =====================================================================
+ * Uma etapa por tela (12/12): 1. Conversar, 2. Testar, 3. Publicar.
+ * ===================================================================== */
+.assistant-workspace[data-step] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.assistant-workspace[data-step='conversar'] .assistant-workspace-preview,
+.assistant-workspace[data-step='testar'] .assistant-workspace-editor,
+.assistant-workspace[data-step='publicar'] {
+  display: none;
+}
+
+.assistant-workspace[data-step='conversar'] .assistant-workspace-editor {
+  display: block;
+  width: 100%;
+}
+
+.assistant-workspace[data-step='testar'] .assistant-workspace-preview {
+  display: block;
+  position: static;
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+.assistant-steps li[data-open='true'] > button {
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1.5px var(--ui-brand),
+    0 6px 16px -10px rgb(91 71 148 / 60%);
+}
+
+.assistant-step-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  width: 100%;
+  margin: 16px 0 0;
+}
+
+.assistant-step-nav p {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--ui-muted-strong);
+  font-size: var(--ui-text-sm);
+}
+
+.assistant-manual-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 12px 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.assistant-manual-edit p {
+  margin: 0 6px 0 0;
+}
+
+@media (max-width: 600px) {
+  .assistant-step-nav .ui-button {
+    flex: 1 1 100%;
+  }
+}
+
+/* A etapa aberta tem o anel; a etapa "atual" do progresso só muda a cor do número. */
+.assistant-steps li[data-state='current']:not([data-open]) > button {
+  background: rgb(255 255 255 / 75%);
+  box-shadow: inset 0 0 0 1px rgb(23 33 43 / 6%);
+}

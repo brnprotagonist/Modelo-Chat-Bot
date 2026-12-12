@@ -111,6 +111,7 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
     companyConfiguration?: { catalogEntries: unknown[] };
   };
   expect(payload.companyConfiguration?.catalogEntries).toHaveLength(2);
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   await expect(simulator).toContainText('IA · rascunho salvo');
 
   const simulated = page.waitForResponse(`${api}/api/settings/assistant/simulations`);
@@ -125,8 +126,9 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
 
   await page
     .getByRole('list', { name: 'Etapas da configuração' })
-    .getByRole('button', { name: /^Publicar\b/ })
+    .getByRole('button', { name: 'Etapa 3: Publicar' })
     .click();
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
   await review.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
   const published = page.waitForResponse(`${api}/api/settings/assistant/publish`);

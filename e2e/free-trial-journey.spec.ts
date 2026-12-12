@@ -102,9 +102,7 @@ async function saveDraft(page: Page, assistantName: string) {
 }
 
 async function testAssistant(page: Page) {
-  if ((page.viewportSize()?.width ?? 1280) <= 980) {
-    await page.getByRole('tab', { name: 'Testar', exact: true }).click();
-  }
+  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
