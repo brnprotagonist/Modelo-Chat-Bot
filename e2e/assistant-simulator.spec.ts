@@ -3,6 +3,11 @@ import { expect, test, type Page } from '@playwright/test';
 test.skip(!process.env.TEST_DATABASE_URL, 'requires local PostgreSQL E2E fixtures');
 const endpoint = 'http://localhost:3001/api/settings/assistant';
 
+/** A Etapa 2 nunca mostra menos que o servidor já registrou para a empresa. */
+function displayedTestedCount(text: string | null): number {
+  return Number(/(\d+) de 3 perguntas/.exec(text ?? '')?.[1] ?? -1);
+}
+
 async function openSavedAssistant(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
@@ -42,7 +47,15 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   const testStep = page
     .getByRole('list', { name: 'Etapas da configuração' })
     .getByRole('button', { name: 'Etapa 2: Testar' });
-  await expect(testStep).toContainText('0 de 3 perguntas');
+  // O tenant semeado é compartilhado pela suíte: testes anteriores já podem
+  // ter registrado perguntas, e a Etapa 2 parte desse piso do servidor.
+  const progress = await (
+    await page.request.get('http://localhost:3001/api/setup-assistant')
+  ).json();
+  const serverFloor = Math.min(3, Number(progress.facts?.questionsTested ?? 0));
+  await expect
+    .poll(async () => displayedTestedCount(await testStep.textContent()))
+    .toBe(serverFloor);
   const log = simulator.getByRole('log', { name: 'Conversa de teste' });
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
   await expect(simulator.getByRole('button', { name: 'Prévia gratuita' })).toHaveCount(0);
@@ -57,7 +70,9 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   expect((await response).status()).toBe(200);
   await expect(log).toContainText('Oi! Para começarmos, me conte o que você precisa.');
   expect(calls).toHaveLength(1);
-  await expect(testStep).toContainText('1 de 3 perguntas');
+  await expect
+    .poll(async () => displayedTestedCount(await testStep.textContent()))
+    .toBe(Math.max(serverFloor, 1));
   expect(calls[0]!.messages).toHaveLength(1);
   await expect(simulator).toContainText('testes restantes nesta hora');
   await input.fill('Pode me explicar o próximo passo?');
@@ -84,19 +99,26 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   expect((await save).status()).toBe(200);
   await page.keyboard.press('Escape');
   await testStep.click();
-  await expect(testStep).toContainText('0 de 3 perguntas');
+  // Nova revisão zera a contagem local, mas nunca fica abaixo do piso do servidor.
+  await expect
+    .poll(async () => displayedTestedCount(await testStep.textContent()))
+    .toBe(serverFloor);
   await expect(simulator.getByRole('button', { name: 'Salvar rascunho para testar' })).toHaveCount(
     0,
   );
   await input.fill('Testar a versão atualizada.');
   await expect(input).toHaveValue('Testar a versão atualizada.');
   expect(calls).toHaveLength(2);
-  await expect(testStep).toContainText('0 de 3 perguntas');
+  await expect
+    .poll(async () => displayedTestedCount(await testStep.textContent()))
+    .toBe(serverFloor);
   response = page.waitForResponse(endpoint + '/simulations');
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
   expect((await response).status()).toBe(200);
   expect(calls).toHaveLength(3);
-  await expect(testStep).toContainText('1 de 3 perguntas');
+  await expect
+    .poll(async () => displayedTestedCount(await testStep.textContent()))
+    .toBe(Math.max(serverFloor, 1));
   expect(calls[2]!.revision).toBeGreaterThan(calls[0]!.revision);
   expect(calls[2]!.messages).toHaveLength(1);
 

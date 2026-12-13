@@ -203,7 +203,10 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
   );
   await insertConnection(tenantId);
   // A aba lê a conexão ao abrir; recarregar mostra a conexão gravada depois disso.
+  // Entre a gravação e o reload, a sonda do tutorial pode notar o passo
+  // concluído e já avançar para "Ligar a IA": nesse caso, voltar à aba.
   await page.reload();
+  if (!page.url().includes('#perfil/whatsapp')) await page.goto('/#perfil/whatsapp');
   await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',

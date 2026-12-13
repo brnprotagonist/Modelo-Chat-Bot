@@ -55,7 +55,7 @@ import {
   turnstileSiteKey,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
-import { goToNextFirstStep, stepsFromProgress } from './first-steps.js';
+import { goToNextFirstStep, loadProgressForResume, stepsFromProgress } from './first-steps.js';
 import { SuspendedCompanyPage } from './suspended-company.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
@@ -233,10 +233,10 @@ async function resumeOnCurrentFirstStep(session: SessionView) {
   )
     return;
   try {
-    const response = await apiFetch('/api/setup-assistant');
-    if (!response.ok) return;
-    const progress = (await response.json()) as Parameters<typeof stepsFromProgress>[0];
-    if (!progress.selfService) return;
+    // A mesma leitura que alimenta o tutorial: a falha aparece lá em vez de
+    // ser engolida aqui e refeita em silêncio na montagem seguinte.
+    const progress = await loadProgressForResume();
+    if (!progress?.selfService) return;
     const next = stepsFromProgress(progress).find((step) => !step.done);
     if (!next || next.key === 'conversation') return;
     window.location.assign(next.href.startsWith('#') ? `/${next.href}` : next.href);

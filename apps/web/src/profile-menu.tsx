@@ -169,7 +169,7 @@ export function ProfileMenu({
           <a
             className="profile-menu-item"
             role="menuitem"
-            href="#perfil"
+            href="/#perfil"
             onClick={() => setOpen(false)}
           >
             <MenuIcon name="building" />
@@ -180,7 +180,9 @@ export function ProfileMenu({
             role="menuitem"
             className="profile-menu-item"
             onClick={() => {
-              window.location.hash = myAccountHash;
+              // Rota própria do painel: de /ligar-ia ou /conectar/retorno,
+              // trocar só o hash não sai da tela de configuração.
+              window.location.assign(`/${myAccountHash}`);
               setOpen(false);
             }}
           >
@@ -192,7 +194,7 @@ export function ProfileMenu({
             role="menuitem"
             className="profile-menu-item"
             onClick={() => {
-              window.location.hash = notificationsHash;
+              window.location.assign(`/${notificationsHash}`);
               setOpen(false);
             }}
           >
@@ -218,7 +220,8 @@ export function ProfileMenu({
             onClick={() => {
               window.dispatchEvent(new Event(firstStepsReopenEvent));
               setOpen(false);
-              if (window.location.hash !== '#hoje') window.location.hash = '#hoje';
+              if (window.location.pathname !== '/' || window.location.hash !== '#hoje')
+                window.location.assign('/#hoje');
             }}
           >
             <MenuIcon name="flag" />

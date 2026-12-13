@@ -87,12 +87,43 @@ function publish(next: Partial<StoreState>) {
   listeners.forEach((listener) => listener());
 }
 
+let progressInFlight: Promise<Progress> | null = null;
+let successfulProgressLoads = 0;
+// A retomada ao entrar no painel usa a mesma carga inicial do tutorial: quem
+// assina primeiro publica o estado (inclusive o erro) e a montagem seguinte
+// não gasta uma segunda leitura nem esconde a falha atrás de um sucesso.
+let resumeLoadedProgress = false;
+
 export function loadProgress(): Promise<Progress> {
-  return apiFetch('/api/setup-assistant').then(async (response) => {
-    if (response.status === 403) throw Object.assign(new Error('forbidden'), { forbidden: true });
-    if (!response.ok) throw new Error('setup_progress_unavailable');
-    return (await response.json()) as Progress;
-  });
+  if (!progressInFlight) {
+    progressInFlight = apiFetch('/api/setup-assistant')
+      .then(async (response) => {
+        if (response.status === 403)
+          throw Object.assign(new Error('forbidden'), { forbidden: true });
+        if (!response.ok) throw new Error('setup_progress_unavailable');
+        return (await response.json()) as Progress;
+      })
+      .finally(() => {
+        progressInFlight = null;
+      });
+  }
+  return progressInFlight;
+}
+
+/**
+ * Carga inicial compartilhada com a retomada do passo atual: devolve o
+ * progresso só quando esta leitura teve sucesso. A falha fica publicada no
+ * estado do tutorial, sem uma segunda leitura que a apague.
+ */
+export async function loadProgressForResume(): Promise<Progress | null> {
+  const before = successfulProgressLoads;
+  resumeLoadedProgress = true;
+  if (state.status === 'hidden') {
+    previousProgress = null;
+    publish({ status: 'loading', progress: null, error: '' });
+  }
+  await refreshFirstSteps();
+  return successfulProgressLoads > before ? state.progress : null;
 }
 
 function scheduleCelebrationClear() {
@@ -151,6 +182,7 @@ export async function refreshFirstSteps(): Promise<StepView | null> {
       }
     }
     previousProgress = progress;
+    successfulProgressLoads += 1;
     publish({ status: 'ready', progress, error: '', celebration });
     if (advance) goTo(advance.href);
     return publishNext;
@@ -183,7 +215,13 @@ function onExternalChange() {
 
 function startPolling() {
   if (timer !== null) return;
-  void refreshFirstSteps();
+  if (resumeLoadedProgress) {
+    // A retomada já fez a leitura inicial desta sessão: o estado publicado
+    // (pronto, erro ou oculto) é o que o tutorial mostra até a próxima sonda.
+    resumeLoadedProgress = false;
+  } else {
+    void refreshFirstSteps();
+  }
   timer = window.setInterval(() => {
     if (document.visibilityState === 'visible') void refreshFirstSteps();
   }, 5000);
