@@ -863,8 +863,16 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       }
       const publication = (await response.json()) as { version: number };
       const data = await confirmPublication(publication.version);
-      // No tutorial, a publicação leva direto ao próximo passo dos Primeiros passos.
-      if (action === 'publish') void refreshFirstSteps();
+      // No tutorial, a publicação leva ao próximo passo dos Primeiros passos: se ele
+      // é testar na mesma tela, fecha a revisão e abre a Etapa 2; se é outra tela,
+      // o refresh navega sozinho.
+      if (action === 'publish') {
+        void refreshFirstSteps().then((nextStep) => {
+          if (nextStep?.key !== 'test' || !current()) return;
+          setPublicationMessage('');
+          openSimulator();
+        });
+      }
       setPublishApproved(false);
       setRestoreApproved(false);
       setRestoreVersion(0);

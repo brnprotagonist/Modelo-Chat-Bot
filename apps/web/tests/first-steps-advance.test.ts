@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { nextStepAfter } from '../src/first-steps';
+import { assistantStepAfterPublish, nextStepAfter, nextStepAfterPublish } from '../src/first-steps';
 
 type Progress = Parameters<typeof nextStepAfter>[0];
 
@@ -61,6 +61,49 @@ describe('continuous first steps', () => {
   it('keeps the owner on the page when nothing finished', () => {
     at('#assistente');
     expect(nextStepAfter(progress({}), progress({}))).toBeNull();
+  });
+
+  it('moves the assistant page to step 2 when publishing before testing', () => {
+    at('#assistente');
+    const before = progress({ questionsTested: 1, simulatorTested: false });
+    const after = progress({
+      questionsTested: 1,
+      simulatorTested: false,
+      assistantPublished: true,
+    });
+    expect(nextStepAfterPublish(before, after)?.key).toBe('test');
+    expect(assistantStepAfterPublish(before, after)).toBe('testar');
+    // A navegação entre telas continua sem destino: o passo é na mesma tela.
+    expect(nextStepAfter(before, after)).toBeNull();
+  });
+
+  it('keeps the assistant page unchanged when the next step is on another page', () => {
+    at('#assistente');
+    const before = progress({});
+    const after = progress({ assistantPublished: true });
+    expect(nextStepAfterPublish(before, after)?.key).toBe('connect');
+    expect(assistantStepAfterPublish(before, after)).toBeNull();
+    expect(nextStepAfter(before, after)?.href).toBe('#perfil/whatsapp');
+  });
+
+  it('does not advance the assistant page outside the tutorial or when all steps are done', () => {
+    at('#assistente');
+    const before = progress({ questionsTested: 1, simulatorTested: false });
+    const published = progress({
+      questionsTested: 1,
+      simulatorTested: false,
+      assistantPublished: true,
+    });
+    expect(assistantStepAfterPublish(before, { ...published, selfService: false })).toBeNull();
+    expect(nextStepAfterPublish(before, { ...published, selfService: false })).toBeNull();
+    const allDone = progress({
+      assistantPublished: true,
+      whatsappConnected: true,
+      aiEnabled: true,
+      firstConversation: true,
+    });
+    expect(nextStepAfterPublish(before, allDone)).toBeNull();
+    expect(assistantStepAfterPublish(before, allDone)).toBeNull();
   });
 
   it('leaves the AI activation page to its own celebration', () => {

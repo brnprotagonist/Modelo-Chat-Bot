@@ -75,6 +75,10 @@ let state: StoreState = {
 let previousProgress: Progress | null = null;
 let inFlight = false;
 let rerun = false;
+let rerunResult: {
+  promise: Promise<StepView | null>;
+  resolve: (step: StepView | null) => void;
+} | null = null;
 let timer: number | null = null;
 let celebrationTimer: number | null = null;
 
@@ -99,30 +103,39 @@ function scheduleCelebrationClear() {
   }, 6000);
 }
 
-export async function refreshFirstSteps() {
-  if (state.status === 'hidden') return;
+export async function refreshFirstSteps(): Promise<StepView | null> {
+  if (state.status === 'hidden') return null;
   // Um pedido durante outra leitura roda logo depois dela (ex.: logo após publicar).
   if (inFlight) {
     rerun = true;
-    return;
+    if (!rerunResult) {
+      let resolve!: (step: StepView | null) => void;
+      const promise = new Promise<StepView | null>((done) => {
+        resolve = done;
+      });
+      rerunResult = { promise, resolve };
+    }
+    return rerunResult.promise;
   }
   inFlight = true;
+  let publishNext: StepView | null;
   try {
     const progress = await loadProgress();
     if (!progress.selfService) {
       publish({ status: 'hidden', error: '', progress: null });
       stopPolling();
-      return;
+      return null;
     }
     let celebration = state.celebration;
     const previousFacts = previousProgress?.facts;
     const advance = previousProgress ? nextStepAfter(previousProgress, progress) : null;
+    publishNext = previousProgress ? nextStepAfterPublish(previousProgress, progress) : null;
     if (previousFacts) {
       if (!previousFacts.assistantPublished && progress.facts.assistantPublished) {
         celebration = {
           kind: 'publish',
-          message: advance
-            ? `Publicado! Próximo passo: ${advance.label}.`
+          message: publishNext
+            ? `Publicado! Próximo passo: ${publishNext.label}.`
             : 'Publicado! A IA já pode trabalhar.',
         };
         scheduleCelebrationClear();
@@ -140,22 +153,26 @@ export async function refreshFirstSteps() {
     previousProgress = progress;
     publish({ status: 'ready', progress, error: '', celebration });
     if (advance) goTo(advance.href);
+    return publishNext;
   } catch (error) {
     if ((error as { forbidden?: boolean }).forbidden) {
       publish({ status: 'hidden', error: '', progress: null });
       stopPolling();
-      return;
+      return null;
     }
     // Um erro nunca pula o tutorial: o progresso anterior continua na tela.
     publish({
       status: state.progress ? 'ready' : 'error',
       error: 'Não foi possível carregar os seus Primeiros passos.',
     });
+    return null;
   } finally {
     inFlight = false;
     if (rerun) {
       rerun = false;
-      void refreshFirstSteps();
+      const pending = rerunResult;
+      rerunResult = null;
+      void refreshFirstSteps().then((step) => pending?.resolve(step));
     }
   }
 }
@@ -297,6 +314,23 @@ export function nextStepAfter(before: Progress, after: Progress): StepView | nul
   if (was.key === next.key && was.href === next.href) return null;
   if (!onStepPage(was) || onStepPage(next)) return null;
   return next;
+}
+
+/**
+ * Próximo passo pendente logo depois de publicar. Diferente de nextStepAfter,
+ * vale também quando o passo está na mesma tela (publicar antes de testar):
+ * quem chamou decide o que fazer na tela, sem navegar.
+ */
+export function nextStepAfterPublish(before: Progress, after: Progress): StepView | null {
+  if (!after.selfService) return null;
+  if (before.facts.assistantPublished || !after.facts.assistantPublished) return null;
+  return stepsFromProgress(after).find((step) => !step.done) ?? null;
+}
+
+/** Etapa da tela Meu Assistente após publicar: Testar só quando testar é o próximo passo pendente. */
+export function assistantStepAfterPublish(before: Progress, after: Progress): 'testar' | null {
+  const next = nextStepAfterPublish(before, after);
+  return next?.key === 'test' && onStepPage(next) ? 'testar' : null;
 }
 
 /** "Continuar" depois de conectar: vai ao próximo passo pendente do tutorial. */
