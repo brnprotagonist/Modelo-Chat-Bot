@@ -229,8 +229,9 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
     .getByRole('button', { name: 'Ligar a IA' })
     .click();
   await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
-  await page.getByRole('button', { name: 'Ir para Hoje' }).click();
-  await expect(page).toHaveURL(/\/#hoje$/);
+  await page.getByRole('link', { name: 'Ver conversas' }).click();
+  await expect(page).toHaveURL(/\/#conversas$/);
+  await page.goto('/#hoje');
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(step(page, 'enable')).toHaveAttribute('data-done', 'true');
 

@@ -718,7 +718,11 @@ export function SubscriptionPanel(props: {
                   >
                     Copiar
                   </Button>
+                  <Button onClick={() => setAttempt((n) => n + 1)}>
+                    Já paguei, verificar pagamento
+                  </Button>
                 </div>
+                <small>A confirmação pode levar alguns minutos.</small>
                 <small>{renewLine}</small>
               </div>
             </div>

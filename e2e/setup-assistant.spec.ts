@@ -167,10 +167,8 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await goHome(page);
   await expect(step(page, 'connect')).toHaveAttribute('aria-current', 'step');
   await page.goto('/#perfil/whatsapp');
-  await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expect(page.getByRole('tabpanel')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Conexão do WhatsApp' })).toBeVisible();
 
   let connectionCalls = 0;
   let connectionAnswer: { status: number; body: object } = {
@@ -185,7 +183,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
       body: JSON.stringify(connectionAnswer.body),
     });
   });
-  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page.getByRole('button', { name: 'Conectar o WhatsApp' }).click();
   const beforeDialog = page.getByRole('dialog', { name: 'Antes de conectar' });
   await expect(beforeDialog).toBeVisible();
   await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
@@ -194,7 +192,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   ).toBeVisible();
 
   connectionAnswer = { status: 200, body: { url: '/conectar/retorno?status=failure' } };
-  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page.getByRole('button', { name: 'Conectar o WhatsApp' }).click();
   await expect(beforeDialog).toBeVisible();
   await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=failure$/);
@@ -218,8 +216,10 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await page.getByRole('button', { name: 'Continuar' }).click();
   // Tutorial contínuo: "Continuar" leva direto ao próximo passo, Ligar a IA.
   await expect(page).toHaveURL(/\/ligar-ia$/);
+  await goHome(page);
   await expect(step(page, 'connect')).toHaveAttribute('data-done', 'true');
   await expect(step(page, 'enable')).toHaveAttribute('aria-current', 'step');
+  await page.goto('/ligar-ia');
   await expect(page.locator('.app-shell')).toBeVisible();
   await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
   await page
@@ -227,8 +227,8 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
     .getByRole('button', { name: 'Ligar a IA' })
     .click();
   await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
-  await page.getByRole('button', { name: 'Ir para Hoje' }).click();
-  await expect(page).toHaveURL(/\/#hoje$/);
+  await page.getByRole('link', { name: 'Ver conversas' }).click();
+  await expect(page).toHaveURL(/\/#conversas$/);
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(page.locator('.app-shell')).toBeVisible();
 

@@ -92,6 +92,8 @@ function StepMark({ done }: { done: boolean }) {
  * reduzido). As regras da ativação continuam todas no backend.
  */
 export function AiActivationPage({ onDone }: { onDone: () => void }) {
+  // O shell passa o destino antigo; a comemoração leva a Conversas.
+  void onDone;
   const [progress, setProgress] = useState<Progress | null>(null);
   const [loadError, setLoadError] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -172,9 +174,9 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
               </p>
             </div>
             <div className="ai-step-actions">
-              <Button variant="primary" onClick={onDone}>
-                Ir para Hoje
-              </Button>
+              <a className="ui-button" data-variant="primary" href="/#conversas">
+                Ver conversas
+              </a>
             </div>
           </div>
         </section>
@@ -190,21 +192,30 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
           <div className="ai-step-body">
             <p>Antes de ligar a IA, conclua os passos anteriores:</p>
             <ul className="ai-step-list">
-              {!progress.facts.assistantPublished ? <li>Publique o assistente.</li> : null}
-              {progress.facts.questionsTested < 3 ? (
-                <li>Teste a IA com 3 perguntas no Meu Assistente.</li>
+              {!progress.facts.assistantPublished ? (
+                <li>
+                  <a href="/#assistente">Publique o assistente.</a>
+                </li>
               ) : null}
-              {!progress.facts.whatsappConnected ? <li>Conecte o WhatsApp.</li> : null}
+              {progress.facts.questionsTested < 3 ? (
+                <li>
+                  <a href="/#assistente">Teste a IA com 3 perguntas no Meu Assistente.</a>
+                </li>
+              ) : null}
+              {!progress.facts.whatsappConnected ? (
+                <li>
+                  <a href="/#perfil/whatsapp">Conecte o WhatsApp.</a>
+                </li>
+              ) : null}
               {!progress.facts.subscriptionAllowsAi ? (
                 <li>
-                  {progress.billingEnabled ? 'Ative a assinatura.' : 'Regularize o teste grátis.'}
+                  <a href="/#perfil/assinatura">
+                    {progress.billingEnabled ? 'Ative a assinatura.' : 'Regularize o teste grátis.'}
+                  </a>
                 </li>
               ) : null}
             </ul>
             <MissingAssistantQuestions keys={progress.missingAssistantQuestions ?? []} />
-            <a className="ai-step-link" href="/#assistente">
-              Voltar aos Primeiros passos
-            </a>
           </div>
         </section>
       </Page>
