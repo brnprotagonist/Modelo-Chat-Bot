@@ -87,7 +87,7 @@ function publish(next: Partial<StoreState>) {
   listeners.forEach((listener) => listener());
 }
 
-function loadProgress(): Promise<Progress> {
+export function loadProgress(): Promise<Progress> {
   return apiFetch('/api/setup-assistant').then(async (response) => {
     if (response.status === 403) throw Object.assign(new Error('forbidden'), { forbidden: true });
     if (!response.ok) throw new Error('setup_progress_unavailable');
@@ -257,13 +257,13 @@ export function stepsFromProgress(
       label: 'Testar a IA com 3 perguntas',
       hint: questions < testedQuestionsRequired ? `${questions} de 3 perguntas` : undefined,
       done: questions >= testedQuestionsRequired,
-      href: '#assistente',
+      href: '#assistente/testar',
     },
     {
       key: 'publish',
       label: 'Publicar o assistente',
       done: facts.assistantPublished,
-      href: '#assistente',
+      href: '#assistente/publicar',
     },
     {
       key: 'connect',
@@ -290,10 +290,18 @@ export function stepsFromProgress(
   ];
 }
 
-/** A pessoa está na tela onde se faz este passo. */
+/**
+ * A pessoa está na tela onde se faz este passo. Explicar, testar e publicar são
+ * etapas da mesma tela Meu Assistente: qualquer sub-rota dela conta para os
+ * três, senão o tutorial contínuo navegaria entre etapas da mesma página.
+ */
 function onStepPage(step: StepView): boolean {
   const { hash, pathname } = window.location;
-  return step.href.startsWith('#') ? hash.startsWith(step.href) : pathname === step.href;
+  if (!step.href.startsWith('#')) return pathname === step.href;
+  if (step.href === '#assistente' || step.href.startsWith('#assistente/')) {
+    return hash === '#assistente' || hash.startsWith('#assistente/');
+  }
+  return hash.startsWith(step.href);
 }
 
 function goTo(href: string) {

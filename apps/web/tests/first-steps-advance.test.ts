@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { assistantStepAfterPublish, nextStepAfter, nextStepAfterPublish } from '../src/first-steps';
+import {
+  assistantStepAfterPublish,
+  nextStepAfter,
+  nextStepAfterPublish,
+  stepsFromProgress,
+} from '../src/first-steps';
 
 type Progress = Parameters<typeof nextStepAfter>[0];
 
@@ -104,6 +109,36 @@ describe('continuous first steps', () => {
     });
     expect(nextStepAfterPublish(before, allDone)).toBeNull();
     expect(assistantStepAfterPublish(before, allDone)).toBeNull();
+  });
+
+  it('links test and publish to their own assistant sub-routes', () => {
+    const steps = stepsFromProgress(progress({}));
+    expect(steps.find((step) => step.key === 'explain')?.href).toBe('#assistente');
+    expect(steps.find((step) => step.key === 'test')?.href).toBe('#assistente/testar');
+    expect(steps.find((step) => step.key === 'publish')?.href).toBe('#assistente/publicar');
+  });
+
+  it('treats every assistant sub-route as the same page, with no navigation loop', () => {
+    // Terminar de testar na sub-rota de teste não navega para a de publicar.
+    at('#assistente/testar');
+    const testingBefore = progress({ questionsTested: 1, simulatorTested: false });
+    const testingAfter = progress({ questionsTested: 3 });
+    expect(nextStepAfter(testingBefore, testingAfter)).toBeNull();
+    // Terminar de explicar na tela não navega para a sub-rota de teste.
+    const explainingBefore = progress({ assistantExplained: false, questionsTested: 0 });
+    expect(nextStepAfter(explainingBefore, progress({ questionsTested: 0 }))).toBeNull();
+    // Publicar a partir de qualquer sub-rota ainda leva ao próximo passo em outra tela.
+    at('#assistente/publicar');
+    expect(nextStepAfter(progress({}), progress({ assistantPublished: true }))?.href).toBe(
+      '#perfil/whatsapp',
+    );
+    at('#assistente/testar');
+    expect(
+      assistantStepAfterPublish(
+        testingBefore,
+        progress({ questionsTested: 1, simulatorTested: false, assistantPublished: true }),
+      ),
+    ).toBe('testar');
   });
 
   it('leaves the AI activation page to its own celebration', () => {

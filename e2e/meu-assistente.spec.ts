@@ -843,3 +843,61 @@ test('panel lists every open mandatory question with a link to Meu Assistente', 
   });
   expect(restored.status()).toBe(200);
 });
+
+test('Etapa 1 só conclui sem perguntas obrigatórias em aberto', async ({ page }) => {
+  await signIn(page);
+  const current = await (await page.request.get(endpoint)).json();
+  // Resumo local completo (7 de 7), mas o servidor ainda cobra parcelas e sinal:
+  // desconto sozinho não pode marcar a Etapa 1 como respondida.
+  const quaseCompleta = {
+    businessSummary: 'Tapeçaria residencial em São Paulo.',
+    pricingPolicy: 'FIXED' as const,
+    requiredCustomerData: 'Nome, tipo de móvel e bairro.',
+    handoffRules: 'Chamar uma pessoa para condições fora da política comercial.',
+    catalogEntries: [
+      { kind: 'SERVICE', name: 'Sofá', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
+    ],
+    commercialPolicy: {
+      discount: { offered: false, maxPercentPix: null },
+      installments: null,
+      deposit: null,
+    },
+  };
+  const completa = {
+    ...quaseCompleta,
+    commercialPolicy: {
+      discount: { offered: false, maxPercentPix: null },
+      installments: { offered: false, maxInstallments: null, withInterest: null },
+      deposit: { required: false, percent: null },
+    },
+  };
+  const draftBody = (companyConfiguration: typeof quaseCompleta | typeof completa) => ({
+    assistantName: 'Lia Etapas',
+    personality: 'FRIENDLY_CLOSE' as const,
+    objectiveText: 'Atender e encaminhar o que precisar de uma pessoa.',
+    instructionsText: '',
+    companyConfiguration,
+    revision: current.draft?.revision ?? 0,
+  });
+  const saved = await page.request.put(endpoint, { data: draftBody(quaseCompleta) });
+  expect(saved.status()).toBe(200);
+  expect((await saved.json()).missingAssistantQuestions).toEqual(['installments', 'deposit']);
+
+  await page.goto('/#assistente');
+  const steps = page.getByRole('list', { name: 'Etapas da configuração' });
+  await expect(steps.locator('li').first()).toHaveAttribute('data-state', 'current');
+  await expect(
+    page.getByText('Tudo respondido. Agora teste como se fosse um cliente.'),
+  ).toHaveCount(0);
+
+  const after = await (await page.request.get(endpoint)).json();
+  const restored = await page.request.put(endpoint, {
+    data: { ...draftBody(completa), revision: after.draft?.revision ?? 0 },
+  });
+  expect(restored.status()).toBe(200);
+  await page.reload();
+  await expect(steps.locator('li').first()).toHaveAttribute('data-state', 'done');
+  await expect(
+    page.getByText('Tudo respondido. Agora teste como se fosse um cliente.'),
+  ).toBeVisible();
+});

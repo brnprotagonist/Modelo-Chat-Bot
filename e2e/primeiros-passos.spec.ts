@@ -162,6 +162,14 @@ test.describe('desktop 1440', () => {
       /Primeira conversa real/,
     ]);
     await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
+    await expect(step(page, 'test').getByRole('link')).toHaveAttribute(
+      'href',
+      '#assistente/testar',
+    );
+    await expect(step(page, 'publish').getByRole('link')).toHaveAttribute(
+      'href',
+      '#assistente/publicar',
+    );
     await expectNoOverflow(page);
     await page.screenshot({ path: `${evidence}/primeiros-passos-1440.png` });
 
@@ -171,6 +179,15 @@ test.describe('desktop 1440', () => {
     await expect(step(page, 'test')).toHaveAttribute('data-done', 'true');
     await expect(step(page, 'publish')).toHaveAttribute('data-done', 'true');
     await expect(firstSteps(page).getByRole('status')).toContainText('Publicado!');
+    // Quem volta à Etapa 2 encontra as 3 perguntas que o servidor registrou.
+    await page.goto('/#assistente/testar');
+    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toContainText(
+      '3 de 3 perguntas',
+    );
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toContainText(
+      '3 de 3 perguntas',
+    );
     await expectNoOverflow(page);
     await page.screenshot({ path: `${evidence}/primeiros-passos-publicado-1440.png` });
   });
@@ -191,6 +208,26 @@ test.describe('desktop 1440', () => {
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page).toHaveURL(/#assistente$/);
     await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
+  });
+
+  test('os passos Testar e Publicar abrem a etapa certa do Meu Assistente', async ({ page }) => {
+    await signUp(page, 'etapas');
+    const list = firstSteps(page);
+    await expect(list).toBeVisible();
+    await step(page, 'test').getByRole('link').click();
+    await expect(page).toHaveURL(/#assistente\/testar$/);
+    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+    await step(page, 'publish').getByRole('link').click();
+    await expect(page).toHaveURL(/#assistente\/publicar$/);
+    await expect(page.getByRole('button', { name: 'Etapa 3: Publicar' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeHidden();
   });
 });
 

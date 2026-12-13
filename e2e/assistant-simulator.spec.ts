@@ -20,7 +20,11 @@ async function openSavedAssistant(page: Page) {
     },
   });
   expect(saved.status()).toBe(200);
+  const progressResponse = page.waitForResponse((response) =>
+    response.url().includes('/api/setup-assistant'),
+  );
   await page.getByRole('link', { name: 'Assistente' }).click();
+  await progressResponse;
   await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
   const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
   await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();
@@ -262,9 +266,11 @@ test('invalid simulation responses never mark a draft as tested', async ({ page 
   await simulator
     .getByRole('textbox', { name: 'Mensagem de teste', exact: true })
     .fill('Testar sem aceitar resposta de outra revisão.');
+  // A contagem exibida já inclui o piso do servidor; a resposta inválida não soma nada.
+  const testedBefore = (await testStep.textContent())?.trim() ?? '';
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
   await expect(simulator.getByRole('alert')).toBeVisible();
-  await expect(testStep).toContainText('0 de 3 perguntas');
+  await expect(testStep).toContainText(testedBefore);
   await expect(simulator.getByRole('log')).not.toContainText('Resposta fora desta revisão.');
 });
 
@@ -298,6 +304,7 @@ test('a cancelled response cannot mark the saved revision after an edit is rever
   });
   try {
     const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
+    const testedBefore = (await testStep.textContent())?.trim() ?? '';
     await input.fill('Mensagem durante edição.');
     await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();
     await expect(simulator.getByRole('button', { name: 'Consultando IA…' })).toBeDisabled();
@@ -319,7 +326,7 @@ test('a cancelled response cannot mark the saved revision after an edit is rever
     await expect(
       simulator.getByRole('button', { name: 'Enviar teste', exact: true }),
     ).toBeEnabled();
-    await expect(testStep).toContainText('0 de 3 perguntas');
+    await expect(testStep).toContainText(testedBefore);
     await expect(simulator.getByRole('log')).not.toContainText('Resposta cancelada.');
   } finally {
     release();
