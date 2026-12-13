@@ -7,7 +7,8 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { FirstSteps } from '../first-steps.js';
+import { apiFetch } from '../api.js';
+import { FirstSteps, stepsFromProgress } from '../first-steps.js';
 import { notificationsHash } from '../notifications-client.js';
 import { ProfileMenu } from '../profile-menu.js';
 import { tourReplayEvent } from '../tour.js';
@@ -361,6 +362,33 @@ export function MobileNavigation({
   const [moreOpen, setMoreOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
+  // No celular a lista dos Primeiros passos só existe como cartão na Hoje;
+  // a folha "Mais" aponta para lá enquanto o tutorial não termina.
+  const [firstStepsIncomplete, setFirstStepsIncomplete] = useState(false);
+  useEffect(() => {
+    if (!moreOpen) return;
+    let active = true;
+    void (async () => {
+      try {
+        const response = await apiFetch('/api/setup-assistant');
+        if (!response.ok) {
+          if (active) setFirstStepsIncomplete(false);
+          return;
+        }
+        const progress = (await response.json()) as Parameters<typeof stepsFromProgress>[0];
+        if (active) {
+          setFirstStepsIncomplete(
+            progress.selfService && stepsFromProgress(progress).some((step) => !step.done),
+          );
+        }
+      } catch {
+        if (active) setFirstStepsIncomplete(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [moreOpen]);
   const barItems = useMemo(
     () => navItemsFor(crmEnabled).filter((item) => MOBILE_BAR_PAGES.includes(item.page)),
     [crmEnabled],
@@ -504,6 +532,34 @@ export function MobileNavigation({
               </button>
             </header>
             <div className="mobile-more-list">
+              {firstStepsIncomplete ? (
+                <a
+                  className={
+                    isPageActive(page, 'hoje') ? 'mobile-more-item active' : 'mobile-more-item'
+                  }
+                  href="#hoje"
+                  aria-current={isPageActive(page, 'hoje') ? 'page' : undefined}
+                  data-testid="mobile-more-first-steps"
+                  onClick={(event) => navTo(event, 'hoje', go)}
+                >
+                  <svg
+                    width="19"
+                    height="19"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m3.5 6 1.6 1.6L8 4.7" />
+                    <path d="M11 6h10M11 12h10M11 18h10" />
+                    <path d="m3.5 12 1.6 1.6L8 10.7M3.5 18l1.6 1.6L8 16.7" />
+                  </svg>
+                  <span>Primeiros passos</span>
+                </a>
+              ) : null}
               <a
                 className={
                   isPageActive(page, 'perfil') ? 'mobile-more-item active' : 'mobile-more-item'

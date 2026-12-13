@@ -61,8 +61,10 @@ test('o código certo cria a empresa logo em seguida sem 403', async ({ page, re
   const companyName = `Empresa Código ${Date.now()}`;
   await page.getByLabel('Nome da empresa').fill(companyName);
   await page.getByRole('button', { name: 'Criar empresa' }).click();
-  // #389 aposentou a página de setup: a empresa nova entra direto no painel.
+  // #389 aposentou a página de setup: a empresa nova entra direto no painel,
+  // no primeiro passo pendente dos Primeiros passos (o Meu Assistente).
   await expect(page.getByRole('heading', { name: companyName })).toBeVisible();
+  await expect(page).toHaveURL(/#assistente$/);
 });
 
 test('o código errado avisa e deixa digitar o certo', async ({ page, request }) => {
