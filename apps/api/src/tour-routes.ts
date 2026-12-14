@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { TOUR_SCREENS, type createDatabase } from '@pulso/database';
 import { createTenantRoute, type TenantActor } from './tenant-route.js';
 
-const screenSchema = z.object({ screen: z.enum(TOUR_SCREENS) }).strict();
+// A chave pode ter sub-etapa/aba ('assistente/testar'): a rota é wildcard e o
+// pedaço depois de /api/tour/ é validado contra a lista de telas conhecidas.
+const screenSchema = z
+  .object({ '*': z.enum(TOUR_SCREENS) })
+  .strict()
+  .transform((params) => ({ screen: params['*'] }));
 
 const tenantOnly = (actor: TenantActor) =>
   actor.scope !== 'TENANT' ? { status: 403, body: { error: 'tenant_actor_required' } } : null;
@@ -30,7 +35,7 @@ export function registerTourRoutes(
   );
 
   app.post(
-    '/api/tour/:screen',
+    '/api/tour/*',
     tenantRoute({
       gate: tenantOnly,
       params: screenSchema,
@@ -42,7 +47,7 @@ export function registerTourRoutes(
   );
 
   app.delete(
-    '/api/tour/:screen',
+    '/api/tour/*',
     tenantRoute({
       gate: tenantOnly,
       params: screenSchema,

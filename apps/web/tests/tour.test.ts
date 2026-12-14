@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { tourScreenFromHash, tourSteps, type TourScreen } from '../src/tour';
 
-const screens: TourScreen[] = ['hoje', 'conversas', 'crm', 'assistente', 'perfil'];
+const screens: TourScreen[] = [
+  'hoje',
+  'conversas',
+  'crm',
+  'assistente',
+  'assistente/testar',
+  'assistente/publicar',
+  'perfil',
+  'perfil/whatsapp',
+];
 
 describe('tour guiado', () => {
   it('tem de 2 a 4 destaques por tela, com texto curto e âncora própria', () => {
@@ -24,6 +33,9 @@ describe('tour guiado', () => {
     expect(tourScreenFromHash('#conversas/123')).toBe('conversas');
     expect(tourScreenFromHash('#crm')).toBe('crm');
     expect(tourScreenFromHash('#assistente')).toBe('assistente');
+    expect(tourScreenFromHash('#assistente/testar')).toBe('assistente/testar');
+    expect(tourScreenFromHash('#assistente/publicar')).toBe('assistente/publicar');
+    expect(tourScreenFromHash('#perfil/whatsapp')).toBe('perfil/whatsapp');
     expect(tourScreenFromHash('#perfil/assinatura')).toBe('perfil');
     expect(tourScreenFromHash('#ui')).toBeNull();
     expect(tourScreenFromHash('')).toBeNull();

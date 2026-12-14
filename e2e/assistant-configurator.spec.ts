@@ -702,10 +702,16 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
   await expect(summary).not.toContainText('Pendente');
   await page.keyboard.press('Escape');
 
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
+  await expect(review).not.toContainText('Faltam');
+  await expect(review).toContainText('Completos');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   const advanced = page.getByRole('dialog', { name: 'Mais ajustes' });
-  await expect(advanced).not.toContainText('Faltam');
-  await expect(advanced).toContainText('Completos');
+  await expect(advanced.getByRole('button', { name: 'Publicar perfil no WhatsApp' })).toHaveCount(
+    0,
+  );
   const savedName = 'Joy Atualizada';
   await advanced.getByLabel('Nome do assistente', { exact: true }).fill(savedName);
   const put = page.waitForResponse(
@@ -757,7 +763,14 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
   );
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Mais ajustes' })).toContainText(
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Mais ajustes' })
+      .getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Revisar e publicar' })).toContainText(
     'Faltam 2 informações na conversa.',
   );
 });
