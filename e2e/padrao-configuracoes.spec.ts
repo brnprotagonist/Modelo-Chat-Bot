@@ -177,18 +177,72 @@ test('Pagamento tem um único botão primário e um único caminho para cadastra
   await expect(panel.getByRole('button', { name: 'Cadastrar chave' })).toHaveCount(0);
 });
 
-test('o catálogo vazio tem uma única chamada para o primeiro serviço', async ({ page }) => {
+test('Produtos e serviços vazio só mostra leitura e leva ao Meu Assistente', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1200 });
   await mockEmptyCatalog(page);
+  await page.route('**/api/settings/assistant', (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    return route.fulfill({
+      json: {
+        enabled: true,
+        draft: null,
+        publishedProfile: { companyConfiguration: { catalogEntries: [] } },
+        publishedVersion: 1,
+      },
+    });
+  });
   await signIn(page);
   await openProfile(page);
   await openTab(page, 'Produtos e serviços');
 
-  const catalog = page.locator('.assistant-catalog');
-  await expect(catalog).toContainText('Nenhum serviço ainda');
-  const addCalls = catalog.getByRole('button', { name: /Adicionar/ });
-  await expect(addCalls).toHaveCount(1);
-  await expect(addCalls).toHaveText('Adicionar serviço');
+  const panel = page.getByRole('tabpanel');
+  await expect(panel).toContainText('A IA ainda não tem produtos ou serviços publicados.');
+  await expect(panel).toContainText(
+    'Para adicionar ou mudar produtos e serviços, use o Meu Assistente.',
+  );
+  await expect(
+    panel.getByRole('button', { name: /Adicionar|Editar|Remover|Publicar/ }),
+  ).toHaveCount(0);
+  await panel.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+  await expect(page).toHaveURL(/#assistente$/);
+});
+
+test('Produtos e serviços mostra só o publicado, sem item de rascunho', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  const item = (name: string) => ({ kind: 'SERVICE', name, priceCents: 15000, unit: 'UNIT' });
+  await page.route('**/api/settings/assistant/catalog', (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    return route.fulfill({ json: { version: 2, entries: [item('Serviço avulso antigo')] } });
+  });
+  await page.route('**/api/settings/assistant', (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    return route.fulfill({
+      json: {
+        enabled: true,
+        draft: {
+          companyConfiguration: { catalogEntries: [item('Serviço só no rascunho')] },
+        },
+        publishedProfile: {
+          companyConfiguration: { catalogEntries: [item('Serviço publicado')] },
+        },
+        publishedVersion: 3,
+      },
+    });
+  });
+  await signIn(page);
+  await openProfile(page);
+  await openTab(page, 'Produtos e serviços');
+
+  const panel = page.getByRole('tabpanel');
+  const list = panel.getByRole('list', { name: 'Serviços do catálogo' });
+  await expect(list.getByRole('listitem').filter({ hasText: 'Serviço publicado' })).toContainText(
+    '150,00',
+  );
+  await expect(panel).not.toContainText('Serviço só no rascunho');
+  await expect(panel).not.toContainText('Serviço avulso antigo');
+  await expect(
+    panel.getByRole('button', { name: /Adicionar|Editar|Remover|Publicar/ }),
+  ).toHaveCount(0);
 });
 
 test('a integração desconectada usa o mesmo cabeçalho de seção da conectada', async ({ page }) => {

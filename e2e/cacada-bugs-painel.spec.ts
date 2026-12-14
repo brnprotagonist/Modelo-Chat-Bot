@@ -38,17 +38,17 @@ test('Conversas vira visão de uma coluna antes de espremer a conversa', async (
     .toBeGreaterThan(300);
 });
 
-test('o status do catálogo não encosta no primeiro campo', async ({ page }) => {
+test('o cabeçalho dos Produtos não encosta na lista', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
   await page.goto('/#perfil/produtos');
-  const status = page.locator('.assistant-catalog-head small');
-  const label = page.locator('.assistant-catalog :is(.service-list, .service-list-empty)');
-  await expect(status).toBeVisible();
+  const head = page.locator('.perfil-produtos-head');
+  const label = page.locator('.perfil-produtos :is(.service-list, .ui-state-card)');
+  await expect(head).toBeVisible();
   await expect(label).toBeVisible();
-  const statusBox = (await status.boundingBox())!;
+  const headBox = (await head.boundingBox())!;
   const labelBox = (await label.boundingBox())!;
-  expect(statusBox.y + statusBox.height).toBeLessThanOrEqual(labelBox.y + 0.5);
+  expect(headBox.y + headBox.height).toBeLessThanOrEqual(labelBox.y + 0.5);
 });
 
 test('falha do catálogo mostra erro com Tentar de novo', async ({ page }) => {
@@ -57,9 +57,16 @@ test('falha do catálogo mostra erro com Tentar de novo', async ({ page }) => {
   await page.route('**/api/settings/assistant/catalog', (route) =>
     route.fulfill({ status: 500, body: 'boom' }),
   );
+  await page.route('**/api/settings/assistant', (route) =>
+    new URL(route.request().url()).pathname === '/api/settings/assistant' &&
+    route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, body: 'boom' })
+      : route.continue(),
+  );
   await page.goto('/#perfil/produtos');
   await expect(page.getByText('Não foi possível carregar o catálogo')).toBeVisible();
   await page.unroute('**/api/settings/assistant/catalog');
+  await page.unroute('**/api/settings/assistant');
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
   await expect(page.getByText('Produtos e serviços da empresa')).toBeVisible();
 });
