@@ -525,8 +525,10 @@ test('owner publishes profile instructions and restores approved history in desk
   await signIn(page);
   await completeMandatoryAssistantQuestions(page);
   const form = await openAssistant(page);
-  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
-  await expect(publication).toBeVisible();
+  const advancedDialog = page.getByRole('dialog', { name: 'Mais ajustes' });
+  await expect(
+    advancedDialog.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
+  ).toHaveCount(0);
   const firstName = 'Lia Publicada';
   await form.getByLabel('Nome do assistente').fill(firstName);
   await form
@@ -537,8 +539,14 @@ test('owner publishes profile instructions and restores approved history in desk
     .fill('Faça uma pergunta por vez. Nunca confirme pagamento por comprovante.');
   await form.getByRole('button', { name: 'Salvar rascunho' }).click();
   await expect(form).toContainText('Rascunho salvo.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
+  const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
+  await expect(publication).toBeVisible();
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   const publishConfirm = page.getByRole('dialog', {
     name: 'Publicar esta configuração no WhatsApp agora?',
   });
@@ -552,6 +560,8 @@ test('owner publishes profile instructions and restores approved history in desk
   expect(first.publishedProfile.assistantName).toBe(firstName);
   const firstVersion = first.publishedVersion as number;
 
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   await form.getByLabel('Nome do assistente').fill('Nova versão');
   await form.getByRole('button', { name: 'Salvar rascunho' }).click();
   await expect(form).toContainText('Rascunho salvo.');
@@ -559,17 +569,17 @@ test('owner publishes profile instructions and restores approved history in desk
     await page.request.get('http://localhost:3001/api/settings/assistant')
   ).json();
   expect(unsent.publishedProfile.assistantName).toBe(firstName);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   const cancelledPublish = page.getByRole('dialog', {
     name: 'Publicar esta configuração no WhatsApp agora?',
   });
   await expect(cancelledPublish).toBeVisible();
   await cancelledPublish.getByRole('button', { name: 'Cancelar' }).click();
-  await expect(
-    publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
-  ).toBeFocused();
-  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await expect(review.getByRole('button', { name: 'Publicar perfil no WhatsApp' })).toBeFocused();
+  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await page
     .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
     .getByRole('button', { name: 'Publicar', exact: true })
@@ -606,13 +616,19 @@ test('published area lists the new active version and the saved draft', async ({
   await form.getByLabel('Objetivo do assistente').fill('Atender clientes e organizar orçamentos.');
   await form.getByRole('button', { name: 'Salvar rascunho' }).click();
   await expect(form.getByRole('status')).toContainText('Rascunho salvo.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
 
   const publication = page.getByRole('region', { name: 'Publicação do perfil' });
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
   const publishResponse = page.waitForResponse(
     (response) => response.url() === `${endpoint}/publish`,
   );
-  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await page
+    .getByRole('dialog', { name: 'Revisar e publicar' })
+    .getByRole('button', { name: 'Publicar perfil no WhatsApp' })
+    .click();
   await page
     .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
     .getByRole('button', { name: 'Publicar', exact: true })
@@ -815,6 +831,14 @@ test('panel lists every open mandatory question with a link to Meu Assistente', 
   expect(saved.status()).toBe(200);
   await page.goto('/#assistente');
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+  const advancedDialog = page.getByRole('dialog', { name: 'Mais ajustes' });
+  await expect(
+    advancedDialog.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
+  ).toHaveCount(0);
+  await expect(advancedDialog.getByRole('region', { name: 'Publicação do perfil' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
   const publication = page.getByRole('region', { name: 'Publicação do perfil' });
   await expect(
     publication.getByText('Faltam 3 perguntas obrigatórias no Meu Assistente:'),
@@ -823,7 +847,9 @@ test('panel lists every open mandatory question with a link to Meu Assistente', 
     await expect(publication.getByRole('link', { name: label })).toBeVisible();
   }
   await expect(
-    publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
+    page
+      .getByRole('dialog', { name: 'Revisar e publicar' })
+      .getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
   ).toBeDisabled();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);

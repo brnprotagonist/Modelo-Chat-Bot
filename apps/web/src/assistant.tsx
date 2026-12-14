@@ -362,9 +362,15 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     // Só quando a página termina de carregar ou a conversa muda de revisão.
   }, [loading, settings?.enabled, settings?.canEdit, conversationRevision]);
 
+  // A etapa aberta vale também na URL: o tour por etapa e o "voltar" acompanham.
+  function goToStepHash(hash: string) {
+    if (window.location.hash !== hash) window.location.hash = hash;
+  }
+
   function openConfiguration() {
     setPanel(null);
     setStep('conversar');
+    goToStepHash('#assistente');
     setMobileView('chat');
     requestAnimationFrame(() => {
       configuratorRef.current?.scrollIntoView({ block: 'start' });
@@ -377,6 +383,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   function openSimulator() {
     setPanel(null);
     setStep('testar');
+    goToStepHash('#assistente/testar');
     setMobileView('simulator');
     requestAnimationFrame(() => {
       simulatorRef.current?.scrollIntoView({ block: 'start' });
@@ -389,10 +396,12 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   function openPublish() {
     setPanel(null);
     setStep('publicar');
+    goToStepHash('#assistente/publicar');
     requestAnimationFrame(() => window.scrollTo({ top: 0 }));
   }
   function openAdvanced() {
     setStep('publicar');
+    goToStepHash('#assistente/publicar');
     setPanel('review');
   }
   function openCatalog(index: number | null = null) {
@@ -1475,6 +1484,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         {settings.capabilities?.publishing && (!studio || step === 'publicar') ? (
           <div
             className="assistant-publication-status"
+            data-tour="assistant-publication-status"
             data-version={settings.publishedVersion ? 'published' : 'draft'}
             role="status"
             aria-label="Status da publicação"
@@ -1656,7 +1666,11 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         ) : null}
         {step !== 'publicar' ? stepNav : null}
         {!studio || step === 'publicar' ? (
-          <section className="assistant-services" aria-labelledby="assistant-services-title">
+          <section
+            className="assistant-services"
+            aria-labelledby="assistant-services-title"
+            data-tour="assistant-services"
+          >
             <header>
               <div>
                 <h3 id="assistant-services-title">Serviços</h3>
@@ -1779,7 +1793,14 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                 ) : null}
                 {settings.capabilities?.publishing ? (
                   <PopupSection title="Publicação" icon="rocket">
-                    {renderPublicationEditor()}
+                    <p>
+                      Publicar só na Etapa 3, depois de testar. Aqui você só ajusta e salva o
+                      rascunho.
+                    </p>
+                    <Button variant="ghost" onClick={openAdvanced}>
+                      <Icon name="rocket" />
+                      Ir para Publicar
+                    </Button>
                   </PopupSection>
                 ) : null}
                 <PopupSection title="Instruções de atendimento" icon="chat">

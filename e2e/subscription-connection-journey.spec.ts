@@ -152,6 +152,7 @@ async function signUpAndCreateCompany(page: Page, label: string) {
 async function saveDraft(page: Page, assistantName: string) {
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Mais ajustes' });
+  await expect(panel.getByRole('button', { name: 'Publicar perfil no WhatsApp' })).toHaveCount(0);
   const form = panel.getByRole('form', { name: 'Rascunho do assistente' });
   await form.getByLabel('Nome do assistente').fill(assistantName);
   await form
@@ -179,18 +180,19 @@ async function testAssistant(page: Page) {
 
 async function publishAssistant(page: Page) {
   await completeMandatoryAssistantQuestions(page);
-  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Mais ajustes' });
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Revisar e publicar' });
   const publication = panel.getByRole('region', { name: 'Publicação do perfil' });
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  await publication.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await panel.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
   await page
     .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   // Tutorial contínuo: publicar leva direto ao próximo passo, sem procurar.
   await expect(page).toHaveURL(/#perfil\/(whatsapp|assinatura)/);
-  await expect(page.getByRole('dialog', { name: 'Mais ajustes' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Revisar e publicar' })).toHaveCount(0);
 }
 
 async function configureAssistant(page: Page) {

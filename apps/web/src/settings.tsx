@@ -114,6 +114,8 @@ export function SettingsPage(props: {
       '',
       `${window.location.pathname}${window.location.search}#perfil/${next}`,
     );
+    // O tour segue a aba aberta; sem isto ele só saberia da troca no recarregar.
+    window.dispatchEvent(new Event('hashchange'));
   };
   const selectTab = (next: ProfileTabId) => {
     setTab(next);
@@ -126,6 +128,7 @@ export function SettingsPage(props: {
       '',
       `${window.location.pathname}${window.location.search}#perfil`,
     );
+    window.dispatchEvent(new Event('hashchange'));
   };
 
   const settingsResource = usePanelResource<SettingsView>({

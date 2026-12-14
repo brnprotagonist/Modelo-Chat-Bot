@@ -2,7 +2,16 @@ import type { PoolClient } from 'pg';
 import type { ActorScope } from './principal.js';
 import { readMembershipAccess, type TenantTransaction } from './tenant-transaction.js';
 
-export const TOUR_SCREENS = ['hoje', 'conversas', 'crm', 'assistente', 'perfil'] as const;
+export const TOUR_SCREENS = [
+  'hoje',
+  'conversas',
+  'crm',
+  'assistente',
+  'assistente/testar',
+  'assistente/publicar',
+  'perfil',
+  'perfil/whatsapp',
+] as const;
 
 export type TourScreen = (typeof TOUR_SCREENS)[number];
 

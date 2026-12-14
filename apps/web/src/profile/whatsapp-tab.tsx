@@ -134,7 +134,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   const number = whatsappNumberLabel(view.state, profile.whatsapp.number);
   return (
     <Section title="Conexão do WhatsApp">
-      <div className="status-big" data-state={view.state}>
+      <div className="status-big" data-state={view.state} data-tour="whatsapp-status">
         <span className="status-icon" data-tone={tone} aria-hidden="true">
           <Icon name="chat" />
         </span>
@@ -167,7 +167,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
           </Button>
         </Feedback>
       ) : null}
-      <div className="profile-form-actions">
+      <div className="profile-form-actions" data-tour="whatsapp-actions">
         {view.state === 'connected' && setupBilling?.facts.aiEnabled === false ? (
           <a className="ui-button" data-variant="primary" href="/ligar-ia">
             Continuar: ligar a IA
@@ -182,7 +182,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
         )}
         {canSwap ? <Button onClick={() => setSwap(true)}>Trocar número</Button> : null}
       </div>
-      <p className="profile-hint whatsapp-card-tip">
+      <p className="profile-hint whatsapp-card-tip" data-tour="whatsapp-tip">
         Responder clientes não tem custo na Meta. A Meta só cobra conversas que a empresa inicia, e
         a Pulso não inicia conversas.
       </p>
