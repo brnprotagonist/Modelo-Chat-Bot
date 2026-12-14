@@ -61,6 +61,17 @@ export async function fitIssues(page: Page): Promise<string[]> {
           : '';
       return `${element.tagName.toLowerCase()}${classes ? `.${classes}` : ''}${text ? ` "${text}"` : ''}`;
     };
+    // Recolhido num <details> fechado, o conteúdo não é visível: o Chrome o
+    // esconde com content-visibility, mas o retângulo segue o tamanho que ele
+    // teria aberto (fora da bolha recolhida). O <summary> continua visível.
+    const inClosedDetails = (element: Element) => {
+      for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        if (!(ancestor instanceof HTMLDetailsElement) || ancestor.open) continue;
+        const summary = ancestor.querySelector(':scope > summary');
+        if (!summary?.contains(element)) return true;
+      }
+      return false;
+    };
     const visible = (element: Element) => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
@@ -70,7 +81,8 @@ export async function fitIssues(page: Page): Promise<string[]> {
         style.display !== 'none' &&
         style.visibility !== 'hidden' &&
         Number(style.opacity) > 0.05 &&
-        !element.closest('.sr-only, [aria-hidden="true"] .sr-only')
+        !element.closest('.sr-only, [aria-hidden="true"] .sr-only') &&
+        !inClosedDetails(element)
       );
     };
     const scrolls = (style: CSSStyleDeclaration) =>
@@ -169,6 +181,13 @@ for (const width of WIDTHS) {
     for (const path of SURFACES) {
       await page.goto(path);
       await waitReady(page);
+      // O consumo técnico nasce recolhido ("Ver consumo técnico"): abre para
+      // o encaixe medir o conteúdo visível, como antes ele ser recolhido.
+      const technicalSummary = page.locator('.ai-usage-details > summary');
+      if (await technicalSummary.isVisible().catch(() => false)) {
+        await technicalSummary.click();
+        await page.waitForTimeout(400);
+      }
       for (const issue of await fitIssues(page)) report.push(`${path} ${width}px · ${issue}`);
     }
 

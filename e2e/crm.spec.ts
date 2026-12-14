@@ -321,11 +321,17 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
   expect(await overflow(page)).toBe(false);
 
   // O quadro não rola: só a Etapa ativa aparece, e a página não cresce para o lado.
-  const metrics = await board.evaluate((element) => ({
-    scrollWidth: element.scrollWidth,
-    clientWidth: element.clientWidth,
-  }));
-  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+  // A coluna entra com translateX (crm-col-in) e o scrollWidth inclui o
+  // deslocamento da animação; o poll espera assentar sem afrouxar o limite.
+  await expect
+    .poll(async () => {
+      const metrics = await board.evaluate((element) => ({
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+      }));
+      return metrics.scrollWidth - metrics.clientWidth;
+    })
+    .toBeLessThanOrEqual(1);
   await expect(page.locator('.crm .crm-col:visible')).toHaveCount(1);
 
   await page.screenshot({ path: 'docs/engineering/evidence/crm-390.png', fullPage: true });
