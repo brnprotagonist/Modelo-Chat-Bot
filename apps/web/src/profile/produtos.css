@@ -1,6 +1,5 @@
-/* Aba Produtos e serviços: a mesma lista que a IA usa para responder preços.
- * O catálogo já é um bloco do design de 10/12; a aba só o encaixa sem criar
- * cartão dentro de cartão e sem mudar nenhum preço ou dado. */
+/* Aba Produtos e serviços: só leitura do catálogo publicado. Editar e publicar
+ * acontecem no Meu Assistente; aqui a aba só mostra o que a IA já usa. */
 
 .profile-page .perfil-body > .perfil-produtos {
   display: grid;
@@ -14,60 +13,42 @@
   box-shadow: var(--ui-shadow-card);
 }
 
-/* A moldura do `AssistantCatalog` vira a própria aba: fundo e borda do Perfil
- * já vêm da casca (D9), então o catálogo entra plano. */
-.perfil-produtos > .assistant-catalog {
+.perfil-produtos-readonly {
   display: grid;
   gap: var(--ui-space-4);
   min-width: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
-.perfil-produtos .assistant-catalog-head h3 {
+.perfil-produtos-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ui-space-2) var(--ui-space-4);
+}
+
+.perfil-produtos-head h3 {
   margin: 0 0 3px;
   font-size: 16px;
   font-weight: 750;
   letter-spacing: -0.02em;
 }
 
-.perfil-produtos .assistant-catalog-head p {
+.perfil-produtos-head p {
   max-width: 62ch;
+  margin: 0;
   color: var(--ui-muted);
   font-size: var(--ui-text-sm);
   line-height: 1.5;
 }
 
-.perfil-produtos .assistant-catalog-head small {
-  color: var(--ui-muted-strong);
-  font-size: var(--ui-text-xs);
-}
-
-.perfil-produtos .assistant-catalog-hint,
-.perfil-produtos .assistant-catalog-notice {
-  color: var(--ui-muted-strong);
-}
-
-/* O seletor de versão e o campo de confirmação nunca estouram no celular. */
-.perfil-produtos .assistant-catalog-field {
-  max-width: 100%;
-}
-
-.perfil-produtos .assistant-catalog-field select {
-  max-width: 100%;
-}
-
 @media (max-width: 480px) {
-  .perfil-produtos .assistant-catalog-head {
+  .perfil-produtos-head {
     display: grid;
     gap: var(--ui-space-2);
   }
 
-  /* O botão de adicionar acompanha a coluna e mantém 44 px de toque. */
-  .perfil-produtos .assistant-catalog-head .ui-button {
+  .perfil-produtos-head .ui-button {
     justify-self: start;
     min-height: 44px;
   }

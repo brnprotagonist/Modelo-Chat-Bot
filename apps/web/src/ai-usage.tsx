@@ -262,7 +262,8 @@ export function AiUsageCard({ expectedTenantId }: { expectedTenantId: string }) 
             : 'Consumo indisponível. Atualize para consultar os registros.'}
         </p>
       ) : (
-        <>
+        <details className="ai-usage-details">
+          <summary>Ver consumo técnico</summary>
           <p>
             Período: {date(data.periodStart)} até {date(data.periodEnd)} (exclusivo), UTC.
           </p>
@@ -377,7 +378,7 @@ export function AiUsageCard({ expectedTenantId }: { expectedTenantId: string }) 
               Somente o proprietário pode alterar o limite. Esta sessão permite apenas consultar.
             </p>
           )}
-        </>
+        </details>
       )}
     </section>
   );

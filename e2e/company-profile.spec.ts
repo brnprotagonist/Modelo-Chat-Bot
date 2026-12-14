@@ -355,13 +355,10 @@ test('a self-service company with the trial over explains the pause when reconne
   );
 });
 
-test('Produtos e serviços adds, edits and publishes services through the pop-up', async ({
-  page,
-}) => {
+test('Produtos e serviços shows only the published catalog, read-only', async ({ page }) => {
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
-  // O catálogo aceita 20 itens e este cenário publica 2 a cada rodada sem
-  // remover. Sem devolver o catálogo ao estado inicial, a 11ª rodada (ou rodadas
-  // de outras specs somadas) encontra o botão "Adicionar serviço" desabilitado.
+  // Publica um item pelo catálogo avulso e devolve tudo ao estado inicial ao
+  // final, como o cenário anterior de edição fazia.
   let catalogBefore: { active: number | null; latest: number } | undefined;
   try {
     const activeBefore = await pool.query<{ version: number }>(
@@ -378,75 +375,61 @@ test('Produtos e serviços adds, edits and publishes services through the pop-up
     };
     // A publicação isolada de catálogo é recusada com configuração integrada
     // ativa (`hasIntegratedPublishedProfile`). Limpa a configuração só durante
-    // este cenário e devolve a completa ao final: o portão do Meu Assistente lê
-    // o perfil publicado e pausaria a IA nas specs seguintes sem ela.
+    // este cenário e devolve a completa ao final.
     await publishSharedAssistantConfiguration(pool, tenantId, null);
     await signIn(page);
+
+    const catalogUrl = 'http://localhost:3001/api/settings/assistant/catalog';
+    const current = (await (await page.request.get(catalogUrl)).json()) as {
+      version: number;
+      entries: Array<{
+        kind: 'SERVICE' | 'PRODUCT';
+        name: string;
+        priceCents: number | null;
+        unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+        scope?: string;
+        durationDays?: number | null;
+      }>;
+    };
+    const publishedName = `Limpeza de leitura e2e ${Date.now()}`;
+    const existing = current.entries.map(
+      ({ kind, name, priceCents, unit, scope, durationDays }) => ({
+        kind,
+        name,
+        priceCents,
+        unit,
+        ...(scope === undefined ? {} : { scope }),
+        ...(durationDays === undefined ? {} : { durationDays }),
+      }),
+    );
+    const entries = [
+      ...existing.slice(0, -1),
+      { kind: 'SERVICE' as const, name: publishedName, priceCents: 15000, unit: 'UNIT' as const },
+    ];
+    const published = await page.request.put(catalogUrl, {
+      data: { expectedVersion: current.version, entries, confirmed: true },
+    });
+    expect(published.status(), await published.text()).toBe(200);
+
     await openProfile(page);
     await openTab(page, 'Produtos e serviços');
-    const catalog = page.locator('.assistant-catalog');
+    const panel = page.getByRole('tabpanel');
     await expect(
-      catalog.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
+      panel.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
     ).toBeVisible();
-
-    await expect(catalog.getByLabel('Conte a novidade em suas palavras')).toHaveCount(0);
-    const list = catalog.getByRole('list', { name: 'Serviços do catálogo' });
-
-    async function publish(name: string) {
-      await catalog.getByRole('button', { name: 'Adicionar serviço', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
-      await dialog.getByLabel('Nome do serviço').fill(name);
-      await dialog.getByLabel('Preço em reais', { exact: true }).fill('150');
-      await dialog.getByLabel('Base do preço', { exact: true }).selectOption('UNIT');
-      await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
-      await expect(dialog).toHaveCount(0);
-      await expect(list).toContainText(name);
-      await expect(catalog.getByText('Alterações ainda não publicadas')).toBeVisible();
-      await catalog.getByLabel(/Confirmo os preços e autorizo a publicação/).check();
-      await catalog.getByRole('button', { name: 'Publicar catálogo no WhatsApp' }).click();
-      const notice = catalog.getByText(/Versão \d+ publicada/);
-      await expect(notice).toBeVisible();
-      return Number(/Versão (\d+) publicada/.exec((await notice.textContent()) ?? '')![1]);
-    }
-
-    const first = await publish(`Limpeza de sofá e2e ${Date.now()}`);
-    const carpet = `Limpeza de tapete e2e ${Date.now()}`;
-    const second = await publish(carpet);
-    expect(second).toBe(first + 1);
-    await expect(catalog.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
-    await expect(catalog.getByText('Preparar meu atendimento', { exact: true })).toHaveCount(0);
-    await expect(catalog.getByRole('button', { name: 'Preparar atendimento seguro' })).toHaveCount(
-      0,
+    await expect(panel).toContainText(
+      'Para adicionar ou mudar produtos e serviços, use o Meu Assistente.',
     );
-    await expect(catalog).toContainText(`Versão ativa: ${second}`);
-
-    await catalog.getByRole('button', { name: `Editar ${carpet}` }).click();
-    const editor = page.getByRole('dialog', { name: 'Editar serviço' });
-    await expect(editor.getByLabel('Nome do serviço')).toHaveValue(carpet);
-    await editor.getByLabel('Preço em reais', { exact: true }).fill('180');
-    await editor.getByRole('button', { name: 'Salvar serviço' }).click();
-    await expect(list.getByRole('listitem').filter({ hasText: carpet })).toContainText('180,00');
-    await catalog.getByRole('button', { name: `Remover ${carpet}` }).click();
-    await page
-      .getByRole('dialog', { name: `Remover "${carpet}"?` })
-      .getByRole('button', { name: 'Remover', exact: true })
-      .click();
-    await expect(list).not.toContainText(carpet);
-    await catalog.getByRole('button', { name: 'Descartar alterações' }).click();
-    await expect(list.getByRole('listitem').filter({ hasText: carpet })).toContainText('150,00');
-    await expect(catalog.getByText('Alterações ainda não publicadas')).toHaveCount(0);
-    const history = catalog.getByRole('region', { name: 'Histórico do catálogo' });
+    const list = panel.getByRole('list', { name: 'Serviços do catálogo' });
+    await expect(list.getByRole('listitem').filter({ hasText: publishedName })).toContainText(
+      '150,00',
+    );
     await expect(
-      history.getByRole('option', { name: new RegExp(`^Versão ${first} `) }),
-    ).toHaveCount(1);
-
-    const active = (await (
-      await page.request.get('http://localhost:3001/api/settings/assistant/catalog')
-    ).json()) as { version: number; entries: Array<{ name: string; priceCents: number | null }> };
-    expect(active.version).toBe(second);
-    expect(active.entries).toContainEqual(
-      expect.objectContaining({ name: carpet, priceCents: 15000 }),
-    );
+      panel.getByRole('button', { name: /Adicionar|Editar|Remover|Publicar/ }),
+    ).toHaveCount(0);
+    await expect(panel.getByRole('dialog')).toHaveCount(0);
+    await panel.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+    await expect(page).toHaveURL(/#assistente$/);
   } finally {
     await publishSharedAssistantConfiguration(pool, tenantId, e2eCompleteCompanyConfiguration);
     if (catalogBefore) {
