@@ -17,7 +17,7 @@ import { PopupSection } from './ui/popup.js';
 import { PublishReview, type PublishReviewProps } from './assistant-publish-review.js';
 import { AssistantServiceList } from './assistant-service-list.js';
 import { timeAgo } from './relative-time.js';
-import { loadProgress, refreshFirstSteps } from './first-steps.js';
+import { assistantStepAfterPublish, loadProgress, refreshFirstSteps } from './first-steps.js';
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type CompanyConfiguration = Pick<
@@ -935,13 +935,20 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       const data = await confirmPublication(publication.version);
       // No tutorial, a publicação leva ao próximo passo dos Primeiros passos: se ele
       // é testar na mesma tela, fecha a revisão e abre a Etapa 2; se é outra tela,
-      // o refresh navega sozinho.
+      // o refresh navega sozinho. A decisão da Etapa 2 lê o progresso atual, depois
+      // da publicação confirmada — não o baseline da última sonda, que um poll já
+      // pode ter atualizado com `assistantPublished=true`.
       if (action === 'publish') {
-        void refreshFirstSteps().then((nextStep) => {
-          if (nextStep?.key !== 'test' || !current()) return;
-          setPublicationMessage('');
-          openSimulator();
-        });
+        void refreshFirstSteps();
+        void loadProgress()
+          .then((progress) => {
+            if (assistantStepAfterPublish(progress) !== 'testar' || !current()) return;
+            setPublicationMessage('');
+            openSimulator();
+          })
+          .catch(() => {
+            // Sem o progresso, a revisão fica aberta com a confirmação da publicação.
+          });
       }
       setPublishApproved(false);
       setRestoreApproved(false);

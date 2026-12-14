@@ -77,7 +77,7 @@ describe('continuous first steps', () => {
       assistantPublished: true,
     });
     expect(nextStepAfterPublish(before, after)?.key).toBe('test');
-    expect(assistantStepAfterPublish(before, after)).toBe('testar');
+    expect(assistantStepAfterPublish(after)).toBe('testar');
     // A navegação entre telas continua sem destino: o passo é na mesma tela.
     expect(nextStepAfter(before, after)).toBeNull();
   });
@@ -87,7 +87,7 @@ describe('continuous first steps', () => {
     const before = progress({});
     const after = progress({ assistantPublished: true });
     expect(nextStepAfterPublish(before, after)?.key).toBe('connect');
-    expect(assistantStepAfterPublish(before, after)).toBeNull();
+    expect(assistantStepAfterPublish(after)).toBeNull();
     expect(nextStepAfter(before, after)?.href).toBe('#perfil/whatsapp');
   });
 
@@ -99,7 +99,7 @@ describe('continuous first steps', () => {
       simulatorTested: false,
       assistantPublished: true,
     });
-    expect(assistantStepAfterPublish(before, { ...published, selfService: false })).toBeNull();
+    expect(assistantStepAfterPublish({ ...published, selfService: false })).toBeNull();
     expect(nextStepAfterPublish(before, { ...published, selfService: false })).toBeNull();
     const allDone = progress({
       assistantPublished: true,
@@ -108,7 +108,7 @@ describe('continuous first steps', () => {
       firstConversation: true,
     });
     expect(nextStepAfterPublish(before, allDone)).toBeNull();
-    expect(assistantStepAfterPublish(before, allDone)).toBeNull();
+    expect(assistantStepAfterPublish(allDone)).toBeNull();
   });
 
   it('links test and publish to their own assistant sub-routes', () => {
@@ -135,7 +135,6 @@ describe('continuous first steps', () => {
     at('#assistente/testar');
     expect(
       assistantStepAfterPublish(
-        testingBefore,
         progress({ questionsTested: 1, simulatorTested: false, assistantPublished: true }),
       ),
     ).toBe('testar');
