@@ -138,8 +138,15 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   expect((await published).status()).toBe(200);
-  // Só 1 de 3 perguntas testadas: o próximo passo é na mesma tela, então ela fica.
-  await expect(review).toContainText('publicada para o atendimento.');
+  // Só 1 de 3 perguntas testadas: publicar fecha a revisão e leva à Etapa 2.
+  await expect(review).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  await expect(page.getByTestId('first-steps-sidebar')).toContainText(
+    'Publicado! Próximo passo: Testar a IA com 3 perguntas.',
+  );
 
   const after = await (await page.request.get(`${api}/api/settings/assistant`)).json();
   expect(after.publishedVersion).toBe(1);

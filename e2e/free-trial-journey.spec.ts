@@ -203,7 +203,10 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
   );
   await insertConnection(tenantId);
   // A aba lê a conexão ao abrir; recarregar mostra a conexão gravada depois disso.
+  // Entre a gravação e o reload, a sonda do tutorial pode notar o passo
+  // concluído e já avançar para "Ligar a IA": nesse caso, voltar à aba.
   await page.reload();
+  if (!page.url().includes('#perfil/whatsapp')) await page.goto('/#perfil/whatsapp');
   await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -229,8 +232,9 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
     .getByRole('button', { name: 'Ligar a IA' })
     .click();
   await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
-  await page.getByRole('button', { name: 'Ir para Hoje' }).click();
-  await expect(page).toHaveURL(/\/#hoje$/);
+  await page.getByRole('link', { name: 'Ver conversas' }).click();
+  await expect(page).toHaveURL(/\/#conversas$/);
+  await page.goto('/#hoje');
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(step(page, 'enable')).toHaveAttribute('data-done', 'true');
 

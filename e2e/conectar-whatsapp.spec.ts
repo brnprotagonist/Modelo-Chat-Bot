@@ -357,6 +357,79 @@ test.describe('390px conectado', () => {
   });
 });
 
+test('o que falta para ligar a IA leva direto a cada tela', async ({ page }) => {
+  await page.route(setupRoute, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...readyProgress,
+        facts: {
+          ...readyProgress.facts,
+          assistantPublished: false,
+          questionsTested: 0,
+          whatsappConnected: false,
+          subscriptionAllowsAi: false,
+        },
+      }),
+    }),
+  );
+  await signIn(page);
+  await page.goto('/ligar-ia');
+
+  await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
+  await expect(aiStep(page).getByRole('link', { name: 'Publique o assistente.' })).toHaveAttribute(
+    'href',
+    '/#assistente',
+  );
+  await expect(
+    aiStep(page).getByRole('link', { name: 'Teste a IA com 3 perguntas no Meu Assistente.' }),
+  ).toHaveAttribute('href', '/#assistente');
+  await expect(aiStep(page).getByRole('link', { name: 'Conecte o WhatsApp.' })).toHaveAttribute(
+    'href',
+    '/#perfil/whatsapp',
+  );
+  await expect(aiStep(page).getByRole('link', { name: 'Ative a assinatura.' })).toHaveAttribute(
+    'href',
+    '/#perfil/assinatura',
+  );
+  await expect(page.getByRole('link', { name: 'Voltar aos Primeiros passos' })).toHaveCount(0);
+});
+
+test('WhatsApp conectado sem a IA ligada mostra "Continuar: ligar a IA" ao lado de Reconectar', async ({
+  page,
+}) => {
+  await page.route(companyProfileRoute, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        name: 'Aurora E2E',
+        address: 'Rua E2E, 1',
+        phone: mockNumber,
+        businessHours: [],
+        canEdit: true,
+        whatsapp: { status: 'connected', number: mockNumber },
+      }),
+    }),
+  );
+  // readyProgress tem aiEnabled: false.
+  await page.route(setupRoute, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(readyProgress),
+    }),
+  );
+  await openWhatsAppTab(page);
+
+  const continueLink = page.getByRole('link', { name: 'Continuar: ligar a IA' });
+  await expect(continueLink).toBeVisible();
+  await expect(continueLink).toHaveAttribute('href', '/ligar-ia');
+  await expect(continueLink).toHaveAttribute('data-variant', 'primary');
+  await expect(page.getByRole('button', { name: 'Reconectar' })).toBeVisible();
+});
+
 for (const viewport of [
   { width: 1440, height: 960 },
   { width: 390, height: 844 },
@@ -399,8 +472,8 @@ for (const viewport of [
     expect(activation.calls()).toBe(1);
     await expectNoHorizontalOverflow(page);
 
-    await page.getByRole('button', { name: 'Ir para Hoje' }).click();
-    await expect(page).toHaveURL(/\/#hoje$/);
+    await page.getByRole('link', { name: 'Ver conversas' }).click();
+    await expect(page).toHaveURL(/\/#conversas$/);
     await expect(page.locator('.app-shell')).toBeVisible();
   });
 }

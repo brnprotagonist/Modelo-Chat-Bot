@@ -55,7 +55,7 @@ import {
   turnstileSiteKey,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
-import { goToNextFirstStep } from './first-steps.js';
+import { goToNextFirstStep, loadProgressForResume, stepsFromProgress } from './first-steps.js';
 import { SuspendedCompanyPage } from './suspended-company.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
@@ -212,6 +212,38 @@ const loadConversation = (id: string, signal?: AbortSignal) =>
   getJson<ConversationDetail>(`/api/conversations/${id}`, 'Não foi possível abrir a conversa.', {
     signal,
   });
+
+/**
+ * Retomada dos Primeiros passos na chegada ao painel: sem hash nem rota
+ * explícita (um link direto vence), uma empresa self-service ainda em
+ * preparação abre no primeiro passo pendente em vez da página padrão
+ * Conversas. Tutorial completo, não self-service ou qualquer falha mantém
+ * o comportamento de hoje — inclusive quando o passo que falta é a
+ * Primeira conversa real, que já é a página padrão.
+ */
+async function resumeOnCurrentFirstStep(session: SessionView) {
+  if (session.scope !== 'TENANT' || session.tenant.operationalStatus === 'SUSPENDED') return;
+  if (window.location.hash) return;
+  const path = window.location.pathname.replace(/\/+$/, '');
+  if (
+    path === '/ligar-ia' ||
+    path === '/conectar/retorno' ||
+    path === '/perfil' ||
+    path === '/conectar'
+  )
+    return;
+  try {
+    // A mesma leitura que alimenta o tutorial: a falha aparece lá em vez de
+    // ser engolida aqui e refeita em silêncio na montagem seguinte.
+    const progress = await loadProgressForResume();
+    if (!progress?.selfService) return;
+    const next = stepsFromProgress(progress).find((step) => !step.done);
+    if (!next || next.key === 'conversation') return;
+    window.location.assign(next.href.startsWith('#') ? `/${next.href}` : next.href);
+  } catch {
+    // Sem o progresso, a chegada fica na página padrão de hoje.
+  }
+}
 
 function pageFromLocation(): Page {
   if (window.location.hash === '#configuracoes') {
@@ -550,6 +582,7 @@ function PanelApp() {
   useEffect(() => {
     loadSession()
       .then(async (nextSession) => {
+        if (nextSession) await resumeOnCurrentFirstStep(nextSession);
         commitSession(nextSession);
         if (!nextSession) {
           const resume = await signupResume();
@@ -826,6 +859,7 @@ function PanelApp() {
         );
         return;
       }
+      await resumeOnCurrentFirstStep(nextSession);
       commitSession(nextSession);
     } catch {
       setError('Não foi possível conectar ao painel. Tente novamente.');
@@ -857,6 +891,7 @@ function PanelApp() {
       }
       throw new Error('E-mail confirmado, mas a sessão não foi mantida. Atualize a página.');
     }
+    await resumeOnCurrentFirstStep(nextSession);
     setLoginVerification(null);
     setError('');
     commitSession(nextSession);
@@ -1031,6 +1066,7 @@ function PanelApp() {
         onCompanyCreated={async () => {
           const nextSession = await loadSession();
           if (!nextSession) throw new Error('company_session_missing');
+          await resumeOnCurrentFirstStep(nextSession);
           commitSession(nextSession);
           leaveSignup();
         }}

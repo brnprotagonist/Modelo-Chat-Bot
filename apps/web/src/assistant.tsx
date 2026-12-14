@@ -17,7 +17,7 @@ import { PopupSection } from './ui/popup.js';
 import { PublishReview, type PublishReviewProps } from './assistant-publish-review.js';
 import { AssistantServiceList } from './assistant-service-list.js';
 import { timeAgo } from './relative-time.js';
-import { refreshFirstSteps } from './first-steps.js';
+import { assistantStepAfterPublish, loadProgress, refreshFirstSteps } from './first-steps.js';
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type CompanyConfiguration = Pick<
@@ -44,6 +44,33 @@ export function stableJson(value: unknown): string {
         )
       : item,
   );
+}
+
+export type AssistantStep = 'conversar' | 'testar' | 'publicar';
+
+/** Sub-rota da tela Meu Assistente aberta pelo tutorial Primeiros passos. */
+export function assistantStepFromHash(hash: string): AssistantStep | null {
+  if (hash === '#assistente/testar') return 'testar';
+  if (hash === '#assistente/publicar') return 'publicar';
+  if (hash === '#assistente') return 'conversar';
+  return null;
+}
+
+/**
+ * Etapa 1 concluída só sem perguntas obrigatórias em aberto: a mesma lista
+ * que trava o botão Publicar. O resumo local conta desconto, parcelas e
+ * sinal como um item só; o servidor cobra os três separados.
+ */
+export function assistantConversationDone(missing: readonly string[] | undefined | null): boolean {
+  return missing != null && missing.length === 0;
+}
+
+/** A contagem exibida nunca fica menor que a que o servidor já registrou. */
+export function mergeTestedQuestions(localCount: number, serverCount: number): number {
+  const local = Number.isFinite(localCount) && localCount > 0 ? Math.floor(localCount) : 0;
+  const server =
+    Number.isFinite(serverCount) && serverCount > 0 ? Math.min(3, Math.floor(serverCount)) : 0;
+  return Math.max(local, server);
 }
 
 /** Conteúdo do rascunho sem a revisão de origem, que não muda o que a IA faz. */
@@ -223,6 +250,8 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   );
   /** Perguntas de teste respondidas nesta sessão para a revisão salva. */
   const [testedQuestions, setTestedQuestions] = useState(0);
+  /** Perguntas de teste que o servidor já tinha ao abrir a página. */
+  const [serverTestedQuestions, setServerTestedQuestions] = useState(0);
   const [conflicted, setConflicted] = useState(false);
   const [reviewed, setReviewed] = useState<AssistantDraft | null>(null);
   const [publishing, setPublishing] = useState(false);
@@ -231,9 +260,17 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const [restoreApproved, setRestoreApproved] = useState(false);
   const [publicationMessage, setPublicationMessage] = useState('');
   const [publicationUnconfirmed, setPublicationUnconfirmed] = useState(false);
-  const [mobileView, setMobileView] = useState<'chat' | 'simulator'>('chat');
+  const [mobileView, setMobileView] = useState<'chat' | 'simulator'>(() =>
+    typeof window !== 'undefined' && assistantStepFromHash(window.location.hash) === 'testar'
+      ? 'simulator'
+      : 'chat',
+  );
   /** Uma etapa por tela: 1. Conversar, 2. Testar, 3. Publicar. */
-  const [step, setStep] = useState<'conversar' | 'testar' | 'publicar'>('conversar');
+  const [step, setStep] = useState<AssistantStep>(() =>
+    typeof window === 'undefined'
+      ? 'conversar'
+      : (assistantStepFromHash(window.location.hash) ?? 'conversar'),
+  );
   const [panel, setPanel] = useState<'company' | 'catalog' | 'advanced' | 'review' | null>(null);
   const confirm = useConfirm();
   const [configuratorState, setConfiguratorState] = useState<ConfiguratorState | null>(null);
@@ -502,6 +539,35 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     return () => request.abort();
   }, [load]);
 
+  // O tutorial abre a Etapa 2/3 pela sub-rota mesmo com a página já aberta.
+  useEffect(() => {
+    const syncStepFromHash = () => {
+      const hashStep = assistantStepFromHash(window.location.hash);
+      if (!hashStep) return;
+      setStep(hashStep);
+      if (hashStep === 'testar') setMobileView('simulator');
+      if (hashStep === 'conversar') setMobileView('chat');
+    };
+    syncStepFromHash();
+    window.addEventListener('hashchange', syncStepFromHash);
+    return () => window.removeEventListener('hashchange', syncStepFromHash);
+  }, []);
+
+  // Quem já testou e voltou não recomeça do zero: o servidor é o piso da contagem.
+  useEffect(() => {
+    let active = true;
+    void loadProgress()
+      .then((progress) => {
+        if (active) setServerTestedQuestions(progress.facts.questionsTested);
+      })
+      .catch(() => {
+        // Sem o progresso, vale só a contagem desta sessão.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Carga lenta nunca vira esqueleto indefinido (achado 5): a pessoa recebe o
   // erro com "Tentar novamente" e o formulário aparece assim que o rascunho chega.
   useEffect(() => {
@@ -683,7 +749,10 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     testedDraft.revision === settings?.draft?.revision &&
     testedDraft.session === getSessionGeneration(),
   );
-  const testedCount = testedForDraft ? testedQuestions : 0;
+  const testedCount = mergeTestedQuestions(
+    testedForDraft ? testedQuestions : 0,
+    serverTestedQuestions,
+  );
   const displayName =
     assistantName.trim() || settings?.draft?.assistantName || published?.assistantName || '';
   const versionMeta = settings?.publishedVersion
@@ -691,10 +760,11 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       ? `Versão ${settings.publishedVersion} · ${draftChanges} ${draftChanges === 1 ? 'alteração' : 'alterações'} no rascunho`
       : `Versão ${settings.publishedVersion} no ar`
     : 'Ainda não publicado';
-  const conversarState = briefAnswered === 7 ? 'done' : 'current';
-  const testarState = testedCount >= 3 ? 'done' : briefAnswered === 7 ? 'current' : 'todo';
+  const conversarDone = assistantConversationDone(settings?.missingAssistantQuestions);
+  const conversarState = conversarDone ? 'done' : 'current';
+  const testarState = testedCount >= 3 ? 'done' : conversarDone ? 'current' : 'todo';
   const publicarState =
-    settings?.publishedVersion && !draftChanges ? 'done' : briefAnswered === 7 ? 'current' : 'todo';
+    settings?.publishedVersion && !draftChanges ? 'done' : conversarDone ? 'current' : 'todo';
   const simulatorSuggestions = (() => {
     const entries = briefDraft?.catalogEntries ?? briefLive?.proposedCatalogEntries ?? [];
     const questions: string[] = [];
@@ -863,8 +933,23 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       }
       const publication = (await response.json()) as { version: number };
       const data = await confirmPublication(publication.version);
-      // No tutorial, a publicação leva direto ao próximo passo dos Primeiros passos.
-      if (action === 'publish') void refreshFirstSteps();
+      // No tutorial, a publicação leva ao próximo passo dos Primeiros passos: se ele
+      // é testar na mesma tela, fecha a revisão e abre a Etapa 2; se é outra tela,
+      // o refresh navega sozinho. A decisão da Etapa 2 lê o progresso atual, depois
+      // da publicação confirmada — não o baseline da última sonda, que um poll já
+      // pode ter atualizado com `assistantPublished=true`.
+      if (action === 'publish') {
+        void refreshFirstSteps();
+        void loadProgress()
+          .then((progress) => {
+            if (assistantStepAfterPublish(progress) !== 'testar' || !current()) return;
+            setPublicationMessage('');
+            openSimulator();
+          })
+          .catch(() => {
+            // Sem o progresso, a revisão fica aberta com a confirmação da publicação.
+          });
+      }
       setPublishApproved(false);
       setRestoreApproved(false);
       setRestoreVersion(0);
@@ -1219,7 +1304,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
         {step === 'conversar' ? (
           <>
             <p>
-              {briefAnswered >= 7
+              {conversarDone
                 ? 'Tudo respondido. Agora teste como se fosse um cliente.'
                 : `Responda as perguntas no chat (${briefAnswered} de 7). Pode testar quando quiser.`}
             </p>

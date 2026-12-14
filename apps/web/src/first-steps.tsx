@@ -83,12 +83,43 @@ function publish(next: Partial<StoreState>) {
   listeners.forEach((listener) => listener());
 }
 
-function loadProgress(): Promise<Progress> {
-  return apiFetch('/api/setup-assistant').then(async (response) => {
-    if (response.status === 403) throw Object.assign(new Error('forbidden'), { forbidden: true });
-    if (!response.ok) throw new Error('setup_progress_unavailable');
-    return (await response.json()) as Progress;
-  });
+let progressInFlight: Promise<Progress> | null = null;
+let successfulProgressLoads = 0;
+// A retomada ao entrar no painel usa a mesma carga inicial do tutorial: quem
+// assina primeiro publica o estado (inclusive o erro) e a montagem seguinte
+// não gasta uma segunda leitura nem esconde a falha atrás de um sucesso.
+let resumeLoadedProgress = false;
+
+export function loadProgress(): Promise<Progress> {
+  if (!progressInFlight) {
+    progressInFlight = apiFetch('/api/setup-assistant')
+      .then(async (response) => {
+        if (response.status === 403)
+          throw Object.assign(new Error('forbidden'), { forbidden: true });
+        if (!response.ok) throw new Error('setup_progress_unavailable');
+        return (await response.json()) as Progress;
+      })
+      .finally(() => {
+        progressInFlight = null;
+      });
+  }
+  return progressInFlight;
+}
+
+/**
+ * Carga inicial compartilhada com a retomada do passo atual: devolve o
+ * progresso só quando esta leitura teve sucesso. A falha fica publicada no
+ * estado do tutorial, sem uma segunda leitura que a apague.
+ */
+export async function loadProgressForResume(): Promise<Progress | null> {
+  const before = successfulProgressLoads;
+  resumeLoadedProgress = true;
+  if (state.status === 'hidden') {
+    previousProgress = null;
+    publish({ status: 'loading', progress: null, error: '' });
+  }
+  await refreshFirstSteps();
+  return successfulProgressLoads > before ? state.progress : null;
 }
 
 function scheduleCelebrationClear() {
@@ -99,9 +130,10 @@ function scheduleCelebrationClear() {
   }, 6000);
 }
 
-export async function refreshFirstSteps() {
+export async function refreshFirstSteps(): Promise<void> {
   if (state.status === 'hidden') return;
-  // Um pedido durante outra leitura roda logo depois dela (ex.: logo após publicar).
+  // Um pedido durante outra leitura agenda uma nova leitura logo depois dela
+  // (ex.: logo após publicar), para não perder o fato novo nem duplicar sonda.
   if (inFlight) {
     rerun = true;
     return;
@@ -117,12 +149,13 @@ export async function refreshFirstSteps() {
     let celebration = state.celebration;
     const previousFacts = previousProgress?.facts;
     const advance = previousProgress ? nextStepAfter(previousProgress, progress) : null;
+    const publishNext = previousProgress ? nextStepAfterPublish(previousProgress, progress) : null;
     if (previousFacts) {
       if (!previousFacts.assistantPublished && progress.facts.assistantPublished) {
         celebration = {
           kind: 'publish',
-          message: advance
-            ? `Publicado! Próximo passo: ${advance.label}.`
+          message: publishNext
+            ? `Publicado! Próximo passo: ${publishNext.label}.`
             : 'Publicado! A IA já pode trabalhar.',
         };
         scheduleCelebrationClear();
@@ -138,6 +171,7 @@ export async function refreshFirstSteps() {
       }
     }
     previousProgress = progress;
+    successfulProgressLoads += 1;
     publish({ status: 'ready', progress, error: '', celebration });
     if (advance) goTo(advance.href);
   } catch (error) {
@@ -166,7 +200,13 @@ function onExternalChange() {
 
 function startPolling() {
   if (timer !== null) return;
-  void refreshFirstSteps();
+  if (resumeLoadedProgress) {
+    // A retomada já fez a leitura inicial desta sessão: o estado publicado
+    // (pronto, erro ou oculto) é o que o tutorial mostra até a próxima sonda.
+    resumeLoadedProgress = false;
+  } else {
+    void refreshFirstSteps();
+  }
   timer = window.setInterval(() => {
     if (document.visibilityState === 'visible') void refreshFirstSteps();
   }, 5000);
@@ -240,13 +280,13 @@ export function stepsFromProgress(
       label: 'Testar a IA com 3 perguntas',
       hint: questions < testedQuestionsRequired ? `${questions} de 3 perguntas` : undefined,
       done: questions >= testedQuestionsRequired,
-      href: '#assistente',
+      href: '#assistente/testar',
     },
     {
       key: 'publish',
       label: 'Publicar o assistente',
       done: facts.assistantPublished,
-      href: '#assistente',
+      href: '#assistente/publicar',
     },
     {
       key: 'connect',
@@ -273,10 +313,18 @@ export function stepsFromProgress(
   ];
 }
 
-/** A pessoa está na tela onde se faz este passo. */
+/**
+ * A pessoa está na tela onde se faz este passo. Explicar, testar e publicar são
+ * etapas da mesma tela Meu Assistente: qualquer sub-rota dela conta para os
+ * três, senão o tutorial contínuo navegaria entre etapas da mesma página.
+ */
 function onStepPage(step: StepView): boolean {
   const { hash, pathname } = window.location;
-  return step.href.startsWith('#') ? hash.startsWith(step.href) : pathname === step.href;
+  if (!step.href.startsWith('#')) return pathname === step.href;
+  if (step.href === '#assistente' || step.href.startsWith('#assistente/')) {
+    return hash === '#assistente' || hash.startsWith('#assistente/');
+  }
+  return hash.startsWith(step.href);
 }
 
 function goTo(href: string) {
@@ -297,6 +345,29 @@ export function nextStepAfter(before: Progress, after: Progress): StepView | nul
   if (was.key === next.key && was.href === next.href) return null;
   if (!onStepPage(was) || onStepPage(next)) return null;
   return next;
+}
+
+/**
+ * Próximo passo pendente logo depois de publicar. Diferente de nextStepAfter,
+ * vale também quando o passo está na mesma tela (publicar antes de testar):
+ * quem chamou decide o que fazer na tela, sem navegar.
+ */
+export function nextStepAfterPublish(before: Progress, after: Progress): StepView | null {
+  if (!after.selfService) return null;
+  if (before.facts.assistantPublished || !after.facts.assistantPublished) return null;
+  return stepsFromProgress(after).find((step) => !step.done) ?? null;
+}
+
+/**
+ * Etapa da tela Meu Assistente após publicar: Testar só quando testar é o
+ * próximo passo pendente no progresso lido depois da publicação confirmada.
+ * Quem chama já confirmou a publicação no servidor; a decisão lê só o
+ * progresso atual, nunca o baseline da última sonda — um poll que já viu
+ * `assistantPublished=true` não apaga o avanço para a Etapa 2.
+ */
+export function assistantStepAfterPublish(progress: Progress): 'testar' | null {
+  if (!progress.selfService) return null;
+  return stepsFromProgress(progress).find((step) => !step.done)?.key === 'test' ? 'testar' : null;
 }
 
 /** "Continuar" depois de conectar: vai ao próximo passo pendente do tutorial. */

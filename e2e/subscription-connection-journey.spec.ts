@@ -358,9 +358,10 @@ async function runHappyPath(page: Page, label: string) {
     .getByRole('button', { name: 'Ligar a IA' })
     .click();
   await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
-  await page.getByRole('button', { name: 'Ir para Hoje' }).click();
-  await expect(page).toHaveURL(/\/#hoje$/);
+  await page.getByRole('link', { name: 'Ver conversas' }).click();
+  await expect(page).toHaveURL(/\/#conversas$/);
   await expect(page.locator('.app-shell')).toBeVisible();
+  await goHome(page);
   await expect(step(page, 'enable')).toHaveAttribute('data-done', 'true');
 
   const tenant = await pool.query<{ ai_enabled: boolean; ai_enabled_at: Date | null }>(
@@ -410,6 +411,11 @@ test('pending payment keeps the Pix panel and never opens the connection', async
 
   await expect(page.getByRole('button', { name: 'Conectar WhatsApp' })).toHaveCount(0);
   await expect(panel.getByText('Pagamento pendente')).toBeVisible();
+  await expect(panel.getByText('A confirmação pode levar alguns minutos.')).toBeVisible();
+
+  billing.markPaid();
+  await panel.getByRole('button', { name: 'Já paguei, verificar pagamento' }).click();
+  await expect(panel.getByText('Assinatura ativa')).toBeVisible();
   expect(tenantId).toBeTruthy();
 });
 

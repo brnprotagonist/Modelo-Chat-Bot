@@ -168,6 +168,11 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
         </Feedback>
       ) : null}
       <div className="profile-form-actions">
+        {view.state === 'connected' && setupBilling?.facts.aiEnabled === false ? (
+          <a className="ui-button" data-variant="primary" href="/ligar-ia">
+            Continuar: ligar a IA
+          </a>
+        ) : null}
         {profile.canEdit ? (
           <Button variant={view.state === 'connected' ? 'default' : 'primary'} onClick={openBefore}>
             {connectActionLabel(view.state)}

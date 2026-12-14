@@ -67,6 +67,7 @@ async function signUp(page: Page, label: string) {
     companyName,
   ]);
   createdTenantIds.push(created.rows[0]!.id);
+  return { email };
 }
 
 async function saveTestPublish(page: Page) {
@@ -146,6 +147,9 @@ test.describe('desktop 1440', () => {
 
   test('a lista fixa mostra os seis passos e comemora a publicação', async ({ page }) => {
     await signUp(page, 'desktop');
+    // Cadastro recém-criado cai no primeiro passo pendente (Explicar o
+    // negócio, no Meu Assistente), não na página padrão Conversas.
+    await expect(page).toHaveURL(/#assistente$/);
     const list = firstSteps(page);
     await expect(list).toBeVisible();
     await expect(list.getByRole('list', { name: 'Lista dos Primeiros passos' })).toBeVisible();
@@ -158,6 +162,14 @@ test.describe('desktop 1440', () => {
       /Primeira conversa real/,
     ]);
     await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
+    await expect(step(page, 'test').getByRole('link')).toHaveAttribute(
+      'href',
+      '#assistente/testar',
+    );
+    await expect(step(page, 'publish').getByRole('link')).toHaveAttribute(
+      'href',
+      '#assistente/publicar',
+    );
     await expectNoOverflow(page);
     await page.screenshot({ path: `${evidence}/primeiros-passos-1440.png` });
 
@@ -167,8 +179,55 @@ test.describe('desktop 1440', () => {
     await expect(step(page, 'test')).toHaveAttribute('data-done', 'true');
     await expect(step(page, 'publish')).toHaveAttribute('data-done', 'true');
     await expect(firstSteps(page).getByRole('status')).toContainText('Publicado!');
+    // Quem volta à Etapa 2 encontra as 3 perguntas que o servidor registrou.
+    await page.goto('/#assistente/testar');
+    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toContainText(
+      '3 de 3 perguntas',
+    );
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toContainText(
+      '3 de 3 perguntas',
+    );
     await expectNoOverflow(page);
     await page.screenshot({ path: `${evidence}/primeiros-passos-publicado-1440.png` });
+  });
+
+  test('o login retoma o passo atual e o link direto vence', async ({ page }) => {
+    const { email } = await signUp(page, 'login');
+    await expect(page).toHaveURL(/#assistente$/);
+
+    // Link direto é escolha explícita: a Hoje abre mesmo com o tutorial aberto.
+    await page.goto('/#hoje');
+    await expect(page).toHaveURL(/#hoje$/);
+    await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
+
+    await page.context().clearCookies();
+    await page.goto('/');
+    await page.getByLabel('E-mail', { exact: true }).fill(email);
+    await page.getByLabel('Senha').fill(password);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page).toHaveURL(/#assistente$/);
+    await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
+  });
+
+  test('os passos Testar e Publicar abrem a etapa certa do Meu Assistente', async ({ page }) => {
+    await signUp(page, 'etapas');
+    const list = firstSteps(page);
+    await expect(list).toBeVisible();
+    await step(page, 'test').getByRole('link').click();
+    await expect(page).toHaveURL(/#assistente\/testar$/);
+    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+    await step(page, 'publish').getByRole('link').click();
+    await expect(page).toHaveURL(/#assistente\/publicar$/);
+    await expect(page.getByRole('button', { name: 'Etapa 3: Publicar' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeHidden();
   });
 });
 
@@ -183,6 +242,27 @@ test.describe('celular 390', () => {
     await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
     await expectNoOverflow(page);
     await page.screenshot({ path: `${evidence}/primeiros-passos-390.png` });
+  });
+});
+
+test.describe('celular 360', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('a folha Mais mostra Primeiros passos enquanto o tutorial não termina', async ({ page }) => {
+    await signUp(page, 'mais');
+    await expect(page).toHaveURL(/#assistente$/);
+
+    await page.getByRole('button', { name: 'Mais', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Mais opções' });
+    await expect(sheet.getByTestId('mobile-more-first-steps')).toBeVisible();
+    await expect(sheet.getByRole('link', { name: 'Primeiros passos' })).toBeVisible();
+    await page.screenshot({ path: `${evidence}/primeiros-passos-mais-360.png` });
+
+    await sheet.getByRole('link', { name: 'Primeiros passos' }).click();
+    await expect(page).toHaveURL(/#hoje$/);
+    await expect(firstSteps(page)).toBeVisible();
+    await expect(firstSteps(page)).toHaveAttribute('data-variant', 'card');
+    await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
   });
 });
 
