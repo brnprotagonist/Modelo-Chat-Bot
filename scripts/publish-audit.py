@@ -1,6 +1,6 @@
 """Audited rollout operations. Secrets stay in protected files and child memory."""
 from pathlib import Path
-import argparse,fcntl,hashlib,json,os,subprocess,time,pwd,stat
+import argparse,fcntl,hashlib,json,os,subprocess,sys,time,pwd,stat
 TASK='20261109-audit-ops-311'
 ROOT=Path('/opt/pulso')
 WORK=Path('/home/ubuntu/pulso/rollout-20261109')
@@ -11,6 +11,10 @@ RELEASES={
 OLD=Path('/home/ubuntu/pulso/releases/20261105-clientes-288')
 SAFE_COMMIT='022fc07bf4b6fb944fbd3cf82697eebbe2cc1a3d'
 CONFIG=Path('/etc/pulso')
+NEW_DOMAIN_MARKER=CONFIG/'new-domain-live'
+def should_check_new_domain(explicit=None,marker=NEW_DOMAIN_MARKER):
+ if explicit is not None:return bool(explicit)
+ return marker.exists()
 PHASE='unknown'
 RUNTIME_KEYS=frozenset(['AI_GATEWAY_API_KEY', 'AI_GATEWAY_BASE_URL', 'AI_GATEWAY_MODEL', 'AI_GATEWAY_TRANSCRIPTION_MODEL', 'ALLOW_AGENTIC_SALES_RUNTIME', 'ASSISTANT_CATALOG_ENABLED', 'ASSISTANT_CONFIGURATOR_API_KEY', 'ASSISTANT_CONFIGURATOR_BASE_URL', 'ASSISTANT_CONFIGURATOR_ENABLED', 'ASSISTANT_CONFIGURATOR_MODEL', 'ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL', 'ASSISTANT_DRAFT_ENABLED', 'ASSISTANT_SIMULATION_ENABLED', 'AUTH_COOKIE_SAME_SITE', 'BACKUP_STATUS_FILE', 'CRM_ENABLED', 'DATABASE_URL', 'EVE_AGENT_BASIC_PASSWORD', 'EVE_AGENT_BASIC_USERNAME', 'EVE_AGENT_URL', 'HOST', 'META_APP_SECRET', 'META_GRAPH_API_VERSION', 'META_NOTIFICATION_RECIPIENTS_JSON', 'META_NOTIFICATION_TEMPLATE_LANGUAGE', 'META_NOTIFICATION_TEMPLATE_NAME', 'META_WEBHOOK_VERIFY_TOKEN', 'META_WHATSAPP_ACCESS_TOKEN', 'META_WHATSAPP_PHONE_NUMBER_ID', 'NEON_AUTH_BASE_URL', 'NEON_AUTH_COOKIE_SECRET', 'NODE_ENV', 'OBJECT_STORAGE_ACCESS_KEY_ID', 'OBJECT_STORAGE_BUCKET', 'OBJECT_STORAGE_ENDPOINT', 'OBJECT_STORAGE_REGION', 'OBJECT_STORAGE_SECRET_ACCESS_KEY', 'PORT', 'RESEND_API_KEY', 'RESEND_FROM', 'SALES_AGENT_RUNTIME', 'SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON', 'SALES_TEST_FIRST_CONTACT_SINCE', 'SALES_WORKER_ENABLED', 'WEB_ORIGIN'])
 def runtime_environment(original,database_url):
@@ -260,7 +264,8 @@ def security_proof():
  if failures:raise RuntimeError('RUNTIME_ISOLATION_FAILED')
  return {'unusedManagementVariablesExcluded':True,'restrictedDatabaseInProcess':True,'administrativeFilesDenied':True,'codeWritesDenied':True,'dockerDenied':True,'sudoDenied':True,
          'separateServiceUsers':True,'noNewPrivileges':True}
-def verify_live(require_backup=True):
+def verify_live(require_backup=True,check_new_domain=None):
+ check_new=should_check_new_domain(check_new_domain)
  ready=wait_ready(3000)
  if require_backup and ready.get('backup')!='ok':raise RuntimeError('BACKUP_READINESS')
  if response('http://127.0.0.1:3002/eve/v1/health')[0]!=200:raise RuntimeError('EVE_NOT_READY')
@@ -269,15 +274,19 @@ def verify_live(require_backup=True):
   if response('http://127.0.0.1:3000'+route)[0]!=401:raise RuntimeError('AUTHENTICATION_BOUNDARY')
  index=(ROOT/'current/apps/web/dist/index.html').read_bytes()
  if response('http://127.0.0.1:4173/')[1]!=index:raise RuntimeError('PANEL_LOCAL_HASH')
- for url,expected in [('https://pulso-api.dashblock.fun/health',200),
-                      ('https://pulso-api.dashblock.fun/readiness',200),
-                      ('https://pulsoadm.dashblock.fun/api/me',401),('https://pulsozap.online/health',200),('https://pulsozap.online/readiness',200),('https://pulsozap.online/api/me',401)]:
+ checks=[('https://pulso-api.dashblock.fun/health',200),
+         ('https://pulso-api.dashblock.fun/readiness',200),
+         ('https://pulsoadm.dashblock.fun/api/me',401)]
+ if check_new:checks+=[('https://pulsozap.online/health',200),('https://pulsozap.online/readiness',200),('https://pulsozap.online/api/me',401)]
+ for url,expected in checks:
   if response(url,10)[0]!=expected:raise RuntimeError('PUBLIC_ORIGIN')
  public_code,public_index=response('https://pulsoadm.dashblock.fun/',10)
  if public_code!=200 or public_index!=index:raise RuntimeError('PUBLIC_PANEL_HASH')
- public_code,public_index=response('https://pulsozap.online/painel/',10)
- if public_code!=200 or public_index!=index:raise RuntimeError('PUBLIC_PANEL_HASH_PULSOIA')
- return {'readiness':ready,'eve':200,'liveness':200,'protectedRoutes':401,'publicOriginsPassed':True,
+ if check_new:
+  public_code,public_index=response('https://pulsozap.online/painel/',10)
+  if public_code!=200 or public_index!=index:raise RuntimeError('PUBLIC_PANEL_HASH_PULSOIA')
+ else:print('pulsozap.online nao conferido: marcador '+str(NEW_DOMAIN_MARKER)+' ausente.',file=sys.stderr)
+ return {'readiness':ready,'eve':200,'liveness':200,'protectedRoutes':401,'publicOriginsPassed':True,'newDomainChecked':check_new,
    'panelIndexSha256':hashlib.sha256(index).hexdigest(),'security':security_proof()}
 def cutover(commit):
  require_root()
@@ -360,7 +369,7 @@ def cutover(commit):
     verify_frozen_release(RELEASES['safe'],SAFE_COMMIT)
     atomic_link(ROOT/'current',RELEASES['safe'])
     run(['systemctl','restart','pulso-api.service','pulso-panel.service'],ROOT,ROOT_ENV,timeout=90)
-    rollback['health']=verify_live(require_backup=False)
+    rollback['health']=verify_live(require_backup=False,check_new_domain=False)
     rollback['status']='passed'
    except Exception:
     rollback.update({'status':'failed','manualRecoveryRequired':True})

@@ -23,6 +23,8 @@ const envSchema = z.object({
   WEB_ORIGIN: z.string().url(),
   // Origens antigas aceitas durante a migração de domínio (lista separada por
   // vírgulas). O CORS e a checagem de Origin aceitam WEB_ORIGIN mais estas.
+  // Só http(s): uma URL de outro esquema (ftp:, file:, ...) tem origem "null"
+  // e nunca casaria com um Origin de navegador — melhor falhar na subida.
   ADDITIONAL_WEB_ORIGINS: z.preprocess(
     (value) =>
       typeof value === 'string'
@@ -31,7 +33,17 @@ const envSchema = z.object({
             .map((item) => item.trim())
             .filter(Boolean)
         : value,
-    z.array(z.string().url()).optional(),
+    z
+      .array(
+        z
+          .string()
+          .url()
+          .refine((value) => {
+            const protocol = new URL(value).protocol;
+            return protocol === 'http:' || protocol === 'https:';
+          }, 'ADDITIONAL_WEB_ORIGINS entries must be http(s) URLs'),
+      )
+      .optional(),
   ),
   META_APP_SECRET: z.string().min(1),
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(1),

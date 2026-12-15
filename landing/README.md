@@ -4,7 +4,8 @@ O site é o `site.html` do Claude Design aprovado pelo Brian em 10/12/2026 (`doc
 
 ## Arquivos
 
-- `index.html`: o `site.html` do design, com o CSS da página e o script de animação embutidos.
+- `index.html`: o `site.html` do design, com o CSS da página embutido e o script de animação em arquivo externo.
+- `site.js`: o script de animação do design, extraído do `index.html` sem mudança de comportamento (a CSP do servidor estático bloqueia script inline).
 - `pulso.css`: cópia exata do `pulso.css` do design.
 - `fonts/`: Plus Jakarta Sans servida pela própria origem (`fonts.css`, licença em `OFL.txt`).
 - `assets/`: logo, favicon e imagem de compartilhamento.
@@ -13,6 +14,7 @@ O `index.html` difere do design só nestes pontos:
 
 - os links de demonstração apontam para os endereços reais. `entrar.html#criar` vira `https://pulsozap.online/painel/cadastro`. `entrar.html` e `index.html` viram `https://pulsozap.online/painel/`. A política de privacidade vira `https://pulsozap.online/privacidade/`;
 - o Google Fonts virou a fonte local;
+- o `<script>` inline virou `<script src="site.js" defer></script>`, com o conteúdo intacto em `site.js` (caminho relativo: funciona no servidor da VM e na pasta publicada no Cloudflare Pages);
 - o `<head>` tem `canonical` e as tags Open Graph para a prévia do link no WhatsApp.
 
 Para mudar o visual, mude primeiro o design e copie de novo. O teste `e2e/landing.spec.ts` falha quando o site se afasta do `site.html`.

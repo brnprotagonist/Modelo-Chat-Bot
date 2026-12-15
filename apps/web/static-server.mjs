@@ -1,8 +1,9 @@
+import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import console from 'node:console';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 
@@ -20,14 +21,40 @@ const mime = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
 };
 
 // No domínio novo o mesmo servidor estático serve três coisas: a landing em
-// /, o painel em /painel/ e a privacidade em /privacidade/. Nos hosts antigos
-// (e em localhost) o comportamento é o de sempre: o painel na raiz, com a
+// /, o painel em /painel/ e a privacidade em /privacidade/; www.* só recebe
+// redirect 301 para o domínio sem www. Da pasta landing/ só saem arquivos
+// web públicos (ver LANDING_WEB_EXTENSIONS). Nos hosts antigos (e em
+// localhost) o comportamento é o de sempre: o painel na raiz, com a
 // privacidade em /privacidade/. Ver docs/engineering/dominio-pulsozap.md.
 const NEW_DOMAIN_HOSTS = new Set(['pulsozap.online', 'www.pulsozap.online']);
+const WWW_HOST = 'www.pulsozap.online';
+const NEW_DOMAIN_ORIGIN = 'https://pulsozap.online';
 const PANEL_PREFIX = '/painel';
+
+// Só arquivos web públicos da pasta landing/ são servidos no domínio novo:
+// README.md e qualquer arquivo não-web da pasta respondem 404, nunca o
+// conteúdo. O painel (dist) não usa esta lista, para o host antigo ficar
+// exatamente como era.
+const LANDING_WEB_EXTENSIONS = new Set([
+  '.html',
+  '.css',
+  '.js',
+  '.json',
+  '.svg',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.ico',
+  '.woff',
+  '.woff2',
+  '.txt',
+  '.webmanifest',
+]);
 
 async function existingDirectory(path) {
   try {
@@ -113,6 +140,17 @@ export async function createStaticPanelServer({ root, apiOrigin, landingRoot }) 
         finish(400, 'Invalid request');
         return;
       }
+      // www é só redirect permanente para o domínio sem www, com o mesmo
+      // caminho e a mesma query: o túnel manda todo o www para cá (4173) e
+      // o site nunca é servido em www.pulsozap.online.
+      if ((request.headers.host ?? '').split(':')[0]?.toLowerCase() === WWW_HOST) {
+        response.writeHead(301, {
+          Location: NEW_DOMAIN_ORIGIN + url.pathname + url.search,
+          'Cache-Control': 'no-store',
+        });
+        response.end();
+        return;
+      }
       let path;
       try {
         path = decodeURIComponent(url.pathname);
@@ -160,10 +198,12 @@ export async function createStaticPanelServer({ root, apiOrigin, landingRoot }) 
           spa: true,
         });
       } else if (onNewDomain && (path === '/' || path === '/index.html')) {
-        if (landing) candidates.push({ base: landing, effectivePath: path, spa: false });
+        if (landing)
+          candidates.push({ base: landing, effectivePath: path, spa: false, publicWebOnly: true });
         candidates.push({ base: directory, effectivePath: path, spa: true });
       } else if (onNewDomain) {
-        if (landing) candidates.push({ base: landing, effectivePath: path, spa: false });
+        if (landing)
+          candidates.push({ base: landing, effectivePath: path, spa: false, publicWebOnly: true });
         candidates.push({ base: directory, effectivePath: path, spa: true });
       } else {
         candidates.push({ base: directory, effectivePath: path, spa: true });
@@ -188,6 +228,12 @@ export async function createStaticPanelServer({ root, apiOrigin, landingRoot }) 
           return;
         }
         if (resolved) {
+          if (
+            candidate.publicWebOnly &&
+            !LANDING_WEB_EXTENSIONS.has(extname(resolved.actual).toLowerCase())
+          ) {
+            continue;
+          }
           served = { ...resolved, effectivePath: candidate.effectivePath };
           break;
         }
@@ -213,12 +259,28 @@ export async function createStaticPanelServer({ root, apiOrigin, landingRoot }) 
       }
       const { actual, info, effectivePath } = served;
       const immutable = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/.test(effectivePath);
+      // O <link rel="manifest"> do painel é absoluto (/manifest.webmanifest)
+      // e o arquivo é servido da raiz do dist nos dois formatos. No domínio
+      // novo o painel mora em /painel/, então um PWA instalado precisa abrir
+      // /painel/ — não a landing. No host antigo o arquivo vai como está.
+      let manifestBody = null;
+      if (onNewDomain && extname(actual).toLowerCase() === '.webmanifest') {
+        try {
+          const manifest = JSON.parse(await readFile(actual, 'utf8'));
+          manifest.start_url = PANEL_PREFIX + '/';
+          manifest.scope = PANEL_PREFIX + '/';
+          manifestBody = JSON.stringify(manifest, null, 2) + '\n';
+        } catch {
+          manifestBody = null;
+        }
+      }
       response.writeHead(200, {
-        'Content-Type': mime[extname(actual)] ?? 'application/octet-stream',
-        'Content-Length': String(info.size),
+        'Content-Type': mime[extname(actual).toLowerCase()] ?? 'application/octet-stream',
+        'Content-Length': String(manifestBody ? Buffer.byteLength(manifestBody) : info.size),
         'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
       });
       if (request.method === 'HEAD') response.end();
+      else if (manifestBody !== null) response.end(manifestBody);
       else {
         const stream = createReadStream(actual);
         stream.on('error', () => response.destroy());
