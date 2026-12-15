@@ -74,6 +74,28 @@ withDatabase('tour views', () => {
         })
       ).statusCode,
     ).toBe(400);
+    // Sub-etapa/aba é chave própria: grava sem confundir com a Etapa 1.
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/tour/assistente/testar',
+          headers: headers('crm-owner'),
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await app.inject({ url: '/api/tour', headers: headers('crm-owner') })).json()).toEqual({
+      seen: ['hoje', 'assistente/testar'],
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/tour/assistente/nao-existe',
+          headers: headers('crm-owner'),
+        })
+      ).statusCode,
+    ).toBe(400);
   });
 
   it('keeps the tour per user and screen inside the same company', async () => {

@@ -19,8 +19,16 @@ async function openUsage(page: Page) {
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
   const card = page.getByRole('region', { name: 'Consumo de IA', exact: true });
   await expect(card.getByRole('heading', { name: 'Consumo de IA', exact: true })).toBeVisible();
-  await expect(card.getByText('Consultas registradas no mês', { exact: true })).toBeVisible();
+  const details = card.locator('details.ai-usage-details');
+  await expect(details).toHaveCount(1);
+  await expect(details).not.toHaveAttribute('open', /./);
+  await expect(card.getByText('Ver consumo técnico', { exact: true })).toBeVisible();
+  await expect(card.getByText('Tokens de entrada informados', { exact: true })).toBeHidden();
   return card;
+}
+async function openTechnical(card: Awaited<ReturnType<typeof openUsage>>) {
+  await card.getByText('Ver consumo técnico', { exact: true }).click();
+  await expect(card.getByText('Consultas registradas no mês', { exact: true })).toBeVisible();
 }
 async function setLimit(page: Page, monthlyCallLimit: number | null) {
   const current = await (await page.request.get(endpoint)).json();
@@ -38,6 +46,7 @@ test('Owner pauses consultations, resumes explicitly and sees real recorded usag
   await setLimit(page, null);
   try {
     const card = await openUsage(page);
+    await openTechnical(card);
     await card.getByLabel('Sem limite mensal', { exact: true }).uncheck();
     await card.getByLabel('Limite mensal de consultas', { exact: true }).fill('0');
     await card.getByRole('button', { name: 'Salvar limite', exact: true }).click();
@@ -71,6 +80,7 @@ test('Owner pauses consultations, resumes explicitly and sees real recorded usag
     expect((await (await page.request.get(endpoint)).json()).usedCalls).toBe(before.usedCalls);
 
     const resume = await openUsage(page);
+    await openTechnical(resume);
     await resume.getByLabel('Sem limite mensal', { exact: true }).check();
     await resume.getByRole('button', { name: 'Salvar limite', exact: true }).click();
     await expect(resume.getByRole('status')).toContainText('sem limite mensal');
@@ -100,6 +110,7 @@ test('Owner pauses consultations, resumes explicitly and sees real recorded usag
     }
     await setLimit(page, Math.floor(recorded.usedCalls / 0.8));
     const updated = await openUsage(page);
+    await openTechnical(updated);
     await expect(updated).toContainText('80% ou mais do limite mensal utilizado');
     await expect(updated).toContainText('Custo não informado');
     await expect(updated).toContainText('UTC');
@@ -134,6 +145,7 @@ test('temporary read errors retain the last data with a warning; revoked access 
 }) => {
   await signIn(page);
   const card = await openUsage(page);
+  await openTechnical(card);
   const initial = await card.getByLabel('Limite mensal de consultas', { exact: true }).inputValue();
   await page.route(
     '**/api/settings/ai-usage',
@@ -161,6 +173,7 @@ test('stale edits require refresh and never silently overwrite a newer saved cei
   await setLimit(page, null);
   try {
     const card = await openUsage(page);
+    await openTechnical(card);
     await card.getByLabel('Sem limite mensal', { exact: true }).uncheck();
     await card.getByLabel('Limite mensal de consultas', { exact: true }).fill('9');
     await setLimit(page, 23);
@@ -188,6 +201,7 @@ test('member can inspect usage without receiving budget controls', async ({ page
   try {
     await signIn(page, 'e2e-team-member@example.test');
     const card = await openUsage(page);
+    await openTechnical(card);
     await expect(card).toContainText('Somente o proprietário pode alterar o limite');
     await expect(card.getByRole('button', { name: 'Salvar limite', exact: true })).toHaveCount(0);
     await expect(card.getByLabel('Limite mensal de consultas', { exact: true })).toHaveCount(0);
@@ -242,6 +256,7 @@ test('a delayed consumption response cannot populate a new company session', asy
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.app-header')).toBeVisible();
     const card = await openUsage(page);
+    await openTechnical(card);
     await card.getByLabel('Sem limite mensal', { exact: true }).uncheck();
     await card.getByLabel('Limite mensal de consultas', { exact: true }).fill('71');
     release();
@@ -273,6 +288,7 @@ test('an uncertain save requires a read before another write and reveals the ack
   await setLimit(page, null);
   try {
     const card = await openUsage(page);
+    await openTechnical(card);
     await card.getByLabel('Sem limite mensal', { exact: true }).uncheck();
     await card.getByLabel('Limite mensal de consultas', { exact: true }).fill('11');
     let writes = 0;
@@ -335,6 +351,7 @@ for (const method of ['GET', 'PUT']) {
     if (method === 'GET') {
       await card.getByRole('button', { name: 'Atualizar consumo', exact: true }).click();
     } else {
+      await openTechnical(card);
       await card.getByLabel('Sem limite mensal', { exact: true }).uncheck();
       await card.getByLabel('Limite mensal de consultas', { exact: true }).fill('15');
       await card.getByRole('button', { name: 'Salvar limite', exact: true }).click();

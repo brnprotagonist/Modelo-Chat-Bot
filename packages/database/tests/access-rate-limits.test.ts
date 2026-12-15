@@ -53,12 +53,18 @@ describeWithDatabase('access rate limits', () => {
   });
 
   it('opens a new window after the rule window elapses', async () => {
-    const rule = { limit: 1, windowMs: 40 };
+    const rule = { limit: 1, windowMs: 60 * 1000 };
     const keys = ['sign-in:email:window-test'];
     expect((await database.consumeAccessRateLimit(keys, rule)).allowed).toBe(true);
     expect((await database.consumeAccessRateLimit(keys, rule)).allowed).toBe(false);
 
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    // O fim da janela é forçado no relógio do banco: dormir por `windowMs`
+    // disputava com a carga da suíte (duas transações > 40 ms abriam a janela
+    // antes da segunda chamada e o bloqueio sumia).
+    await pool.query(
+      `UPDATE access_rate_limits SET window_start = now() - interval '61 seconds' WHERE key = $1`,
+      [keys[0]],
+    );
     expect((await database.consumeAccessRateLimit(keys, rule)).allowed).toBe(true);
   });
 

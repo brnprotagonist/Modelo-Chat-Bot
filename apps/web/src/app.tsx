@@ -76,7 +76,7 @@ import {
   subscribeWaitingCustomers,
   WAITING_REFRESH_MS,
 } from './waiting-customers-store.js';
-import { Tour } from './tour.js';
+import { Tour, tourScreenFromHash } from './tour.js';
 const SettingsPage = lazy(() =>
   import('./settings.js').then((module) => ({ default: module.SettingsPage })),
 );
@@ -444,17 +444,26 @@ function PanelApp() {
   const [notifications, setNotifications] = useState(
     () => window.location.hash === notificationsHash,
   );
+  // O tour segue a sub-rota (Etapas do Meu Assistente, aba do Perfil), não só a página.
+  const [tourHash, setTourHash] = useState(() => window.location.hash);
   const setPage = useCallback((next: Page) => {
     setPageState(next);
     setMyAccount(false);
     setNotifications(false);
-    if (window.location.hash !== '#' + next) window.history.pushState(null, '', '#' + next);
+    setTourHash('#' + next);
+    if (window.location.hash !== '#' + next) {
+      window.history.pushState(null, '', '#' + next);
+      // pushState não dispara hashchange: sem o evento, o tour, a etapa do
+      // Meu Assistente e as abas do Perfil continuam na tela anterior.
+      window.dispatchEvent(new Event('hashchange'));
+    }
   }, []);
   useEffect(() => {
     const sync = () => {
       setPageState(pageFromLocation());
       setMyAccount(window.location.hash === myAccountHash);
       setNotifications(window.location.hash === notificationsHash);
+      setTourHash(window.location.hash);
     };
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
@@ -1452,7 +1461,9 @@ function PanelApp() {
         </Suspense>
       )}
       {/* Pendências ainda não tem tour próprio; não herda o da Hoje nem o de Conversas. */}
-      {page === 'pendencias' ? null : <Tour page={myAccount ? 'perfil' : page} />}
+      {page === 'pendencias' ? null : (
+        <Tour page={myAccount ? 'perfil' : (tourScreenFromHash(tourHash) ?? page)} />
+      )}
     </AppShell>
   );
 }

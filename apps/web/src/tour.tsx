@@ -10,7 +10,15 @@ import { apiFetch } from './api.js';
 import { Button } from './ui/index.js';
 import './tour.css';
 
-export type TourScreen = 'hoje' | 'conversas' | 'crm' | 'assistente' | 'perfil';
+export type TourScreen =
+  | 'hoje'
+  | 'conversas'
+  | 'crm'
+  | 'assistente'
+  | 'assistente/testar'
+  | 'assistente/publicar'
+  | 'perfil'
+  | 'perfil/whatsapp';
 
 export type TourStep = {
   anchor: string;
@@ -87,6 +95,57 @@ export const tourSteps: Record<TourScreen, TourStep[]> = {
       text: 'Toque em Continuar quando quiser. Tudo salva sozinho e nada vai para o WhatsApp antes de você publicar.',
     },
   ],
+  'assistente/testar': [
+    {
+      anchor: 'assistant-workspace-preview',
+      title: 'Teste como cliente',
+      text: 'Aqui você vê a conversa no celular. Escreva como um cliente e veja a resposta da IA.',
+    },
+    {
+      anchor: 'assistant-steps',
+      title: 'Etapa 2 de 3',
+      text: 'Você está na Etapa 2: Testar. Faça umas 3 perguntas, como se fosse um cliente de verdade.',
+    },
+    {
+      anchor: 'assistant-step-nav',
+      title: 'Continuar quando estiver bom',
+      text: 'Se as respostas parecerem boas, toque em Continuar: publicar. Nada vai ao WhatsApp ainda.',
+    },
+  ],
+  'assistente/publicar': [
+    {
+      anchor: 'assistant-publication-status',
+      title: 'Confira a versão',
+      text: 'Aqui mostra se já existe versão no ar. Publicar de novo só depois de conferir abaixo.',
+    },
+    {
+      anchor: 'assistant-services',
+      title: 'Serviços e preços',
+      text: 'Só entra no ar o que está nesta lista, com o preço e a condição que você aprovou.',
+    },
+    {
+      anchor: 'assistant-step-nav',
+      title: 'Publique só aqui',
+      text: 'Toque em Revisar e publicar, confira o rascunho salvo e autorize. É o único lugar de publicar.',
+    },
+  ],
+  'perfil/whatsapp': [
+    {
+      anchor: 'whatsapp-status',
+      title: 'WhatsApp da empresa',
+      text: 'Veja se o número está conectado. Aqui aparece o estado da conexão do WhatsApp.',
+    },
+    {
+      anchor: 'whatsapp-actions',
+      title: 'Conecte ou reconecte',
+      text: 'Use esta ação para conectar o número pela primeira vez ou reconectar quando cair.',
+    },
+    {
+      anchor: 'whatsapp-tip',
+      title: 'Conversas sem custo na Meta',
+      text: 'Responder clientes não tem custo na Meta. A Pulso não inicia conversas pelo WhatsApp.',
+    },
+  ],
   perfil: [
     {
       anchor: 'profile-company-data',
@@ -106,9 +165,16 @@ export const tourSteps: Record<TourScreen, TourStep[]> = {
   ],
 };
 
-/** Tela do tour a partir do hash; o menu do perfil usa para rever o tour atual. */
+/**
+ * Tela do tour a partir do hash: a sub-rota vira a chave do tour (Etapas 2 e 3 do
+ * Meu Assistente e aba WhatsApp do Perfil têm tour próprio), o resto cai para a
+ * primeira parte, como '#conversas/123' → 'conversas'.
+ */
 export function tourScreenFromHash(hash = window.location.hash): TourScreen | null {
-  const value = hash.slice(1).split('/')[0];
+  const route = hash.slice(1);
+  if (route === 'assistente/testar' || route === 'assistente/publicar') return route;
+  if (route === 'perfil/whatsapp') return route;
+  const value = route.split('/')[0]!;
   return (Object.keys(tourSteps) as TourScreen[]).find((screen) => screen === value) ?? null;
 }
 

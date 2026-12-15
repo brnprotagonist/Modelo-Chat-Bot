@@ -242,6 +242,16 @@
   justify-self: start;
 }
 
+/* Consumo técnico recolhido: tokens, custo e limite só para quem abrir. */
+.perfil-assistente .ai-usage-details > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ui-muted-strong);
+  font-weight: 650;
+  cursor: pointer;
+}
+
 @media (max-width: 480px) {
   .perfil-assistente .ai-usage-heading .ui-button {
     width: 100%;
