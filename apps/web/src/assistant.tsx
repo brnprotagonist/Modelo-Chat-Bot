@@ -17,7 +17,14 @@ import { PopupSection } from './ui/popup.js';
 import { PublishReview, type PublishReviewProps } from './assistant-publish-review.js';
 import { AssistantServiceList } from './assistant-service-list.js';
 import { timeAgo } from './relative-time.js';
-import { assistantStepAfterPublish, loadProgress, refreshFirstSteps } from './first-steps.js';
+import {
+  assistantConversationDone,
+  assistantStepAfterPublish,
+  loadProgress,
+  refreshFirstSteps,
+} from './first-steps.js';
+
+export { assistantConversationDone };
 
 type Personality = 'FRIENDLY_CLOSE' | 'PROFESSIONAL_DIRECT' | 'CASUAL_WELCOMING';
 type CompanyConfiguration = Pick<
@@ -57,12 +64,12 @@ export function assistantStepFromHash(hash: string): AssistantStep | null {
 }
 
 /**
- * Etapa 1 concluída só sem perguntas obrigatórias em aberto: a mesma lista
- * que trava o botão Publicar. O resumo local conta desconto, parcelas e
- * sinal como um item só; o servidor cobra os três separados.
+ * Depois de "Mais ajustes", o próximo destino fecha uma etapa por vez:
+ * ainda sem as 3 perguntas de teste, vai para Testar; só depois de testar,
+ * para Publicar (Etapa 3).
  */
-export function assistantConversationDone(missing: readonly string[] | undefined | null): boolean {
-  return missing != null && missing.length === 0;
+export function advancedNextStep(testedCount: number): 'testar' | 'publicar' {
+  return testedCount >= 3 ? 'publicar' : 'testar';
 }
 
 /** A contagem exibida nunca fica menor que a que o servidor já registrou. */
@@ -1667,7 +1674,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                 submitRef={serviceSubmit}
               />
             ) : (
-              <AssistantCatalog key={getSessionGeneration()} proposals={proposals} />
+              <AssistantCatalog key={getSessionGeneration()} proposals={proposals} readOnly />
             )}
           </AssistantPanel>
         ) : null}
@@ -1714,6 +1721,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                 key={getSessionGeneration()}
                 proposals={proposals}
                 highlightName={highlightService}
+                readOnly
               />
             )}
           </section>
@@ -1804,10 +1812,17 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                       Publicar só na Etapa 3, depois de testar. Aqui você só ajusta e salva o
                       rascunho.
                     </p>
-                    <Button variant="ghost" onClick={openAdvanced}>
-                      <Icon name="rocket" />
-                      Ir para Publicar
-                    </Button>
+                    {advancedNextStep(testedCount) === 'testar' ? (
+                      <Button variant="ghost" onClick={openSimulator}>
+                        <Icon name="chat" />
+                        Ir para Testar
+                      </Button>
+                    ) : (
+                      <Button variant="ghost" onClick={openAdvanced}>
+                        <Icon name="rocket" />
+                        Ir para Publicar
+                      </Button>
+                    )}
                   </PopupSection>
                 ) : null}
                 <PopupSection title="Instruções de atendimento" icon="chat">

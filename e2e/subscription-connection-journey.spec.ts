@@ -415,6 +415,10 @@ test('pending payment keeps the Pix panel and never opens the connection', async
   await expect(panel.getByText('Pagamento pendente')).toBeVisible();
   await expect(panel.getByText('A confirmação pode levar alguns minutos.')).toBeVisible();
 
+  await panel.getByRole('button', { name: 'Já paguei, verificar pagamento' }).click();
+  await expect(panel.getByText(/Ainda não recebemos o pagamento/)).toBeVisible();
+  await expect(panel.getByText('Pagamento pendente')).toBeVisible();
+
   billing.markPaid();
   await panel.getByRole('button', { name: 'Já paguei, verificar pagamento' }).click();
   await expect(panel.getByText('Assinatura ativa')).toBeVisible();

@@ -38,7 +38,16 @@ describe('Produtos e serviços publicados', () => {
         },
       ),
     ).toEqual(standalone);
-    expect(publishedCatalogItems(null, { entries: standalone })).toEqual(standalone);
+    expect(publishedCatalogItems({ publishedProfile: null }, { entries: standalone })).toEqual(
+      standalone,
+    );
+  });
+
+  it('não usa o catálogo avulso quando a leitura do perfil falhou (body null)', () => {
+    const standalone = [item('Produto publicado')];
+    // profile.body=null: a resposta não foi um 200 com perfil; exibir o avulso
+    // seria afirmar um catálogo que talvez não seja o que a IA usa.
+    expect(publishedCatalogItems(null, { entries: standalone })).toBeNull();
   });
 
   it('não inventa itens sem nenhuma fonte publicada', () => {
