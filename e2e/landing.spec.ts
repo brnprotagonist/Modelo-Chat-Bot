@@ -98,8 +98,13 @@ test('o site é o site.html do Claude Design, só com links reais e fontes locai
     .replace(
       '<a href="#" data-soon>Política de privacidade</a>',
       `<a href="${PRIVACY}">Política de privacidade</a>`,
-    );
+    )
+    // O script inline do design virou site.js externo: a CSP do servidor
+    // estático bloqueia script inline (ver static-server.test.ts).
+    .replace(/<script>[\s\S]*?<\/script>/, '<script src="site.js" defer></script>');
   expect(strip(site)).toBe(expected);
+  const designScript = design.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+  expect(fs.readFileSync(path.join(LANDING, 'site.js'), 'utf8').trim()).toBe(designScript.trim());
   expect(fs.readFileSync(path.join(LANDING, 'pulso.css'), 'utf8')).toBe(
     fs.readFileSync(path.join(DESIGN, 'pulso.css'), 'utf8'),
   );

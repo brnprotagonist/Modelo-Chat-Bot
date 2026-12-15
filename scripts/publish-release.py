@@ -14,12 +14,17 @@ Etapas, nesta ordem:
 
 Nenhuma etapa lê ou escreve dados de terceiros na VM. Erros de banco ficam em arquivos 600.
 """
-import argparse, fcntl, hashlib, json, os, re, secrets, shutil, subprocess, tarfile, time
+import argparse, fcntl, hashlib, json, os, re, secrets, shutil, subprocess, sys, tarfile, time
 from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path('/opt/pulso')
 CONFIG = Path('/etc/pulso')
+# O pulsozap.online só entra na conferência pública quando o operador já pôs
+# DNS + túnel no ar e criou este marcador (passos 1-2 de
+# docs/engineering/dominio-pulsozap.md, antes da release). Sem ele, as
+# checagens do domínio novo são puladas com aviso; o rollback nunca as exige.
+NEW_DOMAIN_MARKER = CONFIG / 'new-domain-live'
 HOME = Path('/home/ubuntu/pulso')
 DRILL_PORT = '65439'
 NODE = ROOT / 'toolchain/bin/node'
@@ -419,7 +424,25 @@ console.log(JSON.stringify(r.rows[0]));}finally{await p.end();}"""
     return json.loads(run([str(NODE), '--input-type=module', '-e', code], release_path(), ROOT_ENV, timeout=60))
 
 
-def verify_live():
+def should_check_new_domain(explicit=None, marker=NEW_DOMAIN_MARKER):
+    if explicit is not None:
+        return bool(explicit)
+    return marker.exists()
+
+
+def public_origin_checks(check_new_domain):
+    checks = [('https://pulso-api.dashblock.fun/health', 200),
+              ('https://pulso-api.dashblock.fun/readiness', 200),
+              ('https://pulsoadm.dashblock.fun/api/me', 401)]
+    if check_new_domain:
+        checks += [('https://pulsozap.online/health', 200),
+                   ('https://pulsozap.online/readiness', 200),
+                   ('https://pulsozap.online/api/me', 401)]
+    return checks
+
+
+def verify_live(check_new_domain=None):
+    check_new = should_check_new_domain(check_new_domain)
     ready = wait_ready(3000)
     if ready.get('backup') != 'ok':
         raise RuntimeError('BACKUP_READINESS')
@@ -433,20 +456,20 @@ def verify_live():
     index = (ROOT / 'current/apps/web/dist/index.html').read_bytes()
     if response('http://127.0.0.1:4173/')[1] != index:
         raise RuntimeError('PANEL_LOCAL_HASH')
-    for url, expected in [('https://pulso-api.dashblock.fun/health', 200),
-                          ('https://pulso-api.dashblock.fun/readiness', 200),
-                          ('https://pulsoadm.dashblock.fun/api/me', 401),
-                          ('https://pulsozap.online/health', 200),
-                          ('https://pulsozap.online/readiness', 200),
-                          ('https://pulsozap.online/api/me', 401)]:
+    for url, expected in public_origin_checks(check_new):
         if response(url, 10)[0] != expected:
             raise RuntimeError('PUBLIC_ORIGIN')
     code, public_index = response('https://pulsoadm.dashblock.fun/', 10)
     if code != 200 or public_index != index:
         raise RuntimeError('PUBLIC_PANEL_HASH')
-    code, public_index = response('https://pulsozap.online/painel/', 10)
-    if code != 200 or public_index != index:
-        raise RuntimeError('PUBLIC_PANEL_HASH_PULSOIA')
+    if check_new:
+        code, public_index = response('https://pulsozap.online/painel/', 10)
+        if code != 200 or public_index != index:
+            raise RuntimeError('PUBLIC_PANEL_HASH_PULSOIA')
+    else:
+        print('pulsozap.online nao conferido: marcador ' + str(NEW_DOMAIN_MARKER) +
+              ' ausente (DNS+tunel ainda nao declarados no ar); hosts antigos conferidos.',
+              file=sys.stderr)
     pid = int(run(['systemctl', 'show', 'pulso-api.service', '--property=MainPID', '--value'], ROOT, ROOT_ENV).strip())
     environment = dict(item.split(b'=', 1) for item in Path('/proc/' + str(pid) + '/environ').read_bytes().split(b'\0')
                        if b'=' in item)
@@ -455,6 +478,7 @@ def verify_live():
     if any(key in environment for key in [b'NEON_API_KEY', b'META_ADMIN_ACCESS_TOKEN']):
         raise RuntimeError('MANAGEMENT_SECRET_IN_RUNTIME')
     return {'readiness': ready, 'eve': 200, 'liveness': 200, 'protectedRoutes': 401, 'publicOriginsPassed': True,
+            'newDomainChecked': check_new,
             'panelIndexSha256': hashlib.sha256(index).hexdigest(), 'restrictedDatabaseInProcess': True,
             'release': (ROOT / 'current').resolve().name}
 
@@ -511,14 +535,16 @@ def cutover(commit):
                 atomic_link(ROOT / 'current', previous)
                 atomic_link(ROOT / 'ops-tools', previous)
                 run(['systemctl', 'restart', 'pulso-api.service', 'pulso-panel.service'], ROOT, ROOT_ENV, timeout=90)
-                rollback['health'] = verify_live()
+                # Rollback nunca exige o domínio novo: um túnel fora do ar não
+                # pode virar manualRecoveryRequired com a release antiga no ar.
+                rollback['health'] = verify_live(check_new_domain=False)
                 rollback['status'] = 'restored-previous-release'
             elif stopped and not migrated:
                 run(['systemctl', 'start', 'pulso-api.service'], ROOT, ROOT_ENV, timeout=90)
                 rollback['status'] = 'previous-release-restarted'
             elif migrated:
                 run(['systemctl', 'start', 'pulso-api.service'], ROOT, ROOT_ENV, timeout=90)
-                rollback['health'] = verify_live()
+                rollback['health'] = verify_live(check_new_domain=False)
                 rollback['status'] = 'previous-release-on-migrated-schema'
         except Exception:
             rollback.update({'status': 'failed', 'manualRecoveryRequired': True})

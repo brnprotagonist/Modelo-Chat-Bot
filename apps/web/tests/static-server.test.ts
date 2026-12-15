@@ -1,5 +1,5 @@
 import { request } from 'node:http';
-import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { once } from 'node:events';
@@ -16,13 +16,23 @@ beforeAll(async () => {
   await mkdir(join(root, 'assets'), { recursive: true });
   await mkdir(join(temp, 'outside'));
   await writeFile(join(root, 'index.html'), '<!doctype html><title>Pulso</title>');
+  await writeFile(
+    join(root, 'manifest.webmanifest'),
+    JSON.stringify({ name: 'Pulso', start_url: '/', scope: '/' }),
+  );
   await writeFile(join(root, 'assets/app-AbCd1234.js'), 'console.log("panel");');
   await writeFile(join(root, '.env'), 'PRIVATE_ENV_SECRET');
   await writeFile(join(temp, 'outside/secret.txt'), 'OUTSIDE_SECRET');
   await symlink(join(temp, 'outside'), join(root, 'leak'), 'junction');
   const landing = join(temp, 'landing');
   await mkdir(join(landing, 'assets'), { recursive: true });
-  await writeFile(join(landing, 'index.html'), '<!doctype html><title>Landing Pulso</title>');
+  await writeFile(
+    join(landing, 'index.html'),
+    '<!doctype html><html><head><title>Landing Pulso</title><style>.x{opacity:0}</style></head>' +
+      '<body><p style="transition-delay:80ms">oi</p><script src="site.js" defer></script></body></html>',
+  );
+  await writeFile(join(landing, 'site.js'), 'console.log("landing");');
+  await writeFile(join(landing, 'README.md'), 'LANDING_README_SECRET');
   await writeFile(join(landing, 'pulso.css'), '/* landing */');
   await writeFile(join(landing, 'assets/pulso-share-whatsapp-20260916.jpg'), 'fake-jpeg');
   await mkdir(join(root, 'privacidade'), { recursive: true });
@@ -213,6 +223,63 @@ describe('domínio novo pulsozap.online por caminho, hosts antigos intactos', ()
     const api = await getWithHost('/api/me', NEW);
     expect(api.status).toBe(404);
     expect(api.body).not.toContain('<title>Pulso</title>');
+  });
+
+  it('a CSP da landing permite o script externo e os estilos inline, sem script inline', async () => {
+    const landing = await getWithHost('/', NEW);
+    expect(landing.status).toBe(200);
+    const scriptTags = landing.body.match(/<script\b[^>]*>/gi) ?? [];
+    expect(scriptTags.length).toBeGreaterThan(0);
+    for (const tag of scriptTags) expect(tag).toMatch(/\bsrc=/i);
+    const csp = String(landing.headers['content-security-policy'] ?? '');
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("style-src 'self' 'unsafe-inline'");
+    const script = await getWithHost('/site.js', NEW);
+    expect(script.status).toBe(200);
+    expect(script.body).toContain('console.log("landing");');
+  });
+
+  it('a landing real não tem script inline e carrega site.js', async () => {
+    const root = new URL('../../../', import.meta.url);
+    const html = await readFile(new URL('landing/index.html', root), 'utf8');
+    const scriptTags = html.match(/<script\b[^>]*>/gi) ?? [];
+    expect(scriptTags.length).toBeGreaterThan(0);
+    for (const tag of scriptTags) expect(tag).toMatch(/\bsrc="site\.js"/i);
+    expect(await readFile(new URL('landing/site.js', root), 'utf8')).toContain('(function ()');
+  });
+
+  it('www.pulsozap.online redireciona 301 para o domínio sem www, com caminho e query', async () => {
+    const deep = await getWithHost('/painel/ligar-ia?x=1&y=2', 'www.pulsozap.online');
+    expect(deep.status).toBe(301);
+    expect(deep.headers.location).toBe('https://pulsozap.online/painel/ligar-ia?x=1&y=2');
+    const api = await getWithHost('/api/me', 'www.pulsozap.online');
+    expect(api.status).toBe(301);
+    expect(api.headers.location).toBe('https://pulsozap.online/api/me');
+    const home = await getWithHost('/', 'www.pulsozap.online');
+    expect(home.status).toBe(301);
+    expect(home.headers.location).toBe('https://pulsozap.online/');
+  });
+
+  it('não serve arquivos não-web da pasta landing no domínio novo', async () => {
+    const readme = await getWithHost('/README.md', NEW);
+    expect(readme.status).toBe(404);
+    expect(readme.body).not.toContain('LANDING_README_SECRET');
+  });
+
+  it('manifesto do PWA abre o painel no domínio novo e a raiz no antigo', async () => {
+    for (const path of ['/manifest.webmanifest', '/painel/manifest.webmanifest']) {
+      const manifest = await getWithHost(path, NEW);
+      expect(manifest.status, path).toBe(200);
+      expect(String(manifest.headers['content-type'])).toContain('application/manifest+json');
+      const parsed = JSON.parse(manifest.body) as { start_url?: string; scope?: string };
+      expect(parsed.start_url).toBe('/painel/');
+      expect(parsed.scope).toBe('/painel/');
+    }
+    const old = await getWithHost('/manifest.webmanifest', OLD);
+    expect(old.status).toBe(200);
+    const parsedOld = JSON.parse(old.body) as { start_url?: string; scope?: string };
+    expect(parsedOld.start_url).toBe('/');
+    expect(parsedOld.scope).toBe('/');
   });
 
   it('mantém o comportamento antigo no host antigo', async () => {
