@@ -289,6 +289,21 @@ export function trialCtaCopy(billingEnabled: boolean) {
     : { label: 'Assinar', hint: 'Pagamento em breve · cobrança indisponível.' };
 }
 
+/**
+ * Teste grátis visível na aba Assinatura: só a empresa do cadastro público (ou
+ * a isenta). A cobrança ligada não esconde o teste — ela só muda o checkout de
+ * secundário (antes ou durante o teste) para principal (teste vencido).
+ */
+export function visibleTrial(
+  trial: TrialSummary,
+  subscription: SubscriptionSummary | null,
+  selfService: boolean,
+): { text: string; ended: boolean; calm: boolean } | null {
+  if (!trial.exempt && !selfService) return null;
+  const notice = trialMessage(trial, subscription);
+  return notice ? { ...notice, calm: !notice.ended } : null;
+}
+
 function customerError(customer: BillingCustomer) {
   if (customer.name.trim().length < 2) return 'Informe o nome de quem contrata o plano.';
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email.trim())) {
@@ -335,6 +350,7 @@ export function SubscriptionPanel(props: {
   const [busy, setBusy] = useState<'pix' | 'card' | 'cancel' | null>(null);
   const [cardUnavailable, setCardUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [customer, setCustomer] = useState<BillingCustomer>({
     ...emptyCustomer,
     name: customerDefaults?.name ?? '',
@@ -420,6 +436,7 @@ export function SubscriptionPanel(props: {
         pix: { code: string; image: string | null };
       };
       setSubscription({ ...body.subscription, pix: body.pix });
+      setCheckoutOpen(false);
       setNotice('Pix gerado. Pague pelo QR code ou use o código copia e cola.');
       announceUpdate();
     } catch {
@@ -505,16 +522,18 @@ export function SubscriptionPanel(props: {
   const periodEnd = formatDate(subscription?.currentPeriodEnd ?? null);
   const pixSource = subscription?.pix ? pixImageSource(subscription.pix.image) : null;
   const canSubmit = busy === null;
-  // Sem cobrança ligada, o cadastro público vê o teste grátis no lugar do pagamento.
-  // A empresa isenta vê o teste sem prazo em qualquer ambiente e nunca o checkout.
-  const trialMode = trialInfo.exempt || (!billingEnabled && selfService);
-  const trialNotice = trialMode ? trialMessage(trialInfo, subscription) : null;
+  // O teste grátis é visível com a cobrança ligada ou desligada: antes de
+  // começar e durante os 7 dias ele é o conteúdo principal, e assinar é uma
+  // ação secundária. Vencido o teste, o checkout volta a ser o caminho
+  // principal. A empresa isenta vê o teste sem prazo e nunca o checkout.
+  const trialNotice = visibleTrial(trialInfo, subscription, selfService);
+  const trialCalm = trialNotice?.calm === true;
   const trialCta = trialCtaCopy(billingEnabled);
-  const showCheckout =
-    !trialInfo.exempt &&
+  const canSubscribeNow =
     billingEnabled &&
-    !trialMode &&
+    !trialInfo.exempt &&
     (!subscription || subscription.status === 'canceled');
+  const showCheckout = canSubscribeNow && (!trialCalm || checkoutOpen);
   const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
   const methodLabel = subscription?.method === 'pix' ? 'Pix' : 'cartão';
 
