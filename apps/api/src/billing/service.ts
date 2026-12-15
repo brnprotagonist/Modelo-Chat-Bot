@@ -2,7 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { BillingSubscriptionSummary, BillingTrial, createDatabase } from '@pulso/database';
 import type { ActorScope } from '@pulso/database';
-import { AmploPayError, type AmploPayClient, type AmploPayCustomer } from './amplopay-client.js';
+import { AsaasError, type AsaasClient, type AsaasCustomer } from './asaas-client.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -13,7 +13,6 @@ export type BillingConfig = {
   webOrigin: string;
   alertEmail: string;
   webhookToken: string;
-  callbackUrl?: string;
 };
 
 export type BillingTrialView = {
@@ -47,55 +46,66 @@ export type BillingAlertEmailSender = (message: BillingAlert) => Promise<void>;
 export type KapsoReleaseResult =
   'released' | 'not_found' | 'conflict' | 'kapso_error' | 'not_configured';
 
+// O painel envia `document`; `cpfCnpj` é aceito como nome direto do campo do
+// Asaas. Um dos dois é obrigatório e o outro é preenchido a partir dele.
 const customerSchema = z
   .object({
     name: z.string().trim().min(2).max(160),
     email: z.string().trim().email().max(320),
     phone: z.string().trim().min(8).max(32),
-    document: z.string().trim().min(11).max(20),
+    document: z.string().trim().min(11).max(20).optional(),
+    cpfCnpj: z.string().trim().min(11).max(20).optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => Boolean(value.document ?? value.cpfCnpj), {
+    message: 'document or cpfCnpj is required',
+  })
+  .transform((value) => ({
+    name: value.name,
+    email: value.email,
+    phone: value.phone,
+    document: value.document ?? value.cpfCnpj!,
+    cpfCnpj: value.cpfCnpj ?? value.document!,
+  }));
 
 export type BillingCustomerInput = z.infer<typeof customerSchema>;
 
-const subscriptionSchema = z
+// Campos que o Asaas pode mandar como null (ex.: externalReference de uma
+// cobrança avulsa) são nullish: null nunca derruba o parse do evento.
+const asaasPaymentSchema = z
   .object({
     id: z.string().min(1).optional(),
-    identifier: z.string().min(1).optional(),
-    currentPeriodEnd: z.string().datetime({ offset: true }).optional(),
-    nextChargeAt: z.string().datetime({ offset: true }).optional(),
-    periodEnd: z.string().datetime({ offset: true }).optional(),
-    expiresAt: z.string().datetime({ offset: true }).optional(),
+    subscription: z.string().min(1).nullish(),
+    externalReference: z.string().min(1).nullish(),
+    dueDate: z.string().min(1).nullish(),
+    paymentDate: z.string().min(1).nullish(),
+    clientPaymentDate: z.string().min(1).nullish(),
+    confirmedDate: z.string().min(1).nullish(),
   })
   .passthrough()
   .optional();
 
-export const amploPayWebhookSchema = z
+const asaasSubscriptionSchema = z
   .object({
-    event: z.string().min(1).max(120),
-    token: z.string().min(1).max(512),
     id: z.string().min(1).optional(),
-    eventId: z.string().min(1).optional(),
-    client: z
-      .object({ id: z.string().min(1).optional() })
-      .passthrough()
-      .optional(),
-    transaction: z
-      .object({
-        id: z.string().min(1).optional(),
-        identifier: z.string().min(1).optional(),
-        status: z.string().optional(),
-        payedAt: z.string().datetime({ offset: true }).optional(),
-      })
-      .passthrough()
-      .optional(),
-    subscription: subscriptionSchema,
+    externalReference: z.string().min(1).nullish(),
+    nextDueDate: z.string().min(1).nullish(),
+  })
+  .passthrough()
+  .optional();
+
+export const asaasWebhookSchema = z
+  .object({
+    id: z.string().min(1).optional(),
+    event: z.string().min(1).max(120),
+    payment: asaasPaymentSchema,
+    subscription: asaasSubscriptionSchema,
   })
   .passthrough();
 
-export type AmploPayWebhook = z.infer<typeof amploPayWebhookSchema>;
+export type AsaasWebhook = z.infer<typeof asaasWebhookSchema>;
 
-export function validAmploPayToken(expected: string, received: string): boolean {
+export function validAsaasToken(expected: string, received: string): boolean {
   const expectedBytes = Buffer.from(expected, 'utf8');
   const receivedBytes = Buffer.from(received, 'utf8');
   return (
@@ -109,62 +119,57 @@ function addOneMonth(date: Date): Date {
   return next;
 }
 
-function payloadPeriodEnd(payload: AmploPayWebhook): Date | null {
-  const value =
-    payload.subscription?.currentPeriodEnd ??
-    payload.subscription?.nextChargeAt ??
-    payload.subscription?.periodEnd ??
-    payload.subscription?.expiresAt;
-  if (value) return new Date(value);
-  if (
-    (payload.event === 'SUBSCRIPTION_STARTED' ||
-      payload.event === 'TRANSACTION_PAID' ||
-      payload.event === 'SUBSCRIPTION_RENEWED') &&
-    payload.transaction?.payedAt
-  ) {
-    return addOneMonth(new Date(payload.transaction.payedAt));
-  }
-  return null;
+/** O Asaas mistura `YYYY-MM-DD`, `YYYY-MM-DD HH:mm:ss` e ISO com offset. */
+function parseAsaasDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? `${value}T00:00:00.000Z`
+    : value.includes('T')
+      ? value
+      : `${value.replace(' ', 'T')}.000Z`;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function eventKeyFor(payload: AmploPayWebhook): string {
-  const subscriptionId = payload.subscription?.id ?? null;
-  const periodMarker =
-    payload.subscription?.currentPeriodEnd ??
-    payload.subscription?.nextChargeAt ??
-    payload.subscription?.periodEnd ??
-    payload.subscription?.expiresAt ??
-    payload.transaction?.payedAt ??
-    '';
-  if (payload.eventId) return payload.eventId;
-  if (payload.transaction?.id) return `${payload.event}:${payload.transaction.id}`;
-  if (payload.id) return `${payload.event}:${payload.id}:${periodMarker}`;
+function payloadPeriodEnd(payload: AsaasWebhook): Date | null {
+  const dueDate = parseAsaasDate(payload.payment?.dueDate);
+  if (dueDate) return addOneMonth(dueDate);
+  const paidAt =
+    parseAsaasDate(payload.payment?.paymentDate) ??
+    parseAsaasDate(payload.payment?.confirmedDate) ??
+    parseAsaasDate(payload.payment?.clientPaymentDate);
+  if (paidAt) return addOneMonth(paidAt);
+  const nextDue = parseAsaasDate(payload.subscription?.nextDueDate);
+  return nextDue ? addOneMonth(nextDue) : null;
+}
+
+export function eventKeyFor(payload: AsaasWebhook): string {
+  if (payload.id) return payload.id;
+  if (payload.payment?.id) return `${payload.event}:${payload.payment.id}`;
+  const subscriptionId = payload.subscription?.id ?? payload.payment?.subscription ?? null;
+  const periodMarker = payload.payment?.dueDate ?? payload.subscription?.nextDueDate ?? '';
   if (subscriptionId) return `${payload.event}:${subscriptionId}:${periodMarker}`;
-  const withoutToken = Object.fromEntries(
-    Object.entries(payload).filter(([key]) => key !== 'token'),
-  );
-  return `sha256:${createHash('sha256').update(JSON.stringify(withoutToken)).digest('hex')}`;
+  return `sha256:${createHash('sha256').update(JSON.stringify(payload)).digest('hex')}`;
 }
 
 export function billingEffect(
-  payload: AmploPayWebhook,
+  payload: AsaasWebhook,
   now: Date,
 ): {
   targetStatus: 'active' | 'pending' | 'canceled' | null;
   periodEnd: Date | null;
 } {
   switch (payload.event) {
-    case 'SUBSCRIPTION_STARTED':
-    case 'TRANSACTION_PAID':
-    case 'SUBSCRIPTION_RENEWED':
+    case 'PAYMENT_RECEIVED':
+    case 'PAYMENT_CONFIRMED':
       return {
         targetStatus: 'active',
         periodEnd: payloadPeriodEnd(payload) ?? addOneMonth(now),
       };
-    case 'SUBSCRIPTION_RENEWAL_PENDING':
-    case 'SUBSCRIPTION_EXPIRED':
+    case 'PAYMENT_OVERDUE':
       return { targetStatus: 'pending', periodEnd: null };
-    case 'SUBSCRIPTION_CANCELED':
+    case 'SUBSCRIPTION_DELETED':
+    case 'SUBSCRIPTION_INACTIVATED':
       return { targetStatus: 'canceled', periodEnd: null };
     default:
       return { targetStatus: null, periodEnd: null };
@@ -178,7 +183,7 @@ export function parseBillingCustomer(input: unknown): BillingCustomerInput | nul
 
 export function createBillingService(options: {
   database: Database;
-  client: AmploPayClient | null;
+  client: AsaasClient | null;
   config: BillingConfig | null;
   billingEnabled: boolean;
   alertEmail: BillingAlertEmailSender | null;
@@ -209,8 +214,42 @@ export function createBillingService(options: {
     }
   }
 
-  function customer(input: BillingCustomerInput): AmploPayCustomer {
-    return input;
+  function customer(input: BillingCustomerInput): AsaasCustomer {
+    return {
+      name: input.name,
+      email: input.email,
+      phone: input.phone,
+      cpfCnpj: input.cpfCnpj,
+    };
+  }
+
+  function nextDueDate(): string {
+    return clock().toISOString().slice(0, 10);
+  }
+
+  /**
+   * Uma assinatura criada no Asaas sem linha no banco cobraria o cliente sem
+   * registro nosso. Quando o cadastro falha (corrida entre duas abas, troca de
+   * papel), a assinatura recém-criada é desfeita no provedor.
+   */
+  async function discardProviderSubscription(
+    provider: AsaasClient,
+    externalSubscriptionId: string,
+    tenantId: string,
+  ): Promise<void> {
+    try {
+      await provider.cancelSubscription(externalSubscriptionId);
+    } catch (error) {
+      options.logger?.error(
+        {
+          event: 'billing_orphan_subscription_cancel_failed',
+          tenantId,
+          externalSubscriptionId,
+          reason: error instanceof Error ? error.message : 'unknown error',
+        },
+        'billing orphan subscription cancel failed',
+      );
+    }
   }
 
   return {
@@ -265,12 +304,11 @@ export function createBillingService(options: {
         result = await client.createPixSubscription({
           identifier: providerIdentifier,
           amountCents: config.amountCents,
-          planId: config.planId,
           customer: customer(input),
-          ...(config.callbackUrl ? { callbackUrl: config.callbackUrl } : {}),
+          nextDueDate: nextDueDate(),
         });
       } catch (error) {
-        if (error instanceof AmploPayError) return { status: 'provider_error' };
+        if (error instanceof AsaasError) return { status: 'provider_error' };
         throw error;
       }
       const created = await database.createBillingSubscription(
@@ -288,7 +326,10 @@ export function createBillingService(options: {
         },
         scope,
       );
-      if (created.status !== 'ok') return { status: created.status };
+      if (created.status !== 'ok') {
+        await discardProviderSubscription(client, result.externalSubscriptionId, tenantId);
+        return { status: created.status };
+      }
       return {
         status: 'ok',
         subscription: created.subscription,
@@ -313,20 +354,18 @@ export function createBillingService(options: {
         return { status: 'conflict' };
       }
       const providerIdentifier = randomUUID();
-      const thankYouUrl = new URL(config.webOrigin);
-      thankYouUrl.hash = 'configuracoes';
-      const thankYouPage = thankYouUrl.toString();
       let result;
       try {
-        result = await client.createCheckout({
+        // O cartão é digitado só na página hospedada do Asaas (invoiceUrl);
+        // a Pulso nunca recebe número de cartão.
+        result = await client.createCardSubscription({
           identifier: providerIdentifier,
-          planId: config.planId,
           amountCents: config.amountCents,
           customer: customer(input),
-          thankYouPage,
+          nextDueDate: nextDueDate(),
         });
       } catch (error) {
-        if (error instanceof AmploPayError) return { status: 'provider_error' };
+        if (error instanceof AsaasError) return { status: 'provider_error' };
         throw error;
       }
       const created = await database.createBillingSubscription(
@@ -337,15 +376,18 @@ export function createBillingService(options: {
           planId: config.planId,
           amountCents: config.amountCents,
           providerIdentifier,
-          externalSubscriptionId: providerIdentifier,
-          externalCustomerId: null,
+          externalSubscriptionId: result.externalSubscriptionId,
+          externalCustomerId: result.externalCustomerId,
           pixCode: null,
           pixImage: null,
         },
         scope,
       );
-      if (created.status !== 'ok') return { status: created.status };
-      return { status: 'ok', checkoutUrl: result.checkoutUrl };
+      if (created.status !== 'ok') {
+        await discardProviderSubscription(client, result.externalSubscriptionId, tenantId);
+        return { status: created.status };
+      }
+      return { status: 'ok', checkoutUrl: result.invoiceUrl };
     },
 
     async cancel(
@@ -358,6 +400,7 @@ export function createBillingService(options: {
       | { status: 'forbidden' }
       | { status: 'not_found' }
       | { status: 'alert_unavailable' }
+      | { status: 'provider_error' }
       | { status: 'disabled' }
     > {
       if (!billingEnabled) return { status: 'disabled' };
@@ -369,6 +412,22 @@ export function createBillingService(options: {
       );
       if (requested.status === 'forbidden') return { status: 'forbidden' };
       if (requested.status === 'not_found') return { status: 'not_found' };
+      // Assinatura do Asaas é cancelada pela API antes do alerta; se a API
+      // falhar, a intenção já ficou no banco e a nova tentativa repete a
+      // chamada (DELETE é repetível) antes de enviar o alerta.
+      if (
+        requested.provider === 'asaas' &&
+        requested.externalSubscriptionId &&
+        requested.subscription.status !== 'canceled'
+      ) {
+        if (!client) return { status: 'provider_error' };
+        try {
+          await client.cancelSubscription(requested.externalSubscriptionId);
+        } catch (error) {
+          if (error instanceof AsaasError) return { status: 'provider_error' };
+          throw error;
+        }
+      }
       if (!requested.alertPending) return { status: 'ok', subscription: requested.subscription };
       if (!alertEmail || !config) return { status: 'alert_unavailable' };
       const claimed = await database.claimBillingCancelAlert(tenantId, clock());
@@ -389,19 +448,23 @@ export function createBillingService(options: {
     },
 
     async handleWebhook(
-      payload: AmploPayWebhook,
+      payload: AsaasWebhook,
     ): Promise<{ status: 'processed' | 'duplicate' | 'ignored' | 'not_found'; tenantId?: string }> {
       if (!billingEnabled) return { status: 'ignored' };
       const now = clock();
       const effect = billingEffect(payload, now);
       if (effect.targetStatus === null) return { status: 'ignored' };
+      // A empresa é ligada só pelo id da assinatura ou pelo externalReference
+      // guardados no cadastro (provider_identifier). O customer id nunca é
+      // usado como chave: o mesmo pagador pode atender mais de uma empresa.
       const result = await database.applyBillingWebhookEvent({
         eventKey: eventKeyFor(payload),
         eventType: payload.event,
-        providerSubscriptionId: payload.subscription?.id ?? null,
-        providerCustomerId: payload.client?.id ?? null,
+        provider: 'asaas',
+        providerSubscriptionId: payload.subscription?.id ?? payload.payment?.subscription ?? null,
+        providerCustomerId: null,
         providerIdentifier:
-          payload.subscription?.identifier ?? payload.transaction?.identifier ?? null,
+          payload.subscription?.externalReference ?? payload.payment?.externalReference ?? null,
         targetStatus: effect.targetStatus,
         periodEnd: effect.periodEnd,
         now,
