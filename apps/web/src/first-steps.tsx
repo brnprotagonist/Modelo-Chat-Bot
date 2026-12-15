@@ -9,6 +9,33 @@ export const firstStepsReopenEvent = 'pulso:first-steps-reopen';
 const testedQuestionsRequired = 3;
 
 /**
+ * Etapa 1 concluída só sem perguntas obrigatórias em aberto: a mesma lista
+ * que trava o botão Publicar. O servidor calcula o fato `assistantExplained`
+ * com este mesmo critério, então a tela de etapas e a lista de Primeiros
+ * passos concluem a etapa juntas.
+ */
+export function assistantConversationDone(missing: readonly string[] | undefined | null): boolean {
+  return missing != null && missing.length === 0;
+}
+
+/** Espera no máximo `ms`; vencido o prazo, devolve `null` sem cancelar o resto. */
+export async function promiseWithTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export const resumeProgressTimeoutMs = 3000;
+
+/**
  * O passo do WhatsApp lê o fato do backend. O estado do canal vem do Perfil da
  * empresa uma vez por carga, só para explicar o "Reconectar" quando caiu.
  */
@@ -122,6 +149,17 @@ export async function loadProgressForResume(): Promise<Progress | null> {
   return successfulProgressLoads > before ? state.progress : null;
 }
 
+/**
+ * Retomada ao entrar no painel com prazo curto: o login nunca fica preso
+ * esperando esta leitura. Vencido o prazo, quem chamou segue sem o progresso
+ * (a montagem seguinte lê o estado que a leitura em andamento publicar).
+ */
+export async function loadProgressForResumeWithinTimeout(
+  ms: number = resumeProgressTimeoutMs,
+): Promise<Progress | null> {
+  return promiseWithTimeout(loadProgressForResume(), ms);
+}
+
 function scheduleCelebrationClear() {
   if (celebrationTimer !== null) window.clearTimeout(celebrationTimer);
   celebrationTimer = window.setTimeout(() => {
@@ -198,8 +236,39 @@ function onExternalChange() {
   void refreshFirstSteps();
 }
 
+let polling = false;
+
+function documentVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState === 'visible';
+}
+
+function startPollTimer() {
+  if (timer !== null || !documentVisible()) return;
+  timer = window.setInterval(() => {
+    if (documentVisible()) void refreshFirstSteps();
+  }, 5000);
+}
+
+function stopPollTimer() {
+  if (timer === null) return;
+  window.clearInterval(timer);
+  timer = null;
+}
+
+function onVisibilityChange() {
+  if (documentVisible()) {
+    void refreshFirstSteps();
+    startPollTimer();
+  } else {
+    // Aba oculta: nada de intervalo acordando à toa (inclusive depois da
+    // retomada do login, cuja leitura volta com o estado já publicado).
+    stopPollTimer();
+  }
+}
+
 function startPolling() {
-  if (timer !== null) return;
+  if (polling) return;
+  polling = true;
   if (resumeLoadedProgress) {
     // A retomada já fez a leitura inicial desta sessão: o estado publicado
     // (pronto, erro ou oculto) é o que o tutorial mostra até a próxima sonda.
@@ -207,35 +276,84 @@ function startPolling() {
   } else {
     void refreshFirstSteps();
   }
-  timer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') void refreshFirstSteps();
-  }, 5000);
+  startPollTimer();
   window.addEventListener('hashchange', onExternalChange);
   window.addEventListener('popstate', onExternalChange);
   window.addEventListener('focus', onExternalChange);
   window.addEventListener(subscriptionUpdatedEvent, onExternalChange);
   window.addEventListener(firstStepsReopenEvent, reopenFirstSteps);
+  (typeof document === 'undefined' ? window : document).addEventListener(
+    'visibilitychange',
+    onVisibilityChange,
+  );
 }
 
 function stopPolling() {
-  if (timer === null) return;
-  window.clearInterval(timer);
-  timer = null;
+  if (!polling) return;
+  polling = false;
+  stopPollTimer();
   window.removeEventListener('hashchange', onExternalChange);
   window.removeEventListener('popstate', onExternalChange);
   window.removeEventListener('focus', onExternalChange);
   window.removeEventListener(subscriptionUpdatedEvent, onExternalChange);
   window.removeEventListener(firstStepsReopenEvent, reopenFirstSteps);
+  (typeof document === 'undefined' ? window : document).removeEventListener(
+    'visibilitychange',
+    onVisibilityChange,
+  );
 }
 
 function subscribe(listener: Listener) {
   listeners.add(listener);
+  consumePersistedFirstStepsReopen();
   startPolling();
   listener();
   return () => {
     listeners.delete(listener);
     if (!listeners.size) stopPolling();
   };
+}
+
+/** Assinatura do estado compartilhado, para quem só precisa ler o progresso já carregado. */
+export function subscribeFirstSteps(listener: Listener): () => void {
+  return subscribe(listener);
+}
+
+/** O progresso que o painel já carregou nesta sessão, sem uma nova leitura. */
+export function getLoadedFirstStepsProgress(): Progress | null {
+  return state.progress;
+}
+
+/** A lista ainda tem passo pendente? Lê só o progresso já carregado. */
+export function firstStepsIncomplete(progress: Progress | null = state.progress): boolean {
+  return Boolean(progress?.selfService && stepsFromProgress(progress).some((step) => !step.done));
+}
+
+export const firstStepsReopenStorageKey = 'pulso:first-steps-reopen';
+
+/**
+ * O clique no menu do perfil dispara o evento e navega para Hoje; quando a
+ * navegação recarrega a página, o evento se perde. Quem vai recarregar grava
+ * este marco na sessão, e a primeira montagem seguinte consome e reabre.
+ */
+export function persistFirstStepsReopen(): void {
+  try {
+    globalThis.sessionStorage?.setItem(firstStepsReopenStorageKey, '1');
+  } catch {
+    // Sem armazenamento disponível, o evento da mesma página ainda vale.
+  }
+}
+
+export function consumePersistedFirstStepsReopen(): boolean {
+  let persisted: boolean;
+  try {
+    persisted = globalThis.sessionStorage?.getItem(firstStepsReopenStorageKey) === '1';
+    if (persisted) globalThis.sessionStorage?.removeItem(firstStepsReopenStorageKey);
+  } catch {
+    return false;
+  }
+  if (persisted && !state.reopened) publish({ reopened: true, celebration: null });
+  return persisted;
 }
 
 export function reopenFirstSteps() {

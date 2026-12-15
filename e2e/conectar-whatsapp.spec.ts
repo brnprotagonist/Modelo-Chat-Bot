@@ -380,11 +380,11 @@ test('o que falta para ligar a IA leva direto a cada tela', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
   await expect(aiStep(page).getByRole('link', { name: 'Publique o assistente.' })).toHaveAttribute(
     'href',
-    '/#assistente',
+    '/#assistente/publicar',
   );
   await expect(
     aiStep(page).getByRole('link', { name: 'Teste a IA com 3 perguntas no Meu Assistente.' }),
-  ).toHaveAttribute('href', '/#assistente');
+  ).toHaveAttribute('href', '/#assistente/testar');
   await expect(aiStep(page).getByRole('link', { name: 'Conecte o WhatsApp.' })).toHaveAttribute(
     'href',
     '/#perfil/whatsapp',

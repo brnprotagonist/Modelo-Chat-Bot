@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { apiFetch } from './api.js';
-import { firstStepsReopenEvent } from './first-steps.js';
+import { firstStepsReopenEvent, persistFirstStepsReopen } from './first-steps.js';
 import { notificationsHash } from './notifications-client.js';
 import { tourReplayEvent } from './tour.js';
 
@@ -220,8 +220,12 @@ export function ProfileMenu({
             onClick={() => {
               window.dispatchEvent(new Event(firstStepsReopenEvent));
               setOpen(false);
-              if (window.location.pathname !== '/' || window.location.hash !== '#hoje')
+              if (window.location.pathname !== '/' || window.location.hash !== '#hoje') {
+                // Sair desta página recarrega o painel e o evento acima se
+                // perde; o marco na sessão reabre a lista na montagem seguinte.
+                if (window.location.pathname !== '/') persistFirstStepsReopen();
                 window.location.assign('/#hoje');
+              }
             }}
           >
             <MenuIcon name="flag" />

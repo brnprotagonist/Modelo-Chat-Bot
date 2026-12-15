@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  advancedNextStep,
   assistantConversationDone,
   assistantStepFromHash,
   mergeTestedQuestions,
 } from '../src/assistant';
+import { catalogPublishingEnabled } from '../src/assistant-catalog.js';
 
 describe('assistant step sub-routes', () => {
   it('opens the step named by the sub-route', () => {
@@ -31,6 +33,25 @@ describe('assistant conversation done state', () => {
   it('is not done before the missing list is known', () => {
     expect(assistantConversationDone(undefined)).toBe(false);
     expect(assistantConversationDone(null)).toBe(false);
+  });
+});
+
+describe('depois de Mais ajustes, uma etapa de cada vez', () => {
+  it('vai para Testar enquanto as 3 perguntas não foram testadas', () => {
+    expect(advancedNextStep(0)).toBe('testar');
+    expect(advancedNextStep(2)).toBe('testar');
+  });
+
+  it('vai para Publicar só depois de testar', () => {
+    expect(advancedNextStep(3)).toBe('publicar');
+  });
+});
+
+describe('publicação do catálogo avulso', () => {
+  it('fora do modo em etapas, nunca publica por aqui', () => {
+    expect(catalogPublishingEnabled(true, true)).toBe(false);
+    expect(catalogPublishingEnabled(true, false)).toBe(true);
+    expect(catalogPublishingEnabled(false, false)).toBe(false);
   });
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assistantExplainedDone,
   mandatoryAssistantQuestionKeys,
   missingMandatoryAssistantQuestions,
   type CompanyConfiguration,
@@ -24,6 +25,29 @@ const completeFacts = {
   objectiveText: 'Entender o pedido e agendar a visita.',
   configuration: completeConfiguration,
 };
+
+describe('Etapa 1 explained criterion', () => {
+  it('is done only when no mandatory question is open on the shown facts', () => {
+    expect(assistantExplainedDone(completeFacts)).toBe(true);
+    expect(
+      assistantExplainedDone({
+        companyName: 'Empresa A',
+        assistantName: null,
+        objectiveText: null,
+        configuration: null,
+      }),
+    ).toBe(false);
+    expect(
+      assistantExplainedDone({
+        ...completeFacts,
+        configuration: {
+          ...completeConfiguration,
+          commercialPolicy: { ...completePolicy, discount: null },
+        },
+      }),
+    ).toBe(false);
+  });
+});
 
 describe('mandatory Meu Assistente questions', () => {
   it('lists every open question for facts that never answered anything', () => {

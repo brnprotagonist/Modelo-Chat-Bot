@@ -22,12 +22,19 @@ const openAssistantLabel = 'Abrir Meu Assistente';
 /**
  * Só o que a IA usa agora: a configuração publicada da versão ativa manda nos
  * itens; sem ela, vale o catálogo publicado avulso. Item de rascunho nunca entra.
+ * `profile.body=null` é a resposta que falhou (ou nem chegou): sem uma leitura
+ * 200 do perfil não dá para saber se a versão ativa traz configuração, então o
+ * catálogo avulso não pode ser exibido como se fosse o que a IA usa — quem
+ * chama mostra o erro. A precedência é a do runtime (sales.ts/context.ts): só
+ * com o perfil publicado conhecido o avulso pode substituir a ausência de
+ * configuração.
  */
 export function publishedCatalogItems(
   profile: PublishedAssistantView | null,
   catalog: PublishedCatalogView | null,
 ): Item[] | null {
-  const configuration = profile?.publishedProfile?.companyConfiguration;
+  if (profile == null) return null;
+  const configuration = profile.publishedProfile?.companyConfiguration;
   if (configuration != null) return configuration.catalogEntries ?? [];
   return catalog ? (catalog.entries ?? []) : null;
 }
@@ -72,7 +79,10 @@ export function ProdutosTab() {
         read<PublishedCatalogView>('/api/settings/assistant/catalog'),
       ]);
       if (!current()) return;
-      const published = publishedCatalogItems(profile.body, catalog.body);
+      // O fallback para o catálogo avulso só vale com uma resposta 200 do
+      // perfil; falha ou resposta sem corpo cai no erro, nunca no avulso.
+      const published =
+        profile.status === 200 ? publishedCatalogItems(profile.body, catalog.body) : null;
       if (published) {
         setItems(published);
       } else if (profile.body && (catalog.status === 403 || catalog.status === 404)) {

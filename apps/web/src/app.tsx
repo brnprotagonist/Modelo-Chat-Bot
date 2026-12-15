@@ -55,7 +55,11 @@ import {
   turnstileSiteKey,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
-import { goToNextFirstStep, loadProgressForResume, stepsFromProgress } from './first-steps.js';
+import {
+  goToNextFirstStep,
+  loadProgressForResumeWithinTimeout,
+  stepsFromProgress,
+} from './first-steps.js';
 import { SuspendedCompanyPage } from './suspended-company.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
@@ -233,9 +237,10 @@ async function resumeOnCurrentFirstStep(session: SessionView) {
   )
     return;
   try {
-    // A mesma leitura que alimenta o tutorial: a falha aparece lá em vez de
-    // ser engolida aqui e refeita em silêncio na montagem seguinte.
-    const progress = await loadProgressForResume();
+    // A mesma leitura que alimenta o tutorial, com prazo curto: a falha (ou a
+    // lentidão) aparece lá em vez de segurar o login; quem chama segue sem o
+    // progresso e a página padrão fica como está.
+    const progress = await loadProgressForResumeWithinTimeout();
     if (!progress?.selfService) return;
     const next = stepsFromProgress(progress).find((step) => !step.done);
     if (!next || next.key === 'conversation') return;
@@ -1235,10 +1240,7 @@ function PanelApp() {
   if (session.scope === 'TENANT' && setupPath === '/ligar-ia') {
     return (
       <ErrorBoundary resetKey={sessionContextKey(session)}>
-        {setupShell(
-          'assistente',
-          <AiActivationPage onDone={() => window.location.assign('/#hoje')} />,
-        )}
+        {setupShell('assistente', <AiActivationPage />)}
       </ErrorBoundary>
     );
   }
