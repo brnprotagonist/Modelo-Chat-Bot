@@ -1,8 +1,8 @@
 /**
  * Base do painel em tempo de execução. O mesmo bundle é servido na raiz do
  * host antigo (pulsoadm.dashblock.fun) e em /painel no domínio novo
- * (pulsoia.online), então o prefixo é lido da URL atual, nunca do build.
- * Ver docs/engineering/dominio-pulsoia.md.
+ * (pulsozap.online), então o prefixo é lido da URL atual, nunca do build.
+ * Ver docs/engineering/dominio-pulsozap.md.
  */
 const PANEL_PREFIX = '/painel';
 

@@ -1,0 +1,32 @@
+# Túnel do domínio novo (pulsozap.online), na conta Cloudflare do Brian.
+# O túnel pulso-dashblock (conta antiga) continua servindo os hostnames antigos.
+tunnel: d967d994-f27d-417b-a920-54bca6adc1bd
+credentials-file: /home/ubuntu/.cloudflared/pulso-zap.json
+
+ingress:
+  # Domínio novo (pulsozap.online): API e webhooks por caminho; o resto vai ao
+  # servidor estático, que serve a landing em /, o painel em /painel/ e a
+  # privacidade em /privacidade/. Ver docs/engineering/dominio-pulsozap.md.
+  - hostname: pulsozap.online
+    path: ^/api/.*
+    service: http://127.0.0.1:3000
+  - hostname: pulsozap.online
+    path: ^/webhooks/.*
+    service: http://127.0.0.1:3000
+  - hostname: pulsozap.online
+    path: ^/(health|readiness)$
+    service: http://127.0.0.1:3000
+  - hostname: pulsozap.online
+    service: http://127.0.0.1:4173
+  - hostname: www.pulsozap.online
+    path: ^/api/.*
+    service: http://127.0.0.1:3000
+  - hostname: www.pulsozap.online
+    path: ^/webhooks/.*
+    service: http://127.0.0.1:3000
+  - hostname: www.pulsozap.online
+    path: ^/(health|readiness)$
+    service: http://127.0.0.1:3000
+  - hostname: www.pulsozap.online
+    service: http://127.0.0.1:4173
+  - service: http_status:404

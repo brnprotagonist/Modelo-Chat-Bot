@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     preview: {
-      allowedHosts: ['pulsoadm.dashblock.fun', 'pulsoia.online', 'www.pulsoia.online'],
+      allowedHosts: ['pulsoadm.dashblock.fun', 'pulsozap.online', 'www.pulsozap.online'],
       headers: {
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'DENY',

@@ -148,8 +148,8 @@ function getWithHost(path: string, host: string) {
   });
 }
 
-describe('domínio novo pulsoia.online por caminho, hosts antigos intactos', () => {
-  const NEW = 'pulsoia.online';
+describe('domínio novo pulsozap.online por caminho, hosts antigos intactos', () => {
+  const NEW = 'pulsozap.online';
   const OLD = 'pulsoadm.dashblock.fun';
 
   it('serve a landing em / no domínio novo e o painel em / no host antigo', async () => {

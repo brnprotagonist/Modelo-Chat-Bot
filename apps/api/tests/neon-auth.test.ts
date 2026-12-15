@@ -149,15 +149,15 @@ describe('Neon Auth session validation', () => {
       neonAuthBaseUrl: authServer.baseUrl,
       authCookieSecret: 'test-cookie-secret-that-is-longer-than-32-bytes',
       authCookieSameSite: 'none',
-      webOrigin: 'https://pulsoia.online',
+      webOrigin: 'https://pulsozap.online',
       additionalWebOrigins: ['https://pulsoadm.dashblock.fun'],
-      panelPublicUrl: 'https://pulsoia.online/painel',
+      panelPublicUrl: 'https://pulsozap.online/painel',
       metaAppSecret: 'test-meta-app-secret',
       metaWebhookVerifyToken: 'test-meta-verify-token',
     });
     const payload = { email: 'daniel@example.test', password: 'segredo-teste' };
 
-    for (const origin of ['https://pulsoia.online', 'https://pulsoadm.dashblock.fun']) {
+    for (const origin of ['https://pulsozap.online', 'https://pulsoadm.dashblock.fun']) {
       const allowed = await app.inject({
         method: 'POST',
         url: '/api/auth/sign-in/email',

@@ -27,7 +27,7 @@ PNPM = ROOT / 'toolchain/bin/pnpm'
 ROOT_ENV = {'HOME': '/root', 'PATH': '/opt/pulso/toolchain/bin:/usr/sbin:/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 UBUNTU_ENV = {'HOME': '/home/ubuntu', 'PATH': '/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin',
               # API relativa à mesma origem: um build serve o host antigo na raiz
-              # e o pulsoia.online em /painel (ver ops/systemd/pulso-panel.service).
+              # e o pulsozap.online em /painel (ver ops/systemd/pulso-panel.service).
               'LANG': 'C.UTF-8', 'VITE_API_BASE_URL': '',
               # Site key pública do widget Turnstile "Pulso painel" (#373); a secret fica no runtime.env.
               'VITE_TURNSTILE_SITE_KEY': '0x4AAAAAAGLIUCj-1Be4365w'}
@@ -281,7 +281,7 @@ def probe(release, database_url, label):
     values = {
         'NODE_ENV': 'production', 'HOST': '127.0.0.1', 'PORT': port, 'DATABASE_URL': database_url,
         'NEON_AUTH_BASE_URL': original['NEON_AUTH_BASE_URL'], 'NEON_AUTH_COOKIE_SECRET': 'ops-probe-' + 'a' * 64,
-        'WEB_ORIGIN': 'https://pulsoia.online', 'META_APP_SECRET': 'ops-probe',
+        'WEB_ORIGIN': 'https://pulsozap.online', 'META_APP_SECRET': 'ops-probe',
         'META_WEBHOOK_VERIFY_TOKEN': 'ops-probe', 'SALES_WORKER_ENABLED': 'false',
         'ASSISTANT_SIMULATION_ENABLED': 'false', 'ASSISTANT_CONFIGURATOR_ENABLED': 'false',
         'ASSISTANT_DRAFT_ENABLED': 'false', 'ASSISTANT_CATALOG_ENABLED': 'false', 'CRM_ENABLED': 'true',
@@ -436,15 +436,15 @@ def verify_live():
     for url, expected in [('https://pulso-api.dashblock.fun/health', 200),
                           ('https://pulso-api.dashblock.fun/readiness', 200),
                           ('https://pulsoadm.dashblock.fun/api/me', 401),
-                          ('https://pulsoia.online/health', 200),
-                          ('https://pulsoia.online/readiness', 200),
-                          ('https://pulsoia.online/api/me', 401)]:
+                          ('https://pulsozap.online/health', 200),
+                          ('https://pulsozap.online/readiness', 200),
+                          ('https://pulsozap.online/api/me', 401)]:
         if response(url, 10)[0] != expected:
             raise RuntimeError('PUBLIC_ORIGIN')
     code, public_index = response('https://pulsoadm.dashblock.fun/', 10)
     if code != 200 or public_index != index:
         raise RuntimeError('PUBLIC_PANEL_HASH')
-    code, public_index = response('https://pulsoia.online/painel/', 10)
+    code, public_index = response('https://pulsozap.online/painel/', 10)
     if code != 200 or public_index != index:
         raise RuntimeError('PUBLIC_PANEL_HASH_PULSOIA')
     pid = int(run(['systemctl', 'show', 'pulso-api.service', '--property=MainPID', '--value'], ROOT, ROOT_ENV).strip())

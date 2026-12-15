@@ -101,6 +101,11 @@ describe('controlled environment release contract', () => {
       new URL('ops/cloudflared/pulso-dashblock.yml', root),
       'utf8',
     );
+    const zapTunnelService = await readFile(
+      new URL('ops/systemd/pulso-zap-tunnel.service', root),
+      'utf8',
+    );
+    const zapConfig = await readFile(new URL('ops/cloudflared/pulso-zap.yml', root), 'utf8');
 
     expect(apiService).toContain('User=pulso-api');
     expect(apiService).toContain('/opt/pulso/current');
@@ -111,7 +116,7 @@ describe('controlled environment release contract', () => {
     expect(panelService).toContain('static-server.mjs');
     expect(panelService).not.toContain('vite preview');
     // API relativa à mesma origem: um build serve o host antigo na raiz e o
-    // pulsoia.online em /painel, sem apontar o navegador para um host fixo.
+    // pulsozap.online em /painel, sem apontar o navegador para um host fixo.
     expect(panelService).toMatch(/Environment=VITE_API_BASE_URL=\r?\n/);
     expect(panelService).not.toContain('VITE_API_BASE_URL=https://pulsoadm.dashblock.fun');
     expect(panelService).toContain('LANDING_DIST=/opt/pulso/current/landing');
@@ -119,12 +124,17 @@ describe('controlled environment release contract', () => {
     expect(tunnelService).toContain('/home/ubuntu/.cloudflared/pulso-dashblock.yml');
     expect(tunnelConfig).toContain('pulso-api.dashblock.fun');
     expect(tunnelConfig).toContain('pulsoadm.dashblock.fun');
-    // Domínio novo por caminho, sem remover os hostnames antigos.
-    expect(tunnelConfig).toContain('hostname: pulsoia.online');
-    expect(tunnelConfig).toContain('path: ^/api/.*');
-    expect(tunnelConfig).toContain('path: ^/webhooks/.*');
-    expect(tunnelConfig).toContain('path: ^/(health|readiness)$');
-    expect(tunnelConfig).toContain('service: http://127.0.0.1:4173');
+    // Domínio novo por caminho, num túnel próprio (outra conta Cloudflare);
+    // o túnel antigo continua só com os hostnames antigos.
+    expect(tunnelConfig).not.toContain('pulsozap.online');
+    expect(zapTunnelService).toContain('/home/ubuntu/.cloudflared/pulso-zap.yml');
+    expect(zapConfig).toContain('credentials-file: /home/ubuntu/.cloudflared/pulso-zap.json');
+    expect(zapConfig).toContain('hostname: pulsozap.online');
+    expect(zapConfig).toContain('path: ^/api/.*');
+    expect(zapConfig).toContain('path: ^/webhooks/.*');
+    expect(zapConfig).toContain('path: ^/(health|readiness)$');
+    expect(zapConfig).toContain('service: http://127.0.0.1:4173');
+    expect(zapConfig.trimEnd().endsWith('- service: http_status:404')).toBe(true);
     expect(tunnelConfig).not.toContain('pulsoadm.pages.dev');
     expect(tunnelConfig).not.toContain('oci-mcp.araujo.pro');
     expect(tunnelConfig).not.toContain('pulso-api.araujo.pro');
@@ -186,8 +196,8 @@ describe('controlled environment release contract', () => {
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
     expect(viteConfig.preview?.allowedHosts).toEqual([
       'pulsoadm.dashblock.fun',
-      'pulsoia.online',
-      'www.pulsoia.online',
+      'pulsozap.online',
+      'www.pulsozap.online',
     ]);
     expect(apiServer).toContain('host: env.HOST');
     expect(`${railway}\n${wrangler}`).not.toMatch(

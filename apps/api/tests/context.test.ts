@@ -325,7 +325,7 @@ describe('generic Playbook context selection', () => {
     expect(entryFlow.messages).toHaveLength(2);
     expect(entryFlow.messages.every((message) => message.type === 'text')).toBe(true);
     expect(entryFlow.messages[0]!.body).toContain('principal dor');
-    expect(entryFlow.messages[1]!.body).toBe('https://pulsoia.online/');
+    expect(entryFlow.messages[1]!.body).toBe('https://pulsozap.online/');
   });
 
   it('exposes a valid entry button as the explicit route for the current turn', () => {

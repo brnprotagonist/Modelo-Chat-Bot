@@ -23,7 +23,7 @@ describe('Pulso panel same-origin API proxy', () => {
     const upstream = vi.fn(async (request: Request) => {
       expect(request.url).toBe('https://pulsoapi-production-846f.up.railway.app/api/me');
       expect(request.headers.get('cookie')).toContain('__Secure-neon-auth.session_token=abc');
-      expect(request.headers.get('origin')).toBe('https://pulsoia.online');
+      expect(request.headers.get('origin')).toBe('https://pulsozap.online');
       expect(request.cache).toBe('no-store');
       return new Response('{"error":"unauthenticated"}', {
         status: 401,
@@ -38,10 +38,10 @@ describe('Pulso panel same-origin API proxy', () => {
     const { default: worker } = await loadWorker();
 
     const response = await worker.fetch(
-      new Request('https://pulsoia.online/api/me', {
+      new Request('https://pulsozap.online/api/me', {
         headers: {
           cookie: '__Secure-neon-auth.session_token=abc',
-          origin: 'https://pulsoia.online',
+          origin: 'https://pulsozap.online',
         },
       }),
       { ASSETS: { fetch: vi.fn() } },
@@ -63,7 +63,7 @@ describe('Pulso panel same-origin API proxy', () => {
     vi.stubGlobal('fetch', upstream);
     const { default: worker } = await loadWorker();
 
-    const response = await worker.fetch(new Request('https://pulsoia.online/api/me'), {
+    const response = await worker.fetch(new Request('https://pulsozap.online/api/me'), {
       ASSETS: { fetch: vi.fn() },
       PULSO_API_ORIGIN: 'https://temporary-backend.example',
     });
@@ -78,7 +78,7 @@ describe('Pulso panel same-origin API proxy', () => {
     vi.stubGlobal('fetch', upstream);
     const { default: worker } = await loadWorker();
 
-    const response = await worker.fetch(new Request('https://pulsoia.online/'), {
+    const response = await worker.fetch(new Request('https://pulsozap.online/'), {
       ASSETS: assets,
     });
 

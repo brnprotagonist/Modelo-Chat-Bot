@@ -1,4 +1,4 @@
-# Domínio pulsoia.online — mapa, corte e consoles externos
+# Domínio pulsozap.online — mapa, corte e consoles externos
 
 Data: 15/12/2026.
 Status: **CÓDIGO ENTREGUE; CORTE NO SERVIDOR E NOS CONSOLES PENDENTE**.
@@ -12,21 +12,21 @@ Neon Auth e nos links enviados continuam funcionando.
 
 | URL pública | Serve | Origem no servidor |
 | --- | --- | --- |
-| `https://pulsoia.online/` | Site institucional (pasta `landing/`) | Servidor estático (4173), diretório `landing/` da release |
-| `https://pulsoia.online/painel/` | Painel administrativo (SPA) | Servidor estático (4173), `apps/web/dist` sem o prefixo |
-| `https://pulsoia.online/painel/cadastro` | Cadastro (rota do SPA) | Idem, fallback SPA sob `/painel/` |
-| `https://pulsoia.online/painel/ligar-ia` | Rotas absolutas antigas do SPA | Idem (`/conectar`, `/perfil`, `/conectar/retorno` também) |
-| `https://pulsoia.online/admin` | Porta da administração da plataforma | Redirect 302 para `/painel/`; quem manda é a sessão `PLATFORM` |
-| `https://pulsoia.online/privacidade/` | Política de privacidade | `apps/web/dist/privacidade/` (`/privacidade` sem barra redireciona) |
-| `https://pulsoia.online/api/*` | API do painel | API (3000) pelo túnel |
-| `https://pulsoia.online/webhooks/meta/whatsapp` | Webhook do WhatsApp (Meta/Kapso) | API (3000) pelo túnel |
-| `https://pulsoia.online/webhooks/neon-auth` | Webhook do Neon Auth (e-mails) | API (3000) pelo túnel |
-| `https://pulsoia.online/webhooks/amplopay` | Webhook da AmploPay | API (3000) pelo túnel |
-| `https://pulsoia.online/health` | Liveness | API (3000) pelo túnel |
-| `https://pulsoia.online/readiness` | Readiness (consulta o banco) | API (3000) pelo túnel |
-| `https://www.pulsoia.online/*` | Mesmo mapa do domínio sem `www` | Servidor estático (4173) e API (3000) pelo túnel |
+| `https://pulsozap.online/` | Site institucional (pasta `landing/`) | Servidor estático (4173), diretório `landing/` da release |
+| `https://pulsozap.online/painel/` | Painel administrativo (SPA) | Servidor estático (4173), `apps/web/dist` sem o prefixo |
+| `https://pulsozap.online/painel/cadastro` | Cadastro (rota do SPA) | Idem, fallback SPA sob `/painel/` |
+| `https://pulsozap.online/painel/ligar-ia` | Rotas absolutas antigas do SPA | Idem (`/conectar`, `/perfil`, `/conectar/retorno` também) |
+| `https://pulsozap.online/admin` | Porta da administração da plataforma | Redirect 302 para `/painel/`; quem manda é a sessão `PLATFORM` |
+| `https://pulsozap.online/privacidade/` | Política de privacidade | `apps/web/dist/privacidade/` (`/privacidade` sem barra redireciona) |
+| `https://pulsozap.online/api/*` | API do painel | API (3000) pelo túnel |
+| `https://pulsozap.online/webhooks/meta/whatsapp` | Webhook do WhatsApp (Meta/Kapso) | API (3000) pelo túnel |
+| `https://pulsozap.online/webhooks/neon-auth` | Webhook do Neon Auth (e-mails) | API (3000) pelo túnel |
+| `https://pulsozap.online/webhooks/amplopay` | Webhook da AmploPay | API (3000) pelo túnel |
+| `https://pulsozap.online/health` | Liveness | API (3000) pelo túnel |
+| `https://pulsozap.online/readiness` | Readiness (consulta o banco) | API (3000) pelo túnel |
+| `https://www.pulsozap.online/*` | Mesmo mapa do domínio sem `www` | Servidor estático (4173) e API (3000) pelo túnel |
 
-`https://www.pulsoia.online` é bônus. Nada depende dele.
+`https://www.pulsozap.online` é bônus. Nada depende dele.
 
 Hosts antigos, sem mudança:
 
@@ -48,7 +48,7 @@ O painel é compilado uma vez, com `VITE_API_BASE_URL` vazia.
   nunca do build. Na raiz, nada muda. Sob `/painel/`, as rotas
   absolutas (`/ligar-ia`, `/cadastro`, `/#hoje`) ganham o prefixo.
 - O servidor estático decide pelo cabeçalho `Host`. Em
-  `pulsoia.online`, serve landing, painel e privacidade por caminho.
+  `pulsozap.online`, serve landing, painel e privacidade por caminho.
   Nos demais hosts, o comportamento é o de antes, byte a byte no
   roteamento: painel na raiz e privacidade em `/privacidade/`.
   Decidir por `Host` só afeta apresentação. Autorização continua no
@@ -70,26 +70,25 @@ Pré-requisito: esta mudança em produção numa release (procedimento
 normal de `scripts/publish-release.py`), com a unidade
 `pulso-panel.service` atualizada no passo 4.
 
-1. **Zona DNS.** No Cloudflare, adicione a zona `pulsoia.online`.
+1. **Zona DNS.** No Cloudflare, adicione a zona `pulsozap.online`.
    No registrador, delegue para os nameservers da zona. Espere a
    propagação. A zona não pode ter redirect nem regra que desvie o
    tráfego antes do túnel.
-2. **Rota do túnel.** Copie `ops/cloudflared/pulso-dashblock.yml`
-   deste repositório para `/home/ubuntu/.cloudflared/pulso-dashblock.yml`
-   na VM (com o `credentials-file` e o `tunnel:` da VM, que são os do
-   arquivo versionado). O arquivo já traz `pulsoia.online` e
-   `www.pulsoia.online` por caminho para a API (3000) e para o
-   servidor estático (4173), mantendo os dois hostnames antigos.
-   Confira no painel do túnel se os public hostnames do domínio novo
-   apontam para ele. Reinicie o serviço do túnel do usuário
-   (`pulso-dashblock-tunnel.service`). Nada dos hosts antigos muda
-   neste passo.
+2. **Túnel próprio.** A zona `pulsozap.online` fica na conta Cloudflare
+   do Brian, e o túnel antigo (`pulso-dashblock`) fica em outra conta. Por
+   isso o domínio novo usa o túnel `pulso-zap`, criado nessa conta. Os
+   registros `@` e `www` são CNAME com proxy para
+   `<id do túnel>.cfargotunnel.com`. Na VM, copie
+   `ops/cloudflared/pulso-zap.yml` para `/home/ubuntu/.cloudflared/`, ponha
+   a credencial do túnel em `/home/ubuntu/.cloudflared/pulso-zap.json`
+   (fora do Git) e ative `ops/systemd/pulso-zap-tunnel.service` como
+   serviço do usuário. O túnel `pulso-dashblock` não muda.
 3. **Ambiente da API** (`/etc/pulso/runtime.env`, nomes apenas):
-   - `WEB_ORIGIN` = `https://pulsoia.online`
+   - `WEB_ORIGIN` = `https://pulsozap.online`
    - `ADDITIONAL_WEB_ORIGINS` = `https://pulsoadm.dashblock.fun`
-   - `PANEL_PUBLIC_URL` = `https://pulsoia.online/painel`
-   - `WEB_PUSH_SUBJECT` = `https://pulsoia.online/painel` (pode esperar)
-   - `KAPSO_WEBHOOK_URL`: trocar o host para `pulsoia.online`
+   - `PANEL_PUBLIC_URL` = `https://pulsozap.online/painel`
+   - `WEB_PUSH_SUBJECT` = `https://pulsozap.online/painel` (pode esperar)
+   - `KAPSO_WEBHOOK_URL`: trocar o host para `pulsozap.online`
      mantendo o caminho (pode esperar; vale para conexões novas)
    - `AMPLOPAY_CALLBACK_URL`, se definida: conferir o host novo
      (pode esperar)
@@ -106,11 +105,11 @@ normal de `scripts/publish-release.py`), com a unidade
 6. **Conferência** (todos devem responder antes de divulgar o novo):
 
    ```bash
-   curl -fsS https://pulsoia.online/health
-   curl -fsS https://pulsoia.online/readiness
-   curl -s -o /dev/null -w '%{http_code}\n' https://pulsoia.online/api/me
-   curl -fsS https://pulsoia.online/painel/ -o /dev/null
-   curl -fsS https://pulsoia.online/privacidade/ -o /dev/null
+   curl -fsS https://pulsozap.online/health
+   curl -fsS https://pulsozap.online/readiness
+   curl -s -o /dev/null -w '%{http_code}\n' https://pulsozap.online/api/me
+   curl -fsS https://pulsozap.online/painel/ -o /dev/null
+   curl -fsS https://pulsozap.online/privacidade/ -o /dev/null
    curl -s -o /dev/null -w '%{http_code}\n' https://pulsoadm.dashblock.fun/
    curl -s -o /dev/null -w '%{http_code}\n' https://pulso-api.dashblock.fun/health
    ```
@@ -135,19 +134,19 @@ o antigo.
 
 | Console | Campo | URL nova exata | Quando |
 | --- | --- | --- | --- |
-| Meta (app Pulso) | Callback do webhook do WhatsApp | `https://pulsoia.online/webhooks/meta/whatsapp` | Pode esperar. Troque só depois do passo 6 conferido; a verificação usa o token já configurado |
-| Meta (app Pulso) | App Domains | `pulsoia.online` | Pode esperar, junto do callback |
-| Meta (app Pulso) | Privacy Policy URL | `https://pulsoia.online/privacidade/` | Pode esperar; a página já responde 200 no domínio novo |
-| Meta (app Pulso) | Website URL | `https://pulsoia.online/` | Pode esperar |
-| Neon Auth | Domínios confiáveis (trusted domains) | Adicionar `https://pulsoia.online` mantendo `https://pulsoadm.dashblock.fun` | Junto do corte; é adição, sem janela |
-| Neon Auth | Webhook `send.otp` | `https://pulsoia.online/webhooks/neon-auth` | Pode esperar. Só troque com `RESEND_API_KEY` e `RESEND_FROM` no ar (ver `acesso-runbook.md` §3) |
-| AmploPay | URL do webhook | `https://pulsoia.online/webhooks/amplopay` | Pode esperar; hoje a cobrança está desligada por padrão |
-| Google Cloud (cliente "Pulso Agenda") | Redirect URI autorizado | `https://pulsoia.online/api/integrations/google-calendar/callback` | Pode esperar. Só afeta conectar o Google Agenda pelo domínio novo |
-| Google Cloud (tela de consentimento) | Página inicial e Política de privacidade | `https://pulsoia.online/` e `https://pulsoia.online/privacidade/` | Pode esperar; entra no pedido de verificação |
-| Google Cloud | Domínios autorizados / origens JS | Adicionar `pulsoia.online` mantendo o antigo | Pode esperar, junto do redirect |
-| Cloudflare Turnstile (widget "Pulso painel") | Hostnames permitidos | Adicionar `pulsoia.online` (e `www.pulsoia.online`) | Antes de divulgar o novo: sem o host, o captcha do cadastro falha no domínio novo |
-| Kapso | URL do webhook do projeto (`KAPSO_WEBHOOK_URL` na VM) | Mesmo caminho em `https://pulsoia.online/webhooks/meta/whatsapp` | Pode esperar; vale para conexões novas do WhatsApp |
-| Playbook publicado (painel, Etapa 3) | Link da landing no fluxo de entrada (`ENTRY-FLOW`) | `https://pulsoia.online/` | Pode esperar. O código já traz o texto novo; a versão publicada no banco muda quando o Playbook for republicado |
+| Meta (app Pulso) | Callback do webhook do WhatsApp | `https://pulsozap.online/webhooks/meta/whatsapp` | Pode esperar. Troque só depois do passo 6 conferido; a verificação usa o token já configurado |
+| Meta (app Pulso) | App Domains | `pulsozap.online` | Pode esperar, junto do callback |
+| Meta (app Pulso) | Privacy Policy URL | `https://pulsozap.online/privacidade/` | Pode esperar; a página já responde 200 no domínio novo |
+| Meta (app Pulso) | Website URL | `https://pulsozap.online/` | Pode esperar |
+| Neon Auth | Domínios confiáveis (trusted domains) | Adicionar `https://pulsozap.online` mantendo `https://pulsoadm.dashblock.fun` | Junto do corte; é adição, sem janela |
+| Neon Auth | Webhook `send.otp` | `https://pulsozap.online/webhooks/neon-auth` | Pode esperar. Só troque com `RESEND_API_KEY` e `RESEND_FROM` no ar (ver `acesso-runbook.md` §3) |
+| AmploPay | URL do webhook | `https://pulsozap.online/webhooks/amplopay` | Pode esperar; hoje a cobrança está desligada por padrão |
+| Google Cloud (cliente "Pulso Agenda") | Redirect URI autorizado | `https://pulsozap.online/api/integrations/google-calendar/callback` | Pode esperar. Só afeta conectar o Google Agenda pelo domínio novo |
+| Google Cloud (tela de consentimento) | Página inicial e Política de privacidade | `https://pulsozap.online/` e `https://pulsozap.online/privacidade/` | Pode esperar; entra no pedido de verificação |
+| Google Cloud | Domínios autorizados / origens JS | Adicionar `pulsozap.online` mantendo o antigo | Pode esperar, junto do redirect |
+| Cloudflare Turnstile (widget "Pulso painel") | Hostnames permitidos | Adicionar `pulsozap.online` (e `www.pulsozap.online`) | Antes de divulgar o novo: sem o host, o captcha do cadastro falha no domínio novo |
+| Kapso | URL do webhook do projeto (`KAPSO_WEBHOOK_URL` na VM) | Mesmo caminho em `https://pulsozap.online/webhooks/meta/whatsapp` | Pode esperar; vale para conexões novas do WhatsApp |
+| Playbook publicado (painel, Etapa 3) | Link da landing no fluxo de entrada (`ENTRY-FLOW`) | `https://pulsozap.online/` | Pode esperar. O código já traz o texto novo; a versão publicada no banco muda quando o Playbook for republicado |
 
 O login social pelo Google não existe no painel (ver
 `acesso-runbook.md` §6). Se o provedor Google estiver ligado no Neon

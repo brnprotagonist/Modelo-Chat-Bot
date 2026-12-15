@@ -3,14 +3,14 @@ import { resolvePanelPath } from '../src/panel-url.js';
 
 describe('resolvePanelPath', () => {
   it('preserva o prefixo /painel do domínio novo', () => {
-    expect(resolvePanelPath('https://pulsoia.online/painel', '/conectar').toString()).toBe(
-      'https://pulsoia.online/painel/conectar',
+    expect(resolvePanelPath('https://pulsozap.online/painel', '/conectar').toString()).toBe(
+      'https://pulsozap.online/painel/conectar',
     );
-    expect(resolvePanelPath('https://pulsoia.online/painel/', '/conectar/retorno').toString()).toBe(
-      'https://pulsoia.online/painel/conectar/retorno',
-    );
-    expect(resolvePanelPath('https://pulsoia.online/painel', '/').toString()).toBe(
-      'https://pulsoia.online/painel/',
+    expect(
+      resolvePanelPath('https://pulsozap.online/painel/', '/conectar/retorno').toString(),
+    ).toBe('https://pulsozap.online/painel/conectar/retorno');
+    expect(resolvePanelPath('https://pulsozap.online/painel', '/').toString()).toBe(
+      'https://pulsozap.online/painel/',
     );
   });
 
@@ -27,8 +27,8 @@ describe('resolvePanelPath', () => {
   });
 
   it('aceita caminho sem barra inicial', () => {
-    expect(resolvePanelPath('https://pulsoia.online/painel', 'conectar').toString()).toBe(
-      'https://pulsoia.online/painel/conectar',
+    expect(resolvePanelPath('https://pulsozap.online/painel', 'conectar').toString()).toBe(
+      'https://pulsozap.online/painel/conectar',
     );
   });
 });

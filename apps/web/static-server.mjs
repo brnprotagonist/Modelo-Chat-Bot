@@ -25,8 +25,8 @@ const mime = {
 // No domínio novo o mesmo servidor estático serve três coisas: a landing em
 // /, o painel em /painel/ e a privacidade em /privacidade/. Nos hosts antigos
 // (e em localhost) o comportamento é o de sempre: o painel na raiz, com a
-// privacidade em /privacidade/. Ver docs/engineering/dominio-pulsoia.md.
-const NEW_DOMAIN_HOSTS = new Set(['pulsoia.online', 'www.pulsoia.online']);
+// privacidade em /privacidade/. Ver docs/engineering/dominio-pulsozap.md.
+const NEW_DOMAIN_HOSTS = new Set(['pulsozap.online', 'www.pulsozap.online']);
 const PANEL_PREFIX = '/painel';
 
 async function existingDirectory(path) {

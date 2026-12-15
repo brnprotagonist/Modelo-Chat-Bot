@@ -84,8 +84,8 @@ async function expectNoHorizontalOverflow(page: Page, label: string) {
 }
 
 const DESIGN = fileURLToPath(new URL('../docs/design/claude-design-20261210', import.meta.url));
-const PANEL = 'https://pulsoia.online/painel/';
-const PRIVACY = 'https://pulsoia.online/privacidade/';
+const PANEL = 'https://pulsozap.online/painel/';
+const PRIVACY = 'https://pulsozap.online/privacidade/';
 
 test('o site é o site.html do Claude Design, só com links reais e fontes locais', () => {
   const design = fs.readFileSync(path.join(DESIGN, 'site.html'), 'utf8');
@@ -117,11 +117,11 @@ test('metadados, CTAs reais e nenhuma requisição externa', async ({ page }) =>
   await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     'href',
-    'https://pulsoia.online/',
+    'https://pulsozap.online/',
   );
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
     'content',
-    'https://pulsoia.online/assets/pulso-share-whatsapp-20260916.jpg',
+    'https://pulsozap.online/assets/pulso-share-whatsapp-20260916.jpg',
   );
   await expect(page.locator('h1')).toContainText('24 horas por dia');
 
