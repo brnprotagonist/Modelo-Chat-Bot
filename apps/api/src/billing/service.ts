@@ -313,7 +313,9 @@ export function createBillingService(options: {
         return { status: 'conflict' };
       }
       const providerIdentifier = randomUUID();
-      const thankYouPage = `${new URL(config.webOrigin).origin}/#configuracoes`;
+      const thankYouUrl = new URL(config.webOrigin);
+      thankYouUrl.hash = 'configuracoes';
+      const thankYouPage = thankYouUrl.toString();
       let result;
       try {
         result = await client.createCheckout({

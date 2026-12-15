@@ -18,6 +18,7 @@ import {
   reserveMessage,
   type OperationalAlertEmail,
 } from './messages.js';
+import { resolvePanelPath } from '../panel-url.js';
 import { operationalPeriod } from './period.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -180,7 +181,7 @@ export function createOperationalAlertsService(options: {
             period,
             occurrence: String(monthlyMessageLimit),
             message: AI_PAUSED_MESSAGE,
-            actionUrl: new URL('/perfil', panelPublicUrl).toString(),
+            actionUrl: resolvePanelPath(panelPublicUrl, '/perfil').toString(),
           });
         }
       }

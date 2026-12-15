@@ -6,6 +6,7 @@ A configuração de publicação auditada da issue #311 usa serviços do systemd
 - pulso-panel.service: arquivos estáticos em127.0.0.1:4173, como pulso-panel, com o servidor fixado em /opt/pulso/ops-tools.
 - pulso-backup.timer: backup externo diário às03:15America/Sao_Paulo; retenção7dias apenas no prefixo próprio. pulso-backup-monitor.timer verifica frescura e falhas a cada hora. Readiness degrada após26h ou falha; liveness continua separado.
 - O Cloudflare Tunnel existente continua no serviço de usuário pulso-dashblock-tunnel.service, com a configuração privada atual. Não reinstalar a unidade histórica desta pasta durante o corte.
+- O domínio canônico novo é `pulsoia.online`: landing em `/`, painel em `/painel/`, privacidade em `/privacidade/` e API/webhooks por caminho, tudo pelo mesmo túnel. Os hostnames `*.dashblock.fun` continuam como antes. Mapa, ordem de corte e consoles externos: [dominio-pulsoia](../docs/engineering/dominio-pulsoia.md).
 
 A OCI e administrada diretamente por SSH. O servico antigo, seu watchdog e o antigo tunnel `araujo.pro` permanecem desativados.
 

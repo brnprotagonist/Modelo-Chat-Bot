@@ -419,7 +419,7 @@ describe('paid-provider readiness', () => {
     await sender({
       phoneNumberId: '1234567890',
       to: '5511999999999',
-      body: 'https://pulso-ewb.pages.dev/',
+      body: 'https://pulsoia.online/',
     });
     await sender({
       phoneNumberId: '1234567890',
@@ -429,7 +429,7 @@ describe('paid-provider readiness', () => {
 
     expect(payloads[0]).toMatchObject({
       type: 'text',
-      text: { body: 'https://pulso-ewb.pages.dev/', preview_url: true },
+      text: { body: 'https://pulsoia.online/', preview_url: true },
     });
     expect(payloads[1]).toMatchObject({
       type: 'text',

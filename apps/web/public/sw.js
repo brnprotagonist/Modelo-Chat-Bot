@@ -35,7 +35,14 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  const target = new URL(data.url || '/', self.location.origin).href;
+  // Sob /painel o escopo é /painel/: um destino '/#hoje' do servidor vira
+  // '/painel/#hoje'. Na raiz o escopo é '/' e nada muda.
+  const scopePath = new URL(self.registration.scope).pathname;
+  const rawUrl = typeof data.url === 'string' && data.url ? data.url : '/';
+  const target = new URL(
+    rawUrl.startsWith('/') && scopePath !== '/' ? scopePath.replace(/\/$/, '') + rawUrl : rawUrl,
+    self.location.origin,
+  ).href;
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

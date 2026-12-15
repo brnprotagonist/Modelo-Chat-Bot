@@ -113,6 +113,8 @@ export type BuildAppOptions = {
   authCookieSecret: string;
   authCookieSameSite?: 'strict' | 'lax' | 'none';
   webOrigin: string;
+  /** Origens além de webOrigin aceitas no CORS durante a migração de domínio. */
+  additionalWebOrigins?: string[];
   metaAppSecret: string;
   metaWebhookVerifyToken: string;
   salesAdapters?: SalesExternalAdapters;
@@ -329,9 +331,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerAssistantCatalogRoutes(app, database, resolveTenantRequestActor, options);
   const authCookieSameSite = options.authCookieSameSite ?? 'strict';
   const webOrigin = new URL(options.webOrigin).origin;
+  const allowedWebOrigins = [
+    ...new Set([
+      webOrigin,
+      ...(options.panelPublicUrl ? [new URL(options.panelPublicUrl).origin] : []),
+      ...(options.additionalWebOrigins ?? []).map((origin) => new URL(origin).origin),
+    ]),
+  ];
+  // Links para o painel preservam o caminho de panelPublicUrl (ex.: /painel);
+  // webOrigin continua sendo a origem confiável para CORS e cookies.
+  const panelPublicUrl = options.panelPublicUrl ?? options.webOrigin;
   const invitationService = createInvitationService({
     database,
-    webOrigin,
+    webOrigin: panelPublicUrl,
     ...(options.invitationEmailAdapter ? { emailAdapter: options.invitationEmailAdapter } : {}),
   });
   const authConfig = {
@@ -352,7 +364,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     emailHmacSecret: options.authCookieSecret,
     turnstile: turnstileVerifier,
     accessEmails: options.accessEmails?.service ?? null,
-    webOrigin,
+    webOrigin: panelPublicUrl,
     logger: app.log,
     ipLimitsEnabled: options.accessRateLimitIp ?? true,
   });
@@ -540,7 +552,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   await app.register(cors, {
-    origin: webOrigin,
+    origin: allowedWebOrigins,
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
     exposedHeaders: ['x-correlation-id'],
@@ -575,7 +587,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       authCookieSameSite === 'none' &&
       request.url.startsWith('/api/') &&
       !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
-      request.headers.origin !== webOrigin
+      !allowedWebOrigins.includes(request.headers.origin ?? '')
     ) {
       return reply.code(403).send({ error: 'invalid_origin' });
     }

@@ -15,6 +15,7 @@ import {
   sendVerificationCode,
   turnstileSiteKey,
 } from './access-form.js';
+import { panelHref, panelPathname } from './panel-base.js';
 import { signOutOfPanel } from './profile-menu.js';
 
 export type SignupStep = 'account' | 'verify' | 'company';
@@ -118,7 +119,7 @@ export function SignupPage({
       setSwitching(false);
       return;
     }
-    if (window.location.pathname === '/cadastro') window.history.replaceState(null, '', '/');
+    if (panelPathname() === '/cadastro') window.history.replaceState(null, '', panelHref('/'));
     setEmail('');
     setResendSeconds(0);
     setStep('account');
