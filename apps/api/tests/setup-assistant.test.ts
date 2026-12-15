@@ -263,6 +263,31 @@ describeWithDatabase('public signup and setup assistant', () => {
     expect(await progress()).toMatchObject({ selfService: true, step: 'explain' });
     expect((await enableAi(ownerCookie)).json()).toEqual({ error: 'assistant_not_published' });
 
+    const completeConfiguration = {
+      businessSummary: 'Padaria de bairro.',
+      pricingPolicy: 'QUOTE_REQUIRED',
+      requiredCustomerData: 'Nome e telefone.',
+      handoffRules: 'Chamar uma pessoa para condições especiais.',
+      catalogEntries: [],
+      commercialPolicy: {
+        discount: { offered: true, maxPercentPix: 5 },
+        installments: { offered: true, maxInstallments: 3, withInterest: false },
+        deposit: { required: false, percent: null },
+      },
+    };
+    const missingWhenIncomplete = [
+      'business',
+      'pricing',
+      'customerData',
+      'handoff',
+      'discount',
+      'installments',
+      'deposit',
+    ];
+
+    // Perfil publicado incompleto não conclui a Etapa 1: sem company_configuration
+    // faltam sete perguntas obrigatórias. Pela API um perfil novo nem publica
+    // assim — este estado só surge por SQL direto ou restauração de versão antiga.
     await pool.query(
       `INSERT INTO assistant_profile_versions (
          tenant_id, version, draft_revision, assistant_name, personality, objective_text,
@@ -273,7 +298,19 @@ describeWithDatabase('public signup and setup assistant', () => {
     await pool.query(`INSERT INTO assistant_profile_active (tenant_id, version) VALUES ($1, 1)`, [
       tenantId,
     ]);
+    expect((await progress()).step).toBe('explain');
+    expect((await progress()).facts).toMatchObject({ assistantExplained: false });
+    expect((await progress()).missingAssistantQuestions).toEqual(missingWhenIncomplete);
+
+    // Publicado completo, sem rascunho, conta como Etapa 1 concluída (fallback).
+    await pool.query(
+      `UPDATE assistant_profile_versions SET company_configuration = $2::jsonb
+       WHERE tenant_id = $1 AND version = 1`,
+      [tenantId, JSON.stringify(completeConfiguration)],
+    );
     expect((await progress()).step).toBe('test');
+    expect((await progress()).facts).toMatchObject({ assistantExplained: true });
+    expect((await progress()).missingAssistantQuestions).toEqual([]);
     expect((await enableAi(ownerCookie)).json()).toEqual({ error: 'assistant_not_tested' });
 
     await pool.query(
@@ -319,40 +356,25 @@ describeWithDatabase('public signup and setup assistant', () => {
     );
     expect((await progress()).step).toBe('enable_ai');
 
-    // O portão de ativação vale para fatos incompletos: a IA não liga com pergunta aberta.
+    // O portão de ativação vale para fatos incompletos: uma versão publicada
+    // incompleta (antiga/restaurada) volta a barrar a Etapa 1 e a ativação.
+    await pool.query(
+      `UPDATE assistant_profile_versions SET company_configuration = NULL
+       WHERE tenant_id = $1 AND version = 1`,
+      [tenantId],
+    );
+    expect((await progress()).step).toBe('explain');
     const incomplete = await enableAi(ownerCookie);
     expect(incomplete.statusCode).toBe(409);
     expect(incomplete.json()).toMatchObject({ error: 'assistant_incomplete' });
-    expect(incomplete.json().missing).toEqual([
-      'business',
-      'pricing',
-      'customerData',
-      'handoff',
-      'discount',
-      'installments',
-      'deposit',
-    ]);
+    expect(incomplete.json().missing).toEqual(missingWhenIncomplete);
     expect((await progress()).missingAssistantQuestions).toEqual(incomplete.json().missing);
 
     // Respondidas as perguntas obrigatórias, a ativação é aceita.
     await pool.query(
       `UPDATE assistant_profile_versions SET company_configuration = $2::jsonb
        WHERE tenant_id = $1 AND version = 1`,
-      [
-        tenantId,
-        JSON.stringify({
-          businessSummary: 'Padaria de bairro.',
-          pricingPolicy: 'QUOTE_REQUIRED',
-          requiredCustomerData: 'Nome e telefone.',
-          handoffRules: 'Chamar uma pessoa para condições especiais.',
-          catalogEntries: [],
-          commercialPolicy: {
-            discount: { offered: true, maxPercentPix: 5 },
-            installments: { offered: true, maxInstallments: 3, withInterest: false },
-            deposit: { required: false, percent: null },
-          },
-        }),
-      ],
+      [tenantId, JSON.stringify(completeConfiguration)],
     );
     expect((await progress()).missingAssistantQuestions).toEqual([]);
     expect((await enableAi(ownerCookie)).statusCode).toBe(200);
