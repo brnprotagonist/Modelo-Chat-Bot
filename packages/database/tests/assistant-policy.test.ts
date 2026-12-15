@@ -47,6 +47,25 @@ describe('Etapa 1 explained criterion', () => {
       }),
     ).toBe(false);
   });
+
+  it('não conclui com perfil publicado só de identidade e objetivo, sem configuração', () => {
+    const publishedWithoutConfiguration = {
+      companyName: 'Padaria Aurora',
+      assistantName: 'Aurora',
+      objectiveText: 'Vender pães',
+      configuration: null,
+    };
+    expect(assistantExplainedDone(publishedWithoutConfiguration)).toBe(false);
+    expect(missingMandatoryAssistantQuestions(publishedWithoutConfiguration)).toEqual([
+      'business',
+      'pricing',
+      'customerData',
+      'handoff',
+      'discount',
+      'installments',
+      'deposit',
+    ]);
+  });
 });
 
 describe('mandatory Meu Assistente questions', () => {
