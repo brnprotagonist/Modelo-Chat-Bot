@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { apiFetch } from './api.js';
-import { firstStepsReopenEvent } from './first-steps.js';
+import { firstStepsReopenEvent, persistFirstStepsReopen } from './first-steps.js';
 import { notificationsHash } from './notifications-client.js';
+import { panelHref, panelPathname } from './panel-base.js';
 import { tourReplayEvent } from './tour.js';
 
 export const myAccountHash = '#minha-conta';
@@ -169,7 +170,7 @@ export function ProfileMenu({
           <a
             className="profile-menu-item"
             role="menuitem"
-            href="/#perfil"
+            href={panelHref('/#perfil')}
             onClick={() => setOpen(false)}
           >
             <MenuIcon name="building" />
@@ -182,7 +183,7 @@ export function ProfileMenu({
             onClick={() => {
               // Rota própria do painel: de /ligar-ia ou /conectar/retorno,
               // trocar só o hash não sai da tela de configuração.
-              window.location.assign(`/${myAccountHash}`);
+              window.location.assign(panelHref(`/${myAccountHash}`));
               setOpen(false);
             }}
           >
@@ -194,7 +195,7 @@ export function ProfileMenu({
             role="menuitem"
             className="profile-menu-item"
             onClick={() => {
-              window.location.assign(`/${notificationsHash}`);
+              window.location.assign(panelHref(`/${notificationsHash}`));
               setOpen(false);
             }}
           >
@@ -220,8 +221,12 @@ export function ProfileMenu({
             onClick={() => {
               window.dispatchEvent(new Event(firstStepsReopenEvent));
               setOpen(false);
-              if (window.location.pathname !== '/' || window.location.hash !== '#hoje')
-                window.location.assign('/#hoje');
+              if (panelPathname() !== '/' || window.location.hash !== '#hoje') {
+                // Sair desta página recarrega o painel e o evento acima se
+                // perde; o marco na sessão reabre a lista na montagem seguinte.
+                if (panelPathname() !== '/') persistFirstStepsReopen();
+                window.location.assign(panelHref('/#hoje'));
+              }
             }}
           >
             <MenuIcon name="flag" />

@@ -1,5 +1,6 @@
 import type { OperationalAlert } from '@pulso/database';
 import { describeConnectionReason } from '../onboarding/connection-reasons.js';
+import { resolvePanelPath } from '../panel-url.js';
 
 /** 800 mensagens do bot no mês num número: o dono cadastra cartão na Meta. */
 export const BOT_MESSAGE_ALERT_THRESHOLD = 800;
@@ -17,7 +18,7 @@ export const BOT_MESSAGE_LIMIT_MESSAGE =
   'A IA já enviou 800 mensagens neste mês. Cadastre um cartão na Meta para manter o atendimento.';
 
 export function connectionDownActionUrl(panelPublicUrl: string): string {
-  return new URL('/conectar', panelPublicUrl).toString();
+  return resolvePanelPath(panelPublicUrl, '/conectar').toString();
 }
 
 export function reserveMessage(available: number): string {

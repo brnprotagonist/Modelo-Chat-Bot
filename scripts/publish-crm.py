@@ -108,7 +108,7 @@ def prepare():
         distribution.symlink_to('.output')
     if not (distribution / 'server/index.mjs').is_file():
         raise RuntimeError('Eve startup entry was not produced')
-    env['VITE_API_BASE_URL'] = 'https://pulsoadm.dashblock.fun'
+    env['VITE_API_BASE_URL'] = ''
     run(['pnpm', '--filter', '@pulso/web', 'build'], cwd=RELEASE)
     if not (RELEASE / 'apps/web/dist/index.html').is_file():
         raise RuntimeError('Panel build was not produced')

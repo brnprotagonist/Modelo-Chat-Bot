@@ -301,6 +301,13 @@ function customerError(customer: BillingCustomer) {
   return null;
 }
 
+/** Mensagem do botão "Já paguei": confirmação só com a assinatura ativa. */
+export function paymentCheckNotice(subscription: SubscriptionSummary | null): string {
+  return subscription?.status === 'active'
+    ? 'Pagamento confirmado.'
+    : 'Ainda não recebemos o pagamento. A confirmação pode levar alguns minutos — tente de novo em instantes.';
+}
+
 function billingError(status: number) {
   if (status === 400) return 'Confira os dados da cobrança e tente novamente.';
   if (status === 403) return 'Somente o proprietário pode gerenciar a assinatura.';
@@ -334,6 +341,7 @@ export function SubscriptionPanel(props: {
     email: customerDefaults?.email ?? '',
   });
   const generation = useRef(getSessionGeneration());
+  const paymentCheckRequested = useRef(false);
   const confirm = useConfirm();
 
   useEffect(() => {
@@ -357,9 +365,14 @@ export function SubscriptionPanel(props: {
         setSelfService(setup?.selfService === true);
         setLoadFailed(!billingEnabled && !setup);
         setError('');
+        if (paymentCheckRequested.current) {
+          paymentCheckRequested.current = false;
+          setNotice(paymentCheckNotice(value?.subscription ?? null));
+        }
       })
       .catch(() => {
         if (controller.signal.aborted) return;
+        paymentCheckRequested.current = false;
         setLoadFailed(true);
       })
       .finally(() => {
@@ -718,7 +731,15 @@ export function SubscriptionPanel(props: {
                   >
                     Copiar
                   </Button>
-                  <Button onClick={() => setAttempt((n) => n + 1)}>
+                  <Button
+                    disabled={loading}
+                    onClick={() => {
+                      paymentCheckRequested.current = true;
+                      setNotice('');
+                      setError('');
+                      setAttempt((n) => n + 1);
+                    }}
+                  >
                     Já paguei, verificar pagamento
                   </Button>
                 </div>

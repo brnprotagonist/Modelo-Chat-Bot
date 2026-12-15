@@ -84,7 +84,8 @@ async function expectNoHorizontalOverflow(page: Page, label: string) {
 }
 
 const DESIGN = fileURLToPath(new URL('../docs/design/claude-design-20261210', import.meta.url));
-const PANEL = 'https://pulsoadm.dashblock.fun/';
+const PANEL = 'https://pulsozap.online/painel/';
+const PRIVACY = 'https://pulsozap.online/privacidade/';
 
 test('o site é o site.html do Claude Design, só com links reais e fontes locais', () => {
   const design = fs.readFileSync(path.join(DESIGN, 'site.html'), 'utf8');
@@ -96,9 +97,14 @@ test('o site é o site.html do Claude Design, só com links reais e fontes locai
     .replace('<a href="index.html">Ver o painel</a>', `<a href="${PANEL}">Ver o painel</a>`)
     .replace(
       '<a href="#" data-soon>Política de privacidade</a>',
-      `<a href="${PANEL}privacidade/">Política de privacidade</a>`,
-    );
+      `<a href="${PRIVACY}">Política de privacidade</a>`,
+    )
+    // O script inline do design virou site.js externo: a CSP do servidor
+    // estático bloqueia script inline (ver static-server.test.ts).
+    .replace(/<script>[\s\S]*?<\/script>/, '<script src="site.js" defer></script>');
   expect(strip(site)).toBe(expected);
+  const designScript = design.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+  expect(fs.readFileSync(path.join(LANDING, 'site.js'), 'utf8').trim()).toBe(designScript.trim());
   expect(fs.readFileSync(path.join(LANDING, 'pulso.css'), 'utf8')).toBe(
     fs.readFileSync(path.join(DESIGN, 'pulso.css'), 'utf8'),
   );
@@ -116,11 +122,11 @@ test('metadados, CTAs reais e nenhuma requisição externa', async ({ page }) =>
   await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     'href',
-    'https://pulso-ewb.pages.dev/',
+    'https://pulsozap.online/',
   );
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
     'content',
-    'https://pulso-ewb.pages.dev/assets/pulso-share-whatsapp-20260916.jpg',
+    'https://pulsozap.online/assets/pulso-share-whatsapp-20260916.jpg',
   );
   await expect(page.locator('h1')).toContainText('24 horas por dia');
 
@@ -130,7 +136,7 @@ test('metadados, CTAs reais e nenhuma requisição externa', async ({ page }) =>
   expect(hrefs.filter((href) => /entrar\.html|index\.html/.test(href))).toEqual([]);
   expect(hrefs.filter((href) => href === `${PANEL}cadastro`)).toHaveLength(7);
   expect(hrefs).toContain(PANEL);
-  expect(hrefs).toContain(`${PANEL}privacidade/`);
+  expect(hrefs).toContain(PRIVACY);
 
   expect(await page.evaluate(() => document.fonts.check('600 16px "Plus Jakarta Sans"'))).toBe(
     true,

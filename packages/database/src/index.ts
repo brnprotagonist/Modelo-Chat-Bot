@@ -150,6 +150,7 @@ export type {
   SetupStep,
 } from './setup-assistant.js';
 export {
+  assistantExplainedDone,
   mandatoryAssistantQuestionKeys,
   missingMandatoryAssistantQuestions,
 } from './setup-assistant.js';

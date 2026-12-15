@@ -27,7 +27,7 @@ describe('passo Ligar a IA', () => {
   });
 
   it('abre no painel com o título do passo e o progresso honesto enquanto carrega', () => {
-    const markup = renderToStaticMarkup(createElement(AiActivationPage, { onDone: () => {} }));
+    const markup = renderToStaticMarkup(createElement(AiActivationPage));
     expect(markup).toContain('data-testid="ui-page"');
     expect(markup).toContain('Ligar a IA');
     expect(markup).toContain('role="status"');

@@ -95,6 +95,18 @@ export function missingMandatoryAssistantQuestions(
   return missing;
 }
 
+/**
+ * Etapa 1 ("Explicar o negócio") concluída: nenhuma pergunta obrigatória em
+ * aberto sobre a fonte que o Meu Assistente mostra — o rascunho, ou o perfil
+ * publicado quando ainda não há rascunho (mesma precedência da rota de
+ * configurações do assistente). É o mesmo critério que a tela de etapas do
+ * Meu Assistente aplica sobre `missingAssistantQuestions`; existir rascunho,
+ * sozinho, não conclui a etapa.
+ */
+export function assistantExplainedDone(facts: AssistantGateFacts): boolean {
+  return missingMandatoryAssistantQuestions(facts).length === 0;
+}
+
 export type SetupProgress = {
   /** Empresa criada pelo cadastro público; só ela abre o Assistente de configuração. */
   selfService: boolean;
@@ -157,7 +169,6 @@ async function readProgress(
     name: string;
     billing_exempt: boolean;
     trial_started_at: Date | null;
-    explained: boolean;
     published: boolean;
     tested: number;
     connected: boolean;
@@ -167,16 +178,16 @@ async function readProgress(
     assistant_name: string | null;
     objective_text: string | null;
     company_configuration: CompanyConfiguration | null;
+    has_draft: boolean;
+    draft_assistant_name: string | null;
+    draft_objective_text: string | null;
+    draft_company_configuration: CompanyConfiguration | null;
   }>(
     `SELECT t.ai_enabled,
             t.created_by_auth_subject IS NOT NULL AS self_service,
             t.name,
             t.billing_exempt,
             t.trial_started_at,
-            (
-              EXISTS (SELECT 1 FROM assistant_drafts d WHERE d.tenant_id = t.id)
-              OR EXISTS (SELECT 1 FROM assistant_profile_active a WHERE a.tenant_id = t.id)
-            ) AS explained,
             EXISTS (SELECT 1 FROM assistant_profile_active a WHERE a.tenant_id = t.id) AS published,
             GREATEST(
               (
@@ -203,11 +214,16 @@ async function readProgress(
             b.current_period_end,
             p.assistant_name,
             p.objective_text,
-            p.company_configuration
+            p.company_configuration,
+            (d.tenant_id IS NOT NULL) AS has_draft,
+            d.assistant_name AS draft_assistant_name,
+            d.objective_text AS draft_objective_text,
+            d.company_configuration AS draft_company_configuration
      FROM tenants t
      LEFT JOIN billing_subscriptions b ON b.tenant_id = t.id
      LEFT JOIN assistant_profile_active pa ON pa.tenant_id = t.id
      LEFT JOIN assistant_profile_versions p ON p.tenant_id = pa.tenant_id AND p.version = pa.version
+     LEFT JOIN assistant_drafts d ON d.tenant_id = t.id
      WHERE t.id = $1`,
     [tenantId],
   );
@@ -226,8 +242,17 @@ async function readProgress(
   // pausada" para o piloto, que o worker atende normalmente.
   const legacyAllowsAi =
     status === null || subscriptionPeriodAllowsAi(status, row.current_period_end, now);
+  // Fonte da Etapa 1: o rascunho manda; sem rascunho, o perfil publicado. É a
+  // mesma precedência da lista `missingAssistantQuestions` que a tela do Meu
+  // Assistente lê, então os dois lugares concluem a etapa juntos.
+  const explainFacts: AssistantGateFacts = {
+    companyName: row.name,
+    assistantName: row.has_draft ? row.draft_assistant_name : row.assistant_name,
+    objectiveText: row.has_draft ? row.draft_objective_text : row.objective_text,
+    configuration: row.has_draft ? row.draft_company_configuration : row.company_configuration,
+  };
   const facts: SetupFacts = {
-    assistantExplained: row.explained,
+    assistantExplained: assistantExplainedDone(explainFacts),
     assistantPublished: row.published,
     questionsTested: row.tested,
     simulatorTested: row.tested > 0,

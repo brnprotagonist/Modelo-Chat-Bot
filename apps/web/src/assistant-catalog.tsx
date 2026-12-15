@@ -33,17 +33,26 @@ function publishable(items: Item[]): Item[] {
   }));
 }
 
+/** Publicar catálogo só pelo Meu Assistente em etapas (Etapa 3); fora dele, só leitura. */
+export function catalogPublishingEnabled(canEdit: boolean, readOnly: boolean): boolean {
+  return canEdit && !readOnly;
+}
+
 /**
  * Catálogo publicado da empresa. Adicionar e editar usam o mesmo pop-up do
  * Meu Assistente; o WhatsApp só muda quando o dono confirma a publicação.
+ * Fora do modo em etapas (`readOnly`), este componente só mostra a lista:
+ * nenhuma publicação sai daqui.
  */
 export function AssistantCatalog({
   proposals = [],
   highlightName = '',
+  readOnly = false,
 }: {
   proposals?: Item[];
   /** Serviço recém-adicionado que pisca na lista por alguns segundos. */
   highlightName?: string;
+  readOnly?: boolean;
 }) {
   const confirm = useConfirm();
   const [visible, setVisible] = useState(false),
@@ -172,7 +181,7 @@ export function AssistantCatalog({
     setNotice('Propostas preparadas. Revise os valores e confirme a publicação abaixo.');
   }
   async function publish() {
-    if (!confirmed || busy || !changed) return;
+    if (readOnly || !confirmed || busy || !changed) return;
     const generation = getSessionGeneration();
     setBusy(true);
     setError('');
@@ -210,7 +219,13 @@ export function AssistantCatalog({
     }
   }
   async function restore() {
-    if (!canEdit || !restoreApproved || !restoreVersion || busy || restoreVersion === version)
+    if (
+      !catalogPublishingEnabled(canEdit, readOnly) ||
+      !restoreApproved ||
+      !restoreVersion ||
+      busy ||
+      restoreVersion === version
+    )
       return;
     const generation = getSessionGeneration();
     setBusy(true);
@@ -264,6 +279,7 @@ export function AssistantCatalog({
     );
   }
   if (!visible) return null;
+  const editable = catalogPublishingEnabled(canEdit, readOnly);
   const changed = JSON.stringify(entries) !== JSON.stringify(published);
   const full = entries.length >= catalogLimit;
   const editedItem = typeof editing === 'number' ? entries[editing] : undefined;
@@ -277,19 +293,19 @@ export function AssistantCatalog({
           </p>
           <small role="status">Versão ativa: {version || 'nenhuma'}</small>
         </div>
-        {canEdit ? (
+        {editable ? (
           <Button variant="primary" disabled={full || busy} onClick={() => openService('new')}>
             <Icon name="plus" />
             Adicionar serviço
           </Button>
         ) : null}
       </header>
-      {canEdit && full ? (
+      {editable && full ? (
         <p className="assistant-catalog-hint">
           O catálogo chegou ao limite de {catalogLimit} itens. Remova um para adicionar outro.
         </p>
       ) : null}
-      {canEdit && proposals.length ? (
+      {editable && proposals.length ? (
         <div className="assistant-catalog-card">
           <p>
             A conversa propôs {proposals.length} itens. Confira cada nome, preço e unidade. A
@@ -303,14 +319,14 @@ export function AssistantCatalog({
       <AssistantServiceList
         services={entries}
         highlightName={flashing}
-        canEdit={canEdit && !busy}
+        canEdit={editable && !busy}
         label="Serviços do catálogo"
         emptyAction={false}
         onAdd={() => openService('new')}
         onEdit={(index) => openService(index)}
         onRemove={(index) => void removeService(index)}
       />
-      {canEdit && changed ? (
+      {editable && changed ? (
         <section className="assistant-catalog-card is-pending" aria-label="Publicar catálogo">
           <strong>
             <Icon name="alert" />
@@ -344,7 +360,7 @@ export function AssistantCatalog({
           </div>
         </section>
       ) : null}
-      {canEdit && history.some((x) => x.version !== version) ? (
+      {editable && history.some((x) => x.version !== version) ? (
         <section className="assistant-catalog-card" aria-label="Histórico do catálogo">
           <strong>
             <Icon name="history" />

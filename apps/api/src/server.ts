@@ -19,6 +19,7 @@ import {
 } from './access-emails/index.js';
 import { createMetaNotificationAdapter } from './notifications/meta.js';
 import { createWebPushAdapter } from './notifications/push.js';
+import { resolvePanelPath } from './panel-url.js';
 import { parseWebPushConfig } from './push-config.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
@@ -69,9 +70,9 @@ const accessEmailService = inviteEmailEnv
         apiKey: inviteEmailEnv.RESEND_API_KEY,
         from: inviteEmailEnv.RESEND_FROM,
       }),
-      logoUrl: new URL(
-        '/pulso-wordmark-dark.svg',
+      logoUrl: resolvePanelPath(
         env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
+        '/pulso-wordmark-dark.svg',
       ).toString(),
     })
   : null;
@@ -173,7 +174,7 @@ const billingConfig = amploPayEnv
       planId: amploPayEnv.AMPLOPAY_PLAN_ID,
       amountCents: amploPayEnv.AMPLOPAY_PLAN_PRICE_CENTS,
       cardCheckoutEnabled: amploPayEnv.AMPLOPAY_CARD_CHECKOUT_ENABLED,
-      webOrigin: env.WEB_ORIGIN,
+      webOrigin: env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
       alertEmail: amploPayEnv.PLATFORM_ALERT_EMAIL,
       webhookToken: amploPayEnv.AMPLOPAY_WEBHOOK_TOKEN,
       ...(amploPayEnv.AMPLOPAY_CALLBACK_URL
@@ -216,6 +217,9 @@ const app = await buildApp({
   authCookieSecret: env.NEON_AUTH_COOKIE_SECRET,
   authCookieSameSite: env.AUTH_COOKIE_SAME_SITE,
   webOrigin: env.WEB_ORIGIN,
+  ...(env.ADDITIONAL_WEB_ORIGINS?.length
+    ? { additionalWebOrigins: env.ADDITIONAL_WEB_ORIGINS }
+    : {}),
   metaAppSecret: env.META_APP_SECRET,
   metaWebhookVerifyToken: env.META_WEBHOOK_VERIFY_TOKEN,
   logger: true,

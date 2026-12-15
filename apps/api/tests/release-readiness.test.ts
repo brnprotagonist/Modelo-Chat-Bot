@@ -37,6 +37,21 @@ describe('controlled environment release contract', () => {
     expect(() => parseEnv({ ...inertEnvironment, DATABASE_POOL_MAX: '0' })).toThrow();
   });
 
+  it('accepts only http(s) additional web origins (others would become origin "null")', () => {
+    expect(
+      parseEnv({
+        ...inertEnvironment,
+        ADDITIONAL_WEB_ORIGINS: 'https://pulsoadm.dashblock.fun, http://127.0.0.1:5173',
+      }).ADDITIONAL_WEB_ORIGINS,
+    ).toEqual(['https://pulsoadm.dashblock.fun', 'http://127.0.0.1:5173']);
+    expect(() =>
+      parseEnv({ ...inertEnvironment, ADDITIONAL_WEB_ORIGINS: 'ftp://example.test' }),
+    ).toThrow();
+    expect(() =>
+      parseEnv({ ...inertEnvironment, ADDITIONAL_WEB_ORIGINS: 'file:///etc/passwd' }),
+    ).toThrow();
+  });
+
   it('keeps liveness independent from providers and makes readiness database-aware with correlation', async () => {
     const app = await buildApp({
       databaseUrl: 'postgresql://invalid:invalid@127.0.0.1:1/unavailable',
@@ -101,6 +116,11 @@ describe('controlled environment release contract', () => {
       new URL('ops/cloudflared/pulso-dashblock.yml', root),
       'utf8',
     );
+    const zapTunnelService = await readFile(
+      new URL('ops/systemd/pulso-zap-tunnel.service', root),
+      'utf8',
+    );
+    const zapConfig = await readFile(new URL('ops/cloudflared/pulso-zap.yml', root), 'utf8');
 
     expect(apiService).toContain('User=pulso-api');
     expect(apiService).toContain('/opt/pulso/current');
@@ -110,12 +130,32 @@ describe('controlled environment release contract', () => {
     expect(panelService).toContain('Environment=PORT=4173');
     expect(panelService).toContain('static-server.mjs');
     expect(panelService).not.toContain('vite preview');
-    expect(panelService).toContain('VITE_API_BASE_URL=https://pulsoadm.dashblock.fun');
+    // API relativa à mesma origem: um build serve o host antigo na raiz e o
+    // pulsozap.online em /painel, sem apontar o navegador para um host fixo.
+    expect(panelService).toMatch(/Environment=VITE_API_BASE_URL=\r?\n/);
+    expect(panelService).not.toContain('VITE_API_BASE_URL=https://pulsoadm.dashblock.fun');
+    expect(panelService).toContain('LANDING_DIST=/opt/pulso/current/landing');
     expect(tunnelService).toContain('/home/ubuntu/.local/bin/cloudflared');
     expect(tunnelService).toContain('/home/ubuntu/.cloudflared/pulso-dashblock.yml');
     expect(tunnelConfig).toContain('pulso-api.dashblock.fun');
     expect(tunnelConfig).toContain('pulsoadm.dashblock.fun');
-    expect(tunnelConfig).toContain('service: http://127.0.0.1:4173');
+    // Domínio novo por caminho, num túnel próprio (outra conta Cloudflare);
+    // o túnel antigo continua só com os hostnames antigos.
+    expect(tunnelConfig).not.toContain('pulsozap.online');
+    expect(zapTunnelService).toContain('/home/ubuntu/.cloudflared/pulso-zap.yml');
+    expect(zapConfig).toContain('credentials-file: /home/ubuntu/.cloudflared/pulso-zap.json');
+    expect(zapConfig).toContain('hostname: pulsozap.online');
+    expect(zapConfig).toContain('path: ^/api/.*');
+    expect(zapConfig).toContain('path: ^/webhooks/.*');
+    expect(zapConfig).toContain('path: ^/(health|readiness)$');
+    expect(zapConfig).toContain('service: http://127.0.0.1:4173');
+    expect(zapConfig.trimEnd().endsWith('- service: http_status:404')).toBe(true);
+    // www não serve API/webhook: uma regra só para o servidor estático, que
+    // responde 301 para o domínio sem www.
+    expect(zapConfig.match(/hostname: www\.pulsozap\.online/g)).toHaveLength(1);
+    expect(zapConfig).toMatch(
+      /- hostname: www\.pulsozap\.online\s*\n\s*service: http:\/\/127\.0\.0\.1:4173/,
+    );
     expect(tunnelConfig).not.toContain('pulsoadm.pages.dev');
     expect(tunnelConfig).not.toContain('oci-mcp.araujo.pro');
     expect(tunnelConfig).not.toContain('pulso-api.araujo.pro');
@@ -124,6 +164,37 @@ describe('controlled environment release contract', () => {
     expect(operationalFiles).not.toContain('META_APP_SECRET=');
     expect(operationalFiles).not.toContain('AI_GATEWAY_API_KEY=');
     expect(operationalFiles).not.toContain('DATABASE_URL=');
+  });
+
+  it('publish-release só exige o domínio novo com o marcador, e nunca no rollback', async () => {
+    const root = new URL('../../../', import.meta.url);
+    const publishRelease = await readFile(new URL('scripts/publish-release.py', root), 'utf8');
+    const publishAudit = await readFile(new URL('scripts/publish-audit.py', root), 'utf8');
+
+    expect(publishRelease).toContain("NEW_DOMAIN_MARKER = CONFIG / 'new-domain-live'");
+    // Corte e verify usam o padrão (marcador decide); os dois ramos de
+    // rollback passam False explicitamente.
+    expect(publishRelease).toContain('result = verify_live()');
+    expect(publishRelease.match(/verify_live\(check_new_domain=False\)/g)).toHaveLength(2);
+    expect(publishAudit).toContain('verify_live(require_backup=False,check_new_domain=False)');
+    // Hosts antigos continuam conferidos sempre, com as mesmas URLs.
+    for (const url of [
+      'https://pulso-api.dashblock.fun/health',
+      'https://pulso-api.dashblock.fun/readiness',
+      'https://pulsoadm.dashblock.fun/api/me',
+      'https://pulsoadm.dashblock.fun/',
+    ]) {
+      expect(publishRelease).toContain(url);
+    }
+    for (const url of [
+      'https://pulsozap.online/health',
+      'https://pulsozap.online/readiness',
+      'https://pulsozap.online/api/me',
+      'https://pulsozap.online/painel/',
+    ]) {
+      expect(publishRelease).toContain(url);
+    }
+    expect(publishRelease).toContain("'newDomainChecked': check_new");
   });
 
   it('uses generic object storage variables in onboarding and sample configuration', async () => {
@@ -175,7 +246,11 @@ describe('controlled environment release contract', () => {
     expect(railway).toContain("healthcheck: '/readiness'");
     expect(railway).not.toContain("service('@pulso/web'");
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
-    expect(viteConfig.preview?.allowedHosts).toEqual(['pulsoadm.dashblock.fun']);
+    expect(viteConfig.preview?.allowedHosts).toEqual([
+      'pulsoadm.dashblock.fun',
+      'pulsozap.online',
+      'www.pulsozap.online',
+    ]);
     expect(apiServer).toContain('host: env.HOST');
     expect(`${railway}\n${wrangler}`).not.toMatch(
       /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,

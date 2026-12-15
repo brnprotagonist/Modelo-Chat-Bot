@@ -3,6 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AccessRateLimitRule, AccessRateLimitStatus } from '@pulso/database';
 import type { AccessEmailService } from '../access-emails/service.js';
 import { requestNeonAuth, sendNeonAuthResponse, type NeonAuthConfig } from './neon.js';
+import { resolvePanelPath } from '../panel-url.js';
 import { emailRateLimitKey, type TurnstileVerifier } from './turnstile.js';
 
 export const SIGN_IN_RATE_LIMIT: AccessRateLimitRule = { limit: 5, windowMs: 15 * 60 * 1000 };
@@ -229,8 +230,8 @@ export function createAccessGuard(options: AccessGuardOptions) {
       await options.accessEmails?.sendAccessEmail({
         kind: 'existing-account',
         to: email,
-        panelUrl: new URL('/', options.webOrigin).toString(),
-        resetPasswordUrl: new URL('/', options.webOrigin).toString(),
+        panelUrl: resolvePanelPath(options.webOrigin, '/').toString(),
+        resetPasswordUrl: resolvePanelPath(options.webOrigin, '/').toString(),
       });
     } catch {
       options.logger.warn({}, 'existing account access email failed');

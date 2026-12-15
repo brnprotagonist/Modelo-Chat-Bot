@@ -5,18 +5,24 @@ export default defineConfig(({ mode }) => {
   const fileEnv = loadEnv(mode, process.cwd(), '');
   const apiBaseUrl = process.env.VITE_API_BASE_URL ?? fileEnv.VITE_API_BASE_URL;
   if (mode === 'production') {
-    if (!apiBaseUrl) throw new Error('VITE_API_BASE_URL is required for production builds');
-    try {
-      new URL(apiBaseUrl);
-    } catch {
-      throw new Error('VITE_API_BASE_URL must be a valid URL');
+    if (apiBaseUrl === undefined)
+      throw new Error('VITE_API_BASE_URL is required for production builds');
+    // String vazia = API relativa à mesma origem. É o build de produção: um
+    // único bundle serve o painel na raiz (host antigo) e em /painel (novo),
+    // e cada host encaminha /api/* à API pelo túnel.
+    if (apiBaseUrl !== '') {
+      try {
+        new URL(apiBaseUrl);
+      } catch {
+        throw new Error('VITE_API_BASE_URL must be a valid URL');
+      }
     }
   }
 
   return {
     plugins: [react()],
     preview: {
-      allowedHosts: ['pulsoadm.dashblock.fun'],
+      allowedHosts: ['pulsoadm.dashblock.fun', 'pulsozap.online', 'www.pulsozap.online'],
       headers: {
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'DENY',

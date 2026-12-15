@@ -7,8 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { apiFetch } from '../api.js';
-import { FirstSteps, stepsFromProgress } from '../first-steps.js';
+import { FirstSteps, firstStepsIncomplete, getLoadedFirstStepsProgress } from '../first-steps.js';
 import { notificationsHash } from '../notifications-client.js';
 import { ProfileMenu } from '../profile-menu.js';
 import { tourReplayEvent } from '../tour.js';
@@ -363,31 +362,11 @@ export function MobileNavigation({
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   // No celular a lista dos Primeiros passos só existe como cartão na Hoje;
-  // a folha "Mais" aponta para lá enquanto o tutorial não termina.
-  const [firstStepsIncomplete, setFirstStepsIncomplete] = useState(false);
+  // a folha "Mais" aponta para lá enquanto o tutorial não termina. O estado
+  // vem do progresso que o painel já carregou — nada de uma segunda leitura.
+  const [showFirstSteps, setShowFirstSteps] = useState(false);
   useEffect(() => {
-    if (!moreOpen) return;
-    let active = true;
-    void (async () => {
-      try {
-        const response = await apiFetch('/api/setup-assistant');
-        if (!response.ok) {
-          if (active) setFirstStepsIncomplete(false);
-          return;
-        }
-        const progress = (await response.json()) as Parameters<typeof stepsFromProgress>[0];
-        if (active) {
-          setFirstStepsIncomplete(
-            progress.selfService && stepsFromProgress(progress).some((step) => !step.done),
-          );
-        }
-      } catch {
-        if (active) setFirstStepsIncomplete(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
+    if (moreOpen) setShowFirstSteps(firstStepsIncomplete(getLoadedFirstStepsProgress()));
   }, [moreOpen]);
   const barItems = useMemo(
     () => navItemsFor(crmEnabled).filter((item) => MOBILE_BAR_PAGES.includes(item.page)),
@@ -532,7 +511,7 @@ export function MobileNavigation({
               </button>
             </header>
             <div className="mobile-more-list">
-              {firstStepsIncomplete ? (
+              {showFirstSteps ? (
                 <a
                   className={
                     isPageActive(page, 'hoje') ? 'mobile-more-item active' : 'mobile-more-item'

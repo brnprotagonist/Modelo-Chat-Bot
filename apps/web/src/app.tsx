@@ -21,6 +21,7 @@ import {
   type CompanyProfile,
   type WhatsAppConnectionView,
 } from './api.js';
+import { panelHref, panelPathname } from './panel-base.js';
 import { usePanelResource } from './panel-resource.js';
 import { onConversationChanged } from './conversation-events.js';
 import {
@@ -55,7 +56,11 @@ import {
   turnstileSiteKey,
 } from './access-form.js';
 import { AiActivationPage, ConnectReturnRoute } from './setup-assistant.js';
-import { goToNextFirstStep, loadProgressForResume, stepsFromProgress } from './first-steps.js';
+import {
+  goToNextFirstStep,
+  loadProgressForResumeWithinTimeout,
+  stepsFromProgress,
+} from './first-steps.js';
 import { SuspendedCompanyPage } from './suspended-company.js';
 import { ErrorBoundary } from './error-boundary.js';
 import { PlatformPage } from './platform.js';
@@ -224,7 +229,7 @@ const loadConversation = (id: string, signal?: AbortSignal) =>
 async function resumeOnCurrentFirstStep(session: SessionView) {
   if (session.scope !== 'TENANT' || session.tenant.operationalStatus === 'SUSPENDED') return;
   if (window.location.hash) return;
-  const path = window.location.pathname.replace(/\/+$/, '');
+  const path = panelPathname();
   if (
     path === '/ligar-ia' ||
     path === '/conectar/retorno' ||
@@ -233,13 +238,16 @@ async function resumeOnCurrentFirstStep(session: SessionView) {
   )
     return;
   try {
-    // A mesma leitura que alimenta o tutorial: a falha aparece lá em vez de
-    // ser engolida aqui e refeita em silêncio na montagem seguinte.
-    const progress = await loadProgressForResume();
+    // A mesma leitura que alimenta o tutorial, com prazo curto: a falha (ou a
+    // lentidão) aparece lá em vez de segurar o login; quem chama segue sem o
+    // progresso e a página padrão fica como está.
+    const progress = await loadProgressForResumeWithinTimeout();
     if (!progress?.selfService) return;
     const next = stepsFromProgress(progress).find((step) => !step.done);
     if (!next || next.key === 'conversation') return;
-    window.location.assign(next.href.startsWith('#') ? `/${next.href}` : next.href);
+    window.location.assign(
+      next.href.startsWith('#') ? panelHref(`/${next.href}`) : panelHref(next.href),
+    );
   } catch {
     // Sem o progresso, a chegada fica na página padrão de hoje.
   }
@@ -261,7 +269,7 @@ function pageFromLocation(): Page {
   if (pages.includes(value as Page)) return value as Page;
   // Os alertas do painel apontam para /perfil e /conectar; os dois abrem o
   // Perfil da empresa e /conectar cai direto na aba WhatsApp.
-  const path = window.location.pathname.replace(/\/+$/, '');
+  const path = panelPathname();
   if (path === '/perfil' || path === '/conectar') return 'perfil';
   return 'conversas';
 }
@@ -500,7 +508,7 @@ function PanelApp() {
   }>({ view: 'list', token: 0 });
 
   const [signup, setSignup] = useState<SignupSession | null>(() =>
-    window.location.pathname === '/cadastro' ? { step: 'account', email: '' } : null,
+    panelPathname() === '/cadastro' ? { step: 'account', email: '' } : null,
   );
   const commitSession = useCallback((nextSession: SessionView | null) => {
     advanceSessionGeneration();
@@ -1063,7 +1071,7 @@ function PanelApp() {
 
   if (!session && signup) {
     const leaveSignup = () => {
-      if (window.location.pathname === '/cadastro') window.history.replaceState(null, '', '/');
+      if (panelPathname() === '/cadastro') window.history.replaceState(null, '', panelHref('/'));
       setError('');
       setSignup(null);
     };
@@ -1208,7 +1216,7 @@ function PanelApp() {
   // páginas reais do painel. Estas duas rotas continuam de pé por serem
   // destinos de ação (ligar a IA e voltar da conexão do WhatsApp) e agora
   // renderizam dentro do mesmo shell do painel (#401).
-  const setupPath = window.location.pathname.replace(/\/+$/, '');
+  const setupPath = panelPathname();
   const whatsappConnection =
     whatsappHealth || companyWhatsapp || settingsSummary
       ? connectionView(
@@ -1220,7 +1228,7 @@ function PanelApp() {
   const setupShell = (page: PanelPage, children: ReactNode) => (
     <AppShell
       page={page}
-      onNavigate={(next) => window.location.assign(`/#${next}`)}
+      onNavigate={(next) => window.location.assign(panelHref(`/#${next}`))}
       companyName={session.tenant.name}
       crmEnabled={Boolean(session.crmEnabled)}
       whatsappStatus={whatsappFooter}
@@ -1235,10 +1243,7 @@ function PanelApp() {
   if (session.scope === 'TENANT' && setupPath === '/ligar-ia') {
     return (
       <ErrorBoundary resetKey={sessionContextKey(session)}>
-        {setupShell(
-          'assistente',
-          <AiActivationPage onDone={() => window.location.assign('/#hoje')} />,
-        )}
+        {setupShell('assistente', <AiActivationPage />)}
       </ErrorBoundary>
     );
   }
@@ -1247,7 +1252,9 @@ function PanelApp() {
       <ErrorBoundary resetKey={sessionContextKey(session)}>
         {setupShell(
           'perfil',
-          <ConnectReturnRoute onContinue={() => void goToNextFirstStep('/#perfil/whatsapp')} />,
+          <ConnectReturnRoute
+            onContinue={() => void goToNextFirstStep(panelHref('/#perfil/whatsapp'))}
+          />,
         )}
       </ErrorBoundary>
     );

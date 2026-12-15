@@ -12,7 +12,10 @@ Environment=HOME=/var/lib/pulso-panel
 Environment=PATH=/opt/pulso/toolchain/bin:/usr/bin:/bin
 Environment=PORT=4173
 Environment=PANEL_DIST=/opt/pulso/current/apps/web/dist
-Environment=VITE_API_BASE_URL=https://pulsoadm.dashblock.fun
+Environment=LANDING_DIST=/opt/pulso/current/landing
+# API relativa à mesma origem: o painel chama /api/* no host em que foi aberto
+# (pulsoadm.dashblock.fun antigo ou pulsozap.online novo), sem rebuild por host.
+Environment=VITE_API_BASE_URL=
 ExecStart=/opt/pulso/toolchain/bin/node apps/web/static-server.mjs
 Restart=on-failure
 RestartSec=3

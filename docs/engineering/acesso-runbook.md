@@ -146,7 +146,7 @@ Para conferir a revogação: abra duas janelas com a mesma conta, redefina a sen
 ## 5. Turnstile
 
 1. No painel da Cloudflare, abra Turnstile → Add widget.
-2. Nome: `Pulso painel`. Domínio: `pulsoadm.dashblock.fun`. Modo: Managed.
+2. Nome: `Pulso painel`. Domínios: `pulsoadm.dashblock.fun` e `pulsozap.online` (o novo entra junto do corte do domínio; ver `dominio-pulsozap.md`). Modo: Managed.
 3. Guarde a site key e a secret key fora do Git.
 4. `TURNSTILE_SECRET_KEY` vai para `/etc/pulso/runtime.env` e pede reinício da API.
 5. `VITE_TURNSTILE_SITE_KEY` é lida na build do painel. A site key é pública e fica em `UBUNTU_ENV` de `scripts/publish-release.py`; troque lá e publique uma release nova.

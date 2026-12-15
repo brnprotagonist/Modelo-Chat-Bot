@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { panelBasePath } from './panel-base.js';
 
 export const notificationsHash = '#notificacoes';
 
@@ -64,7 +65,10 @@ export function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!('serviceWorker' in navigator)) return null;
   try {
-    return await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const base = panelBasePath();
+    return await navigator.serviceWorker.register(`${base}/sw.js`, {
+      scope: `${base}/`,
+    });
   } catch {
     return null;
   }
