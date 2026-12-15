@@ -142,6 +142,44 @@ describe('Neon Auth session validation', () => {
     await authServer.close();
   });
 
+  it('accepts the legacy panel origin listed as additional during domain migration', async () => {
+    const authServer = await startFakeNeonAuth();
+    const app = await buildApp({
+      databaseUrl: 'postgresql://user:password@127.0.0.1:1/unavailable',
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: 'test-cookie-secret-that-is-longer-than-32-bytes',
+      authCookieSameSite: 'none',
+      webOrigin: 'https://pulsoia.online',
+      additionalWebOrigins: ['https://pulsoadm.dashblock.fun'],
+      panelPublicUrl: 'https://pulsoia.online/painel',
+      metaAppSecret: 'test-meta-app-secret',
+      metaWebhookVerifyToken: 'test-meta-verify-token',
+    });
+    const payload = { email: 'daniel@example.test', password: 'segredo-teste' };
+
+    for (const origin of ['https://pulsoia.online', 'https://pulsoadm.dashblock.fun']) {
+      const allowed = await app.inject({
+        method: 'POST',
+        url: '/api/auth/sign-in/email',
+        headers: { origin, 'content-type': 'application/json' },
+        payload,
+      });
+      expect(allowed.statusCode, origin).toBe(200);
+    }
+
+    const rejected = await app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-in/email',
+      headers: { origin: 'https://example.invalid', 'content-type': 'application/json' },
+      payload,
+    });
+    expect(rejected.statusCode).toBe(403);
+    expect(rejected.json()).toEqual({ error: 'invalid_origin' });
+
+    await app.close();
+    await authServer.close();
+  });
+
   // O proxy consulta o upstream duas vezes ao cunhar o cookie de cache da sessão.
   const omitCachedField = (call: number) => (call <= 2 ? {} : { emailVerified: true });
 

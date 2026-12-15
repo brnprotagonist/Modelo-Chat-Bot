@@ -110,11 +110,20 @@ describe('controlled environment release contract', () => {
     expect(panelService).toContain('Environment=PORT=4173');
     expect(panelService).toContain('static-server.mjs');
     expect(panelService).not.toContain('vite preview');
-    expect(panelService).toContain('VITE_API_BASE_URL=https://pulsoadm.dashblock.fun');
+    // API relativa à mesma origem: um build serve o host antigo na raiz e o
+    // pulsoia.online em /painel, sem apontar o navegador para um host fixo.
+    expect(panelService).toMatch(/Environment=VITE_API_BASE_URL=\r?\n/);
+    expect(panelService).not.toContain('VITE_API_BASE_URL=https://pulsoadm.dashblock.fun');
+    expect(panelService).toContain('LANDING_DIST=/opt/pulso/current/landing');
     expect(tunnelService).toContain('/home/ubuntu/.local/bin/cloudflared');
     expect(tunnelService).toContain('/home/ubuntu/.cloudflared/pulso-dashblock.yml');
     expect(tunnelConfig).toContain('pulso-api.dashblock.fun');
     expect(tunnelConfig).toContain('pulsoadm.dashblock.fun');
+    // Domínio novo por caminho, sem remover os hostnames antigos.
+    expect(tunnelConfig).toContain('hostname: pulsoia.online');
+    expect(tunnelConfig).toContain('path: ^/api/.*');
+    expect(tunnelConfig).toContain('path: ^/webhooks/.*');
+    expect(tunnelConfig).toContain('path: ^/(health|readiness)$');
     expect(tunnelConfig).toContain('service: http://127.0.0.1:4173');
     expect(tunnelConfig).not.toContain('pulsoadm.pages.dev');
     expect(tunnelConfig).not.toContain('oci-mcp.araujo.pro');
@@ -175,7 +184,11 @@ describe('controlled environment release contract', () => {
     expect(railway).toContain("healthcheck: '/readiness'");
     expect(railway).not.toContain("service('@pulso/web'");
     expect(wrangler).toContain('pages_build_output_dir = "./apps/web/dist"');
-    expect(viteConfig.preview?.allowedHosts).toEqual(['pulsoadm.dashblock.fun']);
+    expect(viteConfig.preview?.allowedHosts).toEqual([
+      'pulsoadm.dashblock.fun',
+      'pulsoia.online',
+      'www.pulsoia.online',
+    ]);
     expect(apiServer).toContain('host: env.HOST');
     expect(`${railway}\n${wrangler}`).not.toMatch(
       /(api[_-]?key|access[_-]?token|app[_-]?secret|cookie[_-]?secret)\s*[=:]\s*["'][^"']+/i,

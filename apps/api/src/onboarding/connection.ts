@@ -6,6 +6,7 @@ import { operationalPeriod } from '../alerts/period.js';
 import { KapsoApiError, type KapsoClient } from '../kapso/client.js';
 import { decryptSecret, encryptSecret } from '../kapso/crypto.js';
 import type { HealthProbeLimiter } from '../kapso/health.js';
+import { resolvePanelPath } from '../panel-url.js';
 import { probeIntegrationHealth } from './connection-health.js';
 import {
   parseKapsoProjectEvent,
@@ -118,10 +119,8 @@ export function createOnboardingService(options: {
     logProbeError,
   } = options;
   const whatsappWebhookUrl = deriveWhatsAppWebhookUrl(kapsoWebhookUrl);
-  const panelOrigin = new URL(panelPublicUrl).origin;
-
   function returnUrl(status: 'success' | 'failure') {
-    const url = new URL(CONNECTION_RETURN_PATH, panelOrigin);
+    const url = resolvePanelPath(panelPublicUrl, CONNECTION_RETURN_PATH);
     url.searchParams.set('status', status);
     return url.toString();
   }

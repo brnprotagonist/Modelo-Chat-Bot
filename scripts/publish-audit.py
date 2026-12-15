@@ -69,7 +69,7 @@ def prepare(release):
  if release not in RELEASES.values() or release.is_symlink():raise RuntimeError('RELEASE_SCOPE')
  if not release.is_dir():raise RuntimeError('MISSING_SOURCE')
  env={'HOME':'/home/ubuntu','PATH':'/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin',
-      'LANG':'C.UTF-8','VITE_API_BASE_URL':'https://pulsoadm.dashblock.fun'}
+      'LANG':'C.UTF-8','VITE_API_BASE_URL':''}
  if run(['node','--version'],release,env).strip()!='v26.9.0':raise RuntimeError('NODE_VERSION')
  run(['pnpm','install','--frozen-lockfile','--package-import-method','copy'],release,env)
  run(['pnpm','--filter','@pulso/eve-agent','build'],release,env)
@@ -172,7 +172,7 @@ def probe(release):
  values={
   'NODE_ENV':'production','HOST':'127.0.0.1','PORT':'3005','DATABASE_URL':runtime,
   'NEON_AUTH_BASE_URL':original['NEON_AUTH_BASE_URL'],'NEON_AUTH_COOKIE_SECRET':'ops-probe-'+('a'*64),
-  'WEB_ORIGIN':'https://pulso.dashblock.fun','META_APP_SECRET':'ops-probe',
+  'WEB_ORIGIN':'https://pulsoia.online','META_APP_SECRET':'ops-probe',
   'META_WEBHOOK_VERIFY_TOKEN':'ops-probe','SALES_WORKER_ENABLED':'false',
   'ASSISTANT_SIMULATION_ENABLED':'false','ASSISTANT_CONFIGURATOR_ENABLED':'false',
   'ASSISTANT_DRAFT_ENABLED':'false','ASSISTANT_CATALOG_ENABLED':'false','CRM_ENABLED':'true',
@@ -271,10 +271,12 @@ def verify_live(require_backup=True):
  if response('http://127.0.0.1:4173/')[1]!=index:raise RuntimeError('PANEL_LOCAL_HASH')
  for url,expected in [('https://pulso-api.dashblock.fun/health',200),
                       ('https://pulso-api.dashblock.fun/readiness',200),
-                      ('https://pulsoadm.dashblock.fun/api/me',401)]:
+                      ('https://pulsoadm.dashblock.fun/api/me',401),('https://pulsoia.online/health',200),('https://pulsoia.online/readiness',200),('https://pulsoia.online/api/me',401)]:
   if response(url,10)[0]!=expected:raise RuntimeError('PUBLIC_ORIGIN')
  public_code,public_index=response('https://pulsoadm.dashblock.fun/',10)
  if public_code!=200 or public_index!=index:raise RuntimeError('PUBLIC_PANEL_HASH')
+ public_code,public_index=response('https://pulsoia.online/painel/',10)
+ if public_code!=200 or public_index!=index:raise RuntimeError('PUBLIC_PANEL_HASH_PULSOIA')
  return {'readiness':ready,'eve':200,'liveness':200,'protectedRoutes':401,'publicOriginsPassed':True,
    'panelIndexSha256':hashlib.sha256(index).hexdigest(),'security':security_proof()}
 def cutover(commit):

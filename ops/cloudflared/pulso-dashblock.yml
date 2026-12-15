@@ -2,6 +2,32 @@ tunnel: 05ffafe3-6f60-4082-9cbd-063793778ba0
 credentials-file: /home/ubuntu/.cloudflared/pulso-dashblock.json
 
 ingress:
+  # Domínio novo (pulsoia.online): API e webhooks por caminho; o resto vai ao
+  # servidor estático, que serve a landing em /, o painel em /painel/ e a
+  # privacidade em /privacidade/. Ver docs/engineering/dominio-pulsoia.md.
+  - hostname: pulsoia.online
+    path: ^/api/.*
+    service: http://127.0.0.1:3000
+  - hostname: pulsoia.online
+    path: ^/webhooks/.*
+    service: http://127.0.0.1:3000
+  - hostname: pulsoia.online
+    path: ^/(health|readiness)$
+    service: http://127.0.0.1:3000
+  - hostname: pulsoia.online
+    service: http://127.0.0.1:4173
+  - hostname: www.pulsoia.online
+    path: ^/api/.*
+    service: http://127.0.0.1:3000
+  - hostname: www.pulsoia.online
+    path: ^/webhooks/.*
+    service: http://127.0.0.1:3000
+  - hostname: www.pulsoia.online
+    path: ^/(health|readiness)$
+    service: http://127.0.0.1:3000
+  - hostname: www.pulsoia.online
+    service: http://127.0.0.1:4173
+  # Hostnames antigos: continuam exatamente como antes (zero downtime).
   - hostname: pulso-api.dashblock.fun
     service: http://127.0.0.1:3000
   - hostname: pulsoadm.dashblock.fun

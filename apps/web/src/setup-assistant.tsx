@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { apiFetch, readApiError } from './api.js';
 import { ConnectReturnPage } from './connect-return.js';
+import { panelHref } from './panel-base.js';
 import { MissingAssistantQuestions } from './assistant-configurator.js';
 import { Button, ConfirmDialog, ErrorState, Page } from './ui/index.js';
 import './setup-assistant.css';
@@ -174,7 +175,7 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
               </p>
             </div>
             <div className="ai-step-actions">
-              <a className="ui-button" data-variant="primary" href="/#conversas">
+              <a className="ui-button" data-variant="primary" href={panelHref('/#conversas')}>
                 Ver conversas
               </a>
             </div>
@@ -194,22 +195,24 @@ export function AiActivationPage({ onDone }: { onDone: () => void }) {
             <ul className="ai-step-list">
               {!progress.facts.assistantPublished ? (
                 <li>
-                  <a href="/#assistente">Publique o assistente.</a>
+                  <a href={panelHref('/#assistente')}>Publique o assistente.</a>
                 </li>
               ) : null}
               {progress.facts.questionsTested < 3 ? (
                 <li>
-                  <a href="/#assistente">Teste a IA com 3 perguntas no Meu Assistente.</a>
+                  <a href={panelHref('/#assistente')}>
+                    Teste a IA com 3 perguntas no Meu Assistente.
+                  </a>
                 </li>
               ) : null}
               {!progress.facts.whatsappConnected ? (
                 <li>
-                  <a href="/#perfil/whatsapp">Conecte o WhatsApp.</a>
+                  <a href={panelHref('/#perfil/whatsapp')}>Conecte o WhatsApp.</a>
                 </li>
               ) : null}
               {!progress.facts.subscriptionAllowsAi ? (
                 <li>
-                  <a href="/#perfil/assinatura">
+                  <a href={panelHref('/#perfil/assinatura')}>
                     {progress.billingEnabled ? 'Ative a assinatura.' : 'Regularize o teste grátis.'}
                   </a>
                 </li>

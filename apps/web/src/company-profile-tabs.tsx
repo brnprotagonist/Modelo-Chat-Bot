@@ -1,3 +1,4 @@
+import { panelPathname } from './panel-base.js';
 import './company-profile.css';
 
 export { CompanyDataTab } from './profile/dados-tab.js';
@@ -36,7 +37,7 @@ export type ProfileTabId = (typeof profileTabs)[number]['id'];
 export function tabFromLocation(): ProfileTabId {
   const fromHash = window.location.hash.slice(1).split('/')[1];
   const fromQuery = new URLSearchParams(window.location.search).get('aba');
-  const path = window.location.pathname.replace(/\/+$/, '');
+  const path = panelPathname();
   const value = fromHash || fromQuery || (path === '/conectar' ? 'whatsapp' : undefined);
   return profileTabs.find((tab) => tab.id === value)?.id ?? 'dados';
 }

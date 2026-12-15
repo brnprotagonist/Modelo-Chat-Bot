@@ -6,6 +6,7 @@ import {
   type SetupProgress,
 } from '../api.js';
 import { ConnectBeforeDialog } from '../connect-before.js';
+import { panelHref } from '../panel-base.js';
 import { MetaTasksNotice } from '../meta-tasks-notice.js';
 import { useNow } from '../relative-time.js';
 import { Badge, Button, ConfirmDialog, ErrorState, Icon, Section } from '../ui/index.js';
@@ -169,7 +170,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
       ) : null}
       <div className="profile-form-actions" data-tour="whatsapp-actions">
         {view.state === 'connected' && setupBilling?.facts.aiEnabled === false ? (
-          <a className="ui-button" data-variant="primary" href="/ligar-ia">
+          <a className="ui-button" data-variant="primary" href={panelHref('/ligar-ia')}>
             Continuar: ligar a IA
           </a>
         ) : null}

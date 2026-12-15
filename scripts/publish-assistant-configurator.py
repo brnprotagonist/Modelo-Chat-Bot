@@ -74,7 +74,7 @@ def prepare():
     eve_dist = RELEASE / 'apps/eve-agent/dist'
     if not eve_dist.exists():
         eve_dist.symlink_to('.output')
-    env['VITE_API_BASE_URL'] = 'https://pulsoadm.dashblock.fun'
+    env['VITE_API_BASE_URL'] = ''
     run(['pnpm', '--filter', '@pulso/web', 'build'])
     print(json.dumps({'stage': 'prepared', 'release': RELEASE.name}))
 

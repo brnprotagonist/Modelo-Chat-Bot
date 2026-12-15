@@ -21,6 +21,18 @@ const envSchema = z.object({
   NEON_AUTH_COOKIE_SECRET: z.string().min(32),
   AUTH_COOKIE_SAME_SITE: z.enum(['strict', 'lax', 'none']).default('strict'),
   WEB_ORIGIN: z.string().url(),
+  // Origens antigas aceitas durante a migração de domínio (lista separada por
+  // vírgulas). O CORS e a checagem de Origin aceitam WEB_ORIGIN mais estas.
+  ADDITIONAL_WEB_ORIGINS: z.preprocess(
+    (value) =>
+      typeof value === 'string'
+        ? value
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        : value,
+    z.array(z.string().url()).optional(),
+  ),
   META_APP_SECRET: z.string().min(1),
   META_WEBHOOK_VERIFY_TOKEN: z.string().min(1),
   ASSISTANT_SIMULATION_ENABLED: z

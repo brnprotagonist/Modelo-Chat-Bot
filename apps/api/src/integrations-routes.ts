@@ -20,6 +20,7 @@ import {
   verifyGoogleCalendarOAuthState,
   type GoogleCalendarFetch,
 } from './integrations/google-calendar.js';
+import { resolvePanelPath } from './panel-url.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
 
 export type GoogleCalendarIntegrationOptions = {
@@ -78,7 +79,7 @@ export function registerIntegrationRoutes(
   ].join('; ');
 
   function panelRedirect(result: 'connected' | 'error' | 'missing_scopes'): string {
-    const url = new URL('/', panelOrigin);
+    const url = resolvePanelPath(options.panelPublicUrl, '/');
     url.searchParams.set('google', result);
     return `${url.toString()}#perfil/integracoes`;
   }

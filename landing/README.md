@@ -11,7 +11,7 @@ O site é o `site.html` do Claude Design aprovado pelo Brian em 10/12/2026 (`doc
 
 O `index.html` difere do design só nestes pontos:
 
-- os links de demonstração apontam para os endereços reais. `entrar.html#criar` vira `https://pulsoadm.dashblock.fun/cadastro`. `entrar.html` e `index.html` viram `https://pulsoadm.dashblock.fun/`. A política de privacidade vira `https://pulsoadm.dashblock.fun/privacidade/`;
+- os links de demonstração apontam para os endereços reais. `entrar.html#criar` vira `https://pulsoia.online/painel/cadastro`. `entrar.html` e `index.html` viram `https://pulsoia.online/painel/`. A política de privacidade vira `https://pulsoia.online/privacidade/`;
 - o Google Fonts virou a fonte local;
 - o `<head>` tem `canonical` e as tags Open Graph para a prévia do link no WhatsApp.
 
@@ -19,9 +19,9 @@ Para mudar o visual, mude primeiro o design e copie de novo. O teste `e2e/landin
 
 ## Publicação
 
-Endereço público: `https://pulso-ewb.pages.dev/`
+Endereço público: `https://pulsoia.online/`
 
-A hospedagem usa o projeto Cloudflare Pages `pulso`, por deploy direto. Publique só os arquivos públicos (`index.html`, `pulso.css`, `assets/`, `fonts/`) no branch de produção `integration/pulso-release-candidate`. O wiki tem o procedimento e a conta.
+A landing é servida pelo servidor estático do painel na VM (`apps/web/static-server.mjs`, diretório `landing/` da release), atrás do túnel em `pulsoia.online`. O projeto Cloudflare Pages `pulso` (`pulso-ewb.pages.dev`) fica apenas como endereço antigo, sem publicação nova. O mapa completo está em `docs/engineering/dominio-pulsoia.md`.
 
 ## Abrir localmente
 

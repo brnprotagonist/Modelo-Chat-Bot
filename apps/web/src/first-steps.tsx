@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { apiFetch, type CompanyProfile, type WhatsAppConnectionState } from './api.js';
 import { connectionView } from './company-profile-tabs.js';
+import { panelHref, panelPathname } from './panel-base.js';
 import { subscriptionUpdatedEvent } from './subscription-panel.js';
 import { Badge, Button, Skeleton } from './ui/index.js';
 import './first-steps.css';
@@ -319,8 +320,8 @@ export function stepsFromProgress(
  * três, senão o tutorial contínuo navegaria entre etapas da mesma página.
  */
 function onStepPage(step: StepView): boolean {
-  const { hash, pathname } = window.location;
-  if (!step.href.startsWith('#')) return pathname === step.href;
+  const { hash } = window.location;
+  if (!step.href.startsWith('#')) return panelPathname() === step.href;
   if (step.href === '#assistente' || step.href.startsWith('#assistente/')) {
     return hash === '#assistente' || hash.startsWith('#assistente/');
   }
@@ -328,7 +329,7 @@ function onStepPage(step: StepView): boolean {
 }
 
 function goTo(href: string) {
-  window.location.assign(href.startsWith('#') ? `/${href}` : href);
+  window.location.assign(href.startsWith('#') ? panelHref(`/${href}`) : panelHref(href));
 }
 
 /**
@@ -537,7 +538,7 @@ export function FirstSteps({ variant }: { variant: 'sidebar' | 'card' }): ReactN
             data-done={step.done ? 'true' : 'false'}
             aria-current={step.key === current ? 'step' : undefined}
           >
-            <a href={step.href}>
+            <a href={step.href.startsWith('#') ? step.href : panelHref(step.href)}>
               <span className="first-steps-check" aria-hidden="true">
                 {step.done ? <CheckIcon /> : null}
               </span>
