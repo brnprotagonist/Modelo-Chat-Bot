@@ -450,7 +450,13 @@ function PanelApp() {
     setPageState(next);
     setMyAccount(false);
     setNotifications(false);
-    if (window.location.hash !== '#' + next) window.history.pushState(null, '', '#' + next);
+    setTourHash('#' + next);
+    if (window.location.hash !== '#' + next) {
+      window.history.pushState(null, '', '#' + next);
+      // pushState não dispara hashchange: sem o evento, o tour, a etapa do
+      // Meu Assistente e as abas do Perfil continuam na tela anterior.
+      window.dispatchEvent(new Event('hashchange'));
+    }
   }, []);
   useEffect(() => {
     const sync = () => {

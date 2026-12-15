@@ -243,6 +243,72 @@ test('aba WhatsApp do Perfil tem tour próprio ancorado nela', async ({ page }) 
   await expect(tour(page)).toBeHidden();
 });
 
+test('sidebar de #crm para Hoje abre o tour da Hoje e rever mira a Hoje', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await tour(page).getByRole('button', { name: 'Pular', exact: true }).click();
+  await expect(tour(page)).toBeHidden();
+
+  await page.goto('/#crm');
+  await expect(tour(page)).toBeVisible();
+  await expect(tour(page)).toHaveAttribute('data-screen', 'crm');
+  await tour(page).getByRole('button', { name: 'Pular', exact: true }).click();
+  await expect(tour(page)).toBeHidden();
+
+  await page
+    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('link', { name: 'Hoje', exact: true })
+    .click();
+  await expect(page).toHaveURL(/#hoje$/);
+  await expect(tour(page)).toBeVisible();
+  await expect(tour(page)).toHaveAttribute('data-screen', 'hoje');
+  await expect(tour(page)).toContainText('Escolha o período');
+  await tour(page).getByRole('button', { name: 'Pular', exact: true }).click();
+  await expect(tour(page)).toBeHidden();
+
+  await page.getByRole('button', { name: 'Conta de Daniel Prado' }).click();
+  const deleted = page.waitForResponse(
+    (candidate) =>
+      candidate.url().endsWith('/api/tour/hoje') && candidate.request().method() === 'DELETE',
+  );
+  await page.getByRole('menuitem', { name: 'Rever o tour', exact: true }).click();
+  expect((await deleted).status()).toBe(200);
+  await expect(tour(page)).toBeVisible();
+  await expect(tour(page)).toHaveAttribute('data-screen', 'hoje');
+});
+
+test('sidebar de #assistente/testar para Meu Assistente volta à Etapa 1 com tour próprio', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await tour(page).getByRole('button', { name: 'Pular', exact: true }).click();
+  await expect(tour(page)).toBeHidden();
+
+  await page.goto('/#assistente/testar');
+  await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  await expect(tour(page)).toBeVisible();
+  await expect(tour(page)).toHaveAttribute('data-screen', 'assistente/testar');
+  await tour(page).getByRole('button', { name: 'Pular', exact: true }).click();
+  await expect(tour(page)).toBeHidden();
+
+  await page
+    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('link', { name: 'Meu Assistente', exact: true })
+    .click();
+  await expect(page).toHaveURL(/#assistente$/);
+  await expect(page.getByRole('button', { name: 'Etapa 1: Conversar' })).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  await expect(tour(page)).toBeVisible();
+  await expect(tour(page)).toHaveAttribute('data-screen', 'assistente');
+  await expect(tour(page)).toContainText('Três passos');
+});
+
 test('estados vazios ensinam e oferecem a próxima ação', async ({ page }) => {
   await page.unroute('**/api/tour');
   await page.route('**/api/conversations', (route) => route.fulfill({ json: [] }));
