@@ -312,6 +312,28 @@ describe('limitador do teste de push', () => {
     }
     expect(limiter.begin('k')).toMatchObject({ allowed: false });
   });
+
+  it('reservas em andamento contam no teto de falhas: cliques simultâneos não passam dele', () => {
+    const limiter = createTestPushLimiter({ limit: 3, failureLimit: 10, windowMs: 60_000 });
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      const gate = limiter.begin('k');
+      if (!gate.allowed) throw new Error(`esperava falha ${attempt + 1}`);
+      gate.reservation.release();
+    }
+    const gates = [limiter.begin('k'), limiter.begin('k'), limiter.begin('k')];
+    expect(gates.map((gate) => gate.allowed)).toEqual([true, false, false]);
+    for (const gate of gates) if (gate.allowed) gate.reservation.release();
+    expect(limiter.begin('k')).toMatchObject({ allowed: false });
+  });
+
+  it('com o teto cheio só de reservas em andamento, a espera é o prazo de envio', () => {
+    const limiter = createTestPushLimiter({ limit: 5, failureLimit: 2, windowMs: 60_000 });
+    expect(limiter.begin('k').allowed).toBe(true);
+    expect(limiter.begin('k').allowed).toBe(true);
+    // Nenhuma falha gravada ainda: a janela de 60 s não diz nada; as reservas
+    // se resolvem dentro do prazo de envio (10 s).
+    expect(limiter.begin('k')).toEqual({ allowed: false, retryAfterSeconds: 10 });
+  });
 });
 
 const stubActor: TenantActor = {

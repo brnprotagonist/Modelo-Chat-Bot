@@ -52,7 +52,9 @@ export function createTestPushLimiter(
   const failureLimit = options.failureLimit ?? TEST_PUSH_FAILURE_LIMIT;
   const windowMs = options.windowMs ?? TEST_PUSH_WINDOW_MS;
   const now = options.now ?? Date.now;
-  type Entry = { sent: number[]; failed: number[] };
+  // `pending`: reservas ainda sem desfecho. Cada uma pode virar falha, então
+  // conta no teto de falhas; sem isso, cliques simultâneos furariam o teto.
+  type Entry = { sent: number[]; failed: number[]; pending: number };
   const hits = new Map<string, Entry>();
 
   // Chaves de quem não volta nunca acumularam para sempre: a cada verificação
@@ -61,38 +63,53 @@ export function createTestPushLimiter(
     for (const [key, entry] of hits) {
       entry.sent = entry.sent.filter((stamp) => at - stamp < windowMs);
       entry.failed = entry.failed.filter((stamp) => at - stamp < windowMs);
-      if (entry.sent.length === 0 && entry.failed.length === 0) hits.delete(key);
+      if (entry.sent.length === 0 && entry.failed.length === 0 && entry.pending === 0)
+        hits.delete(key);
     }
   }
 
-  const retryAfter = (stamps: number[], at: number) =>
-    Math.max(1, Math.ceil((stamps[0]! + windowMs - at) / 1_000));
+  // Com o teto cheio, a próxima vaga abre quando sai da janela o registro que
+  // deixa a lista abaixo do teto, não o mais antigo.
+  const retryAfter = (stamps: number[], cap: number, at: number) => {
+    const stamp = stamps[Math.max(0, stamps.length - cap)];
+    // Só reservas em andamento enchem o teto: elas se resolvem dentro do prazo de envio.
+    if (stamp === undefined) return Math.ceil(TEST_PUSH_SEND_TIMEOUT_MS / 1_000);
+    return Math.max(1, Math.ceil((stamp + windowMs - at) / 1_000));
+  };
 
   return {
     begin(key: string): TestPushGate {
       const at = now();
       prune(at);
-      const entry = hits.get(key) ?? { sent: [], failed: [] };
+      const entry = hits.get(key) ?? { sent: [], failed: [], pending: 0 };
       hits.set(key, entry);
-      if (entry.failed.length >= failureLimit)
-        return { allowed: false, retryAfterSeconds: retryAfter(entry.failed, at) };
+      if (entry.failed.length + entry.pending >= failureLimit)
+        return {
+          allowed: false,
+          retryAfterSeconds: retryAfter(entry.failed, failureLimit - entry.pending, at),
+        };
       if (entry.sent.length >= limit)
-        return { allowed: false, retryAfterSeconds: retryAfter(entry.sent, at) };
+        return { allowed: false, retryAfterSeconds: retryAfter(entry.sent, limit, at) };
       entry.sent.push(at);
+      entry.pending += 1;
       let settled = false;
       const reservation: TestPushReservation = {
         commit() {
+          if (settled) return;
           settled = true;
+          entry.pending -= 1;
         },
         release() {
           if (settled) return;
           settled = true;
+          entry.pending -= 1;
           const releasedAt = now();
           prune(releasedAt);
           const index = entry.sent.indexOf(at);
           if (index >= 0) entry.sent.splice(index, 1);
           entry.failed.push(releasedAt);
-          if (entry.sent.length === 0 && entry.failed.length === 0) hits.delete(key);
+          if (entry.sent.length === 0 && entry.failed.length === 0 && entry.pending === 0)
+            hits.delete(key);
         },
       };
       return { allowed: true, reservation };

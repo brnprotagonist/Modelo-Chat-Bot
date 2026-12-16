@@ -126,6 +126,11 @@ export async function notificationState(): Promise<'subscribed' | 'default' | 'd
 export async function enablePushNotifications(): Promise<PushSetupResult> {
   if (requiresIosInstall()) return { status: 'ios_install_required' };
   if (!pushSupported()) return { status: 'unsupported' };
+  // O pedido de permissão sai já no toque, antes de qualquer rede: o Safari do
+  // iPhone e alguns Androids só mostram o aviso dentro do gesto do usuário.
+  const permissionRequest = Promise.resolve(Notification.requestPermission()).catch(
+    () => 'denied' as const,
+  );
   let config: PushServerConfig;
   try {
     config = await loadPushServerConfig();
@@ -134,7 +139,7 @@ export async function enablePushNotifications(): Promise<PushSetupResult> {
   }
   if (!config.enabled || !config.publicKey) return { status: 'server_disabled' };
 
-  const permission = await Notification.requestPermission();
+  const permission = await permissionRequest;
   if (permission !== 'granted') return { status: 'denied' };
 
   const registration = await registerServiceWorker();
