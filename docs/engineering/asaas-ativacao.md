@@ -61,6 +61,7 @@ Sem esses cinco eventos, a assinatura não muda de estado. A API ignora evento f
    - `BILLING_ENABLED`: `true`.
 4. Confira o arquivo com `sudo grep -c '^ASAAS_' /etc/pulso/runtime.env`. O resultado é 5.
 5. Não deixe valor vazio. Com `BILLING_ENABLED=true`, a API não sobe sem `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN`, `ASAAS_PLAN_PRICE_CENTS` e `PLATFORM_ALERT_EMAIL`.
+6. Escreva `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` entre aspas simples. A chave do Asaas começa com `$aact_`, e os scripts de release carregam o arquivo com `set -a; . runtime.env`. Sem aspas simples, o shell expande o `$` e a chave chega errada.
 
 ## 5. Reiniciar e conferir
 
