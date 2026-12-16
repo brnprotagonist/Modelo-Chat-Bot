@@ -389,12 +389,21 @@ describeWithDatabase('billing routes', () => {
     expect(own.json().subscription).not.toHaveProperty('pix');
   });
 
-  it('rejects a second checkout and card data in the customer payload', async () => {
-    const sessionsBefore = fake.checkoutCreates().length;
-    const duplicate = await checkout(ownerCookie);
-    expect(duplicate.statusCode).toBe(409);
-    expect(duplicate.json()).toEqual({ error: 'subscription_already_exists' });
-    expect(fake.checkoutCreates()).toHaveLength(sessionsBefore);
+  it('allows a new checkout after an abandoned one and rejects card data in the payload', async () => {
+    // A primeira sessão (cs_fake_1) foi abandonada: pendente, sem pagamento.
+    const customersBefore = fake.customerCreates().length;
+    const retry = await checkout(ownerCookie);
+    expect(retry.statusCode).toBe(201);
+    expect(retry.json()).toEqual({
+      checkoutUrl: 'https://checkout.stripe.test/c/cs_fake_2',
+    });
+    expect(fake.customerCreates()).toHaveLength(customersBefore);
+    expect(fake.checkoutCreates().at(-1)?.params).toMatchObject({ customer: 'cus_fake_1' });
+    const row = await pool.query<{ status: string; external_subscription_id: string }>(
+      `SELECT status, external_subscription_id FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(row.rows[0]).toEqual({ status: 'pending', external_subscription_id: 'sub_fake_2' });
 
     const cardData = await checkout(ownerBCookie, '/api/billing/card-checkout', {
       ...customer,
@@ -410,9 +419,58 @@ describeWithDatabase('billing routes', () => {
     });
     expect(minimal.statusCode).toBe(201);
     expect(minimal.json()).toEqual({
-      checkoutUrl: 'https://checkout.stripe.test/c/cs_fake_2',
+      checkoutUrl: 'https://checkout.stripe.test/c/cs_fake_3',
     });
     expect(JSON.stringify(fake.calls)).not.toContain('4111111111111111');
+  });
+
+  it('retries an abandoned checkout for the same customer but conflicts when there is payment history', async () => {
+    await pool.query(
+      `INSERT INTO billing_subscriptions (
+         tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
+         external_subscription_id, external_customer_id
+       ) VALUES ($1, 'stripe', NULL, 'pending', 'plano-mensal-pulso', 19700, 'provider-abandoned-c',
+         'sub_abandoned_c', 'cus_abandoned_c')
+       ON CONFLICT (tenant_id) DO UPDATE SET provider = 'stripe', method = NULL, status = 'pending',
+         external_subscription_id = 'sub_abandoned_c', external_customer_id = 'cus_abandoned_c',
+         current_period_end = NULL, cancel_at_period_end = false`,
+      [tenantC],
+    );
+    const customersBefore = fake.customerCreates().length;
+    const sessionsBefore = fake.checkoutCreates().length;
+    const retry = await checkout(ownerCCookie);
+    expect(retry.statusCode).toBe(201);
+    expect(fake.customerCreates()).toHaveLength(customersBefore);
+    expect(fake.checkoutCreates()).toHaveLength(sessionsBefore + 1);
+    expect(fake.checkoutCreates().at(-1)?.params).toMatchObject({ customer: 'cus_abandoned_c' });
+    const replaced = await pool.query<{ external_subscription_id: string; method: string | null }>(
+      `SELECT external_subscription_id, method FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantC],
+    );
+    expect(replaced.rows[0]?.method).toBeNull();
+    expect(replaced.rows[0]?.external_subscription_id).not.toBe('sub_abandoned_c');
+
+    // Pendente com pagamento anterior (equivalente local de past_due): 409.
+    await pool.query(
+      `UPDATE billing_subscriptions
+       SET method = 'card', current_period_end = now() - interval '1 day'
+       WHERE tenant_id = $1`,
+      [tenantC],
+    );
+    const pastDue = await checkout(ownerCCookie);
+    expect(pastDue.statusCode).toBe(409);
+    expect(pastDue.json()).toEqual({ error: 'subscription_already_exists' });
+
+    // Ativa: 409 e nenhuma sessão nova.
+    await pool.query(
+      `UPDATE billing_subscriptions SET status = 'active' WHERE tenant_id = $1`,
+      [tenantC],
+    );
+    const sessionsNow = fake.checkoutCreates().length;
+    const active = await checkout(ownerCCookie);
+    expect(active.statusCode).toBe(409);
+    expect(active.json()).toEqual({ error: 'subscription_already_exists' });
+    expect(fake.checkoutCreates()).toHaveLength(sessionsNow);
   });
 
   it('reuses the stored Stripe customer when a canceled company subscribes again', async () => {
@@ -442,6 +500,7 @@ describeWithDatabase('billing routes', () => {
       return_url: expect.stringContaining('#perfil/assinatura'),
     });
 
+    await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = $1`, [tenantC]);
     const missing = await app.inject({
       method: 'POST',
       url: '/api/billing/portal',
