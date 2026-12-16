@@ -2,20 +2,24 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
-import type { AmploPayClient, AmploPayCustomer } from '../src/billing/amplopay-client.js';
-import { createAmploPayClient } from '../src/billing/amplopay-client.js';
-import type { BillingAlert } from '../src/billing/service.js';
-import { parseAmploPayEnv, parseEnv, requireAmploPayEnv } from '../src/config/env.js';
+import { AsaasError, createAsaasClient, type AsaasFetch } from '../src/billing/asaas-client.js';
+import {
+  createBillingService,
+  validAsaasToken,
+  type BillingAlert,
+} from '../src/billing/service.js';
+import { parseAsaasEnv, parseEnv, requireAsaasEnv } from '../src/config/env.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantA = 'c4200000-0000-4000-8000-000000000001';
+const tenantB = 'c4200000-0000-4000-8000-000000000002';
 const ownerCookie = fakeNeonSessionCookie('auth-platform-owner-a');
 const memberCookie = fakeNeonSessionCookie('auth-member-ticket50');
 const ownerBCookie = fakeNeonSessionCookie('auth-platform-owner-b');
-const secretKey = 'super-secret-amplopay-key';
+const secretKey = 'super-secret-asaas-key';
 const webhookToken = 'webhook-token-123456';
 const customer = {
   name: 'João da Silva',
@@ -24,48 +28,133 @@ const customer = {
   document: '123.456.789-00',
 };
 
-class FakeAmploPayClient implements AmploPayClient {
-  pixCalls: Array<{
-    identifier: string;
-    amountCents: number;
-    planId: string;
-    customer: AmploPayCustomer;
-    callbackUrl?: string;
-  }> = [];
-  checkoutCalls: Array<{
-    identifier: string;
-    planId: string;
-    amountCents: number;
-    customer: AmploPayCustomer;
-    thankYouPage: string;
-  }> = [];
+type FakeAsaasCall = {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown> | null;
+};
 
-  async createPixSubscription(input: {
-    identifier: string;
-    amountCents: number;
-    planId: string;
-    customer: AmploPayCustomer;
-    callbackUrl?: string;
-  }) {
-    this.pixCalls.push(input);
-    return {
-      externalSubscriptionId: 'sub-api-1',
-      externalCustomerId: 'client-api-1',
-      pixCode: '0002010102112653BR.GOV.BCB.PIX',
-      pixImage: 'https://app.amplopay.com/api/v1/pix/qr/abc',
-    };
-  }
+/** Asaas falso no nível do HTTP: o cliente real monta URL, headers e parse. */
+function createFakeAsaas() {
+  const calls: FakeAsaasCall[] = [];
+  const customers: Array<Record<string, unknown>> = [];
+  const subscriptions = new Map<string, Record<string, unknown>>();
+  const payments = new Map<string, Record<string, unknown>>();
+  let customerSeq = 0;
+  let subscriptionSeq = 0;
+  let paymentSeq = 0;
+  let failDeletes = 0;
+  let failPixQr = 0;
 
-  async createCheckout(input: {
-    identifier: string;
-    planId: string;
-    amountCents: number;
-    customer: AmploPayCustomer;
-    thankYouPage: string;
-  }) {
-    this.checkoutCalls.push(input);
-    return { checkoutUrl: 'https://app.amplopay.com/checkout/ckxyz123?session=abc' };
-  }
+  const fetchImpl: AsaasFetch = async (url, init) => {
+    const parsedUrl = new URL(url);
+    const path = parsedUrl.pathname;
+    const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+    calls.push({ method: init.method, url, headers: init.headers, body });
+    const json = (data: unknown, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => data,
+    });
+
+    if (init.method === 'GET' && path === '/v3/customers') {
+      const email = parsedUrl.searchParams.get('email');
+      return json({ object: 'list', data: customers.filter((c) => c.email === email) });
+    }
+    if (init.method === 'POST' && path === '/v3/customers') {
+      customerSeq += 1;
+      const created = { id: `cus_fake_${customerSeq}`, ...(body ?? {}) };
+      customers.push(created);
+      return json(created);
+    }
+    if (init.method === 'POST' && path === '/v3/subscriptions') {
+      subscriptionSeq += 1;
+      paymentSeq += 1;
+      const subscription = {
+        id: `sub_fake_${subscriptionSeq}`,
+        object: 'subscription',
+        ...(body ?? {}),
+      };
+      subscriptions.set(subscription.id, subscription);
+      payments.set(subscription.id, {
+        id: `pay_fake_${paymentSeq}`,
+        object: 'payment',
+        subscription: subscription.id,
+        billingType: body?.billingType,
+        invoiceUrl: `https://www.asaas.com/i/pay_fake_${paymentSeq}`,
+      });
+      return json(subscription);
+    }
+    const subscriptionPayments = /^\/v3\/subscriptions\/([^/]+)\/payments$/.exec(path);
+    if (init.method === 'GET' && subscriptionPayments) {
+      const payment = payments.get(decodeURIComponent(subscriptionPayments[1]!));
+      return json({ object: 'list', data: payment ? [payment] : [] });
+    }
+    const pixQr = /^\/v3\/payments\/([^/]+)\/pixQrCode$/.exec(path);
+    if (init.method === 'GET' && pixQr) {
+      if (failPixQr > 0) {
+        failPixQr -= 1;
+        return json({ errors: [{ code: 'x', description: 'QR code indisponível' }] }, 500);
+      }
+      const paymentId = decodeURIComponent(pixQr[1]!);
+      return json({
+        payload: `0002010102122653BR.GOV.BCB.PIX-${paymentId}`,
+        encodedImage:
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+        expirationDate: '2027-01-01 23:59:59',
+      });
+    }
+    const deleteSubscription = /^\/v3\/subscriptions\/([^/]+)$/.exec(path);
+    if (init.method === 'DELETE' && deleteSubscription) {
+      const subscriptionId = decodeURIComponent(deleteSubscription[1]!);
+      if (subscriptionId === 'sub_ausente') return json({ deleted: false }, 404);
+      if (failDeletes > 0) {
+        failDeletes -= 1;
+        return json({ errors: [{ code: 'x', description: 'falha simulada' }] }, 500);
+      }
+      return json({ deleted: true, id: subscriptionId });
+    }
+    return json({ errors: [{ code: 'not_found', description: path }] }, 404);
+  };
+
+  return {
+    fetch: fetchImpl,
+    calls,
+    customers,
+    subscriptions,
+    failNextDeletes(count: number) {
+      failDeletes = count;
+    },
+    failNextPixQr(count = 1) {
+      failPixQr = count;
+    },
+    subscriptionPosts() {
+      return calls.filter((c) => c.method === 'POST' && c.url.endsWith('/v3/subscriptions'));
+    },
+    customerPosts() {
+      return calls.filter((c) => c.method === 'POST' && c.url.endsWith('/v3/customers'));
+    },
+    deleteCalls() {
+      return calls.filter((c) => c.method === 'DELETE');
+    },
+    subscriptionByExternalReference(reference: string) {
+      return [...subscriptions.values()].find((s) => s.externalReference === reference);
+    },
+  };
+}
+
+function dueDateInDays(days: number): Date {
+  const date = new Date();
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date;
+}
+
+function addOneMonth(date: Date): Date {
+  const next = new Date(date.getTime());
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  return next;
 }
 
 describeWithDatabase('billing routes', () => {
@@ -74,8 +163,16 @@ describeWithDatabase('billing routes', () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let cardApp: Awaited<ReturnType<typeof buildApp>>;
   let disabledApp: Awaited<ReturnType<typeof buildApp>>;
-  const client = new FakeAmploPayClient();
+  const fake = createFakeAsaas();
+  const client = createAsaasClient({
+    baseUrl: 'https://api-sandbox.asaas.com/v3',
+    apiKey: secretKey,
+    fetch: fake.fetch,
+  });
+  let pixProviderIdentifier = '';
+  let pixSubscriptionId = '';
   let cardProviderIdentifier = '';
+  let cardSubscriptionId = '';
   const alerts: BillingAlert[] = [];
   const releases: string[] = [];
   const logs: string[] = [];
@@ -86,7 +183,6 @@ describeWithDatabase('billing routes', () => {
     webOrigin: 'http://127.0.0.1:5173',
     alertEmail: 'plataforma@example.test',
     webhookToken,
-    callbackUrl: 'https://api.example.test/webhooks/amplopay',
   };
 
   beforeAll(async () => {
@@ -123,7 +219,7 @@ describeWithDatabase('billing routes', () => {
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: 'test-meta-app-secret',
       metaWebhookVerifyToken: 'test-meta-verify-token',
-      amploPayClient: client,
+      asaasClient: client,
       billingAlertEmail: async (message: BillingAlert) => {
         alerts.push(message);
       },
@@ -159,6 +255,18 @@ describeWithDatabase('billing routes', () => {
     });
   }
 
+  function webhook(payload: Record<string, unknown>, token: string | null = webhookToken) {
+    return app.inject({
+      method: 'POST',
+      url: '/webhooks/asaas',
+      headers: {
+        'content-type': 'application/json',
+        ...(token ? { 'asaas-access-token': token } : {}),
+      },
+      payload,
+    });
+  }
+
   it('creates the Pix subscription with config price and returns QR plus copy-and-paste code', async () => {
     const response = await createPix();
     expect(response.statusCode).toBe(201);
@@ -171,18 +279,44 @@ describeWithDatabase('billing routes', () => {
       method: 'pix',
       planId: 'plano-mensal-pulso',
       amountCents: 9700,
-      pix: { code: '0002010102112653BR.GOV.BCB.PIX' },
+      pix: { code: '0002010102122653BR.GOV.BCB.PIX-pay_fake_1' },
     });
     expect(body.pix).toEqual({
-      code: '0002010102112653BR.GOV.BCB.PIX',
-      image: 'https://app.amplopay.com/api/v1/pix/qr/abc',
+      code: '0002010102122653BR.GOV.BCB.PIX-pay_fake_1',
+      image:
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
     });
-    expect(client.pixCalls.at(-1)).toMatchObject({
-      amountCents: 9700,
-      planId: 'plano-mensal-pulso',
-      callbackUrl: 'https://api.example.test/webhooks/amplopay',
-      customer,
+
+    const customerPost = fake.customerPosts().at(-1)!;
+    expect(customerPost.url).toBe('https://api-sandbox.asaas.com/v3/customers');
+    expect(customerPost.headers).toMatchObject({ access_token: secretKey });
+    expect(customerPost.body).toEqual({
+      name: 'João da Silva',
+      email: 'joao@email.com',
+      phone: '11999999999',
+      cpfCnpj: '12345678900',
     });
+    const subscriptionPost = fake.subscriptionPosts().at(-1)!;
+    expect(subscriptionPost.url).toBe('https://api-sandbox.asaas.com/v3/subscriptions');
+    expect(subscriptionPost.body).toMatchObject({
+      billingType: 'PIX',
+      value: 97,
+      cycle: 'MONTHLY',
+      customer: 'cus_fake_1',
+    });
+    expect(subscriptionPost.body?.nextDueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(subscriptionPost.body).not.toHaveProperty('pixAutomaticAuthorizationMode');
+    pixProviderIdentifier = String(subscriptionPost.body?.externalReference);
+    expect(pixProviderIdentifier).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    pixSubscriptionId = String(fake.subscriptionByExternalReference(pixProviderIdentifier)?.id);
+    expect(pixSubscriptionId).toBe('sub_fake_1');
+    const row = await pool.query<{ provider: string }>(
+      `SELECT provider FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(row.rows[0]?.provider).toBe('asaas');
     expect(JSON.stringify(body)).not.toContain(secretKey);
   });
 
@@ -238,6 +372,7 @@ describeWithDatabase('billing routes', () => {
   });
 
   it('rejects a second subscription and the card path when the flag is off', async () => {
+    const subscriptionsBefore = fake.subscriptionPosts().length;
     const duplicate = await createPix();
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json()).toEqual({ error: 'subscription_already_exists' });
@@ -250,10 +385,10 @@ describeWithDatabase('billing routes', () => {
     });
     expect(card.statusCode).toBe(503);
     expect(card.json()).toEqual({ error: 'card_checkout_not_available' });
-    expect(client.checkoutCalls).toHaveLength(0);
+    expect(fake.subscriptionPosts()).toHaveLength(subscriptionsBefore);
   });
 
-  it('rejects the card path when the flag is off before any card data exists', async () => {
+  it('rejects card data in the customer payload before any card data exists', async () => {
     const cardData = await app.inject({
       method: 'POST',
       url: '/api/billing/card-checkout',
@@ -264,151 +399,183 @@ describeWithDatabase('billing routes', () => {
     expect(cardData.json()).toEqual({ error: 'invalid_billing_customer' });
   });
 
-  it('creates the hosted checkout with Pulso colors when the flag is on', async () => {
+  it('creates the hosted card subscription when the flag is on and reuses the Asaas customer', async () => {
+    const customerWithoutDocument = {
+      name: customer.name,
+      email: customer.email,
+      phone: customer.phone,
+    };
     const card = await cardApp.inject({
       method: 'POST',
       url: '/api/billing/card-checkout',
       headers: { cookie: ownerBCookie, 'content-type': 'application/json' },
-      payload: customer,
+      payload: { ...customerWithoutDocument, cpfCnpj: '123.456.789-00' },
     });
     expect(card.statusCode).toBe(201);
-    expect(card.json()).toEqual({
-      checkoutUrl: 'https://app.amplopay.com/checkout/ckxyz123?session=abc',
+    expect(card.json()).toEqual({ checkoutUrl: 'https://www.asaas.com/i/pay_fake_2' });
+    const subscriptionPost = fake.subscriptionPosts().at(-1)!;
+    expect(subscriptionPost.body).toMatchObject({
+      billingType: 'CREDIT_CARD',
+      value: 97,
+      cycle: 'MONTHLY',
+      customer: 'cus_fake_1',
     });
-    const checkout = client.checkoutCalls.at(-1);
-    expect(checkout).toMatchObject({
-      planId: 'plano-mensal-pulso',
-      amountCents: 9700,
-      thankYouPage: 'http://127.0.0.1:5173/#configuracoes',
-      customer,
-    });
-    expect(checkout?.identifier).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-    );
-    cardProviderIdentifier = checkout!.identifier;
+    // Mesmo e-mail/documento: o cliente do Asaas é reaproveitado, não duplicado.
+    expect(fake.customerPosts()).toHaveLength(1);
+    cardProviderIdentifier = String(subscriptionPost.body?.externalReference);
+    cardSubscriptionId = String(fake.subscriptionByExternalReference(cardProviderIdentifier)?.id);
+    expect(cardSubscriptionId).toBe('sub_fake_2');
+    expect(JSON.stringify(fake.calls)).not.toContain('4111111111111111');
     expect(JSON.stringify(card.json())).not.toContain(secretKey);
   });
 
-  it('activates the card subscription through the identifier sent to checkout', async () => {
-    expect(cardProviderIdentifier).not.toBe('');
+  it('activates the card subscription through the payment subscription id', async () => {
+    expect(cardSubscriptionId).not.toBe('');
+    const dueDate = dueDateInDays(20);
     const paid = await cardApp.inject({
       method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
+      url: '/webhooks/asaas',
+      headers: { 'content-type': 'application/json', 'asaas-access-token': webhookToken },
       payload: {
-        event: 'TRANSACTION_PAID',
-        token: webhookToken,
-        id: 'evt-card-paid-1',
-        transaction: {
-          id: 'card-transaction-1',
-          identifier: cardProviderIdentifier,
-          status: 'COMPLETED',
-          paymentMethod: 'CREDIT_CARD',
-          payedAt: '2026-11-14T12:00:00.000Z',
+        id: 'evt_card_confirmed_1',
+        event: 'PAYMENT_CONFIRMED',
+        payment: {
+          id: 'pay_fake_2',
+          subscription: cardSubscriptionId,
+          customer: 'cus_fake_1',
+          billingType: 'CREDIT_CARD',
+          dueDate: dueDate.toISOString().slice(0, 10),
         },
       },
     });
     expect(paid.statusCode).toBe(200);
     expect(paid.json()).toEqual({ status: 'processed' });
-    const row = await pool.query<{ tenant_id: string; status: string; method: string }>(
-      `SELECT tenant_id, status, method FROM billing_subscriptions
-       WHERE tenant_id = 'c4200000-0000-4000-8000-000000000002'`,
+    const row = await pool.query<{
+      tenant_id: string;
+      status: string;
+      method: string;
+      current_period_end: Date;
+    }>(
+      `SELECT tenant_id, status, method, current_period_end FROM billing_subscriptions
+       WHERE tenant_id = $1`,
+      [tenantB],
     );
-    expect(row.rows[0]).toEqual({
-      tenant_id: 'c4200000-0000-4000-8000-000000000002',
+    expect(row.rows[0]).toMatchObject({
+      tenant_id: tenantB,
       status: 'active',
       method: 'card',
     });
+    expect(row.rows[0]!.current_period_end.toISOString()).toBe(addOneMonth(dueDate).toISOString());
   });
 
-  it('validates the webhook token and is idempotent across replays', async () => {
-    const futurePeriodEnd = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
-    const paid = {
-      event: 'TRANSACTION_PAID',
-      token: webhookToken,
-      id: 'evt-paid-1',
-      client: { id: 'client-api-1', name: 'João da Silva' },
-      transaction: {
-        id: '1pned18asp',
-        status: 'COMPLETED',
-        paymentMethod: 'PIX',
-        amount: 97,
-        currency: 'BRL',
-        createdAt: '2026-11-14T12:00:00.000Z',
-        payedAt: '2026-11-14T12:00:00.000Z',
-        identifier: 'ignored-if-subscription-id-exists',
-        pixInformation: { qrCode: '00020101br.gov.bcb.pix2563pix', endToEndId: 'E123' },
+  it('validates the webhook token, is idempotent, maps events and never touches another company', async () => {
+    const dueDate = dueDateInDays(20);
+    const dueDateString = dueDate.toISOString().slice(0, 10);
+    const expectedPeriodEnd = addOneMonth(dueDate).toISOString();
+    const paidEvent = {
+      id: 'evt_pix_paid_1',
+      event: 'PAYMENT_RECEIVED',
+      payment: {
+        id: 'pay_fake_1',
+        subscription: pixSubscriptionId,
+        customer: 'cus_fake_1',
+        billingType: 'PIX',
+        dueDate: dueDateString,
+        paymentDate: '2026-12-15',
       },
-      subscription: { id: 'sub-api-1', currentPeriodEnd: futurePeriodEnd },
-      orderItems: [],
     };
-    const invalid = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: { ...paid, token: 'wrong-token' },
-    });
-    expect(invalid.statusCode).toBe(401);
-    const pending = await pool.query<{ status: string }>(
+    const eventsBefore = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM billing_webhook_events WHERE provider = 'asaas'`,
+    );
+
+    const wrongToken = await webhook(paidEvent, 'wrong-token');
+    expect(wrongToken.statusCode).toBe(401);
+    const missingToken = await webhook(paidEvent, null);
+    expect(missingToken.statusCode).toBe(401);
+    const eventsAfterWrong = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM billing_webhook_events WHERE provider = 'asaas'`,
+    );
+    expect(eventsAfterWrong.rows[0]?.count).toBe(eventsBefore.rows[0]?.count);
+    const stillPending = await pool.query<{ status: string }>(
       `SELECT status FROM billing_subscriptions WHERE tenant_id = $1`,
       [tenantA],
     );
-    expect(pending.rows[0]?.status).toBe('pending');
+    expect(stillPending.rows[0]?.status).toBe('pending');
 
-    const processed = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: paid,
-    });
+    const processed = await webhook(paidEvent);
     expect(processed.statusCode).toBe(200);
     expect(processed.json()).toEqual({ status: 'processed' });
+    const active = await pool.query<{ status: string; current_period_end: Date; pix_code: string }>(
+      `SELECT status, current_period_end, pix_code FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(active.rows[0]?.status).toBe('active');
+    expect(active.rows[0]?.current_period_end.toISOString()).toBe(expectedPeriodEnd);
+    expect(active.rows[0]?.pix_code).toBeNull();
 
-    const renewalPending = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: {
-        event: 'SUBSCRIPTION_RENEWAL_PENDING',
-        token: webhookToken,
-        subscription: { id: 'sub-api-1' },
+    const overdue = await webhook({
+      id: 'evt_pix_overdue_1',
+      event: 'PAYMENT_OVERDUE',
+      payment: {
+        id: 'pay_fake_1',
+        subscription: pixSubscriptionId,
+        dueDate: dueDateString,
+        externalReference: null,
+        paymentDate: null,
+        confirmedDate: null,
       },
     });
-    expect(renewalPending.json()).toEqual({ status: 'processed' });
+    expect(overdue.json()).toEqual({ status: 'processed' });
 
-    const replay = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: paid,
-    });
+    const replay = await webhook(paidEvent);
     expect(replay.json()).toEqual({ status: 'duplicate' });
-    const afterReplay = await pool.query<{ status: string }>(
-      `SELECT status FROM billing_subscriptions WHERE tenant_id = $1`,
+    const afterReplay = await pool.query<{ status: string; current_period_end: Date }>(
+      `SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
       [tenantA],
     );
     expect(afterReplay.rows[0]?.status).toBe('pending');
+    expect(afterReplay.rows[0]?.current_period_end.toISOString()).toBe(expectedPeriodEnd);
 
-    const unknown = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: { event: 'SESSION_CREATED', token: webhookToken, id: 'evt-unknown' },
+    // Evento da empresa B não altera a empresa A.
+    const otherDueDate = dueDateInDays(25);
+    const other = await webhook({
+      id: 'evt_other_received_1',
+      event: 'PAYMENT_RECEIVED',
+      payment: {
+        id: 'pay_fake_2',
+        subscription: cardSubscriptionId,
+        dueDate: otherDueDate.toISOString().slice(0, 10),
+      },
+    });
+    expect(other.json()).toEqual({ status: 'processed' });
+    const aUnchanged = await pool.query<{ status: string; current_period_end: Date }>(
+      `SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(aUnchanged.rows[0]?.status).toBe('pending');
+    expect(aUnchanged.rows[0]?.current_period_end.toISOString()).toBe(expectedPeriodEnd);
+    const bRow = await pool.query<{ status: string; current_period_end: Date }>(
+      `SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantB],
+    );
+    expect(bRow.rows[0]?.status).toBe('active');
+    expect(bRow.rows[0]?.current_period_end.toISOString()).toBe(
+      addOneMonth(otherDueDate).toISOString(),
+    );
+
+    const unknown = await webhook({
+      id: 'evt_unknown_1',
+      event: 'PAYMENT_CREATED',
+      payment: { id: 'pay_fake_1', subscription: pixSubscriptionId },
     });
     expect(unknown.json()).toEqual({ status: 'ignored' });
 
-    const canceled = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: {
-        event: 'SUBSCRIPTION_CANCELED',
-        token: webhookToken,
-        id: 'evt-canceled-1',
-        subscription: { id: 'sub-api-1' },
-      },
+    const deleted = await webhook({
+      id: 'evt_pix_deleted_1',
+      event: 'SUBSCRIPTION_DELETED',
+      subscription: { id: pixSubscriptionId, externalReference: pixProviderIdentifier },
     });
-    expect(canceled.json()).toEqual({ status: 'processed' });
+    expect(deleted.json()).toEqual({ status: 'processed' });
     expect(releases).not.toContain(tenantA);
     const keptUntilPeriodEnd = await pool.query<{
       status: string;
@@ -423,32 +590,27 @@ describeWithDatabase('billing routes', () => {
     expect(secretLeak).not.toContain(webhookToken);
   });
 
-  it('releases the Kapso account only after the paid period on a canceled webhook', async () => {
+  it('releases the Kapso account only after the paid period on a canceled webhook, linked by externalReference', async () => {
     releases.length = 0;
     await pool.query(
       `INSERT INTO billing_subscriptions (
-         tenant_id, method, status, plan_id, amount_cents, provider_identifier,
+         tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
          external_subscription_id, current_period_end
-       ) VALUES ($1, 'pix', 'active', 'plano-mensal-pulso', 9700, 'provider-cancel-window',
+       ) VALUES ($1, 'asaas', 'pix', 'active', 'plano-mensal-pulso', 9700, 'provider-cancel-window',
          'sub-cancel-window', now() + interval '10 days')
-       ON CONFLICT (tenant_id) DO UPDATE SET status = 'active', method = 'pix',
+       ON CONFLICT (tenant_id) DO UPDATE SET provider = 'asaas', status = 'active', method = 'pix',
+         provider_identifier = 'provider-cancel-window',
          external_subscription_id = 'sub-cancel-window', cancel_at_period_end = false,
          kapso_released_at = NULL, current_period_end = now() + interval '10 days'`,
       [tenantA],
     );
     const cancelPayload = {
-      event: 'SUBSCRIPTION_CANCELED',
-      token: webhookToken,
       id: 'evt-cancel-window-1',
-      subscription: { id: 'sub-cancel-window' },
+      event: 'SUBSCRIPTION_DELETED',
+      subscription: { id: 'sub-inexistente', externalReference: 'provider-cancel-window' },
     };
 
-    const duringPeriod = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: cancelPayload,
-    });
+    const duringPeriod = await webhook(cancelPayload);
     expect(duringPeriod.json()).toEqual({ status: 'processed' });
     expect(releases).toEqual([]);
     const deferred = await pool.query<{ status: string; cancel_at_period_end: boolean }>(
@@ -457,12 +619,7 @@ describeWithDatabase('billing routes', () => {
     );
     expect(deferred.rows[0]).toEqual({ status: 'active', cancel_at_period_end: true });
 
-    const replay = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: cancelPayload,
-    });
+    const replay = await webhook(cancelPayload);
     expect(replay.json()).toEqual({ status: 'duplicate' });
     expect(releases).toEqual([]);
 
@@ -471,11 +628,10 @@ describeWithDatabase('billing routes', () => {
        WHERE tenant_id = $1`,
       [tenantA],
     );
-    const afterPeriod = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: { ...cancelPayload, id: 'evt-cancel-window-2' },
+    const afterPeriod = await webhook({
+      ...cancelPayload,
+      id: 'evt-cancel-window-2',
+      subscription: { id: 'sub-cancel-window' },
     });
     expect(afterPeriod.json()).toEqual({ status: 'processed' });
     expect(releases).toEqual([tenantA]);
@@ -485,18 +641,16 @@ describeWithDatabase('billing routes', () => {
     );
     expect(ended.rows[0]!.status).toBe('canceled');
 
-    const afterReplay = await app.inject({
-      method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
-      payload: { ...cancelPayload, id: 'evt-cancel-window-2' },
+    const afterReplay = await webhook({
+      ...cancelPayload,
+      id: 'evt-cancel-window-2',
+      subscription: { id: 'sub-cancel-window' },
     });
     expect(afterReplay.json()).toEqual({ status: 'duplicate' });
     expect(releases).toEqual([tenantA]);
   });
 
   it('returns the exemption flag from the subscription read even with billing off', async () => {
-    const tenantB = 'c4200000-0000-4000-8000-000000000002';
     await pool.query(
       `UPDATE tenants SET billing_exempt = true, trial_started_at = now() - interval '10 days'
        WHERE id = $1`,
@@ -558,17 +712,20 @@ describeWithDatabase('billing routes', () => {
     }
   });
 
-  it('sends the platform cancellation alert exactly once', async () => {
+  it('cancels in the Asaas and in the database and sends the platform alert exactly once', async () => {
+    const periodEnd = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
     await pool.query(
       `INSERT INTO billing_subscriptions (
-         tenant_id, method, status, plan_id, amount_cents, provider_identifier,
+         tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
          external_subscription_id, current_period_end
-       ) VALUES ($1, 'card', 'active', 'plano-mensal-pulso', 9700, 'provider-cancel',
-         'sub-cancel-api', '2026-12-14T12:00:00.000Z')
-       ON CONFLICT (tenant_id) DO UPDATE SET status = 'active',
-         current_period_end = '2026-12-14T12:00:00.000Z'`,
-      [tenantA],
+       ) VALUES ($1, 'asaas', 'card', 'active', 'plano-mensal-pulso', 9700, 'provider-cancel',
+         'sub-cancel-api', $2)
+       ON CONFLICT (tenant_id) DO UPDATE SET provider = 'asaas', status = 'active',
+         external_subscription_id = 'sub-cancel-api', provider_identifier = 'provider-cancel',
+         cancel_at_period_end = false, cancel_alert_sent_at = NULL, current_period_end = $2`,
+      [tenantA, periodEnd],
     );
+    const deletesBefore = fake.deleteCalls().length;
     const before = alerts.length;
     const first = await app.inject({
       method: 'POST',
@@ -579,6 +736,12 @@ describeWithDatabase('billing routes', () => {
     expect(first.json()).toMatchObject({
       subscription: { status: 'active', cancelAtPeriodEnd: true },
     });
+    expect(fake.deleteCalls()).toHaveLength(deletesBefore + 1);
+    expect(fake.deleteCalls().at(-1)?.url).toBe(
+      'https://api-sandbox.asaas.com/v3/subscriptions/sub-cancel-api',
+    );
+    expect(fake.deleteCalls().at(-1)?.headers).toMatchObject({ access_token: secretKey });
+
     const second = await app.inject({
       method: 'POST',
       url: '/api/billing/cancel',
@@ -591,6 +754,38 @@ describeWithDatabase('billing routes', () => {
       tenantId: tenantA,
       amountCents: 9700,
     });
+    const row = await pool.query<{ cancel_at_period_end: boolean }>(
+      `SELECT cancel_at_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(row.rows[0]?.cancel_at_period_end).toBe(true);
+  });
+
+  it('returns provider_error when the Asaas cancel fails and a retry completes it', async () => {
+    await pool.query(
+      `UPDATE billing_subscriptions
+       SET cancel_at_period_end = false, cancel_alert_sent_at = NULL, status = 'active'
+       WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    const before = alerts.length;
+    fake.failNextDeletes(1);
+    const failed = await app.inject({
+      method: 'POST',
+      url: '/api/billing/cancel',
+      headers: { cookie: ownerCookie },
+    });
+    expect(failed.statusCode).toBe(502);
+    expect(failed.json()).toEqual({ error: 'asaas_unavailable' });
+    expect(alerts).toHaveLength(before);
+
+    const retried = await app.inject({
+      method: 'POST',
+      url: '/api/billing/cancel',
+      headers: { cookie: ownerCookie },
+    });
+    expect(retried.statusCode).toBe(200);
+    expect(alerts).toHaveLength(before + 1);
   });
 });
 
@@ -636,116 +831,285 @@ describe('sales worker billing gate', () => {
   });
 });
 
-describe('AmploPay client', () => {
-  it('sends the documented Pix subscription payload and parses the QR response', async () => {
-    const calls: Array<{ url: string; init: { headers: Record<string, string>; body: string } }> =
-      [];
-    const client = createAmploPayClient({
-      baseUrl: 'https://app.amplopay.com/api/v1',
-      publicKey: 'public-key',
-      secretKey,
-      fetch: async (url, init) => {
-        calls.push({ url, init });
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            transactionId: 'clwuwmn4i0007emp9lgn66u1h',
-            status: 'OK',
-            fee: 2.5,
-            order: { id: 'cm92389', url: 'https://app.amplopay.com/order/1' },
-            pix: {
-              code: '00020101021126530014BR.GOV.BCB.PIX...',
-              image: 'https://app.amplopay.com/api/v1/pix/qr/000201...',
-              base64: '',
-            },
-            subscription: { id: 'sub-from-response' },
-          }),
-        };
-      },
+describe('Asaas client', () => {
+  const asaasCustomer = {
+    name: 'João da Silva',
+    email: 'joao@email.com',
+    phone: '(11) 99999-9999',
+    cpfCnpj: '123.456.789-00',
+  };
+
+  it('creates or reuses the customer and returns the first Pix charge QR code', async () => {
+    const fake = createFakeAsaas();
+    const client = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: fake.fetch,
     });
-    const result = await client.createPixSubscription({
+    const first = await client.createPixSubscription({
       identifier: 'assinatura-123',
       amountCents: 9700,
-      planId: 'plano-mensal',
-      customer,
-      callbackUrl: 'https://example.com/webhooks/payment',
+      customer: asaasCustomer,
+      nextDueDate: '2026-12-20',
     });
-    expect(calls[0]?.url).toBe('https://app.amplopay.com/api/v1/gateway/pix/subscription');
-    expect(calls[0]?.init.headers).toMatchObject({
-      'x-public-key': 'public-key',
-      'x-secret-key': secretKey,
+    const second = await client.createPixSubscription({
+      identifier: 'assinatura-124',
+      amountCents: 9700,
+      customer: asaasCustomer,
+      nextDueDate: '2026-12-20',
     });
-    expect(JSON.parse(calls[0]!.init.body)).toEqual({
-      identifier: 'assinatura-123',
-      amount: 97,
-      client: customer,
-      product: { id: 'plano-mensal', name: 'Plano Pulso', price: 97 },
-      subscription: { periodicityType: 'MONTHS', periodicity: 1, firstChargeIn: 0 },
-      callbackUrl: 'https://example.com/webhooks/payment',
+    expect(first.pixCode).toBe('0002010102122653BR.GOV.BCB.PIX-pay_fake_1');
+    expect(first.pixImage).toMatch(/^data:image\/png;base64,/);
+    expect(first.externalSubscriptionId).toBe('sub_fake_1');
+    expect(second.externalCustomerId).toBe(first.externalCustomerId);
+    expect(fake.customerPosts()).toHaveLength(1);
+    expect(
+      fake.calls.filter((c) => c.method === 'GET' && c.url.includes('/customers?')),
+    ).toHaveLength(2);
+    const posts = fake.subscriptionPosts();
+    expect(JSON.parse(JSON.stringify(posts[0]?.body))).toEqual({
+      customer: 'cus_fake_1',
+      billingType: 'PIX',
+      value: 97,
+      nextDueDate: '2026-12-20',
+      cycle: 'MONTHLY',
+      description: 'Plano Pulso mensal',
+      externalReference: 'assinatura-123',
+    });
+    expect(fake.calls.at(-1)?.url).toBe(
+      'https://api-sandbox.asaas.com/v3/payments/pay_fake_2/pixQrCode',
+    );
+    for (const call of fake.calls) {
+      expect(call.headers.access_token).toBe(secretKey);
+      expect(JSON.stringify(call)).not.toContain('123.456.789-00');
+    }
+  });
+
+  it('returns the hosted invoiceUrl for a card subscription', async () => {
+    const fake = createFakeAsaas();
+    const client = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: fake.fetch,
+    });
+    const result = await client.createCardSubscription({
+      identifier: 'assinatura-card-123',
+      amountCents: 9700,
+      customer: asaasCustomer,
+      nextDueDate: '2026-12-20',
     });
     expect(result).toEqual({
-      externalSubscriptionId: 'sub-from-response',
-      externalCustomerId: null,
-      pixCode: '00020101021126530014BR.GOV.BCB.PIX...',
-      pixImage: 'https://app.amplopay.com/api/v1/pix/qr/000201...',
+      externalSubscriptionId: 'sub_fake_1',
+      externalCustomerId: 'cus_fake_1',
+      invoiceUrl: 'https://www.asaas.com/i/pay_fake_1',
+    });
+    expect(fake.subscriptionPosts().at(-1)?.body).toMatchObject({
+      billingType: 'CREDIT_CARD',
+      externalReference: 'assinatura-card-123',
     });
   });
 
-  it('sends the subscription identifier on the hosted checkout payload', async () => {
-    const calls: Array<{ url: string; init: { headers: Record<string, string>; body: string } }> =
-      [];
-    const client = createAmploPayClient({
-      baseUrl: 'https://app.amplopay.com/api/v1',
-      publicKey: 'public-key',
-      secretKey,
-      fetch: async (url, init) => {
-        calls.push({ url, init });
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            success: true,
-            checkoutUrl: 'https://app.amplopay.com/checkout/c1',
-          }),
-        };
+  it('waits the 60s the Asaas recommends while the card subscription is validated', async () => {
+    const fake = createFakeAsaas();
+    const slowFetch: AsaasFetch = async (url, init) => {
+      if (init.method === 'POST' && url.endsWith('/v3/subscriptions')) {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+      return fake.fetch(url, init);
+    };
+    // O timeout padrão (50ms aqui) abortaria a criação no cartão; a criação
+    // no cartão usa um piso de 60s para não gerar assinatura duplicada.
+    const client = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: slowFetch,
+      timeoutMs: 50,
+    });
+    await expect(
+      client.createCardSubscription({
+        identifier: 'assinatura-card-lenta',
+        amountCents: 9700,
+        customer: asaasCustomer,
+        nextDueDate: '2026-12-20',
+      }),
+    ).resolves.toMatchObject({ invoiceUrl: 'https://www.asaas.com/i/pay_fake_1' });
+  });
+
+  it('cancels the subscription it created when the first Pix charge has no QR code', async () => {
+    const fake = createFakeAsaas();
+    const client = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: fake.fetch,
+    });
+    fake.failNextPixQr();
+    await expect(
+      client.createPixSubscription({
+        identifier: 'assinatura-sem-qr',
+        amountCents: 9700,
+        customer: asaasCustomer,
+        nextDueDate: '2026-12-20',
+      }),
+    ).rejects.toMatchObject({ kind: 'http', status: 500 });
+    // Sem QR, a assinatura ficaria cobrando sem linha no banco.
+    expect(fake.deleteCalls().at(-1)?.url).toBe(
+      'https://api-sandbox.asaas.com/v3/subscriptions/sub_fake_1',
+    );
+  });
+
+  it('cancels the Asaas subscription when the local signup loses the race', async () => {
+    const fake = createFakeAsaas();
+    const client = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: fake.fetch,
+    });
+    const service = createBillingService({
+      database: {
+        getBillingSubscription: async () => ({ status: 'ok', subscription: null }),
+        createBillingSubscription: async () => ({ status: 'conflict' }),
+      } as never,
+      client,
+      config: {
+        planId: 'plano-mensal-pulso',
+        amountCents: 9700,
+        cardCheckoutEnabled: false,
+        webOrigin: 'https://painel.example.test',
+        alertEmail: 'plataforma@example.test',
+        webhookToken,
       },
+      billingEnabled: true,
+      alertEmail: null,
+      releaseKapsoAccount: async () => 'released',
     });
-    await client.createCheckout({
-      identifier: 'assinatura-card-123',
-      planId: 'plano-mensal',
-      amountCents: 9700,
-      customer,
-      thankYouPage: 'https://painel.example.test/#configuracoes',
-    });
-    expect(calls[0]?.url).toBe('https://app.amplopay.com/api/v1/gateway/checkout');
-    expect(JSON.parse(calls[0]!.init.body)).toMatchObject({
-      identifier: 'assinatura-card-123',
-      product: { externalId: 'plano-mensal' },
-    });
+    await expect(
+      service.createPixSubscription('auth-race', 'tenant-race', {
+        name: asaasCustomer.name,
+        email: asaasCustomer.email,
+        phone: asaasCustomer.phone,
+        document: asaasCustomer.cpfCnpj,
+        cpfCnpj: asaasCustomer.cpfCnpj,
+      }),
+    ).resolves.toEqual({ status: 'conflict' });
+    expect(fake.deleteCalls()).toHaveLength(1);
+    expect(fake.deleteCalls()[0]?.url).toBe(
+      'https://api-sandbox.asaas.com/v3/subscriptions/sub_fake_1',
+    );
   });
 
-  it('reads price and plan only from validated env', () => {
-    const env = parseAmploPayEnv({
-      AMPLOPAY_PUBLIC_KEY: 'public',
-      AMPLOPAY_SECRET_KEY: 'secret',
-      AMPLOPAY_WEBHOOK_TOKEN: 'token-123456',
-      AMPLOPAY_PLAN_ID: 'plano-env',
-      AMPLOPAY_PLAN_PRICE_CENTS: '12345',
+  it('cancels the subscription by id', async () => {
+    const fake = createFakeAsaas();
+    const client = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: fake.fetch,
+    });
+    await client.cancelSubscription('sub_fake_9');
+    expect(fake.deleteCalls().at(-1)?.url).toBe(
+      'https://api-sandbox.asaas.com/v3/subscriptions/sub_fake_9',
+    );
+  });
+
+  it('treats a subscription already removed in the Asaas as canceled', async () => {
+    const fake = createFakeAsaas();
+    const client = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: fake.fetch,
+    });
+    await expect(client.cancelSubscription('sub_ausente')).resolves.toBeUndefined();
+  });
+
+  it('maps http errors to a typed error without the api key', async () => {
+    const client = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: async () => ({
+        ok: false,
+        status: 500,
+        json: async () => ({ errors: [{ code: 'x', description: secretKey }] }),
+      }),
+    });
+    await expect(
+      client.createPixSubscription({
+        identifier: 'x',
+        amountCents: 9700,
+        customer: asaasCustomer,
+        nextDueDate: '2026-12-20',
+      }),
+    ).rejects.toMatchObject({ kind: 'http', status: 500, message: 'asaas_http_500' });
+    await expect(
+      client.createPixSubscription({
+        identifier: 'x',
+        amountCents: 9700,
+        customer: asaasCustomer,
+        nextDueDate: '2026-12-20',
+      }),
+    ).rejects.toThrowError(AsaasError);
+  });
+
+  it('maps invalid responses and timeouts to typed errors', async () => {
+    const invalid = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+    });
+    await expect(
+      invalid.createPixSubscription({
+        identifier: 'x',
+        amountCents: 9700,
+        customer: asaasCustomer,
+        nextDueDate: '2026-12-20',
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid_response' });
+
+    const hanging = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: secretKey,
+      timeoutMs: 10,
+      fetch: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    });
+    await expect(
+      hanging.createPixSubscription({
+        identifier: 'x',
+        amountCents: 9700,
+        customer: asaasCustomer,
+        nextDueDate: '2026-12-20',
+      }),
+    ).rejects.toMatchObject({ kind: 'http', status: null });
+  });
+
+  it('validates the webhook token in constant time', () => {
+    expect(validAsaasToken(webhookToken, webhookToken)).toBe(true);
+    expect(validAsaasToken(webhookToken, 'webhook-token-123457')).toBe(false);
+    expect(validAsaasToken(webhookToken, 'short')).toBe(false);
+  });
+
+  it('reads price only from validated env', () => {
+    const env = parseAsaasEnv({
+      ASAAS_API_KEY: 'key',
+      ASAAS_WEBHOOK_TOKEN: 'token-123456',
+      ASAAS_PLAN_PRICE_CENTS: '12345',
+      ASAAS_CARD_ENABLED: 'true',
       PLATFORM_ALERT_EMAIL: 'alerta@example.test',
-      AMPLOPAY_CALLBACK_URL: '',
+      ASAAS_BASE_URL: '',
     });
     expect(env).toMatchObject({
-      AMPLOPAY_PLAN_ID: 'plano-env',
-      AMPLOPAY_PLAN_PRICE_CENTS: 12345,
-      AMPLOPAY_CARD_CHECKOUT_ENABLED: false,
+      ASAAS_BASE_URL: 'https://api-sandbox.asaas.com/v3',
+      ASAAS_PLAN_PRICE_CENTS: 12345,
+      ASAAS_CARD_ENABLED: true,
     });
-    expect(env?.AMPLOPAY_CALLBACK_URL).toBeUndefined();
-    expect(parseAmploPayEnv({})).toBeNull();
+    expect(parseAsaasEnv({})).toBeNull();
+    // PLATFORM_ALERT_EMAIL sozinho não configura cobrança: ele também serve
+    // aos alertas operacionais e não pode derrubar a API com BILLING_ENABLED=false.
+    expect(parseAsaasEnv({ PLATFORM_ALERT_EMAIL: 'alerta@example.test' })).toBeNull();
   });
 
-  it('defaults BILLING_ENABLED off so the API starts without any AmploPay variable', () => {
-    const env = parseEnv({
+  it('defaults BILLING_ENABLED off so the API starts without any ASAAS variable', () => {
+    const base = {
       NODE_ENV: 'production',
       DATABASE_URL: 'postgresql://localhost/pulso_controlled',
       NEON_AUTH_BASE_URL: 'https://auth.example.test',
@@ -753,22 +1117,12 @@ describe('AmploPay client', () => {
       WEB_ORIGIN: 'https://panel.example.test',
       META_APP_SECRET: 'placeholder-not-a-real-secret',
       META_WEBHOOK_VERIFY_TOKEN: 'placeholder-not-a-real-token',
-    });
-    expect(env.BILLING_ENABLED).toBe(false);
-    expect(
-      parseEnv({
-        BILLING_ENABLED: 'true',
-        DATABASE_URL: 'postgresql://localhost/pulso_controlled',
-        NEON_AUTH_BASE_URL: 'https://auth.example.test',
-        NEON_AUTH_COOKIE_SECRET: 'controlled-environment-cookie-secret-32-bytes',
-        WEB_ORIGIN: 'https://panel.example.test',
-        META_APP_SECRET: 'placeholder-not-a-real-secret',
-        META_WEBHOOK_VERIFY_TOKEN: 'placeholder-not-a-real-token',
-      }).BILLING_ENABLED,
-    ).toBe(true);
-    expect(() => requireAmploPayEnv(true, { BILLING_ENABLED: 'true' })).toThrow(
-      /BILLING_ENABLED=true requires/,
+    };
+    expect(parseEnv(base).BILLING_ENABLED).toBe(false);
+    expect(parseEnv({ ...base, BILLING_ENABLED: 'true' }).BILLING_ENABLED).toBe(true);
+    expect(() => requireAsaasEnv(true, { BILLING_ENABLED: 'true' })).toThrow(
+      /BILLING_ENABLED=true requires ASAAS_API_KEY/,
     );
-    expect(requireAmploPayEnv(false, {})).toBeNull();
+    expect(requireAsaasEnv(false, {})).toBeNull();
   });
 });

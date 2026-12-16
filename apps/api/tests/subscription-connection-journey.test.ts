@@ -3,7 +3,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase, migrate, type ClaimedSalesJob } from '@pulso/database';
 import { buildApp } from '../src/app.js';
-import { createAmploPayClient } from '../src/billing/amplopay-client.js';
+import { createAsaasClient } from '../src/billing/asaas-client.js';
 import { createKapsoClient, type KapsoPhoneNumber } from '../src/kapso/client.js';
 import { encryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
 import { PULSO_THEME_CONFIG } from '../src/onboarding/connection.js';
@@ -27,7 +27,7 @@ const kapsoPlatformBaseUrl = 'https://api.kapso.ai/platform/v1';
 const kapsoProjectWebhookPath = '/webhooks/kapso/project';
 const planId = 'plano-mensal-jornada';
 const amountCents = 9700;
-const webhookToken = 'journey-amplopay-webhook-token';
+const webhookToken = 'journey-asaas-webhook-token';
 const platformAlertEmail = 'platform@example.test';
 const platformAdmin = 'auth-platform-admin';
 const keyEncryptionKey = randomBytes(32).toString('base64');
@@ -295,7 +295,8 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   const kapso = createFakeKapso();
-  const amploPayCalls: Array<{ url: string; body: { identifier: string } }> = [];
+  const asaasCalls: Array<{ method: string; url: string; body: Record<string, unknown> | null }> =
+    [];
   const alertEmails: Array<{ to: string; subject: string; text: string }> = [];
   let journeyTenantId = '';
   let journeyCookie = '';
@@ -317,26 +318,41 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       [platformAdmin],
     );
     authServer = await startFakeNeonAuth();
-    const amploPayClient = createAmploPayClient({
-      baseUrl: 'https://app.amplopay.com/api/v1',
-      publicKey: 'journey-public-key',
-      secretKey: 'journey-secret-key',
+    const asaasClient = createAsaasClient({
+      baseUrl: 'https://api-sandbox.asaas.com/v3',
+      apiKey: 'journey-asaas-key',
       fetch: async (url, init) => {
-        const body = JSON.parse(init.body) as { identifier: string };
-        amploPayCalls.push({ url, body });
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            transactionId: `pix-transaction-${body.identifier}`,
-            status: 'OK',
-            pix: {
-              code: `0002010102122653BR.GOV.BCB.PIX-journey-${body.identifier}`,
-              image: 'https://app.amplopay.com/api/v1/pix/qr/journey',
-            },
-            subscription: { id: `sub-${body.identifier}` },
-          }),
-        };
+        const parsedUrl = new URL(url);
+        const path = parsedUrl.pathname;
+        const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+        asaasCalls.push({ method: init.method, url, body });
+        const json = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
+        if (init.method === 'GET' && path === '/v3/customers') return json({ data: [] });
+        if (init.method === 'POST' && path === '/v3/customers') {
+          return json({ id: 'cus_journey_1', ...(body ?? {}) });
+        }
+        if (init.method === 'POST' && path === '/v3/subscriptions') {
+          return json({
+            id: `sub_${String(body?.externalReference)}`,
+            customer: body?.customer,
+            billingType: body?.billingType,
+            externalReference: body?.externalReference,
+          });
+        }
+        if (init.method === 'GET' && /^\/v3\/subscriptions\/[^/]+\/payments$/.test(path)) {
+          return json({
+            data: [{ id: 'pay_journey_1', invoiceUrl: 'https://www.asaas.com/i/pay_journey_1' }],
+          });
+        }
+        if (init.method === 'GET' && path.startsWith('/v3/payments/')) {
+          return json({
+            payload: '0002010102122653BR.GOV.BCB.PIX-journey',
+            encodedImage:
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+          });
+        }
+        if (init.method === 'DELETE') return json({ deleted: true });
+        return { ok: false, status: 404, json: async () => ({}) };
       },
     });
     app = await buildApp({
@@ -350,7 +366,7 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       kapsoKeyEncryptionKey: keyEncryptionKey,
       kapsoWebhookUrl,
       panelPublicUrl,
-      amploPayClient,
+      asaasClient,
       billingConfig: {
         planId,
         amountCents,
@@ -358,7 +374,6 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
         webOrigin,
         alertEmail: 'billing@example.test',
         webhookToken,
-        callbackUrl: 'https://api.pulso.example.test/webhooks/amplopay',
       },
       billingAlertEmail: async () => undefined,
       assistantDraftEnabled: true,
@@ -716,7 +731,7 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
     expect(trialNeedsWhatsapp.statusCode).toBe(409);
     expect(trialNeedsWhatsapp.json()).toEqual({ error: 'whatsapp_not_connected' });
 
-    // Assinatura Pix criada na AmploPay simulada.
+    // Assinatura Pix criada no Asaas simulado.
     const pix = await app.inject({
       method: 'POST',
       url: '/api/billing/pix-subscription',
@@ -731,9 +746,15 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       amountCents,
       pix: { code: expect.stringContaining('BR.GOV.BCB.PIX') },
     });
-    const amploPayCall = amploPayCalls.at(-1)!;
-    expect(amploPayCall.url).toBe('https://app.amplopay.com/api/v1/gateway/pix/subscription');
-    const providerSubscriptionId = `sub-${amploPayCall.body.identifier}`;
+    const subscriptionCall = asaasCalls
+      .filter((call) => call.method === 'POST' && call.url.endsWith('/v3/subscriptions'))
+      .at(-1)!;
+    expect(subscriptionCall.method).toBe('POST');
+    expect(subscriptionCall.url).toBe('https://api-sandbox.asaas.com/v3/subscriptions');
+    const providerIdentifier = String(subscriptionCall.body?.externalReference);
+    expect(subscriptionCall.body).toMatchObject({ billingType: 'PIX', cycle: 'MONTHLY' });
+    expect(subscriptionCall.body).not.toHaveProperty('pixAutomaticAuthorizationMode');
+    const providerSubscriptionId = `sub_${providerIdentifier}`;
     const pending = await pool.query<{ status: string; external_subscription_id: string }>(
       `SELECT status, external_subscription_id FROM billing_subscriptions WHERE tenant_id = $1`,
       [journeyTenantId],
@@ -743,23 +764,25 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       external_subscription_id: providerSubscriptionId,
     });
 
-    // Webhook da AmploPay confirma o pagamento e ativa a assinatura.
-    const paidPeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    // Webhook do Asaas confirma o pagamento e ativa a assinatura.
+    const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const paidPeriodEndDate = new Date(`${dueDate.toISOString().slice(0, 10)}T00:00:00.000Z`);
+    paidPeriodEndDate.setUTCMonth(paidPeriodEndDate.getUTCMonth() + 1);
+    const paidPeriodEnd = paidPeriodEndDate.toISOString();
     const paid = await app.inject({
       method: 'POST',
-      url: '/webhooks/amplopay',
-      headers: { 'content-type': 'application/json' },
+      url: '/webhooks/asaas',
+      headers: { 'content-type': 'application/json', 'asaas-access-token': webhookToken },
       payload: {
-        event: 'TRANSACTION_PAID',
-        token: webhookToken,
-        id: 'evt-journey-paid',
-        transaction: {
-          id: 'transaction-journey',
-          status: 'COMPLETED',
-          payedAt: new Date().toISOString(),
-          identifier: amploPayCall.body.identifier,
+        id: 'evt_journey_paid',
+        event: 'PAYMENT_RECEIVED',
+        payment: {
+          id: 'pay_journey_1',
+          subscription: providerSubscriptionId,
+          externalReference: providerIdentifier,
+          billingType: 'PIX',
+          dueDate: dueDate.toISOString().slice(0, 10),
         },
-        subscription: { id: providerSubscriptionId, currentPeriodEnd: paidPeriodEnd },
       },
     });
     expect(paid.statusCode).toBe(200);

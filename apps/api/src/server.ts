@@ -6,7 +6,7 @@ import {
   parseKapsoEnv,
   parseNotificationEnv,
   parseSalesProviderEnv,
-  requireAmploPayEnv,
+  requireAsaasEnv,
   useAgenticSalesRuntime,
 } from './config/env.js';
 import { createProductionMediaAdapters, createGatewayTranscriber } from './media-providers.js';
@@ -24,7 +24,7 @@ import { parseWebPushConfig } from './push-config.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
-import { createAmploPayClient } from './billing/amplopay-client.js';
+import { createAsaasClient } from './billing/asaas-client.js';
 import { createResendBillingAlertEmail } from './billing/alert-email.js';
 import { createResendOperationalAlertEmail } from './alerts/email.js';
 import type { WhatsAppTransportResolver } from './whatsapp/transport.js';
@@ -53,7 +53,7 @@ const googleCalendar =
         clientSecret: env.GOOGLE_CALENDAR_CLIENT_SECRET,
       }
     : null;
-const amploPayEnv = requireAmploPayEnv(env.BILLING_ENABLED);
+const asaasEnv = requireAsaasEnv(env.BILLING_ENABLED);
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
 const agenticSalesRuntime = providerEnv
   ? useAgenticSalesRuntime(providerEnv.SALES_AGENT_RUNTIME, providerEnv.ALLOW_AGENTIC_SALES_RUNTIME)
@@ -154,36 +154,32 @@ const mediaAdapters = providerEnv
         resolveTransport: (phoneNumberId) => resolveTransport.forPhoneNumber(phoneNumberId),
       })
   : null;
-const amploPayClient = amploPayEnv
-  ? createAmploPayClient({
-      baseUrl: amploPayEnv.AMPLOPAY_BASE_URL,
-      publicKey: amploPayEnv.AMPLOPAY_PUBLIC_KEY,
-      secretKey: amploPayEnv.AMPLOPAY_SECRET_KEY,
+const asaasClient = asaasEnv
+  ? createAsaasClient({
+      baseUrl: asaasEnv.ASAAS_BASE_URL,
+      apiKey: asaasEnv.ASAAS_API_KEY,
       fetch,
     })
   : null;
 const billingAlertEmail =
-  amploPayEnv && inviteEmailEnv
+  asaasEnv && inviteEmailEnv
     ? createResendBillingAlertEmail({
         apiKey: inviteEmailEnv.RESEND_API_KEY,
         from: inviteEmailEnv.RESEND_FROM,
       })
     : null;
-const billingConfig = amploPayEnv
+const billingConfig = asaasEnv
   ? {
-      planId: amploPayEnv.AMPLOPAY_PLAN_ID,
-      amountCents: amploPayEnv.AMPLOPAY_PLAN_PRICE_CENTS,
-      cardCheckoutEnabled: amploPayEnv.AMPLOPAY_CARD_CHECKOUT_ENABLED,
+      planId: 'plano-mensal-pulso',
+      amountCents: asaasEnv.ASAAS_PLAN_PRICE_CENTS,
+      cardCheckoutEnabled: asaasEnv.ASAAS_CARD_ENABLED,
       webOrigin: env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
-      alertEmail: amploPayEnv.PLATFORM_ALERT_EMAIL,
-      webhookToken: amploPayEnv.AMPLOPAY_WEBHOOK_TOKEN,
-      ...(amploPayEnv.AMPLOPAY_CALLBACK_URL
-        ? { callbackUrl: amploPayEnv.AMPLOPAY_CALLBACK_URL }
-        : {}),
+      alertEmail: asaasEnv.PLATFORM_ALERT_EMAIL,
+      webhookToken: asaasEnv.ASAAS_WEBHOOK_TOKEN,
     }
   : null;
 const operationalAlertEmail =
-  inviteEmailEnv && (amploPayEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL)
+  inviteEmailEnv && (asaasEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL)
     ? createResendOperationalAlertEmail({
         apiKey: inviteEmailEnv.RESEND_API_KEY,
         from: inviteEmailEnv.RESEND_FROM,
@@ -191,7 +187,7 @@ const operationalAlertEmail =
     : null;
 const operationalAlerts = {
   panelPublicUrl: env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
-  platformAlertEmail: amploPayEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL ?? null,
+  platformAlertEmail: asaasEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL ?? null,
   monthlyMessageLimit: env.KAPSO_MONTHLY_MESSAGE_LIMIT,
   ...(operationalAlertEmail ? { emailSender: operationalAlertEmail } : {}),
 };
@@ -258,7 +254,7 @@ const app = await buildApp({
       }
     : {}),
   ...(googleCalendar ? { googleCalendar } : {}),
-  ...(billingConfig && amploPayClient ? { billingConfig, amploPayClient, billingAlertEmail } : {}),
+  ...(billingConfig && asaasClient ? { billingConfig, asaasClient, billingAlertEmail } : {}),
   billingEnabled: env.BILLING_ENABLED,
   ...(env.AI_MONTHLY_BUDGET_USD !== undefined
     ? { aiMonthlyBudgetUsd: env.AI_MONTHLY_BUDGET_USD }

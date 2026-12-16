@@ -101,6 +101,18 @@ export function billingAllowsAi(
   return subscriptionPeriodAllowsAi(access.status, access.currentPeriodEnd, now);
 }
 
+/**
+ * O Asaas manda PAYMENT_CONFIRMED quando o cartão é aprovado e
+ * PAYMENT_RECEIVED cerca de 30 dias depois, quando o dinheiro liquida. O
+ * RECEIVED do mês 1 chega depois do CONFIRMED do mês 2 e traz um fim de
+ * período mais antigo: o período pago nunca anda para trás, e uma renovação
+ * legítima (vencimento mais novo) continua estendendo.
+ */
+function greatestPeriodEnd(current: Date | null, next: Date | null, now: Date): Date {
+  const candidate = next ?? current ?? now;
+  return current !== null && current.getTime() > candidate.getTime() ? current : candidate;
+}
+
 const projection = `
   billing_subscriptions.id,
   billing_subscriptions.tenant_id,
@@ -145,6 +157,7 @@ export type CreateBillingSubscriptionInput = {
   method: SubscriptionMethod;
   planId: string;
   amountCents: number;
+  provider?: string;
   providerIdentifier: string;
   externalSubscriptionId: string;
   externalCustomerId: string | null;
@@ -155,6 +168,7 @@ export type CreateBillingSubscriptionInput = {
 export type BillingWebhookEventInput = {
   eventKey: string;
   eventType: string;
+  provider?: string;
   providerSubscriptionId: string | null;
   providerCustomerId: string | null;
   providerIdentifier: string | null;
@@ -236,7 +250,7 @@ export function createBillingStore(pool: Pool) {
         if (existing.rows[0]) {
           await client.query(
             `UPDATE billing_subscriptions
-             SET method = $2, status = 'pending', plan_id = $3, amount_cents = $4,
+             SET provider = $10, method = $2, status = 'pending', plan_id = $3, amount_cents = $4,
                  provider_identifier = $5, external_subscription_id = $6,
                  external_customer_id = $7, current_period_end = NULL,
                  cancel_at_period_end = false, cancel_alert_sent_at = NULL,
@@ -252,14 +266,15 @@ export function createBillingStore(pool: Pool) {
               input.externalCustomerId,
               input.pixCode,
               input.pixImage,
+              input.provider ?? 'asaas',
             ],
           );
         } else {
           await client.query(
             `INSERT INTO billing_subscriptions (
-               tenant_id, method, status, plan_id, amount_cents, provider_identifier,
+               tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
                external_subscription_id, external_customer_id, pix_code, pix_image
-             ) VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9)`,
+             ) VALUES ($1, $10, $2, 'pending', $3, $4, $5, $6, $7, $8, $9)`,
             [
               tenantId,
               input.method,
@@ -270,6 +285,7 @@ export function createBillingStore(pool: Pool) {
               input.externalCustomerId,
               input.pixCode,
               input.pixImage,
+              input.provider ?? 'asaas',
             ],
           );
         }
@@ -352,7 +368,13 @@ export function createBillingStore(pool: Pool) {
       scope: ActorScope = 'TENANT',
       now: Date = new Date(),
     ): Promise<
-      | { status: 'ok'; subscription: BillingSubscriptionSummary; alertPending: boolean }
+      | {
+          status: 'ok';
+          subscription: BillingSubscriptionSummary;
+          alertPending: boolean;
+          provider: string;
+          externalSubscriptionId: string | null;
+        }
       | { status: 'forbidden' }
       | { status: 'not_found' }
     > {
@@ -361,9 +383,14 @@ export function createBillingStore(pool: Pool) {
         if (!(await isOwner(client, currentActor))) return { status: 'forbidden' as const };
         await client.query(`SELECT set_config('app.worker', 'billing', true)`);
         const existing = await client.query<
-          SubscriptionRow & { cancel_alert_sent_at: Date | null }
+          SubscriptionRow & {
+            cancel_alert_sent_at: Date | null;
+            provider: string;
+            external_subscription_id: string | null;
+          }
         >(
-          `SELECT ${projection}, billing_subscriptions.cancel_alert_sent_at
+          `SELECT ${projection}, billing_subscriptions.cancel_alert_sent_at,
+                  billing_subscriptions.provider, billing_subscriptions.external_subscription_id
            FROM billing_subscriptions WHERE tenant_id = $1 FOR UPDATE`,
           [tenantId],
         );
@@ -379,6 +406,8 @@ export function createBillingStore(pool: Pool) {
           status: 'ok' as const,
           subscription: mapBillingSubscription({ ...row, cancel_at_period_end: true }, now),
           alertPending: row.cancel_alert_sent_at === null && row.status !== 'canceled',
+          provider: row.provider,
+          externalSubscriptionId: row.external_subscription_id,
         };
       });
     },
@@ -410,11 +439,17 @@ export function createBillingStore(pool: Pool) {
       return transactions.asWorker('billing', null, async (client) => {
         const claimed = await client.query(
           `INSERT INTO billing_webhook_events (
-             event_key, event_type, external_subscription_id, processed_at
-           ) VALUES ($1, $2, $3, $4)
+             provider, event_key, event_type, external_subscription_id, processed_at
+           ) VALUES ($5, $1, $2, $3, $4)
            ON CONFLICT (provider, event_key) DO NOTHING
            RETURNING id`,
-          [input.eventKey, input.eventType, input.providerSubscriptionId, input.now],
+          [
+            input.eventKey,
+            input.eventType,
+            input.providerSubscriptionId,
+            input.now,
+            input.provider ?? 'asaas',
+          ],
         );
         if (claimed.rowCount === 0) return { status: 'duplicate' as const };
         if (input.targetStatus === null) return { status: 'ignored' as const };
@@ -434,10 +469,15 @@ export function createBillingStore(pool: Pool) {
         );
         const row = found.rows[0];
         if (!row) return { status: 'not_found' as const };
+        // Cancelada não volta: um evento atrasado do provedor não reativa a
+        // assinatura encerrada. Só um novo cadastro cria outra.
+        if (row.status === 'canceled' && targetStatus !== 'canceled') {
+          return { status: 'ignored' as const };
+        }
 
         const periodEnd =
           targetStatus === 'active'
-            ? (input.periodEnd ?? row.current_period_end ?? new Date(input.now.getTime()))
+            ? greatestPeriodEnd(row.current_period_end, input.periodEnd, input.now)
             : row.current_period_end;
         // O cancelamento pedido pelo dono vale ate o fim do mes pago: antes
         // disso a assinatura continua ativa e o worker de tempo encerra no
