@@ -96,7 +96,7 @@ describe('configurator proposals are untrusted configuration', () => {
           name: 'Limpeza',
           priceCents: 15000,
           currency: 'BRL',
-          unit: 'SESSION',
+          chargedBy: 'por sessão',
           scope: '',
           durationDays: null,
         },
@@ -555,20 +555,20 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(normalized.readiness).toBe('incomplete');
   });
 
-  it('requires explicit currency, unit and bounded integer prices', () => {
+  it('requires explicit currency and bounded integer prices; empty chargedBy is valid under FIXED', () => {
     const c = initialConfiguratorState('Empresa A').configuration;
     const item = {
       kind: 'SERVICE',
       name: 'Limpeza',
       priceCents: 15000,
       currency: 'BRL',
-      unit: 'SESSION',
+      chargedBy: 'por sessão',
     };
     expect(
       configurationSchema.safeParse({
         ...c,
         pricingPolicy: 'QUOTE_REQUIRED',
-        proposedCatalogEntries: [{ ...item, priceCents: null, unit: 'UNSPECIFIED' }],
+        proposedCatalogEntries: [{ ...item, priceCents: null, chargedBy: '' }],
       }).success,
     ).toBe(true);
     expect(
@@ -578,11 +578,18 @@ describe('configurator proposals are untrusted configuration', () => {
         proposedCatalogEntries: [item],
       }).success,
     ).toBe(true);
+    expect(
+      configurationSchema.safeParse({
+        ...c,
+        pricingPolicy: 'FIXED',
+        proposedCatalogEntries: [{ ...item, chargedBy: '' }],
+      }).success,
+    ).toBe(true);
     for (const patch of [
       { priceCents: -1 },
       { priceCents: 1.5 },
       { currency: 'USD' },
-      { unit: 'UNSPECIFIED' },
+      { chargedBy: 'x'.repeat(41) },
     ]) {
       expect(
         configurationSchema.safeParse({
@@ -653,6 +660,8 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(request.reasoning.effort).toBe('low');
     expect(request.max_output_tokens).toBe(2500);
     expect(request.text.format.type).toBe('json_schema');
+    expect(request.instructions).toContain('chargedBy é o texto livre');
+    expect(request.instructions).not.toContain('SESSION (sessão)');
     const context = JSON.parse(request.input[0].content);
     expect(context.configuration).toEqual(state.configuration);
     expect(context.lastQuestion).toBe(state.nextQuestion);

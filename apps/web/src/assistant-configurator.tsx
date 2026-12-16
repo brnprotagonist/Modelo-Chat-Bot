@@ -19,7 +19,7 @@ export type ConfiguratorConfiguration = {
     name: string;
     priceCents: number | null;
     currency: 'BRL';
-    unit: 'SESSION' | 'UNIT' | 'COURSE' | 'UNSPECIFIED';
+    chargedBy: string;
     scope?: string;
     durationDays?: number | null;
   }>;
@@ -1113,14 +1113,7 @@ export function AssistantConfigurationSummary({
                       style: 'currency',
                       currency: item.currency,
                     })}{' '}
-                {item.unit === 'UNSPECIFIED'
-                  ? ''
-                  : 'por ' +
-                    (item.unit === 'SESSION'
-                      ? 'sessão'
-                      : item.unit === 'COURSE'
-                        ? 'curso'
-                        : 'unidade')}
+                {item.chargedBy?.trim() ?? ''}
                 {item.durationDays ? ` · ${item.durationDays} dias` : ''}
                 {item.scope ? ` · ${item.scope}` : ''}. Salve para testar e revise antes de
                 publicar.

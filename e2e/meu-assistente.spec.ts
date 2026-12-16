@@ -387,7 +387,7 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
         name,
         type: 'SERVICE',
         priceCents: text.includes('150') ? 15000 : null,
-        unit: 'SESSION',
+        chargedBy: 'por sessão',
         source: 'ai',
       }),
     });
@@ -407,7 +407,7 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
     await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue(expectedName);
     await expect(dialog.getByLabel('Preço em reais')).toHaveValue('150,00');
-    await expect(dialog.getByLabel('Base do preço', { exact: true })).toHaveValue('SESSION');
+    await expect(dialog.getByLabel(/Cobrado por/)).toHaveValue('por sessão');
     await dialog.getByRole('button', { name: 'Preencher eu mesmo' }).click();
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue('');
     await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
@@ -460,7 +460,12 @@ test('Meu Assistente no longer offers the Preparar meu atendimento section', asy
           body: JSON.stringify({
             version: 3,
             entries: [
-              { kind: 'SERVICE', name: 'Limpeza de sofá', priceCents: 15000, unit: 'UNIT' },
+              {
+                kind: 'SERVICE',
+                name: 'Limpeza de sofá',
+                priceCents: 15000,
+                chargedBy: 'por unidade',
+              },
             ],
             history: [],
             canEdit: true,
@@ -501,7 +506,7 @@ test('the add-service error state offers Tentar de novo without saving', async (
         name: 'Sobrancelha',
         type: 'SERVICE',
         priceCents: 7000,
-        unit: 'SESSION',
+        chargedBy: 'por sessão',
         source: 'ai',
       }),
     });
@@ -881,7 +886,13 @@ test('Etapa 1 só conclui sem perguntas obrigatórias em aberto', async ({ page 
     requiredCustomerData: 'Nome, tipo de móvel e bairro.',
     handoffRules: 'Chamar uma pessoa para condições fora da política comercial.',
     catalogEntries: [
-      { kind: 'SERVICE', name: 'Sofá', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
+      {
+        kind: 'SERVICE',
+        name: 'Sofá',
+        priceCents: 15000,
+        currency: 'BRL',
+        chargedBy: 'por sessão',
+      },
     ],
     commercialPolicy: {
       discount: { offered: false, maxPercentPix: null },

@@ -392,25 +392,30 @@ test('Produtos e serviços shows only the published catalog, read-only', async (
         kind: 'SERVICE' | 'PRODUCT';
         name: string;
         priceCents: number | null;
-        unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+        chargedBy: string;
         scope?: string;
         durationDays?: number | null;
       }>;
     };
     const publishedName = `Limpeza de leitura e2e ${Date.now()}`;
     const existing = current.entries.map(
-      ({ kind, name, priceCents, unit, scope, durationDays }) => ({
+      ({ kind, name, priceCents, chargedBy, scope, durationDays }) => ({
         kind,
         name,
         priceCents,
-        unit,
+        chargedBy,
         ...(scope === undefined ? {} : { scope }),
         ...(durationDays === undefined ? {} : { durationDays }),
       }),
     );
     const entries = [
       ...existing.slice(0, -1),
-      { kind: 'SERVICE' as const, name: publishedName, priceCents: 15000, unit: 'UNIT' as const },
+      {
+        kind: 'SERVICE' as const,
+        name: publishedName,
+        priceCents: 15000,
+        chargedBy: 'por unidade' as const,
+      },
     ];
     const published = await page.request.put(catalogUrl, {
       data: { expectedVersion: current.version, entries, confirmed: true },

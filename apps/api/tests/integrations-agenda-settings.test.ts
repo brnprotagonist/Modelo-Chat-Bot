@@ -22,9 +22,9 @@ const corteId = agendaCatalogItemId('Corte de cabelo');
 const barbaId = agendaCatalogItemId('Barba');
 
 const catalogEntries = [
-  { kind: 'SERVICE', name: 'Corte de cabelo', priceCents: 5000, unit: 'SESSION' },
-  { kind: 'SERVICE', name: 'Barba', priceCents: 3000, unit: 'SESSION' },
-  { kind: 'PRODUCT', name: 'Shampoo', priceCents: 2000, unit: 'UNIT' },
+  { kind: 'SERVICE', name: 'Corte de cabelo', priceCents: 5000, chargedBy: 'por sessão' },
+  { kind: 'SERVICE', name: 'Barba', priceCents: 3000, chargedBy: 'por sessão' },
+  { kind: 'PRODUCT', name: 'Shampoo', priceCents: 2000, chargedBy: 'por unidade' },
 ];
 
 function agendaInput() {

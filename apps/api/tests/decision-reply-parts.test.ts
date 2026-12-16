@@ -59,7 +59,9 @@ function contextWithAgenda(
     playbook: { version: '0.4', runtime_content: '' },
     contact_memory: [],
     approved_sources: [],
-    approved_catalog: [{ kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, unit: 'COURSE' }],
+    approved_catalog: [
+      { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, chargedBy: 'por curso completo' },
+    ],
     opportunity_summary: null,
     session: { reentry_after_idle: false, playbook_changed_since_opportunity_started: false },
     entry_route: null,

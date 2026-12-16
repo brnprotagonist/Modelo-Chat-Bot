@@ -35,7 +35,7 @@ function catalogOf(suite: ClientEvalSuite): NonNullable<ContextPack['approved_ca
     kind: entry.kind,
     name: entry.name,
     priceCents: entry.priceCents,
-    unit: entry.unit,
+    chargedBy: entry.chargedBy,
     ...(entry.durationDays == null ? {} : { durationDays: entry.durationDays }),
   }));
 }

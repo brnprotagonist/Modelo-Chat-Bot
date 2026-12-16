@@ -9,7 +9,7 @@ export type Item = {
   kind: 'SERVICE' | 'PRODUCT';
   name: string;
   priceCents: number | null;
-  unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+  chargedBy: string;
   scope?: string;
   durationDays?: number | null;
 };
@@ -23,11 +23,11 @@ const sameName = (a: string, b: string) =>
  * campo extra faz o servidor recusar a publicação inteira.
  */
 function publishable(items: Item[]): Item[] {
-  return items.map(({ kind, name, priceCents, unit, scope, durationDays }) => ({
+  return items.map(({ kind, name, priceCents, chargedBy, scope, durationDays }) => ({
     kind,
     name,
     priceCents,
-    unit,
+    chargedBy,
     ...(scope === undefined ? {} : { scope }),
     ...(durationDays === undefined ? {} : { durationDays }),
   }));
@@ -128,9 +128,7 @@ export function AssistantCatalog({
     const edited = typeof editing === 'number' ? entries[editing] : undefined;
     const next: Item = {
       ...entry,
-      ...(edited?.durationDays && entry.unit === 'COURSE'
-        ? { durationDays: edited.durationDays }
-        : {}),
+      ...(edited?.durationDays ? { durationDays: edited.durationDays } : {}),
     };
     setEntries((items) =>
       edited ? items.map((item, index) => (index === editing ? next : item)) : [...items, next],
@@ -166,7 +164,7 @@ export function AssistantCatalog({
         kind: item.kind,
         name: item.name,
         priceCents: item.priceCents,
-        unit: item.unit,
+        chargedBy: item.chargedBy,
       };
       const index = merged.findIndex((entry) => sameName(entry.name, proposal.name));
       if (index >= 0) merged[index] = proposal;
@@ -305,7 +303,7 @@ export function AssistantCatalog({
       ) : null}
       {editable && proposals.length ? (
         <div className="assistant-catalog-card">
-          <p>A conversa propôs {proposals.length} itens. Confira nome, preço e unidade.</p>
+          <p>A conversa propôs {proposals.length} itens. Confira nome, preço e cobrado por.</p>
           <Button variant="soft" disabled={busy} onClick={importProposals}>
             Preparar propostas para revisão
           </Button>

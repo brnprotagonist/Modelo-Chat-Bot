@@ -305,7 +305,7 @@ withDatabase('tenant route helper keeps panel authorization and tenant isolation
   });
 
   it('keeps the catalog gate and tenant isolation of the previous routes', async () => {
-    const entry = { kind: 'SERVICE', name: 'corte', priceCents: 5000, unit: 'UNIT' };
+    const entry = { kind: 'SERVICE', name: 'corte', priceCents: 5000, chargedBy: 'por unidade' };
     const saved = await app.inject({
       method: 'PUT',
       url: '/api/settings/assistant/catalog',

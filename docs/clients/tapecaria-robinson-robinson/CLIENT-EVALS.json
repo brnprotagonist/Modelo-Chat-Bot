@@ -1602,7 +1602,7 @@
         "kind": "SERVICE",
         "name": "Reforma de sofá",
         "priceCents": null,
-        "unit": "SESSION"
+        "chargedBy": "por sessão"
       }
     ],
     "commercial_policy": {

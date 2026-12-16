@@ -219,9 +219,7 @@ describeWithDatabase('platform admin support', () => {
       payload: {
         expectedVersion: 0,
         confirmed: true,
-        entries: [
-          { kind: 'SERVICE', name: 'depilação a laser', priceCents: 15000, unit: 'UNSPECIFIED' },
-        ],
+        entries: [{ kind: 'SERVICE', name: 'depilação a laser', priceCents: 15000, chargedBy: '' }],
       },
     });
     expect(published.statusCode).toBe(200);

@@ -9,6 +9,7 @@ import {
 } from './assistant-catalog.js';
 import {
   catalogInterpretSchema,
+  chargedByFromOwnerText,
   priceFromOwnerText,
   readCatalogExample,
   type CatalogInterpret,
@@ -80,7 +81,11 @@ export function registerAssistantCatalogRoutes(
       const parsed = catalogInterpretSchema.safeParse(result?.output);
       if (!parsed.success) return null;
       // Regra inviolável: o preço só sai da frase escrita pelo dono.
-      return { ...parsed.data, priceCents: priceFromOwnerText(text, parsed.data.priceCents) };
+      return {
+        ...parsed.data,
+        priceCents: priceFromOwnerText(text, parsed.data.priceCents),
+        chargedBy: chargedByFromOwnerText(text, parsed.data.chargedBy),
+      };
     } catch {
       return null;
     }
@@ -102,7 +107,7 @@ export function registerAssistantCatalogRoutes(
           name: local?.name ?? '',
           type: local?.type ?? ('SERVICE' as const),
           priceCents: local ? priceFromOwnerText(body.text, local.priceCents) : null,
-          unit: local?.unit ?? ('UNSPECIFIED' as const),
+          chargedBy: local?.chargedBy ?? '',
           source: 'fallback' as const,
         };
       },

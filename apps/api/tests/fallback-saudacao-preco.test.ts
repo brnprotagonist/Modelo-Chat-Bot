@@ -11,7 +11,7 @@ const catalog = [
     kind: 'SERVICE' as const,
     name: 'Treinamento NR-17',
     priceCents: 15000,
-    unit: 'COURSE' as const,
+    chargedBy: 'por curso completo' as const,
   },
 ];
 
@@ -152,7 +152,12 @@ describe('fallback determinístico do preço publicado', () => {
 
   it('repete o preço quando a pergunta cita o item do catálogo', () => {
     const exactCatalog = [
-      { kind: 'SERVICE' as const, name: 'Treinamento', priceCents: 15000, unit: 'COURSE' as const },
+      {
+        kind: 'SERVICE' as const,
+        name: 'Treinamento',
+        priceCents: 15000,
+        chargedBy: 'por curso completo' as const,
+      },
     ];
     const decision = rejectedDecisionFallback(
       context({

@@ -213,7 +213,12 @@ test('Produtos e serviços vazio só mostra leitura e leva ao Meu Assistente', a
 
 test('Produtos e serviços mostra só o publicado, sem item de rascunho', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1200 });
-  const item = (name: string) => ({ kind: 'SERVICE', name, priceCents: 15000, unit: 'UNIT' });
+  const item = (name: string) => ({
+    kind: 'SERVICE',
+    name,
+    priceCents: 15000,
+    chargedBy: 'por unidade',
+  });
   await page.route('**/api/settings/assistant/catalog', (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     return route.fulfill({ json: { version: 2, entries: [item('Serviço avulso antigo')] } });

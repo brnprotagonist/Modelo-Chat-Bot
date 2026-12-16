@@ -32,14 +32,14 @@ const agendaServices = [
     name: 'Reforma de sofá e2e agenda',
     priceCents: 15_000,
     currency: 'BRL',
-    unit: 'SESSION',
+    chargedBy: 'por sessão',
   },
   {
     kind: 'SERVICE',
     name: 'Limpeza de tapete e2e agenda',
     priceCents: 8_000,
     currency: 'BRL',
-    unit: 'UNIT',
+    chargedBy: 'por unidade',
   },
 ];
 

@@ -23,7 +23,7 @@ function stateWithSite(): ConfiguratorState {
           name: 'Reforma de sofá',
           priceCents: null,
           currency: 'BRL',
-          unit: 'UNSPECIFIED',
+          chargedBy: '',
         },
       ],
       requiredCustomerData: 'Nome e bairro.',

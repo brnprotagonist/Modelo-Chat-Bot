@@ -84,7 +84,7 @@ withDb('Meu Assistente sets a service capacity in the agenda settings', () => {
       kind: 'SERVICE',
       name,
       priceCents: 5000,
-      unit: 'SESSION',
+      chargedBy: 'por sessão',
     }));
     await pool.query(
       `INSERT INTO assistant_catalog_versions (

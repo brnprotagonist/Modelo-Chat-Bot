@@ -39,7 +39,7 @@ const catalog = [
     kind: 'SERVICE' as const,
     name: 'Treinamento',
     priceCents: 15000,
-    unit: 'SESSION' as const,
+    chargedBy: 'por sessão' as const,
   },
 ];
 

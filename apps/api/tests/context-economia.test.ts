@@ -50,12 +50,18 @@ function catalogItems(count: number): NonNullable<ContextPack['approved_catalog'
     kind: 'SERVICE' as const,
     name: index === 7 ? 'Corte e escova' : `Serviço ${String(index + 1).padStart(2, '0')}`,
     priceCents: 10000 + index * 100,
-    unit: 'UNIT' as const,
+    chargedBy: 'por unidade' as const,
   }));
 }
 
 const pricedCatalog: NonNullable<ContextPack['approved_catalog']> = [
-  { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, unit: 'COURSE', durationDays: 1 },
+  {
+    kind: 'SERVICE',
+    name: 'Treinamento',
+    priceCents: 15000,
+    chargedBy: 'por curso completo',
+    durationDays: 1,
+  },
 ];
 
 describe('economia do Context Pack (#478)', () => {

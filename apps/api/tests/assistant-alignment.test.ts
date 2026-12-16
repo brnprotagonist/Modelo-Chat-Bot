@@ -20,13 +20,19 @@ const company = companyConfigurationSchema.parse({
   requiredCustomerData: 'Nome e serviço desejado.',
   handoffRules: 'Encaminhar exceções para humano. Nunca confirmar pagamento sem verificação.',
   catalogEntries: [
-    { kind: 'SERVICE', name: 'Consultoria', priceCents: 15000, currency: 'BRL', unit: 'UNIT' },
+    {
+      kind: 'SERVICE',
+      name: 'Consultoria',
+      priceCents: 15000,
+      currency: 'BRL',
+      chargedBy: 'por unidade',
+    },
     {
       kind: 'SERVICE',
       name: 'Treinamento empresarial',
       priceCents: 55000,
       currency: 'BRL',
-      unit: 'COURSE',
+      chargedBy: 'por curso completo',
       durationDays: 3,
       scope: 'Curso completo para funcionários da empresa.',
     },

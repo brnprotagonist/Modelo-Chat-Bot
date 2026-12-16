@@ -655,7 +655,13 @@ test('o resumo de Dados da empresa lê a configuração salva, não a conversa',
     requiredCustomerData: 'Quantidade de pessoas e cidade.',
     handoffRules: 'Chamar uma pessoa quando o cliente pedir desconto.',
     catalogEntries: [
-      { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
+      {
+        kind: 'SERVICE',
+        name: 'Treinamento',
+        priceCents: 15000,
+        currency: 'BRL',
+        chargedBy: 'por sessão',
+      },
     ],
     commercialPolicy: {
       discount: { offered: false, maxPercentPix: null },

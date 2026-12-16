@@ -5,7 +5,7 @@ const item = (name: string) => ({
   kind: 'SERVICE' as const,
   name,
   priceCents: 15000,
-  unit: 'UNIT' as const,
+  chargedBy: 'por unidade' as const,
 });
 
 describe('Produtos e serviços publicados', () => {

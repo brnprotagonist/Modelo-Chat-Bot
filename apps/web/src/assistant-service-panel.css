@@ -65,6 +65,12 @@
   background: var(--ui-danger-soft, #fdf1f1);
 }
 
+.assistant-service-field-error {
+  margin: 0;
+  color: var(--ui-danger, #b34444);
+  font-size: var(--ui-text-xs);
+}
+
 .assistant-service-error p {
   margin: 0;
   font-size: var(--ui-text-sm);

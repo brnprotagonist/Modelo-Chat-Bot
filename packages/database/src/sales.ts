@@ -105,7 +105,7 @@ export type SalesContextData = {
       kind: 'SERVICE' | 'PRODUCT';
       name: string;
       priceCents: number | null;
-      unit: 'SESSION' | 'UNIT' | 'UNSPECIFIED' | 'COURSE';
+      chargedBy: string;
       scope?: string;
       durationDays?: number | null;
     }>;
