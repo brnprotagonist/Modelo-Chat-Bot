@@ -401,6 +401,32 @@ function readConnectionReason(value: unknown): WhatsAppConnectionReason | null {
  * Sonda o canal ao abrir o painel. O backend respeita o cache de 3 min e nunca
  * devolve 5xx para falha de sonda; a tela trata qualquer erro como "nada mudou".
  */
+export type TestPushResult =
+  { status: 'sent'; sent: number; devices: number } | { status: 'error'; message: string };
+
+/** Notificação de teste (#516): só os aparelhos de quem chama recebem. */
+export async function sendTestPushNotification(): Promise<TestPushResult> {
+  const response = await apiFetch('/api/notifications/push/test', { method: 'POST' }).catch(
+    () => null,
+  );
+  const body = (await response?.json().catch(() => null)) as {
+    sent?: unknown;
+    devices?: unknown;
+    message?: unknown;
+  } | null;
+  if (response?.ok && typeof body?.sent === 'number') {
+    return {
+      status: 'sent',
+      sent: body.sent,
+      devices: typeof body.devices === 'number' ? body.devices : body.sent,
+    };
+  }
+  return {
+    status: 'error',
+    message: typeof body?.message === 'string' ? body.message : 'O envio não saiu. Tente de novo.',
+  };
+}
+
 export async function checkWhatsappHealth(): Promise<WhatsAppConnectionView | null> {
   try {
     const response = await apiFetch('/api/whatsapp/health-check', { method: 'POST' });

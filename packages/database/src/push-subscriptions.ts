@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import type { PushRecipient } from './notifications.js';
 import type { ActorScope } from './principal.js';
 import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
 
@@ -98,6 +99,28 @@ export function createPushSubscriptionStore(transactions: TenantTransaction) {
           createdAt: row.created_at.toISOString(),
           lastSuccessAt: row.last_success_at?.toISOString() ?? null,
         };
+      });
+    },
+
+    /**
+     * Os aparelhos do próprio integrante (#516). O push de teste nunca alcança
+     * o aparelho de outra pessoa nem o de outra empresa: a consulta é a linha
+     * do integrante, e a RLS repete a regra.
+     */
+    async listOwnPushSubscriptions(
+      authSubject: string,
+      tenantId: string,
+      scope: ActorScope = 'TENANT',
+    ): Promise<PushRecipient[]> {
+      return asMember(authSubject, tenantId, scope, async (client) => {
+        const result = await client.query<PushRecipient>(
+          `SELECT id, endpoint, p256dh, auth
+           FROM push_subscriptions
+           WHERE tenant_id = $1 AND auth_subject = $2
+           ORDER BY created_at`,
+          [tenantId, authSubject],
+        );
+        return result.rows;
       });
     },
 

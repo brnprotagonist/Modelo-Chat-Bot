@@ -24,6 +24,7 @@ import { registerMetricsRoutes } from './metrics-routes.js';
 import { registerTodayRoutes } from './today-routes.js';
 import { registerTourRoutes } from './tour-routes.js';
 import { registerPushRoutes } from './push-routes.js';
+import { registerNotificationTestRoutes } from './notifications/test-push-routes.js';
 import { registerPrivacyRoutes } from './privacy-routes.js';
 import { registerQuotePaymentRoutes } from './quote-payment-routes.js';
 import { registerPaymentCardRoutes } from './payment-card-routes.js';
@@ -479,6 +480,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
   registerPushRoutes(app, database, resolveTenantRequestActor, {
     publicKey: options.webPush?.publicKey ?? null,
+  });
+  registerNotificationTestRoutes(app, database, resolveTenantRequestActor, {
+    adapter: options.webPush?.adapter ?? null,
   });
   registerQuotePaymentRoutes(
     app,

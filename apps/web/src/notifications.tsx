@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { apiFetch } from './api.js';
+import { apiFetch, sendTestPushNotification } from './api.js';
 import { Button, Icon, Page } from './ui/index.js';
 import {
   disablePushNotifications,
@@ -7,9 +7,17 @@ import {
   loadPushServerConfig,
   notificationState,
   pushSupported,
-  requiresIosInstall,
   type PushSetupResult,
 } from './notifications-client.js';
+import {
+  currentNotificationGuideKind,
+  iosSafariGuideSteps,
+  iosStandaloneGuideSteps,
+  NotificationWalkthrough,
+  trySharePanel,
+  type NotificationGuideKind,
+  type NotificationGuideStep,
+} from './notifications-walkthrough.js';
 import './notifications.css';
 
 /** Sino decorativo: o texto do botão já dá o sentido. */
@@ -26,43 +34,6 @@ function BellIcon() {
       aria-hidden="true"
     >
       <path d="M18 8a6 6 0 1 0-12 0c0 6-2 7.5-2 7.5h16S18 14 18 8M10 19.5a2.2 2.2 0 0 0 4 0" />
-    </svg>
-  );
-}
-
-/** Ícone de compartilhar dentro do passo a passo, como no design. */
-function ShareIcon() {
-  return (
-    <svg
-      className="ui-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 3v12M8 7l4-4 4 4M6 13v6a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-6" />
-    </svg>
-  );
-}
-
-/** Quadrado com mais, também dentro do passo a passo. */
-function SquarePlusIcon() {
-  return (
-    <svg
-      className="ui-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="3" width="18" height="18" rx="4" />
-      <path d="M12 8v8M8 12h8" />
     </svg>
   );
 }
@@ -113,22 +84,26 @@ function messageFor(result: PushSetupResult): string {
 }
 
 /**
- * Tela "Ativar notificações" (#464): cada pessoa ativa o aviso no próprio
- * aparelho. O backend decide quem pode se inscrever (permissão de atender).
+ * Tela "Ativar notificações" (#464, #515, #516): cada pessoa ativa o aviso no
+ * próprio aparelho. No iPhone em aba do Safari, tocar abre o Compartilhar e o
+ * passo a passo guiado; aberto pelo ícone, o passo final pede a permissão. No
+ * Android e no computador a permissão vem direto do botão.
  */
 export function NotificationsPage({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
   const [subscribed, setSubscribed] = useState(false);
   const [supported, setSupported] = useState(true);
   const [serverEnabled, setServerEnabled] = useState(true);
-  const [iosInstall, setIosInstall] = useState(false);
+  const [kind, setKind] = useState<NotificationGuideKind>('direct');
   const [busy, setBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [guideSteps, setGuideSteps] = useState<NotificationGuideStep[] | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [waiting, setWaiting] = useState<WaitingExample | null>(null);
 
   const refresh = useCallback(async () => {
-    setIosInstall(requiresIosInstall());
+    setKind(currentNotificationGuideKind());
     if (!pushSupported()) {
       setSupported(false);
       setLoading(false);
@@ -160,8 +135,8 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
     void loadWaiting();
   }, [refresh, loadWaiting]);
 
-  async function activate() {
-    if (busy) return;
+  /** Pede a permissão e inscreve este aparelho; `true` quando ativou. */
+  const subscribe = useCallback(async (): Promise<boolean> => {
     setBusy(true);
     setError('');
     setNotice('');
@@ -170,15 +145,42 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
       if (result.status === 'subscribed') {
         setSubscribed(true);
         setNotice('Notificações ativadas neste aparelho.');
-      } else {
-        setError(messageFor(result));
-        if (result.status === 'denied') setSubscribed(false);
+        return true;
       }
+      setError(messageFor(result));
+      if (result.status === 'denied') setSubscribed(false);
+      if (result.status === 'ios_install_required') setGuideSteps(iosSafariGuideSteps(false));
+      return false;
     } catch {
       setError('Não foi possível ativar as notificações. Verifique sua conexão e tente novamente.');
+      return false;
     } finally {
       setBusy(false);
     }
+  }, []);
+
+  async function activate() {
+    if (busy) return;
+    setError('');
+    setNotice('');
+    const currentKind = currentNotificationGuideKind();
+    setKind(currentKind);
+    if (currentKind === 'ios-safari') {
+      // A folha é do sistema: abre na hora e o passo a passo continua ao voltar.
+      const outcome = await trySharePanel();
+      setGuideSteps(iosSafariGuideSteps(outcome === 'shared'));
+      return;
+    }
+    if (currentKind === 'ios-standalone') {
+      setGuideSteps(iosStandaloneGuideSteps());
+      return;
+    }
+    await subscribe();
+  }
+
+  async function activateFromGuide() {
+    await subscribe();
+    setGuideSteps(null);
   }
 
   async function deactivate() {
@@ -200,7 +202,24 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
     }
   }
 
-  const activationBlocked = loading || busy || !supported || !serverEnabled || iosInstall;
+  async function sendTest() {
+    if (testBusy) return;
+    setTestBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await sendTestPushNotification();
+      if (result.status === 'sent') setNotice('Enviada. Olhe a tela de bloqueio.');
+      else setError(result.message);
+    } catch {
+      setError('O envio não saiu. Tente de novo.');
+    } finally {
+      setTestBusy(false);
+    }
+  }
+
+  const iosSafari = kind === 'ios-safari';
+  const activationBlocked = loading || busy || (!iosSafari && (!supported || !serverEnabled));
 
   return (
     <Page
@@ -213,68 +232,42 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
       }
     >
       <div className="notifications-layout">
-        <section className="notifications-block" aria-labelledby="notifications-iphone">
-          <header className="notifications-block-head">
-            <div>
-              <h2 id="notifications-iphone">No iPhone</h2>
-              <p>O iPhone só avisa se o painel estiver na Tela de Início.</p>
-            </div>
-            <Icon name="phone" />
-          </header>
-          <ol className="notifications-steps">
-            <li>
-              <span>
-                Abra o painel no <strong>Safari</strong>.
-              </span>
-            </li>
-            <li>
-              <span>
-                Toque em <strong>Compartilhar</strong> <ShareIcon />
-              </span>
-            </li>
-            <li>
-              <span>
-                Escolha <strong>Adicionar à Tela de Início</strong> <SquarePlusIcon />
-              </span>
-            </li>
-            <li>
-              <span>
-                Abra a Pulso pela Tela de Início e toque em <strong>Ativar notificações</strong>.
-              </span>
-            </li>
-          </ol>
-        </section>
-
         <section className="notifications-block" aria-labelledby="notifications-device">
           <header className="notifications-block-head">
             <div>
-              <h2 id="notifications-device">Android e computador</h2>
-              <p>Funciona direto no navegador.</p>
+              <h2 id="notifications-device">Neste aparelho</h2>
             </div>
             <BellIcon />
           </header>
 
           <div className="notifications-state" aria-busy={loading}>
             {subscribed ? (
-              <div className="notifications-status">
-                <span className="notifications-status-icon" aria-hidden="true">
-                  <Icon name="check" />
-                </span>
-                <div>
-                  <strong>Notificações ativadas</strong>
-                  <span>Avisamos quando alguém esperar por você.</span>
+              <>
+                <div className="notifications-status">
+                  <span className="notifications-status-icon" aria-hidden="true">
+                    <Icon name="check" />
+                  </span>
+                  <div>
+                    <strong>Notificações ativadas</strong>
+                    <span>Avisamos quando alguém esperar por você.</span>
+                  </div>
                 </div>
-              </div>
+                <Button type="button" onClick={() => void sendTest()} disabled={testBusy || busy}>
+                  {testBusy ? 'Enviando…' : 'Enviar notificação de teste'}
+                </Button>
+              </>
             ) : (
-              <Button
-                variant="primary"
-                type="button"
-                onClick={() => void activate()}
-                disabled={activationBlocked}
-              >
-                <BellIcon />
-                {busy ? 'Ativando…' : 'Ativar notificações'}
-              </Button>
+              <span data-notif-guide="activate">
+                <Button
+                  variant="primary"
+                  type="button"
+                  onClick={() => void activate()}
+                  disabled={activationBlocked}
+                >
+                  <BellIcon />
+                  {busy ? 'Ativando…' : 'Ativar notificações'}
+                </Button>
+              </span>
             )}
             {subscribed ? (
               <button
@@ -310,21 +303,15 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
             Toque no aviso para ver: o painel abre direto no cliente.
           </span>
 
-          {!supported ? (
+          {!supported && !iosSafari ? (
             <p className="notifications-hint" role="status">
               Este navegador não entrega notificação no celular. Use o Chrome no Android ou o Safari
               no iPhone.
             </p>
           ) : null}
-          {supported && !serverEnabled ? (
+          {supported && !serverEnabled && !iosSafari ? (
             <p className="notifications-hint" role="status">
               O aviso no celular ainda não foi ligado nesta instalação da Pulso.
-            </p>
-          ) : null}
-          {iosInstall ? (
-            <p className="notifications-hint" role="status">
-              No iPhone, instale o painel na Tela de Início antes de ativar. O passo a passo está ao
-              lado.
             </p>
           ) : null}
 
@@ -340,6 +327,15 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
           ) : null}
         </section>
       </div>
+
+      {guideSteps ? (
+        <NotificationWalkthrough
+          steps={guideSteps}
+          busy={busy}
+          onClose={() => setGuideSteps(null)}
+          onAction={() => void activateFromGuide()}
+        />
+      ) : null}
     </Page>
   );
 }

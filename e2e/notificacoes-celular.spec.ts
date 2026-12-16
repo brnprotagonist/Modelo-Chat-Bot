@@ -44,7 +44,7 @@ async function mockPushBrowser(page: Page) {
   });
 }
 
-test('ativa as notificações no celular e mostra o passo a passo do iPhone', async ({ page }) => {
+test('ativa as notificações no celular e mostra o botão de teste', async ({ page }) => {
   await mockPushBrowser(page);
   await page.route('**/api/push/public-key', (route) =>
     route.fulfill({
@@ -60,12 +60,8 @@ test('ativa as notificações no celular e mostra o passo a passo do iPhone', as
   await page.getByRole('button', { name: /^Conta de / }).click();
   await page.getByRole('menuitem', { name: 'Ativar notificações' }).click();
   await expect(page.getByRole('heading', { name: 'Ativar notificações' })).toBeVisible();
-  await expect(page.getByText('No iPhone')).toBeVisible();
-  await expect(
-    page.getByText('O iPhone só avisa se o painel estiver na Tela de Início.'),
-  ).toBeVisible();
-  await expect(page.getByText('Abra o painel no Safari.')).toBeVisible();
-  await expect(page.getByText('Escolha Adicionar à Tela de Início')).toBeVisible();
+  await expect(page.getByText('Neste aparelho')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enviar notificação de teste' })).toBeHidden();
 
   await page.setViewportSize({ width: 1280, height: 900 });
   expect(
@@ -101,4 +97,5 @@ test('ativa as notificações no celular e mostra o passo a passo do iPhone', as
   expect((await subscribed).status()).toBe(200);
   await expect(page.getByText('Notificações ativadas neste aparelho.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Desativar neste aparelho' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enviar notificação de teste' })).toBeVisible();
 });

@@ -143,6 +143,26 @@ const fakeUsers: FakeUser[] = [
     email: 'push-outsider-a@example.test',
     name: 'Integrante Push A',
   },
+  {
+    subject: 'auth-test-push-owner-a',
+    email: 'test-push-owner-a@example.test',
+    name: 'Owner Teste Push A',
+  },
+  {
+    subject: 'auth-test-push-partner-a',
+    email: 'test-push-partner-a@example.test',
+    name: 'Sócio Teste Push A',
+  },
+  {
+    subject: 'auth-test-push-owner-b',
+    email: 'test-push-owner-b@example.test',
+    name: 'Owner Teste Push B',
+  },
+  {
+    subject: 'auth-test-push-lonely',
+    email: 'test-push-lonely@example.test',
+    name: 'Sem Aparelho Push',
+  },
   { subject: 'auth-media-owner', email: 'media-owner@example.test', name: 'Owner Media' },
   { subject: 'auth-media-other', email: 'media-other@example.test', name: 'Owner Outro Media' },
   { subject: 'auth-opp-owner', email: 'opp-owner@example.test', name: 'Owner Oportunidades' },
