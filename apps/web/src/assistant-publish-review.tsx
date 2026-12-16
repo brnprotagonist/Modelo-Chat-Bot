@@ -1,33 +1,20 @@
 import type { ReactNode, RefObject } from 'react';
 import type { Item } from './assistant-catalog.js';
 import { MissingAssistantQuestions } from './assistant-configurator.js';
+import { formatServicePrice } from './assistant-service-fields.js';
 import { Icon, type IconName } from './ui/index.js';
 import './assistant-publish-review.css';
 
 type Tone = 'done' | 'warning' | 'pending' | 'busy';
 
-export type PublishService = Pick<Item, 'name' | 'priceCents' | 'unit'> & {
+export type PublishService = Pick<Item, 'name' | 'priceCents' | 'chargedBy'> & {
   durationDays?: number | null;
   scope?: string;
 };
 
-const unitLabel: Record<Item['unit'], string> = {
-  COURSE: 'por curso completo',
-  SESSION: 'por sessão',
-  UNIT: 'por unidade',
-  UNSPECIFIED: '',
-};
-
 /** Preço do serviço como o cliente vai ler: "R$ 150,00 por curso completo". */
 export function servicePriceLabel(service: PublishService): string {
-  const price =
-    service.priceCents === null
-      ? 'Sob orçamento'
-      : (service.priceCents / 100).toLocaleString('pt-BR', {
-          style: 'currency',
-          currency: 'BRL',
-        });
-  return [price, unitLabel[service.unit]].filter(Boolean).join(' ');
+  return formatServicePrice(service);
 }
 
 function Step({

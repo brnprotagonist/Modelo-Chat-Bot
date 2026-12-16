@@ -8,7 +8,7 @@ describe('configuradora enxerga serviços editados à mão', () => {
     name,
     priceCents,
     currency: 'BRL' as const,
-    unit: priceCents === null ? ('UNSPECIFIED' as const) : ('UNIT' as const),
+    chargedBy: priceCents === null ? '' : 'por unidade',
     scope: '',
     durationDays: null,
   });

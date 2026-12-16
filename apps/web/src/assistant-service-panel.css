@@ -65,6 +65,12 @@
   background: var(--ui-danger-soft, #fdf1f1);
 }
 
+.assistant-service-field-error {
+  margin: 0;
+  color: var(--ui-danger, #b34444);
+  font-size: var(--ui-text-xs);
+}
+
 .assistant-service-error p {
   margin: 0;
   font-size: var(--ui-text-sm);
@@ -90,6 +96,25 @@
 .assistant-service-examples button:hover {
   border-color: var(--ui-brand);
   color: var(--ui-text);
+}
+
+.assistant-service-schedule-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#assistant-service-form .assistant-service-schedule-toggle input {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  accent-color: var(--ui-brand);
+}
+
+.assistant-service-schedule-fields {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--ui-space-3);
 }
 
 .assistant-service-optional {

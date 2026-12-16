@@ -22,9 +22,9 @@ const corteId = agendaCatalogItemId('Corte de cabelo');
 const barbaId = agendaCatalogItemId('Barba');
 
 const catalogEntries = [
-  { kind: 'SERVICE', name: 'Corte de cabelo', priceCents: 5000, unit: 'SESSION' },
-  { kind: 'SERVICE', name: 'Barba', priceCents: 3000, unit: 'SESSION' },
-  { kind: 'PRODUCT', name: 'Shampoo', priceCents: 2000, unit: 'UNIT' },
+  { kind: 'SERVICE', name: 'Corte de cabelo', priceCents: 5000, chargedBy: 'por sessão' },
+  { kind: 'SERVICE', name: 'Barba', priceCents: 3000, chargedBy: 'por sessão' },
+  { kind: 'PRODUCT', name: 'Shampoo', priceCents: 2000, chargedBy: 'por unidade' },
 ];
 
 function agendaInput() {
@@ -357,5 +357,152 @@ describeWithDatabase('Google Calendar agenda settings routes', () => {
       weeklyHours: agendaInput().weeklyHours,
     });
     expect((await storedSettings(otherTenantId)).rows[0]?.pix_hold_minutes).toBe(15);
+  });
+
+  async function putServiceSetting(cookie: string, payload: Record<string, unknown>) {
+    return await app.inject({
+      method: 'PUT',
+      url: settingsPath + '/service',
+      headers: { cookie },
+      payload,
+    });
+  }
+
+  it('saves one service setting by name and keeps the rest of the agenda', async () => {
+    await connect();
+    await publishCatalog();
+    expect((await putSettings(ownerCookie, agendaInput())).statusCode).toBe(200);
+
+    // Serviço novo, ainda fora do catálogo publicado: o pop-up salva junto dele.
+    const saved = await putServiceSetting(ownerCookie, {
+      name: 'Aula de dança',
+      previousName: null,
+      scheduled: true,
+      durationMinutes: 60,
+      capacity: 1,
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const settings = saved.json().settings;
+    expect(settings.pixHoldMinutes).toBe(30);
+    expect(settings.weeklyHours).toEqual(agendaInput().weeklyHours);
+    expect(settings.services).toContainEqual({
+      catalogItemId: agendaCatalogItemId('Aula de dança'),
+      name: 'Aula de dança',
+      durationMinutes: 60,
+      capacity: 1,
+    });
+    expect(settings.services).toContainEqual({
+      catalogItemId: corteId,
+      name: 'Corte de cabelo',
+      durationMinutes: 30,
+      capacity: 1,
+    });
+
+    const edited = await putServiceSetting(ownerCookie, {
+      name: 'Aula de dança',
+      previousName: 'Aula de dança',
+      scheduled: true,
+      durationMinutes: 45,
+      capacity: 2,
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json().settings.services).toContainEqual({
+      catalogItemId: agendaCatalogItemId('Aula de dança'),
+      name: 'Aula de dança',
+      durationMinutes: 45,
+      capacity: 2,
+    });
+
+    const removed = await putServiceSetting(ownerCookie, {
+      name: 'Aula de dança',
+      previousName: null,
+      scheduled: false,
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(
+      removed.json().settings.services.map((service: { name: string }) => service.name),
+    ).not.toContain('Aula de dança');
+  });
+
+  it('keeps a draft-only service row when the full agenda PUT is saved', async () => {
+    await connect();
+    await publishCatalog();
+
+    // Serviço só no rascunho: o pop-up salva duração e capacidade antes de publicar.
+    const draftRow = {
+      catalogItemId: agendaCatalogItemId('Aula de dança'),
+      name: 'Aula de dança',
+      durationMinutes: 60,
+      capacity: 2,
+    };
+    const perService = await putServiceSetting(ownerCookie, {
+      name: 'Aula de dança',
+      previousName: null,
+      scheduled: true,
+      durationMinutes: 60,
+      capacity: 2,
+    });
+    expect(perService.statusCode, perService.body).toBe(200);
+    expect(perService.json().settings.services).toContainEqual(draftRow);
+
+    // Salvar Horários (PUT completo) antes de publicar não pode apagar a linha do rascunho.
+    const full = await putSettings(ownerCookie, {
+      ...agendaInput(),
+      services: [{ catalogItemId: corteId, name: 'Ignorado', durationMinutes: 50, capacity: 2 }],
+    });
+    expect(full.statusCode, full.body).toBe(200);
+    expect(full.json().settings.services).toEqual([
+      { catalogItemId: corteId, name: 'Corte de cabelo', durationMinutes: 50, capacity: 2 },
+      draftRow,
+    ]);
+    // Linhas do catálogo publicado continuam substituídas: Barba, fora do PUT, sai.
+    expect(full.json().settings.services.map((s: { name: string }) => s.name)).not.toContain(
+      'Barba',
+    );
+
+    const read = await getSettings(ownerCookie);
+    expect(read.json().settings.services).toContainEqual(draftRow);
+    expect((await storedSettings()).rows[0]?.services).toEqual([
+      { catalogItemId: corteId, name: 'Corte de cabelo', durationMinutes: 50, capacity: 2 },
+      draftRow,
+    ]);
+  });
+
+  it('refuses one service setting without connection, as member, and with invalid values', async () => {
+    const disconnected = await putServiceSetting(ownerCookie, {
+      name: 'Aula de dança',
+      scheduled: true,
+      durationMinutes: 60,
+      capacity: 1,
+    });
+    expect(disconnected.statusCode).toBe(409);
+
+    await connect();
+    await publishCatalog();
+
+    const member = await putServiceSetting(memberCookie, {
+      name: 'Aula de dança',
+      scheduled: true,
+      durationMinutes: 60,
+      capacity: 1,
+    });
+    expect(member.statusCode).toBe(403);
+    expect(member.json()).toEqual({ error: 'owner_required' });
+
+    const invalid = await putServiceSetting(ownerCookie, {
+      name: 'Aula de dança',
+      scheduled: true,
+      durationMinutes: 4,
+      capacity: 51,
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toEqual({
+      error: 'validation',
+      fieldErrors: {
+        durationMinutes: 'A duração deve ser entre 5 e 720 minutos.',
+        capacity: 'Clientes por horário deve ser entre 1 e 50.',
+      },
+    });
+    expect((await storedSettings()).rowCount).toBe(0);
   });
 });

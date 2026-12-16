@@ -1,5 +1,46 @@
 import type { AgendaCatalogService, AgendaSettings } from './api.js';
 
+export type IntegracoesSubtabId = 'google' | 'horarios' | 'servicos';
+
+/** Rótulo do painel para a capacidade da agenda: um horário é de um cliente (uma reserva), venham 1 ou 30 pessoas. */
+export const clientesPorHorarioLabel = 'Clientes por horário';
+
+export const clientesPorHorarioHelp =
+  'Quase sempre 1: quando um cliente reserva, o horário fica ocupado, venha 1 pessoa ou 30. Aumente só se você atende clientes diferentes ao mesmo tempo, como um lava-jato com 3 boxes.';
+
+export const conectarGoogleAgendaLine =
+  'Conecte o Google Agenda em Perfil da empresa > Integrações para marcar horários.';
+
+/** Sub-abas de Integrações, na ordem em que o dono as encontra. */
+export const integracoesSubtabs: { id: IntegracoesSubtabId; label: string; steps: string[] }[] = [
+  {
+    id: 'google',
+    label: 'Google Agenda',
+    steps: [
+      'Conecte a agenda do Google onde você quer receber as reservas.',
+      'A IA marca cada reserva nessa agenda.',
+      'Você recebe o aviso no celular pelo app do Google Agenda.',
+    ],
+  },
+  {
+    id: 'horarios',
+    label: 'Horários',
+    steps: [
+      'Marque os dias e horários em que você atende.',
+      'A IA só oferece horários dentro deles.',
+    ],
+  },
+  {
+    id: 'servicos',
+    label: 'Serviços com horário',
+    steps: [
+      'Escolha os serviços que precisam de horário marcado.',
+      'Informe quanto tempo cada um dura.',
+      'A IA oferece só horários livres na sua agenda.',
+    ],
+  },
+];
+
 /** Segunda primeiro, domingo por último, como o dono pensa a semana de trabalho. */
 const weekdayOrder = [1, 2, 3, 4, 5, 6, 0];
 

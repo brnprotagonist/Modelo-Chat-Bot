@@ -48,7 +48,9 @@ const draftCatalog = {
   pricingPolicy: 'FIXED',
   requiredCustomerData: '',
   handoffRules: '',
-  catalogEntries: [{ kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, unit: 'COURSE' }],
+  catalogEntries: [
+    { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, chargedBy: 'por curso completo' },
+  ],
 };
 
 /** Decisão válida no schema, mas barrada pela trava por inventar o formato do preço. */
@@ -237,7 +239,7 @@ withDatabase('assistant isolated simulation API', () => {
       kind: 'SERVICE',
       name: 'depilação a laser',
       priceCents: 15000,
-      unit: 'UNSPECIFIED',
+      chargedBy: '',
     };
     const published = await app.inject({
       method: 'PUT',

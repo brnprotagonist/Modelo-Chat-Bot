@@ -141,7 +141,7 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       kind: 'SERVICE',
       name: 'depilação a laser',
       priceCents: 15000,
-      unit: 'UNSPECIFIED',
+      chargedBy: '',
     };
     const read = await app.inject({ url: '/api/settings/assistant/catalog', headers: owner });
     expect(read.statusCode).toBe(200);
@@ -639,7 +639,13 @@ withDatabase('Meu Assistente draft API and persistence', () => {
       requiredCustomerData: 'Nome e serviço desejado.',
       handoffRules: 'Encaminhar apenas exceções.',
       catalogEntries: [
-        { kind: 'SERVICE', name: 'Consultoria', priceCents: 15000, currency: 'BRL', unit: 'UNIT' },
+        {
+          kind: 'SERVICE',
+          name: 'Consultoria',
+          priceCents: 15000,
+          currency: 'BRL',
+          chargedBy: 'por unidade',
+        },
       ],
       commercialPolicy,
     };

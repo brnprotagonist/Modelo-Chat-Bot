@@ -343,6 +343,35 @@ export async function saveAgendaSettings(settings: AgendaSettings): Promise<Agen
   throw new AgendaSettingsError('failed');
 }
 
+export type AgendaServiceSetting = {
+  name: string;
+  previousName?: string | null;
+  scheduled: boolean;
+  durationMinutes?: number | null;
+  capacity?: number | null;
+};
+
+/** Salva só a linha de um serviço (duração e capacidade), sem tocar no restante da agenda. */
+export async function saveAgendaServiceSetting(
+  setting: AgendaServiceSetting,
+): Promise<AgendaSettings> {
+  const response = await apiFetch('/api/integrations/google-calendar/settings/service', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(setting),
+  });
+  const body = (await response.json().catch(() => null)) as {
+    settings?: AgendaSettings;
+    fieldErrors?: unknown;
+  } | null;
+  if (response.ok && body?.settings) return body.settings;
+  if (response.status === 400) {
+    throw new AgendaSettingsError('validation', readFieldErrors(body?.fieldErrors));
+  }
+  if (response.status === 409) throw new AgendaSettingsError('google_not_connected');
+  throw new AgendaSettingsError('failed');
+}
+
 export async function requestWhatsAppConnection(): Promise<{ url: string } | { error: string }> {
   const response = await apiFetch('/api/onboarding/whatsapp/connection', { method: 'POST' });
   const body = (await response.json().catch(() => null)) as {

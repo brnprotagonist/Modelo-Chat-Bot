@@ -30,6 +30,11 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
+/** Painel do Perfil; as sub-abas de Integrações têm tabpanel próprio aninhado. */
+function profilePanel(page: Page) {
+  return page.locator('#perfil-panel');
+}
+
 async function openTab(page: Page, name: string) {
   const tab = page.getByRole('tab', { name });
   // No celular a aba escolhida abre o painel e esconde a lista de seções;
@@ -38,7 +43,7 @@ async function openTab(page: Page, name: string) {
     await page.locator('.perfil-back').click();
   }
   await tab.click();
-  await expect(page.getByRole('tabpanel')).toBeVisible();
+  await expect(profilePanel(page)).toBeVisible();
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -219,7 +224,7 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
 
   await openProfile(page);
   await openTab(page, 'WhatsApp');
-  const tab = page.getByRole('tabpanel');
+  const tab = profilePanel(page);
   await expect(tab).toContainText('+55 13 99999-0352');
   await expect(tab).toContainText('Desconectado');
   await expect(tab).not.toContainText('Nenhum número conectado');
@@ -356,7 +361,7 @@ test('a self-service company with the trial over explains the pause when reconne
     .getByRole('dialog', { name: 'Antes de conectar' })
     .getByRole('button', { name: 'Conectar agora' })
     .click();
-  await expect(page.getByRole('tabpanel').getByRole('alert')).toHaveText(
+  await expect(profilePanel(page).getByRole('alert')).toHaveText(
     'Seu teste grátis acabou. A IA e a conexão ficam pausadas até a assinatura.',
   );
 });
@@ -392,25 +397,30 @@ test('Produtos e serviços shows only the published catalog, read-only', async (
         kind: 'SERVICE' | 'PRODUCT';
         name: string;
         priceCents: number | null;
-        unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+        chargedBy: string;
         scope?: string;
         durationDays?: number | null;
       }>;
     };
     const publishedName = `Limpeza de leitura e2e ${Date.now()}`;
     const existing = current.entries.map(
-      ({ kind, name, priceCents, unit, scope, durationDays }) => ({
+      ({ kind, name, priceCents, chargedBy, scope, durationDays }) => ({
         kind,
         name,
         priceCents,
-        unit,
+        chargedBy,
         ...(scope === undefined ? {} : { scope }),
         ...(durationDays === undefined ? {} : { durationDays }),
       }),
     );
     const entries = [
       ...existing.slice(0, -1),
-      { kind: 'SERVICE' as const, name: publishedName, priceCents: 15000, unit: 'UNIT' as const },
+      {
+        kind: 'SERVICE' as const,
+        name: publishedName,
+        priceCents: 15000,
+        chargedBy: 'por unidade' as const,
+      },
     ];
     const published = await page.request.put(catalogUrl, {
       data: { expectedVersion: current.version, entries, confirmed: true },
@@ -419,7 +429,7 @@ test('Produtos e serviços shows only the published catalog, read-only', async (
 
     await openProfile(page);
     await openTab(page, 'Produtos e serviços');
-    const panel = page.getByRole('tabpanel');
+    const panel = profilePanel(page);
     await expect(
       panel.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
     ).toBeVisible();
@@ -567,7 +577,7 @@ test('the alert links /perfil and /conectar open the profile and its WhatsApp ta
 
   await page.goto('/perfil?aba=pagamento');
   // No celular a aba escolhida abre o painel; o painel nomeia a seção.
-  await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'tab-pagamento');
+  await expect(profilePanel(page)).toHaveAttribute('aria-labelledby', 'tab-pagamento');
 
   await page.goto('/conectar');
   await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
@@ -588,13 +598,13 @@ test('every tab has a skeleton, an empty state and a retryable error', async ({ 
   });
   await openProfile(page);
   await expect(
-    page.getByRole('tabpanel').getByRole('status', { name: 'Carregando' }).first(),
+    profilePanel(page).getByRole('status', { name: 'Carregando' }).first(),
   ).toBeVisible();
   await page.unroute('**/api/company-profile');
 
   await page.route('**/api/company-profile', (route) => route.fulfill({ status: 500, body: '' }));
   await openTab(page, 'WhatsApp');
-  const tab = page.getByRole('tabpanel');
+  const tab = profilePanel(page);
   await expect(tab.getByTestId('ui-error-state')).toBeVisible();
   await tab.getByRole('button', { name: 'Tentar de novo' }).click();
   await expect(tab.getByTestId('ui-error-state')).toBeVisible();

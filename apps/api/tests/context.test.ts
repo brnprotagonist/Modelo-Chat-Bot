@@ -132,7 +132,7 @@ describe('generic Playbook context selection', () => {
           kind: 'SERVICE',
           name: 'Depilação a laser',
           priceCents: 15000,
-          unit: 'UNSPECIFIED',
+          chargedBy: '',
         },
       ],
     });

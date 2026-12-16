@@ -38,7 +38,7 @@ const catalog = [
     kind: 'SERVICE' as const,
     name: 'Corte de cabelo',
     priceCents: 5000,
-    unit: 'SESSION' as const,
+    chargedBy: 'por sessão' as const,
   },
 ];
 

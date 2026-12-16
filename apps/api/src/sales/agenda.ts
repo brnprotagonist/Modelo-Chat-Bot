@@ -268,12 +268,12 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
   if (!settings.services.length) return omit('no_agenda_services');
 
   const priced = settings.services
-    .slice(0, MAX_AGENDA_SERVICES)
     .map((service) => {
       const match = uniquePricedService(service, input.catalog);
       return match ? { service, name: match.name, priceCents: match.priceCents } : null;
     })
-    .filter((item): item is NonNullable<typeof item> => item !== null);
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .slice(0, MAX_AGENDA_SERVICES);
   if (!priced.length) return omit('no_priced_service');
   if (!input.paymentPix) return omit('no_pix_key');
 

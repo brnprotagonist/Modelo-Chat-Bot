@@ -52,6 +52,10 @@ Decisões, restrições, preferências do Brian e fatos operacionais datados fic
 - Mudança de runtime, modelo ou prompt do Sales Brain roda `pnpm evals` no mesmo comportamento de produção.
 - O GitHub Actions não faz parte da prova. Antes do merge, rode `scripts/local-ci.sh <head>` no Git Bash, contra o PostgreSQL 18 local. O script replica o job `engineering` de `.github/workflows/preflight.yml`. Publique o resumo dele num comentário da PR.
 - Rode um arquivo de teste só com `pnpm exec vitest run <arquivo>`, na raiz. Use bancos separados para `pnpm test` e `pnpm test:e2e`.
+- Testes web moram em `apps/web/tests`.
+- O lock de e2e é `scripts/e2e-lock.sh` (`acquire`/`release`/`status`): nunca apague o lock de outra run; lock travado se resolve com o Brian.
+- Duas runs ao mesmo tempo usam `LOCAL_CI_DIR` e `LOCAL_CI_DB_PREFIX` próprios no `scripts/local-ci.sh`.
+- As portas do Playwright são fixas (3001, 4010, 5173): o e2e sempre roda sob o lock.
 
 ## Autorização
 

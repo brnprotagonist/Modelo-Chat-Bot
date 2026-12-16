@@ -6,7 +6,7 @@ export type CompanyCatalogEntry = {
   kind: 'SERVICE' | 'PRODUCT';
   name: string;
   priceCents: number | null;
-  unit: 'SESSION' | 'UNIT' | 'COURSE' | 'UNSPECIFIED';
+  chargedBy: string;
   currency?: 'BRL' | undefined;
   scope?: string | undefined;
   durationDays?: number | null | undefined;
@@ -291,7 +291,7 @@ export function createAssistantStore(transactions: TenantTransaction) {
             kind: 'SERVICE' | 'PRODUCT';
             name: string;
             priceCents: number | null;
-            unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+            chargedBy: string;
             scope?: string | undefined;
             durationDays?: number | null | undefined;
           }>;
@@ -325,7 +325,7 @@ export function createAssistantStore(transactions: TenantTransaction) {
         kind: 'SERVICE' | 'PRODUCT';
         name: string;
         priceCents: number | null;
-        unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+        chargedBy: string;
         scope?: string | undefined;
         durationDays?: number | null | undefined;
       }>,
@@ -403,7 +403,7 @@ export function createAssistantStore(transactions: TenantTransaction) {
             kind: 'SERVICE' | 'PRODUCT';
             name: string;
             priceCents: number | null;
-            unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+            chargedBy: string;
             scope?: string | undefined;
             durationDays?: number | null | undefined;
           }>;
@@ -480,7 +480,7 @@ export function createAssistantStore(transactions: TenantTransaction) {
             kind: 'SERVICE' | 'PRODUCT';
             name: string;
             priceCents: number | null;
-            unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+            chargedBy: string;
             scope?: string | undefined;
             durationDays?: number | null | undefined;
           }>;

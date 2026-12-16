@@ -52,7 +52,7 @@ function completePublished(): SummaryProfile {
           name: 'Treinamento',
           priceCents: 15_000,
           currency: 'BRL',
-          unit: 'SESSION',
+          chargedBy: 'por sessão',
         },
       ],
     },

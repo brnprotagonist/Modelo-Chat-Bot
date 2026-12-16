@@ -21,8 +21,8 @@ const receiptB = 'wamid.t2.receipt.b';
 
 /** Serviço do catálogo publicado com o mesmo nome gravado na reserva. */
 const catalogEntries = [
-  { kind: 'SERVICE', name: 'Corte de cabelo', priceCents: 15_000, unit: 'SESSION' },
-  { kind: 'SERVICE', name: 'Barba', priceCents: 5_000, unit: 'SESSION' },
+  { kind: 'SERVICE', name: 'Corte de cabelo', priceCents: 15_000, chargedBy: 'por sessão' },
+  { kind: 'SERVICE', name: 'Barba', priceCents: 5_000, chargedBy: 'por sessão' },
 ];
 
 let database: ReturnType<typeof createDatabase>;
@@ -482,7 +482,7 @@ describeWithDatabase('comprovante de reserva da agenda', () => {
       [
         tenantA,
         JSON.stringify([
-          { kind: 'SERVICE', name: 'Corte de cabelo', priceCents: null, unit: 'SESSION' },
+          { kind: 'SERVICE', name: 'Corte de cabelo', priceCents: null, chargedBy: 'por sessão' },
         ]),
       ],
     );

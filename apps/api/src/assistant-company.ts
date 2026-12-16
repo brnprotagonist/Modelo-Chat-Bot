@@ -103,14 +103,11 @@ export const companyConfigurationSchema = z
           message: 'Serviço duplicado.',
         });
       names.add(name);
-      if (
-        item.priceCents !== null &&
-        (configuration.pricingPolicy !== 'FIXED' || item.unit === 'UNSPECIFIED')
-      )
+      if (item.priceCents !== null && configuration.pricingPolicy !== 'FIXED')
         context.addIssue({
           code: 'custom',
           path: ['catalogEntries', index, 'priceCents'],
-          message: 'Preço fixo exige política e base de cobrança definidas.',
+          message: 'Preço fixo exige a política de preço fixo definida.',
         });
     });
   });

@@ -21,7 +21,7 @@ const draftConfiguration = {
       kind: 'SERVICE' as const,
       name: 'Treinamento NR-15',
       priceCents: null,
-      unit: 'UNSPECIFIED' as const,
+      chargedBy: '' as const,
     },
   ],
 };
@@ -57,7 +57,7 @@ function salesContextData(overrides: Partial<SalesContextData> = {}): SalesConte
           kind: 'SERVICE',
           name: 'Treinamento NR-15',
           priceCents: null,
-          unit: 'UNSPECIFIED',
+          chargedBy: '',
         },
       ],
     },

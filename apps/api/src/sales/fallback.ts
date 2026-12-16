@@ -14,12 +14,9 @@ import {
 } from './decision.js';
 import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
-const unitLabels = {
-  COURSE: ' por curso completo',
-  SESSION: ' por sessão',
-  UNIT: ' por unidade',
-  UNSPECIFIED: '',
-} as const;
+/** Sufixo da base do dono, exatamente como ele escreveu; vazio quando não há base. */
+const chargedBySuffix = (chargedBy: string | undefined) =>
+  chargedBy?.trim() ? ` ${chargedBy.trim()}` : '';
 
 const priceRequestPattern =
   /\b(?:quanto|preco|precos|valor|valores|orcamento|custa|custam|custo)\b/;
@@ -215,7 +212,7 @@ function catalogItemsNamedIn(
  */
 export function catalogPriceForRequest(
   context: ContextPack,
-): { name: string; price: string; unit: string } | null {
+): { name: string; price: string; chargedBy: string } | null {
   if (context.quote_state && context.quote_state.status !== 'CANCELLED') return null;
   const inbound = [...context.recent_messages]
     .reverse()
@@ -240,7 +237,7 @@ export function catalogPriceForRequest(
   return {
     name: item.name,
     price: formatPrice(item.priceCents),
-    unit: unitLabels[item.unit],
+    chargedBy: chargedBySuffix(item.chargedBy),
   };
 }
 
@@ -258,7 +255,7 @@ const fitQuestionPattern =
  */
 export function catalogFitForRequest(
   context: ContextPack,
-): { name: string; price: string | null; unit: string } | null {
+): { name: string; price: string | null; chargedBy: string } | null {
   const inbound = [...context.recent_messages]
     .reverse()
     .filter((message) => message.direction === 'INBOUND')
@@ -280,7 +277,7 @@ export function catalogFitForRequest(
   return {
     name: item.name,
     price: item.priceCents === null ? null : formatPrice(item.priceCents),
-    unit: unitLabels[item.unit],
+    chargedBy: chargedBySuffix(item.chargedBy),
   };
 }
 
@@ -735,7 +732,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       // Sem segunda inferência: o backend repete o valor publicado no formato validado.
       return validateSalesDecision(
         {
-          reply_parts: [`${quoted.name} custa ${quoted.price}${quoted.unit}. Quer seguir?`],
+          reply_parts: [`${quoted.name} custa ${quoted.price}${quoted.chargedBy}. Quer seguir?`],
           intent: 'PRICE',
           // Preço publicado não depende de pessoa: a conversa segue com a IA, e a
           // Etapa atual fica, para um reprocessamento nunca rebaixar o contato.
@@ -775,7 +772,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       fit.price === null
         ? [`Sim, fazemos ${fit.name}!`, 'Quer que eu te conte como funciona?']
         : [
-            `Sim, fazemos! ${fit.name} custa ${fit.price}${fit.unit}`,
+            `Sim, fazemos! ${fit.name} custa ${fit.price}${fit.chargedBy}`,
             'Quer que eu te conte como funciona?',
           ];
     try {

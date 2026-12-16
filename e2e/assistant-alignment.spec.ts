@@ -33,11 +33,11 @@ test('saved business, prices and course scope reach the test before one coherent
   const draft = (await saveResponse.json()).draft;
   expect(draft.companyConfiguration.catalogEntries).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ name: 'Consultoria', priceCents: 15000, unit: 'UNIT' }),
+      expect.objectContaining({ name: 'Consultoria', priceCents: 15000, chargedBy: 'por unidade' }),
       expect.objectContaining({
         name: 'Treinamento empresarial',
         priceCents: 55000,
-        unit: 'COURSE',
+        chargedBy: 'por curso completo',
         durationDays: 3,
       }),
     ]),
@@ -117,7 +117,7 @@ test('saved business, prices and course scope reach the test before one coherent
       expect.objectContaining({
         name: 'Treinamento empresarial',
         priceCents: 55000,
-        unit: 'COURSE',
+        chargedBy: 'por curso completo',
         durationDays: 3,
       }),
     ]),

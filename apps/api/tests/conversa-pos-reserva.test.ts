@@ -59,7 +59,7 @@ const spanishCourse = [
     kind: 'SERVICE' as const,
     name: 'Curso de Espanhol',
     priceCents: 20000,
-    unit: 'COURSE' as const,
+    chargedBy: 'por curso completo' as const,
   },
 ];
 
@@ -208,7 +208,12 @@ const serviceId = agendaCatalogItemId('Corte de cabelo');
 const now = new Date('2026-11-27T12:00:00.000Z');
 
 const catalog = [
-  { kind: 'SERVICE' as const, name: 'Corte de cabelo', priceCents: 5000, unit: 'SESSION' as const },
+  {
+    kind: 'SERVICE' as const,
+    name: 'Corte de cabelo',
+    priceCents: 5000,
+    chargedBy: 'por sessão' as const,
+  },
 ];
 
 const settings: AgendaSettings = {

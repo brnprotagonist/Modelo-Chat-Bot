@@ -64,9 +64,19 @@ const barbaId = agendaCatalogItemId('Barba');
 const now = new Date('2026-11-27T12:00:00.000Z');
 
 const catalog = [
-  { kind: 'SERVICE' as const, name: 'Corte de cabelo', priceCents: 5000, unit: 'SESSION' as const },
-  { kind: 'SERVICE' as const, name: 'Barba', priceCents: 3000, unit: 'SESSION' as const },
-  { kind: 'PRODUCT' as const, name: 'Shampoo', priceCents: 2000, unit: 'UNIT' as const },
+  {
+    kind: 'SERVICE' as const,
+    name: 'Corte de cabelo',
+    priceCents: 5000,
+    chargedBy: 'por sessão' as const,
+  },
+  { kind: 'SERVICE' as const, name: 'Barba', priceCents: 3000, chargedBy: 'por sessão' as const },
+  {
+    kind: 'PRODUCT' as const,
+    name: 'Shampoo',
+    priceCents: 2000,
+    chargedBy: 'por unidade' as const,
+  },
 ];
 
 const settings: AgendaSettings = {
@@ -277,6 +287,32 @@ describe('sales agenda context pack', () => {
       label: 'sexta, 27/11 às 09:30',
     });
     expect(result.agenda).toMatchObject({ pixHoldMinutes: 30, pixKey: pix.key });
+  });
+
+  it('offers a published service after five draft-only rows without offering the drafts', async () => {
+    const draftOnly = [
+      'Rascunho um',
+      'Rascunho dois',
+      'Rascunho três',
+      'Rascunho quatro',
+      'Rascunho cinco',
+    ].map((name) => ({
+      catalogItemId: agendaCatalogItemId(name),
+      name,
+      durationMinutes: 30,
+      capacity: 1,
+    }));
+    const { result } = await load({
+      settings: {
+        ...settings,
+        services: [
+          ...draftOnly,
+          { catalogItemId: cutId, name: 'Corte de cabelo', durationMinutes: 30, capacity: 1 },
+        ],
+      },
+    });
+    expect(result.omission).toBeNull();
+    expect(result.agenda?.services.map((service) => service.name)).toEqual(['Corte de cabelo']);
   });
 
   it('omits the section on Google failure, missing default Pix key or no fixed catalog price', async () => {

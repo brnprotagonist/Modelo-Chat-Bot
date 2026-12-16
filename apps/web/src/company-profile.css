@@ -883,7 +883,58 @@
   background: transparent;
 }
 
-/* Integrações: configuração da agenda (#438), só com o Google conectado. */
+/* Integrações: configuração da agenda (#438), só com o Google conectado.
+ * As sub-abas (#522) reusam o sublinhado do Perfil, mas ficam visíveis no
+ * celular: ali as abas principais viram lista de seções, e estas rolam na
+ * horizontal em vez de quebrar. */
+.profile-page .integracoes-tabs {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+  box-shadow: inset 0 -1px 0 var(--ui-line);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.profile-page .integracoes-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.profile-page .integracoes-explicacao {
+  margin-top: 0;
+  padding-left: var(--ui-space-5);
+}
+
+.profile-page .integracoes-explicacao li + li {
+  margin-top: var(--ui-space-1);
+}
+
+/* As seções ficam um nível abaixo do `.perfil-body > div`, então o cartão
+ * do Perfil é repetido aqui com o mesmo visual. */
+.profile-page .integracoes-root .ui-section {
+  display: grid;
+  gap: 14px;
+  max-width: none;
+  margin: 0;
+  padding: 22px;
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-card);
+  min-width: 0;
+}
+
+.profile-page .integracoes-root .ui-section > .ui-section-head {
+  padding: 0;
+  border: 0;
+}
+
+@container painel (max-width: 720px) {
+  .profile-page .integracoes-root .ui-section {
+    padding: 18px;
+  }
+}
+
 .agenda-list {
   display: grid;
   gap: 0;
@@ -901,12 +952,23 @@
   border-bottom: 1px solid var(--ui-line-soft);
 }
 
-/* Horário de funcionamento usa a mesma densidade da lista de Dados: o dia
- * fechado ocupa a mesma altura nos dois lugares. */
+/* Cada dia é um bloco separado por divisória: o nome e o "Aberto" dividem a
+ * primeira linha, Abre/Fecha alinham em colunas e o intervalo mora abaixo. */
 .agenda-weekday {
-  gap: var(--ui-space-1);
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.agenda-weekday:last-child {
+  border-bottom: 0;
+}
+
+/* Dia fechado é uma linha só, como `.hours-row` dos Dados: 52 px no total
+ * (border-box, divisória inclusa). O respiro vertical cabe no `min-height`,
+ * então a última linha, sem borda, também fecha em 52 px. */
+.agenda-weekday--closed {
   min-height: 52px;
-  padding: var(--ui-space-1) 0;
+  padding-block: var(--ui-space-1);
+  align-content: center;
 }
 
 .agenda-weekday-day {
@@ -922,6 +984,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-space-2);
+}
+
+.agenda-weekday-head {
+  flex-wrap: nowrap;
 }
 
 .agenda-service-name,
@@ -960,24 +1026,26 @@
 }
 
 .agenda-times {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 132px));
+  align-items: start;
   gap: var(--ui-space-2) var(--ui-space-3);
-}
-
-.agenda-times > .ui-field {
-  flex: 0 1 132px;
 }
 
 .agenda-times > .ui-field .ui-field-control {
   min-height: 44px;
 }
 
+/* Intervalos e o "Adicionar intervalo" ocupam a linha inteira abaixo de
+ * Abre/Fecha, dentro do bloco do dia. */
 .agenda-breaks {
   display: grid;
-  flex: 1 1 100%;
+  grid-column: 1 / -1;
   gap: var(--ui-space-2);
+}
+
+.agenda-breaks > div:last-child {
+  justify-self: start;
 }
 
 .agenda-break {
@@ -994,6 +1062,16 @@
 .agenda-closed {
   color: var(--ui-muted);
   font-size: var(--ui-text-sm);
+}
+
+@media (max-width: 480px) {
+  .agenda-times {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .agenda-weekday-name {
+    min-width: 0;
+  }
 }
 
 @media (max-width: 900px) {

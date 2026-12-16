@@ -118,8 +118,8 @@ export function batteryPlaybookMarkdown(suite: ClientEvalSuite): string {
     .map((entry) =>
       entry.priceCents === null
         ? `- ${entry.name}: orçamento por foto, sem preço publicado`
-        : `- ${entry.name}: R$ ${(entry.priceCents / 100).toFixed(2).replace('.', ',')} por ${
-            entry.unit === 'COURSE' ? 'curso completo' : 'atendimento'
+        : `- ${entry.name}: R$ ${(entry.priceCents / 100).toFixed(2).replace('.', ',')}${
+            entry.chargedBy?.trim() ? ` ${entry.chargedBy.trim()}` : ''
           }`,
     )
     .join('\n');

@@ -75,7 +75,12 @@ function draft(input: {
       requiredCustomerData: 'Tipo do móvel e uma foto.',
       handoffRules: 'Chamar uma pessoa quando o cliente pedir outro valor.',
       catalogEntries: [
-        { kind: 'SERVICE', name: input.service, priceCents: input.priceCents, unit: 'UNIT' },
+        {
+          kind: 'SERVICE',
+          name: input.service,
+          priceCents: input.priceCents,
+          chargedBy: 'por unidade',
+        },
       ],
       commercialPolicy: {
         discount: { offered: false, maxPercentPix: null },

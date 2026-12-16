@@ -446,9 +446,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     const next = {
       ...entry,
       currency: 'BRL' as const,
-      ...(edited?.durationDays && entry.unit === 'COURSE'
-        ? { durationDays: edited.durationDays }
-        : {}),
+      ...(edited?.durationDays ? { durationDays: edited.durationDays } : {}),
     };
     applyCatalogEntries(
       edited

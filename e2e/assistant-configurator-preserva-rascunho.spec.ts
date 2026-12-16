@@ -75,7 +75,13 @@ test('configuradora parte do perfil publicado e preserva o rascunho ao responder
     requiredCustomerData,
     handoffRules,
     catalogEntries: [
-      { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
+      {
+        kind: 'SERVICE',
+        name: 'Treinamento',
+        priceCents: 15000,
+        currency: 'BRL',
+        chargedBy: 'por sessão',
+      },
     ],
   };
   await pool.query(

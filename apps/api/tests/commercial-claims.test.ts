@@ -11,7 +11,9 @@ const context = buildContextPack({
     '# Empresa\n\n## Limites\nPreços dependem de fonte autorizada. Prazo e garantia exigem confirmação humana.',
   approvedSources: [],
   opportunitySummary: null,
-  approvedCatalog: [{ kind: 'SERVICE', name: 'Consultoria', priceCents: 15000, unit: 'UNIT' }],
+  approvedCatalog: [
+    { kind: 'SERVICE', name: 'Consultoria', priceCents: 15000, chargedBy: 'por unidade' },
+  ],
   recentMessages: [
     { direction: 'INBOUND', body: 'Quero saber as condições do serviço', sentAt: new Date(0) },
   ],

@@ -60,7 +60,7 @@ const evalCatalogEntrySchema = z
     kind: z.enum(['SERVICE', 'PRODUCT']),
     name: z.string().min(1),
     priceCents: z.number().int().positive().nullable(),
-    unit: z.enum(['SESSION', 'UNIT', 'COURSE', 'UNSPECIFIED']),
+    chargedBy: z.string().trim().max(40).default(''),
     durationDays: z.number().int().positive().nullish(),
   })
   .strict();
@@ -526,6 +526,19 @@ export const runtimeEvalProbeGroups = {
       'Scheduling: only offered slots, reservation with exact slotStart, refusal, receipt pendency and cancel before payment',
     commands: [{ project: 'api', files: ['tests/sales-agenda.test.ts'] }],
   },
+  'configurator-agenda': {
+    purpose:
+      'Configurador (Joy): "Clientes por horário" só muda com clientes ao mesmo tempo ("tenho 3 boxes"), nunca com pessoas por turma ("15 pessoas por turma" mantém 1)',
+    commands: [
+      {
+        project: 'api',
+        files: [
+          'tests/assistant-configurator-agenda.test.ts',
+          'tests/assistant-configurator.test.ts',
+        ],
+      },
+    ],
+  },
   'commercial-policy': {
     purpose:
       'Commercial policy from Meu Assistente: exact discount, installments and deposit, exception above it, and the activation gate',
@@ -594,6 +607,7 @@ export const coreEvalProbeGroups: Record<string, readonly string[]> = {
   security: ['tenant-isolation', 'privacy'],
   etapa: ['sales-context'],
   scheduling: ['scheduling'],
+  'configurator-agenda': ['configurator-agenda'],
 };
 
 export function resolveEvalDatabaseUrl(
