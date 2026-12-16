@@ -1245,6 +1245,7 @@ select {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
+  max-width: calc(100dvw - 24px);
   z-index: 30;
   display: grid;
   gap: 8px;

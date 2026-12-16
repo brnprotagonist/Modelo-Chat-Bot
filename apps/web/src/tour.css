@@ -42,13 +42,11 @@
   animation: tour-rise var(--ui-duration-pop) var(--ui-ease-out);
 }
 
-.tour-balloon:focus {
-  outline: none;
-}
-
+/* O balão recebe o foco programático a cada passo: os botões internos
+ * mostram o anel em :focus-visible, o cartão nunca. */
+.tour-balloon:focus,
 .tour-balloon:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
-  outline-offset: 2px;
+  outline: none;
 }
 
 .tour-top {

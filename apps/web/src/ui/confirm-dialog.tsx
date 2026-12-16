@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   cycleFocus,
-  focusFirst,
+  focusOnOpen,
   popupFocusableSelector,
   popupExitMs,
   restoreFocus,
@@ -163,7 +163,7 @@ export function ConfirmDialog({ open = true, onConfirm, onClose, ...options }: C
       element.showModal();
     }
     const frame = requestAnimationFrame(() => {
-      if (element.open) focusFirst(element);
+      if (element.open) focusOnOpen(element);
     });
     return () => cancelAnimationFrame(frame);
   }, [open]);
@@ -216,6 +216,7 @@ export function ConfirmDialog({ open = true, onConfirm, onClose, ...options }: C
       className="ui-confirm-dialog"
       role="dialog"
       aria-modal="true"
+      tabIndex={-1}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();

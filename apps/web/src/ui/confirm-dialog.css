@@ -4,8 +4,8 @@
  */
 
 .ui-confirm-dialog {
-  width: min(400px, calc(100vw - 40px));
-  max-width: calc(100vw - 40px);
+  width: min(400px, calc(100dvw - 40px));
+  max-width: calc(100dvw - 40px);
   margin: auto;
   padding: 0;
   border: 0;
@@ -21,6 +21,12 @@
 
 .ui-confirm-dialog[data-closing] {
   animation: ui-confirm-out 170ms var(--ui-ease) forwards;
+}
+
+/* O painel recebe o foco ao abrir por toque/mouse: sem anel ao redor. */
+.ui-confirm-dialog:focus,
+.ui-confirm-dialog:focus-visible {
+  outline: none;
 }
 
 .ui-confirm-dialog::backdrop {
@@ -205,6 +211,17 @@ body:has(.ui-confirm-dialog[open]) {
 @keyframes ui-confirm-veil-out {
   to {
     opacity: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .ui-confirm-box {
+    padding: var(--ui-space-4);
+  }
+
+  .ui-confirm-primary,
+  .ui-confirm-cancel {
+    min-height: 44px;
   }
 }
 

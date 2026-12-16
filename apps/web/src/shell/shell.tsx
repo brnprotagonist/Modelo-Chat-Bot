@@ -11,6 +11,7 @@ import { FirstSteps, firstStepsIncomplete, getLoadedFirstStepsProgress } from '.
 import { notificationsHash } from '../notifications-client.js';
 import { panelHref } from '../panel-base.js';
 import { ProfileMenu } from '../profile-menu.js';
+import { inputModality } from '../ui/popup.js';
 import { tourReplayEvent } from '../tour.js';
 import {
   ATTENDANCE_SUBITEMS,
@@ -376,7 +377,12 @@ export function MobileNavigation({
 
   useEffect(() => {
     if (!moreOpen) return;
-    sheetRef.current?.querySelector<HTMLElement>('.mobile-more-item')?.focus();
+    // Teclado entra pelo primeiro item (com anel); toque abre sem anel.
+    if (inputModality() === 'keyboard') {
+      sheetRef.current?.querySelector<HTMLElement>('.mobile-more-item')?.focus();
+    } else {
+      sheetRef.current?.focus();
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -484,6 +490,7 @@ export function MobileNavigation({
             className="mobile-more"
             id={sheetLabelId}
             role="dialog"
+            tabIndex={-1}
             aria-label="Mais opções"
             aria-modal="true"
             onClick={(event) => event.stopPropagation()}

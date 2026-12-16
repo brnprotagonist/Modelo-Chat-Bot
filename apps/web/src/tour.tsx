@@ -195,18 +195,20 @@ function measure(anchor: string) {
   const element = document.querySelector(`[data-tour="${anchor}"]`);
   if (!element || !isVisible(element)) return null;
   const rect = element.getBoundingClientRect();
+  const left = Math.max(0, rect.left - PADDING);
+  const top = Math.max(0, rect.top - PADDING);
   return {
-    left: rect.left - PADDING,
-    top: rect.top - PADDING,
-    width: rect.width + PADDING * 2,
-    height: rect.height + PADDING * 2,
+    left,
+    top,
+    width: Math.max(0, Math.min(rect.width + PADDING * 2, window.innerWidth - left)),
+    height: Math.max(0, Math.min(rect.height + PADDING * 2, window.innerHeight - top)),
   };
 }
 
 type Box = NonNullable<ReturnType<typeof measure>>;
 
 function balloonPosition(box: Box, height: number): { left: number; top: number } {
-  const width = Math.min(340, window.innerWidth - 24);
+  const width = Math.min(360, window.innerWidth - 24);
   let left = box.left + box.width / 2 - width / 2;
   left = Math.max(12, Math.min(left, window.innerWidth - width - 12));
   const below = box.top + box.height + GAP;
