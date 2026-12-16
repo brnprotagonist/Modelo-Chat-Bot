@@ -27,7 +27,7 @@ function subscriptionObject(input: {
   status: string;
   periodEnd: Date;
   tenantId: string;
-  cancelAtPeriodEnd?: boolean;
+  cancelAtPeriodEnd?: boolean | undefined;
 }) {
   return {
     id: input.id,
@@ -529,7 +529,10 @@ describeWithDatabase('stripe webhook', () => {
   });
 
   it('does not register the webhook route without Stripe configuration', async () => {
-    const unconfigured = await buildApp({ ...commonOptions, stripeClient: undefined });
+    const unconfiguredOptions = { ...commonOptions };
+    delete unconfiguredOptions.stripeClient;
+    delete unconfiguredOptions.billingAlertEmail;
+    const unconfigured = await buildApp(unconfiguredOptions);
     try {
       const response = await unconfigured.inject({
         method: 'POST',

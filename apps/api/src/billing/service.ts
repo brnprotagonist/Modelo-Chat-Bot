@@ -323,7 +323,10 @@ export function createBillingService(options: {
       scope: ActorScope = 'TENANT',
     ): Promise<
       | { status: 'ok'; portalUrl: string }
-      | { status: 'forbidden' | 'not_found' | 'provider_error' | 'disabled' }
+      | { status: 'forbidden' }
+      | { status: 'not_found' }
+      | { status: 'provider_error' }
+      | { status: 'disabled' }
     > {
       if (!billingEnabled || !client || !config) return { status: 'disabled' };
       const current = await database.getBillingSubscription(authSubject, tenantId, scope, clock());
@@ -405,11 +408,11 @@ export function createBillingService(options: {
       if (!billingEnabled) return { status: 'ignored' };
       const object = event.data.object;
       let subscriptionId: string | null = null;
-      let customerId: string | null = null;
+      let customerId: string | null;
       let tenantHint: string | null = null;
       let method: 'pix' | 'card' | null = null;
       let snapshot: StripeSubscriptionSnapshot | null = null;
-      let effect: WebhookEffect | null = null;
+      let effect: WebhookEffect | null;
 
       switch (event.type) {
         case 'checkout.session.completed': {
