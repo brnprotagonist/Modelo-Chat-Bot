@@ -16,9 +16,23 @@ async function signIn(page: Page) {
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
+/** Painel do Perfil; as sub-abas de Integrações têm tabpanel próprio aninhado. */
+function profilePanel(page: Page) {
+  return page.locator('#perfil-panel');
+}
+
 async function openTab(page: Page, name: string) {
   await page.getByRole('tab', { name }).click();
-  await expect(page.getByRole('tabpanel')).toBeVisible();
+  await expect(profilePanel(page)).toBeVisible();
+}
+
+/** As configurações da agenda moram nas sub-abas Horários e Serviços com horário. */
+async function openSubtab(page: Page, name: string) {
+  const tab = page
+    .getByRole('tablist', { name: 'Integrações' })
+    .getByRole('tab', { name, exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
 /** Google conectado sem tocar no banco: só o estado que o painel lê. */
@@ -100,7 +114,7 @@ test('o integrante atual aparece em Equipe, não como convite pendente', async (
   await openProfile(page);
   await openTab(page, 'Equipe');
 
-  const panel = page.getByRole('tabpanel');
+  const panel = profilePanel(page);
   const team = panel.locator('.profile-subsection', {
     has: page.getByRole('heading', { name: 'Equipe', exact: true }),
   });
@@ -129,6 +143,8 @@ test('as linhas de horário têm a mesma altura em Dados e em Integrações', as
   const dataHeight = (await dataRows.first().boundingBox())!.height;
 
   await openTab(page, 'Integrações');
+  // A agenda fica na sub-aba Horários; na sub-aba Google ela segue escondida.
+  await openSubtab(page, 'Horários');
   const agenda = page.getByRole('region', { name: 'Agenda', exact: true });
   await expect(agenda).toBeVisible();
   const agendaRows = agenda.locator('.agenda-weekday');
@@ -146,13 +162,15 @@ test('"Assinatura" aparece uma vez e "Prazo para o Pix" também', async ({ page 
   await openProfile(page);
 
   await openTab(page, 'Assinatura');
-  const subscription = page.getByRole('tabpanel');
+  const subscription = profilePanel(page);
   const heading = subscription.locator('.subscription-head h2');
   await expect(heading).toHaveText('Assinatura');
   await expect(heading).toHaveCount(1);
 
   await openTab(page, 'Integrações');
-  const integrations = page.getByRole('tabpanel');
+  // "Prazo para o Pix" mora na sub-aba Serviços com horário.
+  await openSubtab(page, 'Serviços com horário');
+  const integrations = profilePanel(page);
   await expect(
     integrations.getByRole('heading', { name: 'Prazo para o Pix', exact: true }),
   ).toBeVisible();
@@ -167,7 +185,7 @@ test('Pagamento tem um único botão primário e um único caminho para cadastra
   await openProfile(page);
   await openTab(page, 'Pagamento');
 
-  const panel = page.getByRole('tabpanel');
+  const panel = profilePanel(page);
   const primary = panel.locator('button.ui-button[data-variant="primary"]');
   await expect(primary).toHaveCount(1);
   await expect(primary).toHaveText('Adicionar chave');
@@ -199,7 +217,7 @@ test('Produtos e serviços vazio só mostra leitura e leva ao Meu Assistente', a
   await openProfile(page);
   await openTab(page, 'Produtos e serviços');
 
-  const panel = page.getByRole('tabpanel');
+  const panel = profilePanel(page);
   await expect(panel).toContainText('A IA ainda não tem produtos ou serviços publicados.');
   await expect(panel).toContainText(
     'Para adicionar ou mudar produtos e serviços, use o Meu Assistente.',
@@ -242,7 +260,7 @@ test('Produtos e serviços mostra só o publicado, sem item de rascunho', async 
   await openProfile(page);
   await openTab(page, 'Produtos e serviços');
 
-  const panel = page.getByRole('tabpanel');
+  const panel = profilePanel(page);
   const list = panel.getByRole('list', { name: 'Serviços do catálogo' });
   await expect(list.getByRole('listitem').filter({ hasText: 'Serviço publicado' })).toContainText(
     '150,00',
