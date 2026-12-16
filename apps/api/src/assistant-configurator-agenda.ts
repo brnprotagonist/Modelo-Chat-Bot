@@ -120,22 +120,22 @@ export function agendaCapacityReply(
     case 'none':
       return null;
     case 'saved':
-      return `Capacidade de ${outcome.service.name} atualizada para ${outcome.service.capacity}.`;
+      return `Clientes por horário de ${outcome.service.name} atualizado para ${outcome.service.capacity}.`;
     case 'disconnected':
-      return 'Para configurar a agenda, conecte o Google Agenda em Perfil da empresa > Integrações. Assim que a conexão estiver ativa, eu ajusto a capacidade dos serviços. Nada foi alterado.';
+      return 'Para configurar a agenda, conecte o Google Agenda em Perfil da empresa > Integrações. Assim que a conexão estiver ativa, eu ajusto os Clientes por horário dos serviços. Nada foi alterado.';
     case 'invalid_capacity':
-      return 'A capacidade precisa ser um número inteiro de 1 a 50. Nada foi alterado.';
+      return 'Clientes por horário precisa ser um número inteiro de 1 a 50. Nada foi alterado.';
     case 'ambiguous_service':
       return `Mais de um serviço combina com esse nome (${listNames(outcome.names)}). Qual deles devo ajustar? Nada foi alterado.`;
     case 'unknown_service': {
       const names = settings.services.map((service) => service.name);
       return names.length
         ? `Não encontrei esse serviço na agenda. Me diga qual devo ajustar: ${listNames(names)}. Nada foi alterado.`
-        : 'A agenda ainda não tem serviços com duração. Marque o serviço em Perfil da empresa > Integrações e informe a duração; depois eu ajusto a capacidade. Nada foi alterado.';
+        : 'A agenda ainda não tem serviços com duração. Marque o serviço em Perfil da empresa > Integrações e informe a duração; depois eu ajusto os Clientes por horário. Nada foi alterado.';
     }
     case 'missing_duration':
-      return `${outcome.name} ainda não está na agenda. Marque "Precisa de horário" e informe a duração dele em Perfil da empresa > Integrações; depois eu ajusto a capacidade. Nada foi alterado.`;
+      return `${outcome.name} ainda não está na agenda. Marque "Precisa de horário" e informe a duração dele em Perfil da empresa > Integrações; depois eu ajusto os Clientes por horário. Nada foi alterado.`;
     case 'cannot_save':
-      return 'Não consegui atualizar a capacidade agora. Confira a agenda em Perfil da empresa > Integrações. Nada foi alterado.';
+      return 'Não consegui atualizar os Clientes por horário agora. Confira a agenda em Perfil da empresa > Integrações. Nada foi alterado.';
   }
 }

@@ -171,7 +171,7 @@ withDb('Meu Assistente sets a service capacity in the agenda settings', () => {
     const response = await say('tenho 3 boxes de lavagem', 0);
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().messages.at(-1).content).toContain(
-      'Capacidade de Lavagem atualizada para 3.',
+      'Clientes por horário de Lavagem atualizado para 3.',
     );
 
     const settings = await readSettings();
@@ -184,6 +184,27 @@ withDb('Meu Assistente sets a service capacity in the agenda settings', () => {
       [tenant],
     );
     expect(audit.rowCount).toBe(1);
+  });
+
+  it('JG-001 keeps Clientes por horário at 1 when the owner says the training serves 15 people', async () => {
+    await connect();
+    await publishCatalog(['Treinamento']);
+    const treinamentoId = agendaCatalogItemId('Treinamento');
+    await seedSettings([{ catalogItemId: treinamentoId, durationMinutes: 60, capacity: 1 }]);
+    // A instrução da Joy manda agendaCapacity null para "15 pessoas por turma";
+    // o modelo conferido aqui devolve null e o backend não grava nada.
+    answerWith({ catalogItemId: null, serviceName: null, capacity: null });
+
+    const response = await say('meu treinamento atende 15 pessoas por turma', 0);
+    expect(response.statusCode, response.body).toBe(200);
+    expect((await readSettings()).services).toEqual([
+      { catalogItemId: treinamentoId, name: 'Treinamento', durationMinutes: 60, capacity: 1 },
+    ]);
+    const audit = await pool.query<{ action: string }>(
+      "SELECT action FROM audit_events WHERE tenant_id=$1 AND action='GOOGLE_CALENDAR_SETTINGS_UPDATED'",
+      [tenant],
+    );
+    expect(audit.rowCount).toBe(0);
   });
 
   it('asks which service without saving when the name matches more than one or none', async () => {
