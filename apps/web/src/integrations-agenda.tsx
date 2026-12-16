@@ -276,7 +276,9 @@ export function AgendaSettingsSection(props: { horariosActive: boolean; servicos
                 const name = weekdayNames[day.weekday]!;
                 return (
                   <li
-                    className="agenda-weekday"
+                    className={
+                      day.open ? 'agenda-weekday' : 'agenda-weekday agenda-weekday--closed'
+                    }
                     key={day.weekday}
                     data-testid={`agenda-day-${day.weekday}`}
                   >
