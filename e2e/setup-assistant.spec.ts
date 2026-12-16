@@ -165,7 +165,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
     'Seu teste grátis de 7 dias começa quando você ligar a IA.',
   );
   await expect(subscription.getByRole('button', { name: 'Assinar agora' })).toBeVisible();
-  await expect(subscription.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+  await expect(subscription.getByRole('button', { name: 'Assinar', exact: true })).toHaveCount(0);
   await pool.query(
     `INSERT INTO billing_subscriptions (
        tenant_id, method, status, plan_id, amount_cents, provider_identifier, current_period_end

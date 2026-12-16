@@ -252,10 +252,18 @@ export function createBillingService(options: {
       if (!billingEnabled || !client || !config) return { status: 'disabled' };
       const current = await database.getBillingSubscription(authSubject, tenantId, scope, clock());
       if (current.status === 'forbidden') return { status: 'forbidden' };
-      if (current.subscription && current.subscription.status !== 'canceled') {
+      const existing = current.subscription;
+      // Checkout abandonado: linha pendente que nunca teve pagamento (sem
+      // meio e sem fim de período) não trava uma nova tentativa. Ativa,
+      // pausada ou pendente com histórico de pagamento segue em conflito.
+      const abandoned =
+        existing?.status === 'pending' &&
+        existing.method === null &&
+        existing.currentPeriodEnd === null;
+      if (existing && existing.status !== 'canceled' && !abandoned) {
         return { status: 'conflict' };
       }
-      let customerId = current.subscription?.externalCustomerId ?? null;
+      let customerId = existing?.externalCustomerId ?? null;
       try {
         if (!customerId) {
           const customer = await client.createCustomer({
@@ -276,6 +284,50 @@ export function createBillingService(options: {
           successUrl: subscriptionTabUrl('?checkout=success'),
           cancelUrl: subscriptionTabUrl('?checkout=cancelled'),
         });
+        if (abandoned) {
+          // A linha antiga nunca foi paga: encerra a assinatura incompleta
+          // anterior na Stripe (melhor esforço) e libera a linha local para
+          // o novo cadastro, que só substitui linha cancelada.
+          try {
+            const requested = await database.requestBillingCancellation(
+              authSubject,
+              tenantId,
+              scope,
+              clock(),
+            );
+            if (
+              requested.status === 'ok' &&
+              requested.provider === 'stripe' &&
+              requested.externalSubscriptionId &&
+              requested.externalSubscriptionId !== session.subscriptionId
+            ) {
+              await client.cancelSubscriptionAtPeriodEnd(requested.externalSubscriptionId);
+            }
+          } catch (error) {
+            options.logger?.error(
+              {
+                event: 'billing_abandoned_subscription_cancel_failed',
+                tenantId,
+                reason: error instanceof Error ? error.message : 'unknown error',
+              },
+              'billing abandoned subscription cancel failed',
+            );
+          }
+          await database.applyBillingWebhookEvent({
+            eventKey: `checkout-retry:${randomUUID()}`,
+            eventType: 'checkout.session.created',
+            provider: 'stripe',
+            providerSubscriptionId: null,
+            providerCustomerId: customerId,
+            providerIdentifier: null,
+            targetStatus: 'canceled',
+            periodEnd: null,
+            now: clock(),
+            expectedTenantId: tenantId,
+            externalSubscriptionId: null,
+            externalCustomerId: customerId,
+          });
+        }
         const created = await database.createBillingSubscription(
           authSubject,
           tenantId,

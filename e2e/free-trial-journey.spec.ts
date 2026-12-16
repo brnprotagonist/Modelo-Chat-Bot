@@ -170,7 +170,7 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
 }) => {
   const paymentRequests: string[] = [];
   page.on('request', (request) => {
-    if (/\/api\/billing\/(pix-subscription|card-checkout)/.test(request.url())) {
+    if (/\/api\/billing\/(checkout|portal)/.test(request.url())) {
       paymentRequests.push(request.url());
     }
   });
@@ -266,7 +266,7 @@ test('o cadastro segue os Primeiros passos sem pagamento e comemora a primeira c
   const endsAt = new Date(tenant.rows[0]!.trial_started_at!.getTime() + 7 * 24 * 60 * 60 * 1000);
   await expect(panel).toContainText(`Teste grátis até ${endsAt.toLocaleDateString('pt-BR')}.`);
   await expect(panel.getByRole('button', { name: 'Assinar', exact: true })).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Assinar', exact: true })).toHaveCount(0);
   expect(paymentRequests).toEqual([]);
 });
 
@@ -300,10 +300,9 @@ test('com o teste acabado, o proprietário vê a faixa e a aba, e o membro não 
   await expect(panel).toContainText('Seu teste grátis acabou. A IA está pausada.');
   if (process.env.E2E_BILLING_ENABLED === '1') {
     // Com a cobrança ligada, o checkout é o caminho principal depois do teste.
-    await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Assinar', exact: true })).toBeVisible();
   } else {
     await expect(panel.getByRole('button', { name: 'Assinar' })).toBeDisabled();
-    await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
   }
 
   const previous = await pool.query(

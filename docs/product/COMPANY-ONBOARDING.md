@@ -104,9 +104,9 @@ Empresa fora do cadastro, como piloto e convite, não tem teste grátis.
 
 O pagamento fica atrás de `BILLING_ENABLED`, desligado por padrão.
 
-Desligado, a API sobe sem variáveis `ASAAS_*`. Criar Pix, criar checkout de cartão e cancelar respondem `billing_disabled`. A leitura da assinatura continua funcionando.
+Desligado, a API sobe sem variáveis `STRIPE_*`. Criar checkout, abrir o Portal e cancelar respondem `billing_disabled`. A leitura da assinatura continua funcionando.
 
-Ligado, `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN`, `ASAAS_PLAN_PRICE_CENTS` e `PLATFORM_ALERT_EMAIL` são obrigatórias. Sem elas, a API não sobe. `ASAAS_BASE_URL` tem o sandbox como padrão e `ASAAS_CARD_ENABLED` desliga o cartão por padrão.
+Ligado, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` e `PLATFORM_ALERT_EMAIL` são obrigatórias. Sem elas, a API não sobe. `STRIPE_PLAN_PRICE_CENTS` tem 19700 como padrão. O pagamento (cartão e Pix Automático) acontece no Checkout hospedado da Stripe, numa página só, e a gestão fica no Customer Portal; a Pulso nunca recebe número de cartão.
 
 ### Conta Kapso
 

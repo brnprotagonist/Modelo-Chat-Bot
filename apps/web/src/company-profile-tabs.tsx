@@ -35,7 +35,7 @@ export const profileTabs = [
 export type ProfileTabId = (typeof profileTabs)[number]['id'];
 
 export function tabFromLocation(): ProfileTabId {
-  const fromHash = window.location.hash.slice(1).split('/')[1];
+  const fromHash = window.location.hash.slice(1).split('/')[1]?.split('?')[0];
   const fromQuery = new URLSearchParams(window.location.search).get('aba');
   const path = panelPathname();
   const value = fromHash || fromQuery || (path === '/conectar' ? 'whatsapp' : undefined);

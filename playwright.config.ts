@@ -45,13 +45,13 @@ export default defineConfig({
             ASSISTANT_SIMULATION_ENABLED: 'true',
             ASSISTANT_CONFIGURATOR_ENABLED: 'true',
             BILLING_ENABLED: process.env.E2E_BILLING_ENABLED === '1' ? 'true' : 'false',
-            // Fake Asaas settings: billing on needs them to boot; the specs mock the billing routes.
+            // Stripe fake: billing on needs them to boot; the specs mock the billing routes.
             ...(process.env.E2E_BILLING_ENABLED === '1'
               ? {
-                  ASAAS_BASE_URL: 'http://127.0.0.1:9/v3',
-                  ASAAS_API_KEY: 'e2e-asaas-key',
-                  ASAAS_WEBHOOK_TOKEN: 'e2e-asaas-webhook-token',
-                  ASAAS_PLAN_PRICE_CENTS: '19900',
+                  STRIPE_SECRET_KEY: 'sk_test_e2e',
+                  STRIPE_WEBHOOK_SECRET: 'whsec_e2e',
+                  STRIPE_PRICE_ID: 'price_e2e',
+                  STRIPE_PLAN_PRICE_CENTS: '19700',
                   PLATFORM_ALERT_EMAIL: 'alertas@pulso.test',
                 }
               : {}),
