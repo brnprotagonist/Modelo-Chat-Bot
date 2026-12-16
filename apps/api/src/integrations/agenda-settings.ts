@@ -223,8 +223,7 @@ export type AgendaServiceSetting = {
 };
 
 export type AgendaServiceSettingValidation =
-  | { ok: true; value: AgendaServiceSetting }
-  | { ok: false; fieldErrors: Record<string, string> };
+  { ok: true; value: AgendaServiceSetting } | { ok: false; fieldErrors: Record<string, string> };
 
 /**
  * Valida o ajuste de UM serviço vindo do pop-up "Adicionar serviço". O serviço
@@ -232,9 +231,7 @@ export type AgendaServiceSettingValidation =
  * nome (o id deriva dele, como no catálogo publicado) e não há consulta ao
  * catálogo publicado aqui.
  */
-export function validateAgendaServiceSetting(
-  input: unknown,
-): AgendaServiceSettingValidation {
+export function validateAgendaServiceSetting(input: unknown): AgendaServiceSettingValidation {
   if (!isRecord(input)) return { ok: false, fieldErrors: { setting: 'Configuração inválida.' } };
 
   const fieldErrors: Record<string, string> = {};

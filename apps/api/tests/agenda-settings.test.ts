@@ -200,7 +200,12 @@ describe('agenda settings validator', () => {
     });
 
     expect(
-      validateAgendaServiceSetting({ name: 'Corte', scheduled: true, durationMinutes: 4, capacity: 0 }),
+      validateAgendaServiceSetting({
+        name: 'Corte',
+        scheduled: true,
+        durationMinutes: 4,
+        capacity: 0,
+      }),
     ).toEqual({
       ok: false,
       fieldErrors: {

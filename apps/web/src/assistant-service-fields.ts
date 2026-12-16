@@ -18,7 +18,17 @@ export type ServiceFieldErrors = {
   name?: string;
   price?: string;
   chargedBy?: string;
+  durationMinutes?: string;
+  capacity?: string;
 };
+
+/** Inteiro positivo digitado pelo dono; vazio, fração ou texto viram null. */
+function integerValue(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : null;
+}
 
 const serviceNamePattern = /^[\p{L}\p{N} .,&/()-]{2,100}$/u;
 
@@ -32,7 +42,17 @@ export function validateServiceFields(input: {
   price: string;
   chargedBy: string;
   existingNames: readonly string[];
-}): { errors: ServiceFieldErrors; name: string; priceCents: number | null; chargedBy: string } {
+  scheduled?: boolean;
+  durationMinutes?: string;
+  capacity?: string;
+}): {
+  errors: ServiceFieldErrors;
+  name: string;
+  priceCents: number | null;
+  chargedBy: string;
+  durationMinutes: number | null;
+  capacity: number | null;
+} {
   const errors: ServiceFieldErrors = {};
   const name = input.name.trim();
   if (!serviceNamePattern.test(name)) errors.name = 'Informe o nome do serviço.';
@@ -59,5 +79,20 @@ export function validateServiceFields(input: {
   const chargedBy = input.chargedBy.trim();
   if (chargedBy.length > 40) errors.chargedBy = 'Use até 40 caracteres em Cobrado por.';
 
-  return { errors, name, priceCents, chargedBy };
+  let durationMinutes: number | null = null;
+  let capacity: number | null = null;
+  if (input.scheduled) {
+    durationMinutes = integerValue(input.durationMinutes ?? '');
+    if (durationMinutes === null || durationMinutes < 5 || durationMinutes > 720) {
+      errors.durationMinutes = 'Informe a duração entre 5 e 720 minutos.';
+      durationMinutes = null;
+    }
+    capacity = integerValue(input.capacity ?? '');
+    if (capacity === null || capacity < 1 || capacity > 50) {
+      errors.capacity = 'Informe Clientes por horário entre 1 e 50.';
+      capacity = null;
+    }
+  }
+
+  return { errors, name, priceCents, chargedBy, durationMinutes, capacity };
 }

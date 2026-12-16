@@ -419,9 +419,9 @@ describeWithDatabase('Google Calendar agenda settings routes', () => {
       scheduled: false,
     });
     expect(removed.statusCode, removed.body).toBe(200);
-    expect(removed.json().settings.services.map((service: { name: string }) => service.name)).not.toContain(
-      'Aula de dança',
-    );
+    expect(
+      removed.json().settings.services.map((service: { name: string }) => service.name),
+    ).not.toContain('Aula de dança');
   });
 
   it('refuses one service setting without connection, as member, and with invalid values', async () => {

@@ -98,6 +98,25 @@
   color: var(--ui-text);
 }
 
+.assistant-service-schedule-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#assistant-service-form .assistant-service-schedule-toggle input {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  accent-color: var(--ui-brand);
+}
+
+.assistant-service-schedule-fields {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--ui-space-3);
+}
+
 .assistant-service-optional {
   margin-left: 6px;
   color: var(--ui-muted);

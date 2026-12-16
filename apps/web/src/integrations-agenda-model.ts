@@ -2,6 +2,15 @@ import type { AgendaCatalogService, AgendaSettings } from './api.js';
 
 export type IntegracoesSubtabId = 'google' | 'horarios' | 'servicos';
 
+/** Rótulo do painel para a capacidade da agenda: um horário é de um cliente (uma reserva), venham 1 ou 30 pessoas. */
+export const clientesPorHorarioLabel = 'Clientes por horário';
+
+export const clientesPorHorarioHelp =
+  'Quase sempre 1: quando um cliente reserva, o horário fica ocupado, venha 1 pessoa ou 30. Aumente só se você atende clientes diferentes ao mesmo tempo, como um lava-jato com 3 boxes.';
+
+export const conectarGoogleAgendaLine =
+  'Conecte o Google Agenda em Perfil da empresa > Integrações para marcar horários.';
+
 /** Sub-abas de Integrações, na ordem em que o dono as encontra. */
 export const integracoesSubtabs: { id: IntegracoesSubtabId; label: string; explanation: string }[] =
   [
