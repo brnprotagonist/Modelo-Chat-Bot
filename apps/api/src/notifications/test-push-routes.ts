@@ -3,7 +3,11 @@ import { PushSubscriptionForbiddenError, type createDatabase } from '@pulso/data
 import { z } from 'zod';
 import { createTenantRoute, TenantRouteError, type TenantActor } from '../tenant-route.js';
 import type { PushExternalAdapter } from './worker.js';
-import { createTestPushLimiter, TEST_PUSH_PAYLOAD } from './test-push.js';
+import {
+  createTestPushLimiter,
+  TEST_PUSH_PAYLOAD,
+  TEST_PUSH_SEND_TIMEOUT_MS,
+} from './test-push.js';
 
 const emptyQuery = z.object({}).strict();
 
@@ -11,6 +15,29 @@ const tenantOnly = (actor: TenantActor) =>
   actor.scope === 'TENANT'
     ? null
     : { status: 403, body: { error: 'tenant_actor_required' as const } };
+
+/**
+ * Nenhum send passa do prazo: o serviço de push pode travar sem resposta e o
+ * pedido HTTP não pode ficar preso com ele. O adaptador real também tem o
+ * timeout de socket do web-push; aqui o prazo vale para qualquer adaptador.
+ */
+async function sendWithDeadline(
+  adapter: PushExternalAdapter,
+  subscription: Parameters<PushExternalAdapter['send']>[0]['subscription'],
+  timeoutMs: number,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      adapter.send({ subscription, payload: TEST_PUSH_PAYLOAD }),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('test push send timed out')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /**
  * Notificação de teste (#516).
@@ -23,7 +50,7 @@ export function registerNotificationTestRoutes(
   app: FastifyInstance,
   database: ReturnType<typeof createDatabase>,
   resolve: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>,
-  options: { adapter: PushExternalAdapter | null },
+  options: { adapter: PushExternalAdapter | null; sendTimeoutMs?: number },
 ) {
   const tenantRoute = createTenantRoute({
     resolveActor: resolve,
@@ -34,6 +61,7 @@ export function registerNotificationTestRoutes(
     },
   });
   const limiter = createTestPushLimiter();
+  const sendTimeoutMs = options.sendTimeoutMs ?? TEST_PUSH_SEND_TIMEOUT_MS;
 
   app.post(
     '/api/notifications/push/test',
@@ -59,7 +87,8 @@ export function registerNotificationTestRoutes(
             message: 'Ative as notificações neste aparelho antes de testar.',
           });
 
-        const gate = limiter.take(`${actor.tenant.id}:${actor.authSubject}`);
+        // A vaga é reservada antes do envio: cliques simultâneos contam juntos.
+        const gate = limiter.begin(`${actor.tenant.id}:${actor.authSubject}`);
         if (!gate.allowed)
           throw new TenantRouteError(
             429,
@@ -71,30 +100,48 @@ export function registerNotificationTestRoutes(
           );
 
         let sent = 0;
-        for (const subscription of recipients) {
+        let expired = 0;
+        // Todos os aparelhos ao mesmo tempo, cada um com o seu prazo: a demora
+        // do pedido é a do aparelho mais lento, nunca a soma dos aparelhos.
+        const results = await Promise.allSettled(
+          recipients.map((subscription) =>
+            sendWithDeadline(options.adapter!, subscription, sendTimeoutMs),
+          ),
+        );
+        for (const [index, result] of results.entries()) {
+          const subscription = recipients[index]!;
+          if (result.status === 'rejected') {
+            // Um aparelho com problema não impede o teste nos demais.
+            request.log.warn({ err: result.reason }, 'test push send failed');
+            continue;
+          }
           try {
-            const result = await options.adapter.send({
-              subscription,
-              payload: TEST_PUSH_PAYLOAD,
-            });
-            if (result === 'expired') {
+            if (result.value === 'expired') {
+              expired += 1;
               await database.removeExpiredPushSubscription(subscription.id);
-            } else if (result === 'sent') {
+            } else {
               sent += 1;
               await database.markPushSubscriptionDelivered(subscription.id);
             }
           } catch (error) {
-            // Um aparelho com problema não impede o teste nos demais.
-            request.log.warn({ err: error }, 'test push send failed');
+            request.log.warn(
+              { err: error, subscriptionId: subscription.id },
+              'test push send failed',
+            );
           }
         }
 
-        if (sent === 0)
+        if (sent === 0) {
+          // Nada foi entregue: a vaga volta, e o erro conta para o teto de falhas.
+          gate.reservation.release();
           throw new TenantRouteError(502, {
             error: 'push_test_failed',
             message: 'O envio não saiu. Tente de novo.',
           });
-        return { sent, devices: recipients.length };
+        }
+        gate.reservation.commit();
+        // Aparelho expirado saiu do banco no envio: devices é o que resta hoje.
+        return { sent, devices: recipients.length - expired };
       },
     }),
   );
