@@ -208,9 +208,7 @@ export function createBillingService(options: {
    * O objeto Mandate não tem Customer: a empresa do mandato revogado vem
    * do Customer do PaymentMethod dele.
    */
-  async function retrievePaymentMethodCustomer(
-    paymentMethodId: string,
-  ): Promise<string | null> {
+  async function retrievePaymentMethodCustomer(paymentMethodId: string): Promise<string | null> {
     if (!client) return null;
     try {
       return (await client.retrievePaymentMethod(paymentMethodId)).customerId;

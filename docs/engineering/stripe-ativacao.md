@@ -112,3 +112,13 @@ O painel da Pulso abre uma sessão do Portal e devolve o dono a `#perfil/assinat
 5. Nenhuma migration volta. A `0074` deixa o provedor como `stripe` e remove as colunas do QR code; produção estava sem linhas em `billing_subscriptions` em 16/12/2026.
 
 Com `BILLING_ENABLED=false`, criar cobrança, abrir o portal e cancelar respondem `billing_disabled`. A leitura da assinatura continua funcionando.
+
+## 11. Uma assinatura por empresa
+
+Uma empresa nunca paga duas assinaturas da Pulso:
+
+- A sessão de Checkout em aberto fica guardada em `billing_subscriptions.checkout_session_id`. Uma nova tentativa após abandono expira a sessão anterior (`checkout.sessions.expire`) antes de criar outra; se a anterior já concluiu, nenhuma sessão nova é criada.
+- Se mesmo assim duas sessões concluírem para o mesmo Customer, a assinatura acompanhada continua valendo, a extra é cancelada na hora na Stripe (`subscriptions.cancel`) e a plataforma recebe alerta.
+- `mandate.updated` (Pix Automático revogado) resolve a empresa pelo Customer do PaymentMethod do mandato, porque o objeto Mandate não traz `customer`.
+
+Na migration `0074`, o CHECK de `billing_webhook_events` aceita `asaas` (histórico dos smoke tests) e `stripe`; escritas novas usam só `stripe`.

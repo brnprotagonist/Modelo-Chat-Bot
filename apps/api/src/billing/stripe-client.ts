@@ -59,7 +59,9 @@ export type StripeBillingClient = {
   cancelSubscriptionAtPeriodEnd(subscriptionId: string): Promise<void>;
   /** Cancela já (sem esperar o período): usado só na assinatura extra duplicada. */
   cancelSubscription(subscriptionId: string): Promise<void>;
-  retrievePaymentMethod(paymentMethodId: string): Promise<{ id: string; customerId: string | null }>;
+  retrievePaymentMethod(
+    paymentMethodId: string,
+  ): Promise<{ id: string; customerId: string | null }>;
   constructWebhookEvent(rawBody: Buffer | string, signature: string): StripeWebhookEventLike;
 };
 
