@@ -100,12 +100,19 @@ describeWithDatabase('test push (#516)', () => {
     await pool.query(
       `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES
          ($1, $2, 'OWNER', true),
-         ($1, $3, 'OWNER', true),
-         ($1, $4, 'OWNER', true),
+         ($1, $3, 'MEMBER', true),
+         ($1, $4, 'MEMBER', true),
          ($5, $6, 'OWNER', true)
        ON CONFLICT (tenant_id, auth_subject)
        DO UPDATE SET role = EXCLUDED.role, is_active = true`,
       [tenantA, ownerA, partnerA, lonelyA, tenantB, ownerB],
+    );
+    await pool.query(
+      `INSERT INTO membership_permissions (tenant_id, auth_subject, permission, is_active) VALUES
+         ($1, $2, 'ASSUMIR_CHAT', true),
+         ($1, $3, 'ASSUMIR_CHAT', true)
+       ON CONFLICT (tenant_id, auth_subject, permission) DO UPDATE SET is_active = true`,
+      [tenantA, partnerA, lonelyA],
     );
     authServer = await startFakeNeonAuth();
     sends = [];
@@ -183,7 +190,7 @@ describeWithDatabase('test push (#516)', () => {
     const response = await testPush(sessionB);
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ sent: 1, devices: 2 });
-    expect(sends.map((send) => send.recipient.endpoint).sort()).toEqual([endpointB, endpointGone]);
+    expect(sends.map((send) => send.recipient.endpoint).sort()).toEqual([endpointGone, endpointB]);
     expect(sends.some((send) => send.recipient.endpoint === endpointA)).toBe(false);
 
     const remaining = await pool.query<{ endpoint: string }>(
