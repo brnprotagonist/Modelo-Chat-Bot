@@ -18,10 +18,7 @@ describe('Sub-abas de Integrações', () => {
         'A IA marca cada reserva nessa agenda.',
         'Você recebe o aviso no celular pelo app do Google Agenda.',
       ],
-      [
-        'Marque os dias e horários em que você atende.',
-        'A IA só oferece horários dentro deles.',
-      ],
+      ['Marque os dias e horários em que você atende.', 'A IA só oferece horários dentro deles.'],
       [
         'Escolha os serviços que precisam de horário marcado.',
         'Informe quanto tempo cada um dura.',
