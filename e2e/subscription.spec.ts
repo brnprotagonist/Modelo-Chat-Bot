@@ -127,7 +127,7 @@ async function mockBilling(
 }
 
 async function mockHostedPage(page: Page, url: string, heading: string) {
-  await page.route(`${url.split('/').slice(0, 3).join('/')}**`, (route) =>
+  await page.route(`${new URL(url).origin}/**`, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'text/html',
@@ -274,7 +274,7 @@ test('retorno ?checkout=success mostra a confirmação e recarrega a assinatura'
 
   const panel = page.getByRole('region', { name: 'Assinatura' });
   await expect(panel.getByText(/Pagamento recebido pela Stripe/)).toBeVisible();
-  await expect(panel.getByText(/a assinatura ativa quando o pagamento confirmar/)).toBeVisible();
+  await expect(panel.getByText(/assinatura ativa quando o pagamento confirmar/)).toBeVisible();
   // A leitura recém-feita mostra o estado que o webhook ainda vai virar.
   await expect(panel).toContainText('Pagamento pendente');
 });
