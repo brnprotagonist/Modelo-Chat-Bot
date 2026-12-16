@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
+import { openProfile } from './helpers/painel';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 test.skip(
@@ -138,8 +139,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
 }
 
 async function openSettings(page: Page) {
-  await page.getByRole('button', { name: 'Perfil da empresa', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await openProfile(page);
   await page.getByRole('tab', { name: 'Assinatura', exact: true }).click();
 }
 
@@ -341,6 +341,95 @@ test('a paused subscription explains the AI pause while an active one shows no b
   await page.reload();
   await expect(page.locator('.app-header')).toBeVisible();
   await expect(page.getByTestId('subscription-banner')).toHaveCount(0);
+});
+
+test.describe('teste grátis com a cobrança ligada', () => {
+  const trialTenantId = '60606060-6060-4060-8060-6060606060e1';
+  const trialOwner = 'auth-daniel';
+
+  /** Empresa do cadastro público com o teste grátis começado há N dias. */
+  async function seedTrialTenant(startedDaysAgo: number) {
+    const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    try {
+      await pool.query(
+        `INSERT INTO admin_identities (auth_subject, email, display_name)
+         VALUES ($1, 'daniel@example.test', 'Daniel Prado') ON CONFLICT DO NOTHING`,
+        [trialOwner],
+      );
+      await pool.query(
+        `INSERT INTO tenants (
+           id, slug, name, created_by_auth_subject, trial_started_at, ai_enabled, ai_enabled_at
+         ) VALUES ($1, 'e2e-trial-visible', 'Empresa Teste Grátis E2E', $2, now() - ($3 || ' days')::interval, true, now())
+         ON CONFLICT (id) DO UPDATE
+         SET created_by_auth_subject = EXCLUDED.created_by_auth_subject,
+             trial_started_at = EXCLUDED.trial_started_at,
+             ai_enabled = true`,
+        [trialTenantId, trialOwner, String(startedDaysAgo)],
+      );
+      await pool.query(
+        `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+         VALUES ($1, $2, 'OWNER', true)
+         ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
+        [trialTenantId, trialOwner],
+      );
+      const trial = await pool.query<{ trial_started_at: Date }>(
+        `SELECT trial_started_at FROM tenants WHERE id = $1`,
+        [trialTenantId],
+      );
+      return trial.rows[0]!.trial_started_at;
+    } finally {
+      await pool.end();
+    }
+  }
+
+  test.afterAll(async () => {
+    const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = $1`, [trialTenantId]);
+    await pool.query(`DELETE FROM memberships WHERE tenant_id = $1`, [trialTenantId]);
+    await pool.query(`DELETE FROM tenants WHERE id = $1`, [trialTenantId]);
+    await pool.end();
+  });
+
+  test('o teste grátis ativo mostra a data e não abre o checkout por padrão', async ({ page }) => {
+    const startedAt = await seedTrialTenant(1);
+    await mockBilling(page, { subscription: null });
+    await signIn(page, 'daniel@example.test');
+    await openSettings(page);
+
+    const panel = page.getByRole('region', { name: 'Assinatura' });
+    const endsAt = new Date(startedAt.getTime() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString(
+      'pt-BR',
+    );
+    await expect(panel.getByTestId('trial-status')).toContainText(`Teste grátis até ${endsAt}.`);
+    await expect(panel).not.toContainText('Nenhuma assinatura ativa');
+    await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+    await expect(panel.getByLabel('Nome', { exact: true })).toHaveCount(0);
+
+    // Assinar continua possível, como ação secundária.
+    await panel.getByRole('button', { name: 'Assinar agora' }).click();
+    await expect(panel.getByRole('button', { name: 'Agora não' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toBeVisible();
+  });
+
+  test('o teste grátis vencido mantém o Assinar e o Pix funcionando', async ({ page }) => {
+    await seedTrialTenant(8);
+    const state = await mockBilling(page, { subscription: null });
+    await signIn(page, 'daniel@example.test');
+    await openSettings(page);
+
+    const panel = page.getByRole('region', { name: 'Assinatura' });
+    await expect(panel.getByTestId('trial-status')).toContainText(
+      'Seu teste grátis acabou. A IA está pausada.',
+    );
+    await expect(panel.getByRole('button', { name: 'Assinar', exact: true })).toHaveCount(0);
+
+    // O checkout é o caminho principal: o formulário já está aberto.
+    await fillCustomer(page);
+    await panel.getByRole('button', { name: 'Gerar Pix' }).click();
+
+    await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toBeVisible();
+    expect(state.pixRequests).toHaveLength(1);
+  });
 });
 
 test.describe('mobile', () => {

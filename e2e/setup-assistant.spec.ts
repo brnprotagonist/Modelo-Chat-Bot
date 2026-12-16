@@ -159,6 +159,13 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await page.goto('/#perfil/assinatura');
   const subscription = page.getByRole('region', { name: 'Assinatura' });
   await expect(subscription).toBeVisible();
+  // Com a cobrança ligada, o teste grátis continua sendo o conteúdo principal:
+  // assinar é uma ação secundária até o teste vencer.
+  await expect(subscription.getByTestId('trial-status')).toContainText(
+    'Seu teste grátis de 7 dias começa quando você ligar a IA.',
+  );
+  await expect(subscription.getByRole('button', { name: 'Assinar agora' })).toBeVisible();
+  await expect(subscription.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
   await pool.query(
     `INSERT INTO billing_subscriptions (
        tenant_id, method, status, plan_id, amount_cents, provider_identifier, current_period_end
@@ -168,6 +175,8 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await page.reload();
   await goHome(page);
   await expect(step(page, 'connect')).toHaveAttribute('aria-current', 'step');
+  // Com assinatura em dia, conectar o WhatsApp não pede pagamento.
+  await expect(step(page, 'connect')).toContainText('Conectar o WhatsApp');
   await page.goto('/#perfil/whatsapp');
   await expect(page.getByRole('tabpanel')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Conexão do WhatsApp' })).toBeVisible();
@@ -223,6 +232,8 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await expect(step(page, 'enable')).toHaveAttribute('aria-current', 'step');
   await page.goto('/ligar-ia');
   await expect(page.locator('.app-shell')).toBeVisible();
+  // O teste grátis começa ao ligar a IA, com a cobrança ligada ou desligada.
+  await expect(page.getByText('Ao ligar a IA, começa seu teste grátis de 7 dias.')).toBeVisible();
   await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
   await page
     .getByRole('dialog', { name: 'Ligar a IA agora?' })
