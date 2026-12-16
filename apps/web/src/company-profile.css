@@ -957,6 +957,15 @@
   border-bottom: 0;
 }
 
+/* Dia fechado é uma linha só, como `.hours-row` dos Dados: 52 px no total
+ * (border-box, divisória inclusa). O respiro vertical cabe no `min-height`,
+ * então a última linha, sem borda, também fecha em 52 px. */
+.agenda-weekday--closed {
+  min-height: 52px;
+  padding-block: var(--ui-space-1);
+  align-content: center;
+}
+
 .agenda-weekday-day {
   display: flex;
   align-items: center;
