@@ -1,6 +1,6 @@
 import { generateVAPIDKeys } from 'web-push';
 import { describe, expect, it } from 'vitest';
-import { createWebPushAdapter } from '../src/notifications/push.js';
+import { createWebPushAdapter, WEB_PUSH_TIMEOUT_MS } from '../src/notifications/push.js';
 import {
   AI_PROVIDER_BUDGET_NOTICE,
   pushPayloadFor,
@@ -59,6 +59,7 @@ describe('web push configuration', () => {
       keys: { p256dh: 'p', auth: 'a' },
     });
     expect(JSON.parse(calls[0]!.body)).toEqual(payload);
+    expect(calls[0]!.options).toMatchObject({ timeout: WEB_PUSH_TIMEOUT_MS });
 
     for (const statusCode of [404, 410]) {
       const expired = createWebPushAdapter(config, {
