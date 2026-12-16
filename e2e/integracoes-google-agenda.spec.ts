@@ -354,7 +354,7 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
     .getByRole('checkbox', { name: 'Precisa de horário para Reforma de sofá e2e agenda' })
     .check();
   await service.getByLabel('Duração (min)').fill('45');
-  await service.getByLabel('Capacidade').fill('3');
+  await service.getByLabel('Clientes por horário').fill('3');
 
   await openSubtab(page, 'Horários');
   const monday = agenda.getByTestId('agenda-day-1');
@@ -392,7 +392,7 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
     }),
   ).toBeChecked();
   await expect(reloadedService.getByLabel('Duração (min)')).toHaveValue('45');
-  await expect(reloadedService.getByLabel('Capacidade')).toHaveValue('3');
+  await expect(reloadedService.getByLabel('Clientes por horário')).toHaveValue('3');
   await expect(reloaded.getByLabel('Prazo', { exact: true })).toHaveValue('60');
 });
 
