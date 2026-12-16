@@ -7,6 +7,8 @@ import {
 } from './api.js';
 import {
   buildPayload,
+  clientesPorHorarioHelp,
+  clientesPorHorarioLabel,
   draftFromSettings,
   integracoesSubtabs,
   mapAgendaFieldErrors,
@@ -200,8 +202,8 @@ export function AgendaSettingsSection(props: { horariosActive: boolean; servicos
                           )}
                         />
                         <Field
-                          label="Capacidade"
-                          hint="Quantos atendimentos ao mesmo tempo"
+                          label={clientesPorHorarioLabel}
+                          hint={clientesPorHorarioHelp}
                           id={`agenda-capacity-${service.catalogItemId}`}
                           error={fieldErrors[`service:${service.catalogItemId}:capacity`]}
                           control={(props) => (

@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { createDatabase } from '@pulso/database';
 import {
+  applyAgendaServiceSetting,
   publishedCatalogServices,
+  validateAgendaServiceSetting,
   validateAgendaSettings,
 } from './integrations/agenda-settings.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
@@ -82,6 +84,36 @@ export function registerIntegrationAgendaRoutes(
           throw new TenantRouteError(403, { error: 'owner_required' });
         }
         return { settings: parsed.settings };
+      },
+    }),
+  );
+
+  // Um serviço só, pelo nome: o pop-up "Adicionar serviço" salva a duração e a
+  // capacidade junto do serviço, antes de o catálogo ser publicado. Mesma
+  // autorização e conexão exigidas pela rota da configuração completa.
+  app.put(
+    '/api/integrations/google-calendar/settings/service',
+    tenantRoute({
+      gate: ownerOnly,
+      handle: async ({ request, reply, actor }) => {
+        await requireGoogleCalendarConnected(actor);
+        const parsed = validateAgendaServiceSetting(request.body);
+        if (!parsed.ok) {
+          return reply.code(400).send({ error: 'validation', fieldErrors: parsed.fieldErrors });
+        }
+        const current = await database.getAgendaSettings(actor.tenant.id);
+        const next = applyAgendaServiceSetting(current, parsed.value);
+        const saved = await database.saveAgendaSettings(
+          actor.tenant.id,
+          next,
+          actor.authSubject,
+          request.id,
+          actor.scope,
+        );
+        if (saved === 'forbidden') {
+          throw new TenantRouteError(403, { error: 'owner_required' });
+        }
+        return { settings: next };
       },
     }),
   );

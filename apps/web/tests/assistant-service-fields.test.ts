@@ -50,6 +50,36 @@ describe('validateServiceFields', () => {
     );
   });
 
+  it('validates duration and Clientes por horário only when scheduled', () => {
+    const scheduled = { ...valid, scheduled: true, durationMinutes: '60', capacity: '1' };
+    const ok = validateServiceFields(scheduled);
+    expect(ok.errors).toEqual({});
+    expect(ok.durationMinutes).toBe(60);
+    expect(ok.capacity).toBe(1);
+
+    expect(
+      validateServiceFields({ ...scheduled, durationMinutes: '4', capacity: '0' }).errors,
+    ).toEqual({
+      durationMinutes: 'Informe a duração entre 5 e 720 minutos.',
+      capacity: 'Informe Clientes por horário entre 1 e 50.',
+    });
+    expect(
+      validateServiceFields({ ...scheduled, durationMinutes: '60.5', capacity: '51' }).errors,
+    ).toEqual({
+      durationMinutes: 'Informe a duração entre 5 e 720 minutos.',
+      capacity: 'Informe Clientes por horário entre 1 e 50.',
+    });
+
+    const unscheduled = validateServiceFields({
+      ...valid,
+      durationMinutes: 'abc',
+      capacity: 'muitas',
+    });
+    expect(unscheduled.errors).toEqual({});
+    expect(unscheduled.durationMinutes).toBeNull();
+    expect(unscheduled.capacity).toBeNull();
+  });
+
   it('trims the owner basis and parses comma prices', () => {
     const result = validateServiceFields({
       ...valid,

@@ -22,6 +22,8 @@ Aba do Perfil da empresa onde o dono conecta serviços externos. Nesta atualiza�
 
 A conexão exige o consentimento Google e pode ser desconectada pelo painel. O token fica cifrado no servidor e nunca chega ao navegador. As configurações da agenda, como duração por serviço, capacidade e horário de funcionamento, só aparecem depois da conexão.
 
+No painel, a capacidade aparece como "Clientes por horário": um horário é ocupado por uma reserva (um cliente), venham 1 ou 30 pessoas com ele; o número de pessoas de uma turma ou grupo fica só na conversa.
+
 ## Reserva provisória
 
 Reserva `AGUARDANDO_PIX` de um serviço da agenda que bloqueia a vaga até o limite de capacidade e expira se o Pix não for confirmado no prazo.

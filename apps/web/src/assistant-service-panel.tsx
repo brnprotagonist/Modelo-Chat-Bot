@@ -1,7 +1,18 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { apiFetch, getSessionGeneration } from './api.js';
+import {
+  AgendaSettingsError,
+  apiFetch,
+  getSessionGeneration,
+  loadAgendaSettings,
+  saveAgendaServiceSetting,
+} from './api.js';
 import type { Item } from './assistant-catalog.js';
 import { validateServiceFields, type ServiceFieldErrors } from './assistant-service-fields.js';
+import {
+  clientesPorHorarioHelp,
+  clientesPorHorarioLabel,
+  conectarGoogleAgendaLine,
+} from './integrations-agenda-model.js';
 import { Button, PopupSection } from './ui/index.js';
 import './assistant-service-panel.css';
 
@@ -27,6 +38,8 @@ export function AssistantServicePanel({
   onSave,
   submitRef,
   initial,
+  agendaConnected,
+  initialAgendaService,
 }: {
   text: string;
   /** Serviço que o dono está editando; sem ele, o pop-up começa vazio. */
@@ -36,6 +49,9 @@ export function AssistantServicePanel({
   onSave: (entry: Item) => void;
   /** O rodapé fixo fica fora do formulário; ele chama esta ação. */
   submitRef?: { current: () => void };
+  /** Sem esta prop, o painel lê a conexão ao abrir; ela existe para teste de tela. */
+  agendaConnected?: boolean;
+  initialAgendaService?: { durationMinutes: number; capacity: number } | null;
 }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [kind, setKind] = useState<Item['kind']>(initial?.kind ?? 'SERVICE');
@@ -46,6 +62,19 @@ export function AssistantServicePanel({
   const [failed, setFailed] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<ServiceFieldErrors>({});
+  const [agendaState, setAgendaState] = useState<'loading' | 'connected' | 'disconnected'>(
+    agendaConnected === undefined ? 'loading' : agendaConnected ? 'connected' : 'disconnected',
+  );
+  const [scheduled, setScheduled] = useState(initialAgendaService != null);
+  const [durationMinutes, setDurationMinutes] = useState(
+    initialAgendaService ? String(initialAgendaService.durationMinutes) : '30',
+  );
+  const [capacity, setCapacity] = useState(
+    initialAgendaService ? String(initialAgendaService.capacity) : '1',
+  );
+  const [savingAgenda, setSavingAgenda] = useState(false);
+  const agendaDirty = useRef(false);
+  const initialAgendaRow = useRef(initialAgendaService != null);
   const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const generation = useRef(getSessionGeneration());
   useEffect(
@@ -54,6 +83,39 @@ export function AssistantServicePanel({
     },
     [],
   );
+  useEffect(() => {
+    if (agendaConnected !== undefined) return;
+    const controller = new AbortController();
+    const generationAtLoad = getSessionGeneration();
+    const wanted = initial?.name.trim().toLocaleLowerCase('pt-BR');
+    loadAgendaSettings(controller.signal)
+      .then((loaded) => {
+        if (controller.signal.aborted || generationAtLoad !== getSessionGeneration()) return;
+        if (!loaded) {
+          setAgendaState('disconnected');
+          return;
+        }
+        setAgendaState('connected');
+        const row = wanted
+          ? loaded.settings.services.find(
+              (service) => service.name.toLocaleLowerCase('pt-BR') === wanted,
+            )
+          : undefined;
+        initialAgendaRow.current = row !== undefined;
+        if (row && !agendaDirty.current) {
+          setScheduled(true);
+          setDurationMinutes(String(row.durationMinutes));
+          setCapacity(String(row.capacity));
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && generationAtLoad === getSessionGeneration()) {
+          setAgendaState('disconnected');
+        }
+      });
+    return () => controller.abort();
+    // Só na abertura: os pais remontam o painel a cada edição (key por item).
+  }, []);
   const reducedMotion = () =>
     typeof window !== 'undefined' &&
     Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -65,6 +127,10 @@ export function AssistantServicePanel({
     setScope('');
     setFormError('');
     setFieldErrors({});
+    agendaDirty.current = true;
+    setScheduled(false);
+    setDurationMinutes('30');
+    setCapacity('1');
   }
   async function fillWithAi() {
     if (reading || !text.trim()) return;
@@ -118,14 +184,55 @@ export function AssistantServicePanel({
       setFailed(true);
     }
   }
-  function attemptSave() {
+  async function attemptSave() {
     if (reading) {
       setFormError('Aguarde a IA terminar de preencher os campos.');
       return;
     }
-    const result = validateServiceFields({ name, price, chargedBy, existingNames });
+    if (savingAgenda) return;
+    const effectiveScheduled =
+      kind === 'SERVICE' && agendaState === 'connected' ? scheduled : false;
+    const result = validateServiceFields({
+      name,
+      price,
+      chargedBy,
+      existingNames,
+      scheduled: effectiveScheduled,
+      durationMinutes,
+      capacity,
+    });
     setFieldErrors(result.errors);
     if (Object.keys(result.errors).length) return;
+    if (agendaState === 'connected' && (effectiveScheduled || initialAgendaRow.current)) {
+      setSavingAgenda(true);
+      try {
+        await saveAgendaServiceSetting({
+          name: result.name,
+          previousName: initial?.name ?? null,
+          scheduled: effectiveScheduled,
+          durationMinutes: result.durationMinutes,
+          capacity: result.capacity,
+        });
+      } catch (cause) {
+        setSavingAgenda(false);
+        if (cause instanceof AgendaSettingsError && cause.code === 'validation') {
+          const mapped: ServiceFieldErrors = {};
+          if (cause.fieldErrors.durationMinutes)
+            mapped.durationMinutes = cause.fieldErrors.durationMinutes;
+          if (cause.fieldErrors.capacity) mapped.capacity = cause.fieldErrors.capacity;
+          if (cause.fieldErrors.name) mapped.name = cause.fieldErrors.name;
+          if (Object.keys(mapped).length) setFieldErrors(mapped);
+          else setFormError('Não foi possível salvar o horário do serviço. Tente de novo.');
+        } else if (cause instanceof AgendaSettingsError && cause.code === 'google_not_connected') {
+          setAgendaState('disconnected');
+          setFormError(conectarGoogleAgendaLine);
+        } else {
+          setFormError('Não foi possível salvar o horário do serviço. Tente de novo.');
+        }
+        return;
+      }
+      setSavingAgenda(false);
+    }
     onSave({
       kind,
       name: result.name,
@@ -134,10 +241,13 @@ export function AssistantServicePanel({
       ...(scope.trim() ? { scope: scope.trim() } : {}),
     });
   }
-  if (submitRef) submitRef.current = attemptSave;
+  if (submitRef)
+    submitRef.current = () => {
+      void attemptSave();
+    };
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    attemptSave();
+    void attemptSave();
   }
   return (
     <form id="assistant-service-form" noValidate onSubmit={save}>
@@ -263,6 +373,88 @@ export function AssistantServicePanel({
           </p>
         ) : null}
       </PopupSection>
+      {kind === 'SERVICE' ? (
+        <PopupSection title="Horário marcado">
+          {agendaState === 'disconnected' ? <p>{conectarGoogleAgendaLine}</p> : null}
+          {agendaState === 'connected' ? (
+            <>
+              <label className="assistant-service-schedule-toggle">
+                <input
+                  type="checkbox"
+                  checked={scheduled}
+                  disabled={savingAgenda}
+                  onChange={(event) => {
+                    agendaDirty.current = true;
+                    setScheduled(event.target.checked);
+                  }}
+                />
+                Precisa de horário marcado
+              </label>
+              {scheduled ? (
+                <div className="assistant-service-schedule-fields">
+                  <label htmlFor="assistant-service-duration">Duração (minutos)</label>
+                  <input
+                    id="assistant-service-duration"
+                    type="number"
+                    min={5}
+                    max={720}
+                    inputMode="numeric"
+                    value={durationMinutes}
+                    disabled={savingAgenda}
+                    aria-invalid={fieldErrors.durationMinutes ? true : undefined}
+                    aria-describedby={
+                      fieldErrors.durationMinutes ? 'assistant-service-duration-error' : undefined
+                    }
+                    onChange={(event) => {
+                      agendaDirty.current = true;
+                      setDurationMinutes(event.target.value);
+                    }}
+                  />
+                  {fieldErrors.durationMinutes ? (
+                    <p
+                      className="assistant-service-field-error"
+                      id="assistant-service-duration-error"
+                      role="alert"
+                    >
+                      {fieldErrors.durationMinutes}
+                    </p>
+                  ) : null}
+                  <label htmlFor="assistant-service-capacity">{clientesPorHorarioLabel}</label>
+                  <input
+                    id="assistant-service-capacity"
+                    type="number"
+                    min={1}
+                    max={50}
+                    inputMode="numeric"
+                    value={capacity}
+                    disabled={savingAgenda}
+                    aria-invalid={fieldErrors.capacity ? true : undefined}
+                    aria-describedby={
+                      fieldErrors.capacity
+                        ? 'assistant-service-capacity-hint assistant-service-capacity-error'
+                        : 'assistant-service-capacity-hint'
+                    }
+                    onChange={(event) => {
+                      agendaDirty.current = true;
+                      setCapacity(event.target.value);
+                    }}
+                  />
+                  <small id="assistant-service-capacity-hint">{clientesPorHorarioHelp}</small>
+                  {fieldErrors.capacity ? (
+                    <p
+                      className="assistant-service-field-error"
+                      id="assistant-service-capacity-error"
+                      role="alert"
+                    >
+                      {fieldErrors.capacity}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </PopupSection>
+      ) : null}
       <PopupSection title="O que a IA pode dizer" icon="chat">
         <label htmlFor="assistant-service-scope">
           O que está incluído <span className="assistant-service-optional">opcional</span>

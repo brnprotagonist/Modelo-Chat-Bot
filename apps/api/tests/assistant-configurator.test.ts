@@ -662,6 +662,11 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(request.text.format.type).toBe('json_schema');
     expect(request.instructions).toContain('chargedBy é o texto livre');
     expect(request.instructions).not.toContain('SESSION (sessão)');
+    expect(request.instructions).toContain('Clientes por horário pela conversa');
+    expect(request.instructions).toContain('meu treinamento atende 15 pessoas por turma');
+    expect(request.instructions).toContain('Clientes por horário continua 1');
+    expect(request.instructions).toContain('tenho 3 boxes de lavagem');
+    expect(request.instructions).not.toContain('quantos atendimentos simultâneos um serviço tem');
     const context = JSON.parse(request.input[0].content);
     expect(context.configuration).toEqual(state.configuration);
     expect(context.lastQuestion).toBe(state.nextQuestion);
