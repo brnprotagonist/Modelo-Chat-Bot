@@ -1,18 +1,24 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BillingSubscriptionSummary, BillingTrial, createDatabase } from '@pulso/database';
 import type { ActorScope } from '@pulso/database';
-import { AsaasError, type AsaasClient, type AsaasCustomer } from './asaas-client.js';
+import {
+  snapshotFromSubscriptionObject,
+  StripeBillingError,
+  type StripeBillingClient,
+  type StripeSubscriptionSnapshot,
+  type StripeWebhookEventLike,
+} from './stripe-client.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
 export type BillingConfig = {
   planId: string;
   amountCents: number;
-  cardCheckoutEnabled: boolean;
+  priceId: string;
   webOrigin: string;
   alertEmail: string;
-  webhookToken: string;
+  webhookSecret: string;
 };
 
 export type BillingTrialView = {
@@ -46,144 +52,104 @@ export type BillingAlertEmailSender = (message: BillingAlert) => Promise<void>;
 export type KapsoReleaseResult =
   'released' | 'not_found' | 'conflict' | 'kapso_error' | 'not_configured';
 
-// O painel envia `document`; `cpfCnpj` é aceito como nome direto do campo do
-// Asaas. Um dos dois é obrigatório e o outro é preenchido a partir dele.
+// O painel envia nome/e-mail (telefone e documento são aceitos por
+// compatibilidade, mas a Stripe só precisa de nome e e-mail para abrir a
+// conta do cliente; o Pix Automático é autorizado no Checkout hospedado).
 const customerSchema = z
   .object({
     name: z.string().trim().min(2).max(160),
     email: z.string().trim().email().max(320),
-    phone: z.string().trim().min(8).max(32),
+    phone: z.string().trim().min(8).max(32).optional(),
     document: z.string().trim().min(11).max(20).optional(),
     cpfCnpj: z.string().trim().min(11).max(20).optional(),
   })
   .strict()
-  .refine((value) => Boolean(value.document ?? value.cpfCnpj), {
-    message: 'document or cpfCnpj is required',
-  })
   .transform((value) => ({
     name: value.name,
     email: value.email,
-    phone: value.phone,
-    document: value.document ?? value.cpfCnpj!,
-    cpfCnpj: value.cpfCnpj ?? value.document!,
+    phone: value.phone ?? '',
+    document: value.document ?? value.cpfCnpj ?? '',
+    cpfCnpj: value.cpfCnpj ?? value.document ?? '',
   }));
 
 export type BillingCustomerInput = z.infer<typeof customerSchema>;
-
-// Campos que o Asaas pode mandar como null (ex.: externalReference de uma
-// cobrança avulsa) são nullish: null nunca derruba o parse do evento.
-const asaasPaymentSchema = z
-  .object({
-    id: z.string().min(1).optional(),
-    subscription: z.string().min(1).nullish(),
-    externalReference: z.string().min(1).nullish(),
-    dueDate: z.string().min(1).nullish(),
-    paymentDate: z.string().min(1).nullish(),
-    clientPaymentDate: z.string().min(1).nullish(),
-    confirmedDate: z.string().min(1).nullish(),
-  })
-  .passthrough()
-  .optional();
-
-const asaasSubscriptionSchema = z
-  .object({
-    id: z.string().min(1).optional(),
-    externalReference: z.string().min(1).nullish(),
-    nextDueDate: z.string().min(1).nullish(),
-  })
-  .passthrough()
-  .optional();
-
-export const asaasWebhookSchema = z
-  .object({
-    id: z.string().min(1).optional(),
-    event: z.string().min(1).max(120),
-    payment: asaasPaymentSchema,
-    subscription: asaasSubscriptionSchema,
-  })
-  .passthrough();
-
-export type AsaasWebhook = z.infer<typeof asaasWebhookSchema>;
-
-export function validAsaasToken(expected: string, received: string): boolean {
-  const expectedBytes = Buffer.from(expected, 'utf8');
-  const receivedBytes = Buffer.from(received, 'utf8');
-  return (
-    expectedBytes.length === receivedBytes.length && timingSafeEqual(expectedBytes, receivedBytes)
-  );
-}
-
-function addOneMonth(date: Date): Date {
-  const next = new Date(date.getTime());
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  return next;
-}
-
-/** O Asaas mistura `YYYY-MM-DD`, `YYYY-MM-DD HH:mm:ss` e ISO com offset. */
-function parseAsaasDate(value: string | null | undefined): Date | null {
-  if (!value) return null;
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? `${value}T00:00:00.000Z`
-    : value.includes('T')
-      ? value
-      : `${value.replace(' ', 'T')}.000Z`;
-  const date = new Date(normalized);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function payloadPeriodEnd(payload: AsaasWebhook): Date | null {
-  const dueDate = parseAsaasDate(payload.payment?.dueDate);
-  if (dueDate) return addOneMonth(dueDate);
-  const paidAt =
-    parseAsaasDate(payload.payment?.paymentDate) ??
-    parseAsaasDate(payload.payment?.confirmedDate) ??
-    parseAsaasDate(payload.payment?.clientPaymentDate);
-  if (paidAt) return addOneMonth(paidAt);
-  const nextDue = parseAsaasDate(payload.subscription?.nextDueDate);
-  return nextDue ? addOneMonth(nextDue) : null;
-}
-
-export function eventKeyFor(payload: AsaasWebhook): string {
-  if (payload.id) return payload.id;
-  if (payload.payment?.id) return `${payload.event}:${payload.payment.id}`;
-  const subscriptionId = payload.subscription?.id ?? payload.payment?.subscription ?? null;
-  const periodMarker = payload.payment?.dueDate ?? payload.subscription?.nextDueDate ?? '';
-  if (subscriptionId) return `${payload.event}:${subscriptionId}:${periodMarker}`;
-  return `sha256:${createHash('sha256').update(JSON.stringify(payload)).digest('hex')}`;
-}
-
-export function billingEffect(
-  payload: AsaasWebhook,
-  now: Date,
-): {
-  targetStatus: 'active' | 'pending' | 'canceled' | null;
-  periodEnd: Date | null;
-} {
-  switch (payload.event) {
-    case 'PAYMENT_RECEIVED':
-    case 'PAYMENT_CONFIRMED':
-      return {
-        targetStatus: 'active',
-        periodEnd: payloadPeriodEnd(payload) ?? addOneMonth(now),
-      };
-    case 'PAYMENT_OVERDUE':
-      return { targetStatus: 'pending', periodEnd: null };
-    case 'SUBSCRIPTION_DELETED':
-    case 'SUBSCRIPTION_INACTIVATED':
-      return { targetStatus: 'canceled', periodEnd: null };
-    default:
-      return { targetStatus: null, periodEnd: null };
-  }
-}
 
 export function parseBillingCustomer(input: unknown): BillingCustomerInput | null {
   const parsed = customerSchema.safeParse(input);
   return parsed.success ? parsed.data : null;
 }
 
+function stringId(value: unknown): string | null {
+  if (typeof value === 'string' && value.length > 0) return value;
+  if (value && typeof value === 'object') {
+    const id = (value as { id?: unknown }).id;
+    return typeof id === 'string' && id.length > 0 ? id : null;
+  }
+  return null;
+}
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+}
+
+function metadataTenantId(object: Record<string, unknown> | null): string | null {
+  const metadata = recordOf(object?.metadata);
+  const tenantId = metadata?.tenant_id;
+  return typeof tenantId === 'string' && tenantId.length > 0 ? tenantId : null;
+}
+
+function invoicePeriodEnd(invoice: Record<string, unknown>): Date | null {
+  const lines = recordOf(invoice.lines);
+  const data = Array.isArray(lines?.data) ? lines.data : [];
+  for (const line of data) {
+    const period = recordOf(recordOf(line)?.period);
+    const end = period?.end;
+    if (typeof end === 'number' && Number.isFinite(end)) return new Date(end * 1000);
+  }
+  return null;
+}
+
+function methodFromInvoice(invoice: Record<string, unknown>): 'pix' | 'card' | null {
+  const payments = recordOf(invoice.payments);
+  const data = Array.isArray(payments?.data) ? payments.data : [];
+  for (const entry of data) {
+    const payment = recordOf(recordOf(entry)?.payment);
+    const type = payment?.payment_method_type;
+    if (type === 'pix' || type === 'card') return type;
+  }
+  const charge = recordOf(invoice.charge);
+  const details = recordOf(charge?.payment_method_details);
+  if (details?.type === 'pix' || details?.type === 'card') return details.type;
+  return null;
+}
+
+type WebhookEffect = {
+  targetStatus: 'active' | 'pending' | 'paused' | 'canceled';
+  periodEnd: Date | null;
+};
+
+function effectFromSnapshot(snapshot: StripeSubscriptionSnapshot): WebhookEffect | null {
+  switch (snapshot.status) {
+    case 'active':
+    case 'trialing':
+      return { targetStatus: 'active', periodEnd: snapshot.currentPeriodEnd };
+    case 'past_due':
+    case 'unpaid':
+    case 'incomplete':
+      return { targetStatus: 'pending', periodEnd: snapshot.currentPeriodEnd };
+    case 'paused':
+      return { targetStatus: 'paused', periodEnd: snapshot.currentPeriodEnd };
+    case 'canceled':
+    case 'incomplete_expired':
+      return { targetStatus: 'canceled', periodEnd: snapshot.currentPeriodEnd };
+    default:
+      return null;
+  }
+}
+
 export function createBillingService(options: {
   database: Database;
-  client: AsaasClient | null;
+  client: StripeBillingClient | null;
   config: BillingConfig | null;
   billingEnabled: boolean;
   alertEmail: BillingAlertEmailSender | null;
@@ -214,45 +180,36 @@ export function createBillingService(options: {
     }
   }
 
-  function customer(input: BillingCustomerInput): AsaasCustomer {
-    return {
-      name: input.name,
-      email: input.email,
-      phone: input.phone,
-      cpfCnpj: input.cpfCnpj,
-    };
+  function panelBaseUrl(): string {
+    return (config?.webOrigin ?? '').replace(/\/$/, '');
   }
 
-  function nextDueDate(): string {
-    return clock().toISOString().slice(0, 10);
+  function subscriptionTabUrl(query = ''): string {
+    return `${panelBaseUrl()}/#perfil/assinatura${query}`;
   }
 
   /**
-   * Uma assinatura criada no Asaas sem linha no banco cobraria o cliente sem
-   * registro nosso. Quando o cadastro falha (corrida entre duas abas, troca de
-   * papel), a assinatura recém-criada é desfeita no provedor.
+   * Relê a Subscription na Stripe: o estado derivado vem sempre do estado
+   * atual no provedor, nunca da foto que um evento atrasado carrega.
    */
-  async function discardProviderSubscription(
-    provider: AsaasClient,
-    externalSubscriptionId: string,
-    tenantId: string,
-  ): Promise<void> {
+  async function retrieveSnapshot(
+    subscriptionId: string | null,
+  ): Promise<StripeSubscriptionSnapshot | null> {
+    if (!subscriptionId || !client) return null;
     try {
-      await provider.cancelSubscription(externalSubscriptionId);
+      return await client.retrieveSubscription(subscriptionId);
     } catch (error) {
-      options.logger?.error(
-        {
-          event: 'billing_orphan_subscription_cancel_failed',
-          tenantId,
-          externalSubscriptionId,
-          reason: error instanceof Error ? error.message : 'unknown error',
-        },
-        'billing orphan subscription cancel failed',
-      );
+      if (error instanceof StripeBillingError) return null;
+      throw error;
     }
   }
 
   return {
+    verifyWebhookSignature(rawBody: Buffer | string, signature: string): StripeWebhookEventLike {
+      if (!client) throw new StripeBillingError('provider_error');
+      return client.constructWebhookEvent(rawBody, signature);
+    },
+
     async getSubscription(
       authSubject: string,
       tenantId: string,
@@ -262,6 +219,7 @@ export function createBillingService(options: {
           status: 'ok';
           subscription: BillingSubscriptionSummary | null;
           cardCheckoutAvailable: boolean;
+          checkoutAvailable: boolean;
           billingEnabled: boolean;
           trial: BillingTrialView;
         }
@@ -271,25 +229,24 @@ export function createBillingService(options: {
       if (result.status === 'forbidden') return result;
       const access = await database.getBillingAccess(authSubject, tenantId, scope, clock());
       if (access.status === 'forbidden') return { status: 'forbidden' };
+      const checkoutAvailable = billingEnabled && client !== null && config !== null;
       return {
         ...result,
-        cardCheckoutAvailable: billingEnabled && (config?.cardCheckoutEnabled ?? false),
+        // Mantido para o painel atual; `checkoutAvailable` é o nome novo.
+        cardCheckoutAvailable: checkoutAvailable,
+        checkoutAvailable,
         billingEnabled,
         trial: billingTrialView(access.trial),
       };
     },
 
-    async createPixSubscription(
+    async createCheckout(
       authSubject: string,
       tenantId: string,
       input: BillingCustomerInput,
       scope: ActorScope = 'TENANT',
     ): Promise<
-      | {
-          status: 'ok';
-          subscription: BillingSubscriptionSummary;
-          pix: { code: string; image: string | null };
-        }
+      | { status: 'ok'; checkoutUrl: string; subscription: BillingSubscriptionSummary }
       | { status: 'forbidden' | 'conflict' | 'provider_error' | 'disabled' }
     > {
       if (!billingEnabled || !client || !config) return { status: 'disabled' };
@@ -298,96 +255,94 @@ export function createBillingService(options: {
       if (current.subscription && current.subscription.status !== 'canceled') {
         return { status: 'conflict' };
       }
-      const providerIdentifier = randomUUID();
-      let result;
+      let customerId = current.subscription?.externalCustomerId ?? null;
       try {
-        result = await client.createPixSubscription({
-          identifier: providerIdentifier,
+        if (!customerId) {
+          const customer = await client.createCustomer({
+            name: input.name,
+            email: input.email,
+            ...(input.phone ? { phone: input.phone } : {}),
+            tenantId,
+          });
+          customerId = customer.id;
+        }
+        // Cartão e Pix Automático são digitados/autorizados só no Checkout
+        // hospedado da Stripe; a Pulso nunca recebe número de cartão.
+        const session = await client.createCheckoutSession({
+          customerId,
+          priceId: config.priceId,
           amountCents: config.amountCents,
-          customer: customer(input),
-          nextDueDate: nextDueDate(),
+          tenantId,
+          successUrl: subscriptionTabUrl('?checkout=success'),
+          cancelUrl: subscriptionTabUrl('?checkout=cancelled'),
         });
+        const created = await database.createBillingSubscription(
+          authSubject,
+          tenantId,
+          {
+            method: null,
+            planId: config.planId,
+            amountCents: config.amountCents,
+            provider: 'stripe',
+            providerIdentifier: randomUUID(),
+            externalSubscriptionId: session.subscriptionId,
+            externalCustomerId: session.customerId ?? customerId,
+          },
+          scope,
+        );
+        if (created.status !== 'ok') {
+          // Assinatura criada na Stripe sem linha no banco cobraria o
+          // cliente sem registro nosso: desfaz no provedor.
+          if (session.subscriptionId) {
+            try {
+              await client.cancelSubscriptionAtPeriodEnd(session.subscriptionId);
+            } catch (error) {
+              options.logger?.error(
+                {
+                  event: 'billing_orphan_subscription_cancel_failed',
+                  tenantId,
+                  externalSubscriptionId: session.subscriptionId,
+                  reason: error instanceof Error ? error.message : 'unknown error',
+                },
+                'billing orphan subscription cancel failed',
+              );
+            }
+          }
+          return { status: created.status };
+        }
+        return { status: 'ok', checkoutUrl: session.url, subscription: created.subscription };
       } catch (error) {
-        if (error instanceof AsaasError) return { status: 'provider_error' };
+        if (error instanceof StripeBillingError) return { status: 'provider_error' };
         throw error;
       }
-      const created = await database.createBillingSubscription(
-        authSubject,
-        tenantId,
-        {
-          method: 'pix',
-          planId: config.planId,
-          amountCents: config.amountCents,
-          providerIdentifier,
-          externalSubscriptionId: result.externalSubscriptionId,
-          externalCustomerId: result.externalCustomerId,
-          pixCode: result.pixCode,
-          pixImage: result.pixImage,
-        },
-        scope,
-      );
-      if (created.status !== 'ok') {
-        await discardProviderSubscription(client, result.externalSubscriptionId, tenantId);
-        return { status: created.status };
-      }
-      return {
-        status: 'ok',
-        subscription: created.subscription,
-        pix: { code: result.pixCode, image: result.pixImage },
-      };
     },
 
-    async createCardCheckout(
+    async createPortalSession(
       authSubject: string,
       tenantId: string,
-      input: BillingCustomerInput,
       scope: ActorScope = 'TENANT',
     ): Promise<
-      | { status: 'ok'; checkoutUrl: string }
-      | { status: 'forbidden' | 'conflict' | 'provider_error' | 'not_available' | 'disabled' }
+      | { status: 'ok'; portalUrl: string }
+      | { status: 'forbidden' }
+      | { status: 'not_found' }
+      | { status: 'provider_error' }
+      | { status: 'disabled' }
     > {
       if (!billingEnabled || !client || !config) return { status: 'disabled' };
-      if (!config.cardCheckoutEnabled) return { status: 'not_available' };
       const current = await database.getBillingSubscription(authSubject, tenantId, scope, clock());
       if (current.status === 'forbidden') return { status: 'forbidden' };
-      if (current.subscription && current.subscription.status !== 'canceled') {
-        return { status: 'conflict' };
-      }
-      const providerIdentifier = randomUUID();
-      let result;
+      const customerId = current.subscription?.externalCustomerId;
+      if (!current.subscription || !customerId) return { status: 'not_found' };
       try {
-        // O cartão é digitado só na página hospedada do Asaas (invoiceUrl);
-        // a Pulso nunca recebe número de cartão.
-        result = await client.createCardSubscription({
-          identifier: providerIdentifier,
-          amountCents: config.amountCents,
-          customer: customer(input),
-          nextDueDate: nextDueDate(),
+        const session = await client.createPortalSession({
+          customerId,
+          returnUrl: subscriptionTabUrl(),
         });
+        return { status: 'ok', portalUrl: session.url };
       } catch (error) {
-        if (error instanceof AsaasError) return { status: 'provider_error' };
+        if (error instanceof StripeBillingError) return { status: 'provider_error' };
         throw error;
       }
-      const created = await database.createBillingSubscription(
-        authSubject,
-        tenantId,
-        {
-          method: 'card',
-          planId: config.planId,
-          amountCents: config.amountCents,
-          providerIdentifier,
-          externalSubscriptionId: result.externalSubscriptionId,
-          externalCustomerId: result.externalCustomerId,
-          pixCode: null,
-          pixImage: null,
-        },
-        scope,
-      );
-      if (created.status !== 'ok') {
-        await discardProviderSubscription(client, result.externalSubscriptionId, tenantId);
-        return { status: created.status };
-      }
-      return { status: 'ok', checkoutUrl: result.invoiceUrl };
     },
 
     async cancel(
@@ -412,19 +367,19 @@ export function createBillingService(options: {
       );
       if (requested.status === 'forbidden') return { status: 'forbidden' };
       if (requested.status === 'not_found') return { status: 'not_found' };
-      // Assinatura do Asaas é cancelada pela API antes do alerta; se a API
-      // falhar, a intenção já ficou no banco e a nova tentativa repete a
-      // chamada (DELETE é repetível) antes de enviar o alerta.
+      // A assinatura na Stripe é cancelada ao fim do período pela API antes
+      // do alerta; se a API falhar, a intenção já ficou no banco e a nova
+      // tentativa repete a chamada antes de enviar o alerta.
       if (
-        requested.provider === 'asaas' &&
+        requested.provider === 'stripe' &&
         requested.externalSubscriptionId &&
         requested.subscription.status !== 'canceled'
       ) {
         if (!client) return { status: 'provider_error' };
         try {
-          await client.cancelSubscription(requested.externalSubscriptionId);
+          await client.cancelSubscriptionAtPeriodEnd(requested.externalSubscriptionId);
         } catch (error) {
-          if (error instanceof AsaasError) return { status: 'provider_error' };
+          if (error instanceof StripeBillingError) return { status: 'provider_error' };
           throw error;
         }
       }
@@ -448,26 +403,109 @@ export function createBillingService(options: {
     },
 
     async handleWebhook(
-      payload: AsaasWebhook,
+      event: StripeWebhookEventLike,
     ): Promise<{ status: 'processed' | 'duplicate' | 'ignored' | 'not_found'; tenantId?: string }> {
       if (!billingEnabled) return { status: 'ignored' };
-      const now = clock();
-      const effect = billingEffect(payload, now);
-      if (effect.targetStatus === null) return { status: 'ignored' };
-      // A empresa é ligada só pelo id da assinatura ou pelo externalReference
-      // guardados no cadastro (provider_identifier). O customer id nunca é
-      // usado como chave: o mesmo pagador pode atender mais de uma empresa.
+      const object = event.data.object;
+      let subscriptionId: string | null = null;
+      let customerId: string | null;
+      let tenantHint: string | null = null;
+      let method: 'pix' | 'card' | null = null;
+      let snapshot: StripeSubscriptionSnapshot | null = null;
+      let effect: WebhookEffect | null;
+
+      switch (event.type) {
+        case 'checkout.session.completed': {
+          subscriptionId = stringId(object.subscription);
+          customerId = stringId(object.customer);
+          tenantHint =
+            metadataTenantId(object) ??
+            (typeof object.client_reference_id === 'string' ? object.client_reference_id : null);
+          snapshot = await retrieveSnapshot(subscriptionId);
+          tenantHint ??= snapshot?.metadataTenantId ?? null;
+          effect =
+            (snapshot ? effectFromSnapshot(snapshot) : null) ??
+            (object.payment_status === 'paid'
+              ? { targetStatus: 'active', periodEnd: snapshot?.currentPeriodEnd ?? null }
+              : { targetStatus: 'pending', periodEnd: snapshot?.currentPeriodEnd ?? null });
+          break;
+        }
+        case 'invoice.paid': {
+          subscriptionId = stringId(object.subscription);
+          customerId = stringId(object.customer);
+          method = methodFromInvoice(object);
+          snapshot = await retrieveSnapshot(subscriptionId);
+          tenantHint =
+            snapshot?.metadataTenantId ??
+            metadataTenantId(recordOf(recordOf(object.parent)?.subscription_details));
+          effect =
+            snapshot?.status === 'canceled' || snapshot?.status === 'incomplete_expired'
+              ? { targetStatus: 'canceled', periodEnd: snapshot.currentPeriodEnd }
+              : {
+                  targetStatus: 'active',
+                  periodEnd: snapshot?.currentPeriodEnd ?? invoicePeriodEnd(object),
+                };
+          break;
+        }
+        case 'invoice.payment_failed': {
+          subscriptionId = stringId(object.subscription);
+          customerId = stringId(object.customer);
+          snapshot = await retrieveSnapshot(subscriptionId);
+          tenantHint = snapshot?.metadataTenantId ?? null;
+          effect =
+            snapshot?.status === 'canceled' || snapshot?.status === 'incomplete_expired'
+              ? { targetStatus: 'canceled', periodEnd: snapshot.currentPeriodEnd }
+              : { targetStatus: 'pending', periodEnd: snapshot?.currentPeriodEnd ?? null };
+          break;
+        }
+        case 'customer.subscription.updated':
+        case 'customer.subscription.deleted': {
+          subscriptionId = stringId(object.id);
+          customerId = stringId(object.customer);
+          const payloadSnapshot = snapshotFromSubscriptionObject(object);
+          snapshot = (await retrieveSnapshot(subscriptionId)) ?? payloadSnapshot;
+          tenantHint = snapshot?.metadataTenantId ?? metadataTenantId(object);
+          effect =
+            event.type === 'customer.subscription.deleted'
+              ? { targetStatus: 'canceled', periodEnd: snapshot?.currentPeriodEnd ?? null }
+              : snapshot
+                ? effectFromSnapshot(snapshot)
+                : null;
+          break;
+        }
+        case 'mandate.updated': {
+          // Mandato revogado do Pix Automático: o meio de pagamento se
+          // perdeu e a assinatura volta ao estado pendente. Sem o Customer
+          // no evento não há empresa a resolver; o invoice seguinte (ou o
+          // subscription.updated) conduz o estado.
+          if (object.status === 'active') return { status: 'ignored' };
+          customerId = stringId(object.customer);
+          if (!customerId) return { status: 'ignored' };
+          effect = { targetStatus: 'pending', periodEnd: null };
+          break;
+        }
+        default:
+          return { status: 'ignored' };
+      }
+
+      if (!effect?.targetStatus) return { status: 'ignored' };
+      // A empresa é ligada só pelos identificadores guardados no cadastro;
+      // o tenant do metadata só confere (divergência é ignorada no banco).
       const result = await database.applyBillingWebhookEvent({
-        eventKey: eventKeyFor(payload),
-        eventType: payload.event,
-        provider: 'asaas',
-        providerSubscriptionId: payload.subscription?.id ?? payload.payment?.subscription ?? null,
-        providerCustomerId: null,
-        providerIdentifier:
-          payload.subscription?.externalReference ?? payload.payment?.externalReference ?? null,
+        eventKey: event.id,
+        eventType: event.type,
+        provider: 'stripe',
+        providerSubscriptionId: subscriptionId,
+        providerCustomerId: customerId,
+        providerIdentifier: null,
         targetStatus: effect.targetStatus,
         periodEnd: effect.periodEnd,
-        now,
+        now: clock(),
+        expectedTenantId: tenantHint,
+        externalSubscriptionId: subscriptionId ?? snapshot?.id ?? null,
+        externalCustomerId: customerId ?? snapshot?.customerId ?? null,
+        method,
+        ...(snapshot ? { cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd } : {}),
       });
       if (result.status === 'processed' && result.subscriptionStatus === 'canceled') {
         await release(result.tenantId);

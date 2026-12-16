@@ -9,7 +9,7 @@ export type BillingSubscriptionSummary = {
   id: string;
   tenantId: string;
   status: SubscriptionState;
-  method: SubscriptionMethod;
+  method: SubscriptionMethod | null;
   planId: string;
   amountCents: number;
   currentPeriodEnd: Date | null;
@@ -17,20 +17,19 @@ export type BillingSubscriptionSummary = {
   graceEndsAt: Date | null;
   daysOfGraceLeft: number;
   banner: boolean;
-  pix: { code: string; image: string | null } | null;
+  externalCustomerId: string | null;
 };
 
 type SubscriptionRow = {
   id: string;
   tenant_id: string;
   status: SubscriptionState;
-  method: SubscriptionMethod;
+  method: SubscriptionMethod | null;
   plan_id: string;
   amount_cents: number;
   current_period_end: Date | null;
   cancel_at_period_end: boolean;
-  pix_code: string | null;
-  pix_image: string | null;
+  external_customer_id: string | null;
 };
 
 export const GRACE_PERIOD_MS = 5 * 24 * 60 * 60 * 1000;
@@ -102,11 +101,9 @@ export function billingAllowsAi(
 }
 
 /**
- * O Asaas manda PAYMENT_CONFIRMED quando o cartão é aprovado e
- * PAYMENT_RECEIVED cerca de 30 dias depois, quando o dinheiro liquida. O
- * RECEIVED do mês 1 chega depois do CONFIRMED do mês 2 e traz um fim de
- * período mais antigo: o período pago nunca anda para trás, e uma renovação
- * legítima (vencimento mais novo) continua estendendo.
+ * Um evento atrasado pode trazer um fim de período mais antigo do que o já
+ * confirmado: o período pago nunca anda para trás, e uma renovação legítima
+ * (vencimento mais novo) continua estendendo.
  */
 function greatestPeriodEnd(current: Date | null, next: Date | null, now: Date): Date {
   const candidate = next ?? current ?? now;
@@ -122,8 +119,7 @@ const projection = `
   billing_subscriptions.amount_cents,
   billing_subscriptions.current_period_end,
   billing_subscriptions.cancel_at_period_end,
-  billing_subscriptions.pix_code,
-  billing_subscriptions.pix_image`;
+  billing_subscriptions.external_customer_id`;
 
 export function mapBillingSubscription(
   row: SubscriptionRow,
@@ -146,23 +142,18 @@ export function mapBillingSubscription(
     graceEndsAt,
     daysOfGraceLeft,
     banner: periodEnd !== null && now > periodEnd && row.status !== 'canceled',
-    pix:
-      row.status === 'pending' && row.pix_code
-        ? { code: row.pix_code, image: row.pix_image }
-        : null,
+    externalCustomerId: row.external_customer_id,
   };
 }
 
 export type CreateBillingSubscriptionInput = {
-  method: SubscriptionMethod;
+  method: SubscriptionMethod | null;
   planId: string;
   amountCents: number;
   provider?: string;
   providerIdentifier: string;
-  externalSubscriptionId: string;
+  externalSubscriptionId: string | null;
   externalCustomerId: string | null;
-  pixCode: string | null;
-  pixImage: string | null;
 };
 
 export type BillingWebhookEventInput = {
@@ -175,6 +166,13 @@ export type BillingWebhookEventInput = {
   targetStatus: SubscriptionState | null;
   periodEnd: Date | null;
   now: Date;
+  /** Tenant do metadata do evento; divergência com a linha resolve o evento como ignorado. */
+  expectedTenantId?: string | null;
+  /** Identificadores aprendidos do evento (ex.: checkout concluído) para gravar na linha. */
+  externalSubscriptionId?: string | null;
+  externalCustomerId?: string | null;
+  method?: SubscriptionMethod | null;
+  cancelAtPeriodEnd?: boolean;
 };
 
 export type BillingWebhookResult =
@@ -250,11 +248,11 @@ export function createBillingStore(pool: Pool) {
         if (existing.rows[0]) {
           await client.query(
             `UPDATE billing_subscriptions
-             SET provider = $10, method = $2, status = 'pending', plan_id = $3, amount_cents = $4,
+             SET provider = $8, method = $2, status = 'pending', plan_id = $3, amount_cents = $4,
                  provider_identifier = $5, external_subscription_id = $6,
                  external_customer_id = $7, current_period_end = NULL,
                  cancel_at_period_end = false, cancel_alert_sent_at = NULL,
-                 pix_code = $8, pix_image = $9, kapso_released_at = NULL, updated_at = now()
+                 kapso_released_at = NULL, updated_at = now()
              WHERE tenant_id = $1`,
             [
               tenantId,
@@ -264,17 +262,15 @@ export function createBillingStore(pool: Pool) {
               input.providerIdentifier,
               input.externalSubscriptionId,
               input.externalCustomerId,
-              input.pixCode,
-              input.pixImage,
-              input.provider ?? 'asaas',
+              input.provider ?? 'stripe',
             ],
           );
         } else {
           await client.query(
             `INSERT INTO billing_subscriptions (
                tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
-               external_subscription_id, external_customer_id, pix_code, pix_image
-             ) VALUES ($1, $10, $2, 'pending', $3, $4, $5, $6, $7, $8, $9)`,
+               external_subscription_id, external_customer_id
+             ) VALUES ($1, $8, $2, 'pending', $3, $4, $5, $6, $7)`,
             [
               tenantId,
               input.method,
@@ -283,9 +279,7 @@ export function createBillingStore(pool: Pool) {
               input.providerIdentifier,
               input.externalSubscriptionId,
               input.externalCustomerId,
-              input.pixCode,
-              input.pixImage,
-              input.provider ?? 'asaas',
+              input.provider ?? 'stripe',
             ],
           );
         }
@@ -448,7 +442,7 @@ export function createBillingStore(pool: Pool) {
             input.eventType,
             input.providerSubscriptionId,
             input.now,
-            input.provider ?? 'asaas',
+            input.provider ?? 'stripe',
           ],
         );
         if (claimed.rowCount === 0) return { status: 'duplicate' as const };
@@ -456,9 +450,13 @@ export function createBillingStore(pool: Pool) {
         const targetStatus = input.targetStatus;
 
         // A empresa só é resolvida pelos identificadores guardados no
-        // cadastro; nada do payload escolhe o tenant.
-        const found = await client.query<SubscriptionRow & { provider_identifier: string }>(
-          `SELECT ${projection}, billing_subscriptions.provider_identifier
+        // cadastro; nada do payload escolhe o tenant. O tenant do metadata
+        // do evento só confere: divergência ignora o evento.
+        const found = await client.query<
+          SubscriptionRow & { provider_identifier: string; external_subscription_id: string | null }
+        >(
+          `SELECT ${projection}, billing_subscriptions.provider_identifier,
+                  billing_subscriptions.external_subscription_id
            FROM billing_subscriptions
            WHERE ($1::text IS NOT NULL AND external_subscription_id = $1)
               OR ($2::text IS NOT NULL AND external_customer_id = $2)
@@ -469,6 +467,24 @@ export function createBillingStore(pool: Pool) {
         );
         const row = found.rows[0];
         if (!row) return { status: 'not_found' as const };
+        if (input.expectedTenantId && row.tenant_id !== input.expectedTenantId) {
+          return { status: 'ignored' as const };
+        }
+        const eventCustomerId = input.externalCustomerId ?? input.providerCustomerId;
+        if (
+          eventCustomerId &&
+          row.external_customer_id &&
+          row.external_customer_id !== eventCustomerId
+        ) {
+          return { status: 'ignored' as const };
+        }
+        if (
+          input.externalSubscriptionId &&
+          row.external_subscription_id &&
+          row.external_subscription_id !== input.externalSubscriptionId
+        ) {
+          return { status: 'ignored' as const };
+        }
         // Cancelada não volta: um evento atrasado do provedor não reativa a
         // assinatura encerrada. Só um novo cadastro cria outra.
         if (row.status === 'canceled' && targetStatus !== 'canceled') {
@@ -493,14 +509,26 @@ export function createBillingStore(pool: Pool) {
                current_period_end = $3,
                cancel_at_period_end = CASE WHEN $5::boolean THEN true
                  WHEN $2 = 'canceled' THEN false
+                 WHEN $9::boolean IS NOT NULL THEN $9::boolean
                  ELSE cancel_at_period_end END,
-               pix_code = CASE WHEN $2 = 'pending' THEN pix_code ELSE NULL END,
-               pix_image = CASE WHEN $2 = 'pending' THEN pix_image ELSE NULL END,
+               external_subscription_id = COALESCE($6, external_subscription_id),
+               external_customer_id = COALESCE($7, external_customer_id),
+               method = COALESCE($8, method),
                kapso_released_at = CASE WHEN $2 = 'canceled' AND NOT $5::boolean THEN NULL
                  ELSE kapso_released_at END,
                updated_at = $4
            WHERE tenant_id = $1`,
-          [row.tenant_id, status, periodEnd, input.now, defersCancellation],
+          [
+            row.tenant_id,
+            status,
+            periodEnd,
+            input.now,
+            defersCancellation,
+            input.externalSubscriptionId ?? null,
+            input.externalCustomerId ?? null,
+            input.method ?? null,
+            input.cancelAtPeriodEnd ?? null,
+          ],
         );
         return {
           status: 'processed' as const,
@@ -547,7 +575,6 @@ export function createBillingStore(pool: Pool) {
           await client.query(
             `UPDATE billing_subscriptions
              SET status = $2,
-                 pix_code = NULL, pix_image = NULL,
                  kapso_released_at = CASE WHEN $2 = 'canceled' THEN NULL
                    ELSE kapso_released_at END,
                  updated_at = $3

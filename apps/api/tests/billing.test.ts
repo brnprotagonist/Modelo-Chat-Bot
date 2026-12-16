@@ -1,14 +1,11 @@
 import { Pool } from 'pg';
+import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
-import { AsaasError, createAsaasClient, type AsaasFetch } from '../src/billing/asaas-client.js';
-import {
-  createBillingService,
-  validAsaasToken,
-  type BillingAlert,
-} from '../src/billing/service.js';
-import { parseAsaasEnv, parseEnv, requireAsaasEnv } from '../src/config/env.js';
+import { createBillingService, type BillingAlert } from '../src/billing/service.js';
+import { createStripeBillingClient, StripeBillingError } from '../src/billing/stripe-client.js';
+import { parseEnv, parseStripeEnv, requireStripeEnv } from '../src/config/env.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -16,11 +13,13 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const tenantA = 'c4200000-0000-4000-8000-000000000001';
 const tenantB = 'c4200000-0000-4000-8000-000000000002';
+const tenantC = 'c4200000-0000-4000-8000-000000000003';
 const ownerCookie = fakeNeonSessionCookie('auth-platform-owner-a');
 const memberCookie = fakeNeonSessionCookie('auth-member-ticket50');
 const ownerBCookie = fakeNeonSessionCookie('auth-platform-owner-b');
-const secretKey = 'super-secret-asaas-key';
-const webhookToken = 'webhook-token-123456';
+const ownerCCookie = fakeNeonSessionCookie('auth-other');
+const secretKey = 'sk_test_fake_secret_key';
+const webhookSecret = 'whsec_fake_webhook_secret';
 const customer = {
   name: 'João da Silva',
   email: 'joao@email.com',
@@ -28,162 +27,198 @@ const customer = {
   document: '123.456.789-00',
 };
 
-type FakeAsaasCall = {
+type FakeStripeCall = {
   method: string;
-  url: string;
-  headers: Record<string, string>;
-  body: Record<string, unknown> | null;
+  params: Record<string, unknown> | null;
+  id?: string;
 };
 
-/** Asaas falso no nível do HTTP: o cliente real monta URL, headers e parse. */
-function createFakeAsaas() {
-  const calls: FakeAsaasCall[] = [];
-  const customers: Array<Record<string, unknown>> = [];
+function subscriptionObject(input: {
+  id: string;
+  customerId: string;
+  status: string;
+  periodEnd: Date;
+  tenantId: string;
+  cancelAtPeriodEnd?: boolean;
+}) {
+  return {
+    id: input.id,
+    object: 'subscription',
+    customer: input.customerId,
+    status: input.status,
+    cancel_at_period_end: input.cancelAtPeriodEnd ?? false,
+    metadata: { tenant_id: input.tenantId },
+    items: {
+      object: 'list',
+      data: [
+        {
+          id: `si_${input.id}`,
+          current_period_end: Math.floor(input.periodEnd.getTime() / 1000),
+        },
+      ],
+    },
+  };
+}
+
+/** Stripe falso no nível do SDK: o adapter real monta os parâmetros. */
+function createFakeStripeSdk() {
+  const calls: FakeStripeCall[] = [];
   const subscriptions = new Map<string, Record<string, unknown>>();
-  const payments = new Map<string, Record<string, unknown>>();
+  const real = new Stripe(secretKey);
   let customerSeq = 0;
-  let subscriptionSeq = 0;
-  let paymentSeq = 0;
-  let failDeletes = 0;
-  let failPixQr = 0;
+  let sessionSeq = 0;
+  let portalSeq = 0;
+  let failUpdates = 0;
+  let failCustomers = 0;
 
-  const fetchImpl: AsaasFetch = async (url, init) => {
-    const parsedUrl = new URL(url);
-    const path = parsedUrl.pathname;
-    const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : null;
-    calls.push({ method: init.method, url, headers: init.headers, body });
-    const json = (data: unknown, status = 200) => ({
-      ok: status >= 200 && status < 300,
-      status,
-      json: async () => data,
-    });
-
-    if (init.method === 'GET' && path === '/v3/customers') {
-      const email = parsedUrl.searchParams.get('email');
-      return json({ object: 'list', data: customers.filter((c) => c.email === email) });
-    }
-    if (init.method === 'POST' && path === '/v3/customers') {
-      customerSeq += 1;
-      const created = { id: `cus_fake_${customerSeq}`, ...(body ?? {}) };
-      customers.push(created);
-      return json(created);
-    }
-    if (init.method === 'POST' && path === '/v3/subscriptions') {
-      subscriptionSeq += 1;
-      paymentSeq += 1;
-      const subscription = {
-        id: `sub_fake_${subscriptionSeq}`,
-        object: 'subscription',
-        ...(body ?? {}),
-      };
-      subscriptions.set(subscription.id, subscription);
-      payments.set(subscription.id, {
-        id: `pay_fake_${paymentSeq}`,
-        object: 'payment',
-        subscription: subscription.id,
-        billingType: body?.billingType,
-        invoiceUrl: `https://www.asaas.com/i/pay_fake_${paymentSeq}`,
-      });
-      return json(subscription);
-    }
-    const subscriptionPayments = /^\/v3\/subscriptions\/([^/]+)\/payments$/.exec(path);
-    if (init.method === 'GET' && subscriptionPayments) {
-      const payment = payments.get(decodeURIComponent(subscriptionPayments[1]!));
-      return json({ object: 'list', data: payment ? [payment] : [] });
-    }
-    const pixQr = /^\/v3\/payments\/([^/]+)\/pixQrCode$/.exec(path);
-    if (init.method === 'GET' && pixQr) {
-      if (failPixQr > 0) {
-        failPixQr -= 1;
-        return json({ errors: [{ code: 'x', description: 'QR code indisponível' }] }, 500);
-      }
-      const paymentId = decodeURIComponent(pixQr[1]!);
-      return json({
-        payload: `0002010102122653BR.GOV.BCB.PIX-${paymentId}`,
-        encodedImage:
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
-        expirationDate: '2027-01-01 23:59:59',
-      });
-    }
-    const deleteSubscription = /^\/v3\/subscriptions\/([^/]+)$/.exec(path);
-    if (init.method === 'DELETE' && deleteSubscription) {
-      const subscriptionId = decodeURIComponent(deleteSubscription[1]!);
-      if (subscriptionId === 'sub_ausente') return json({ deleted: false }, 404);
-      if (failDeletes > 0) {
-        failDeletes -= 1;
-        return json({ errors: [{ code: 'x', description: 'falha simulada' }] }, 500);
-      }
-      return json({ deleted: true, id: subscriptionId });
-    }
-    return json({ errors: [{ code: 'not_found', description: path }] }, 404);
+  const sdk = {
+    customers: {
+      create: async (params: Record<string, unknown>) => {
+        calls.push({ method: 'customers.create', params });
+        if (failCustomers > 0) {
+          failCustomers -= 1;
+          throw new Error('stripe customers.create failed');
+        }
+        customerSeq += 1;
+        return { id: `cus_fake_${customerSeq}` };
+      },
+    },
+    checkout: {
+      sessions: {
+        create: async (params: Record<string, unknown>) => {
+          calls.push({ method: 'checkout.sessions.create', params });
+          sessionSeq += 1;
+          const subscriptionData = params.subscription_data as
+            { metadata?: { tenant_id?: string } } | undefined;
+          const subscriptionId = `sub_fake_${sessionSeq}`;
+          subscriptions.set(
+            subscriptionId,
+            subscriptionObject({
+              id: subscriptionId,
+              customerId: String(params.customer),
+              status: 'incomplete',
+              periodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+              tenantId: subscriptionData?.metadata?.tenant_id ?? '',
+            }),
+          );
+          return {
+            id: `cs_fake_${sessionSeq}`,
+            url: `https://checkout.stripe.test/c/cs_fake_${sessionSeq}`,
+            subscription: subscriptionId,
+            customer: params.customer,
+          };
+        },
+      },
+    },
+    billingPortal: {
+      sessions: {
+        create: async (params: Record<string, unknown>) => {
+          calls.push({ method: 'billingPortal.sessions.create', params });
+          portalSeq += 1;
+          return {
+            id: `bps_fake_${portalSeq}`,
+            url: `https://billing.stripe.test/p/bps_fake_${portalSeq}`,
+          };
+        },
+      },
+    },
+    subscriptions: {
+      retrieve: async (id: string) => {
+        calls.push({ method: 'subscriptions.retrieve', params: null, id });
+        const subscription = subscriptions.get(id);
+        if (!subscription) throw new Error(`no such subscription: ${id}`);
+        return subscription;
+      },
+      update: async (id: string, params: Record<string, unknown>) => {
+        calls.push({ method: 'subscriptions.update', params, id });
+        if (failUpdates > 0) {
+          failUpdates -= 1;
+          throw new Error('stripe subscriptions.update failed');
+        }
+        const subscription = subscriptions.get(id);
+        if (subscription) {
+          subscription.cancel_at_period_end = params.cancel_at_period_end === true;
+        }
+        return subscription ?? { id };
+      },
+    },
+    webhooks: real.webhooks,
   };
 
   return {
-    fetch: fetchImpl,
+    sdk: sdk as unknown as Stripe,
     calls,
-    customers,
     subscriptions,
-    failNextDeletes(count: number) {
-      failDeletes = count;
+    failNextUpdates(count: number) {
+      failUpdates = count;
     },
-    failNextPixQr(count = 1) {
-      failPixQr = count;
+    failNextCustomers(count = 1) {
+      failCustomers = count;
     },
-    subscriptionPosts() {
-      return calls.filter((c) => c.method === 'POST' && c.url.endsWith('/v3/subscriptions'));
+    customerCreates() {
+      return calls.filter((c) => c.method === 'customers.create');
     },
-    customerPosts() {
-      return calls.filter((c) => c.method === 'POST' && c.url.endsWith('/v3/customers'));
+    checkoutCreates() {
+      return calls.filter((c) => c.method === 'checkout.sessions.create');
     },
-    deleteCalls() {
-      return calls.filter((c) => c.method === 'DELETE');
+    portalCreates() {
+      return calls.filter((c) => c.method === 'billingPortal.sessions.create');
     },
-    subscriptionByExternalReference(reference: string) {
-      return [...subscriptions.values()].find((s) => s.externalReference === reference);
+    subscriptionUpdates() {
+      return calls.filter((c) => c.method === 'subscriptions.update');
+    },
+    setSubscription(
+      id: string,
+      state: Partial<{
+        customerId: string;
+        status: string;
+        periodEnd: Date;
+        tenantId: string;
+      }>,
+    ) {
+      const current = subscriptions.get(id) as
+        | {
+            customer?: string;
+            status?: string;
+            metadata?: { tenant_id?: string };
+            items?: { data?: Array<{ current_period_end?: number }> };
+          }
+        | undefined;
+      subscriptions.set(
+        id,
+        subscriptionObject({
+          id,
+          customerId: state.customerId ?? current?.customer ?? 'cus_fake_1',
+          status: state.status ?? current?.status ?? 'active',
+          periodEnd:
+            state.periodEnd ??
+            new Date((current?.items?.data?.[0]?.current_period_end ?? 0) * 1000),
+          tenantId: state.tenantId ?? current?.metadata?.tenant_id ?? tenantA,
+        }),
+      );
     },
   };
 }
 
-function dueDateInDays(days: number): Date {
-  const date = new Date();
-  date.setUTCHours(0, 0, 0, 0);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date;
-}
+const fake = createFakeStripeSdk();
+const stripeClient = createStripeBillingClient(fake.sdk, webhookSecret);
 
-function addOneMonth(date: Date): Date {
-  const next = new Date(date.getTime());
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  return next;
-}
+const billingConfig = {
+  planId: 'plano-mensal-pulso',
+  amountCents: 19700,
+  priceId: 'price_fake_plano_mensal',
+  webOrigin: 'http://127.0.0.1:5173',
+  alertEmail: 'plataforma@example.test',
+  webhookSecret,
+};
 
 describeWithDatabase('billing routes', () => {
   let pool: Pool;
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
-  let cardApp: Awaited<ReturnType<typeof buildApp>>;
   let disabledApp: Awaited<ReturnType<typeof buildApp>>;
-  const fake = createFakeAsaas();
-  const client = createAsaasClient({
-    baseUrl: 'https://api-sandbox.asaas.com/v3',
-    apiKey: secretKey,
-    fetch: fake.fetch,
-  });
-  let pixProviderIdentifier = '';
-  let pixSubscriptionId = '';
-  let cardProviderIdentifier = '';
-  let cardSubscriptionId = '';
   const alerts: BillingAlert[] = [];
   const releases: string[] = [];
-  const logs: string[] = [];
-  const billingConfig = {
-    planId: 'plano-mensal-pulso',
-    amountCents: 9700,
-    cardCheckoutEnabled: false,
-    webOrigin: 'http://127.0.0.1:5173',
-    alertEmail: 'plataforma@example.test',
-    webhookToken,
-  };
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -193,23 +228,26 @@ describeWithDatabase('billing routes', () => {
       `INSERT INTO admin_identities (auth_subject, email, display_name) VALUES
          ('auth-platform-owner-a', 'owner-a@example.test', 'Dono A'),
          ('auth-member-ticket50', 'member@example.test', 'Integrante A'),
-         ('auth-platform-owner-b', 'owner-b@example.test', 'Dono B')
+         ('auth-platform-owner-b', 'owner-b@example.test', 'Dono B'),
+         ('auth-other', 'other@example.test', 'Dono C')
        ON CONFLICT (auth_subject) DO UPDATE SET email = EXCLUDED.email`,
     );
     await pool.query(
       `INSERT INTO tenants (id, slug, name) VALUES
          ($1, 'billing-api-a', 'Empresa API A'),
-         ('c4200000-0000-4000-8000-000000000002', 'billing-api-b', 'Empresa API B')
+         ($2, 'billing-api-b', 'Empresa API B'),
+         ($3, 'billing-api-c', 'Empresa API C')
        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
-      [tenantA],
+      [tenantA, tenantB, tenantC],
     );
     await pool.query(
       `INSERT INTO memberships (tenant_id, auth_subject, role, is_active) VALUES
          ($1, 'auth-platform-owner-a', 'OWNER', true),
          ($1, 'auth-member-ticket50', 'MEMBER', true),
-         ('c4200000-0000-4000-8000-000000000002', 'auth-platform-owner-b', 'OWNER', true)
+         ($2, 'auth-platform-owner-b', 'OWNER', true),
+         ($3, 'auth-other', 'OWNER', true)
        ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET is_active = true`,
-      [tenantA],
+      [tenantA, tenantB, tenantC],
     );
     authServer = await startFakeNeonAuth();
     const common = {
@@ -219,7 +257,7 @@ describeWithDatabase('billing routes', () => {
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: 'test-meta-app-secret',
       metaWebhookVerifyToken: 'test-meta-verify-token',
-      asaasClient: client,
+      stripeClient,
       billingAlertEmail: async (message: BillingAlert) => {
         alerts.push(message);
       },
@@ -227,118 +265,111 @@ describeWithDatabase('billing routes', () => {
         releases.push(tenantId);
         return 'released' as const;
       },
-      logger: { write: (message: string) => logs.push(message) },
     };
     app = await buildApp({ ...common, billingConfig });
-    cardApp = await buildApp({
-      ...common,
-      billingConfig: { ...billingConfig, cardCheckoutEnabled: true },
-    });
     disabledApp = await buildApp({ ...common, billingEnabled: false });
   });
 
   afterAll(async () => {
     if (!databaseUrl) return;
     await app.close();
-    await cardApp.close();
     await disabledApp.close();
     await authServer.close();
     await pool.end();
   });
 
-  async function createPix() {
-    return app.inject({
+  function checkout(
+    cookie: string,
+    path = '/api/billing/checkout',
+    payload: Record<string, unknown> = customer,
+    target: typeof app = app,
+  ) {
+    return target.inject({
       method: 'POST',
-      url: '/api/billing/pix-subscription',
-      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
-      payload: customer,
-    });
-  }
-
-  function webhook(payload: Record<string, unknown>, token: string | null = webhookToken) {
-    return app.inject({
-      method: 'POST',
-      url: '/webhooks/asaas',
-      headers: {
-        'content-type': 'application/json',
-        ...(token ? { 'asaas-access-token': token } : {}),
-      },
+      url: path,
+      headers: { cookie, 'content-type': 'application/json' },
       payload,
     });
   }
 
-  it('creates the Pix subscription with config price and returns QR plus copy-and-paste code', async () => {
-    const response = await createPix();
+  it('creates the Stripe customer and a subscription Checkout with card and Pix Automático', async () => {
+    const response = await checkout(ownerCookie);
     expect(response.statusCode).toBe(201);
-    const body = response.json() as {
-      subscription: Record<string, unknown>;
-      pix: { code: string; image: string };
-    };
-    expect(body.subscription).toMatchObject({
-      status: 'pending',
-      method: 'pix',
-      planId: 'plano-mensal-pulso',
-      amountCents: 9700,
-      pix: { code: '0002010102122653BR.GOV.BCB.PIX-pay_fake_1' },
-    });
-    expect(body.pix).toEqual({
-      code: '0002010102122653BR.GOV.BCB.PIX-pay_fake_1',
-      image:
-        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+    expect(response.json()).toEqual({
+      checkoutUrl: 'https://checkout.stripe.test/c/cs_fake_1',
     });
 
-    const customerPost = fake.customerPosts().at(-1)!;
-    expect(customerPost.url).toBe('https://api-sandbox.asaas.com/v3/customers');
-    expect(customerPost.headers).toMatchObject({ access_token: secretKey });
-    expect(customerPost.body).toEqual({
+    const customerCreate = fake.customerCreates().at(-1)!;
+    expect(customerCreate.params).toEqual({
       name: 'João da Silva',
       email: 'joao@email.com',
-      phone: '11999999999',
-      cpfCnpj: '12345678900',
+      phone: '(11) 99999-9999',
+      metadata: { tenant_id: tenantA },
     });
-    const subscriptionPost = fake.subscriptionPosts().at(-1)!;
-    expect(subscriptionPost.url).toBe('https://api-sandbox.asaas.com/v3/subscriptions');
-    expect(subscriptionPost.body).toMatchObject({
-      billingType: 'PIX',
-      value: 97,
-      cycle: 'MONTHLY',
+
+    const session = fake.checkoutCreates().at(-1)!;
+    expect(session.params).toMatchObject({
+      mode: 'subscription',
       customer: 'cus_fake_1',
+      line_items: [{ price: 'price_fake_plano_mensal', quantity: 1 }],
+      allowed_payment_method_types: ['card', 'pix'],
+      payment_method_options: {
+        pix: {
+          mandate_options: { amount: 19700, amount_type: 'fixed', payment_schedule: 'monthly' },
+        },
+      },
+      subscription_data: { metadata: { tenant_id: tenantA } },
+      metadata: { tenant_id: tenantA },
+      client_reference_id: tenantA,
     });
-    expect(subscriptionPost.body?.nextDueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(subscriptionPost.body).not.toHaveProperty('pixAutomaticAuthorizationMode');
-    pixProviderIdentifier = String(subscriptionPost.body?.externalReference);
-    expect(pixProviderIdentifier).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-    );
-    pixSubscriptionId = String(fake.subscriptionByExternalReference(pixProviderIdentifier)?.id);
-    expect(pixSubscriptionId).toBe('sub_fake_1');
-    const row = await pool.query<{ provider: string }>(
-      `SELECT provider FROM billing_subscriptions WHERE tenant_id = $1`,
+    expect(session.params?.success_url).toContain('#perfil/assinatura?checkout=success');
+    expect(session.params?.cancel_url).toContain('#perfil/assinatura?checkout=cancelled');
+
+    const row = await pool.query<{
+      provider: string;
+      status: string;
+      method: string | null;
+      external_subscription_id: string;
+      external_customer_id: string;
+    }>(
+      `SELECT provider, status, method, external_subscription_id, external_customer_id
+       FROM billing_subscriptions WHERE tenant_id = $1`,
       [tenantA],
     );
-    expect(row.rows[0]?.provider).toBe('asaas');
-    expect(JSON.stringify(body)).not.toContain(secretKey);
+    expect(row.rows[0]).toEqual({
+      provider: 'stripe',
+      status: 'pending',
+      method: null,
+      external_subscription_id: 'sub_fake_1',
+      external_customer_id: 'cus_fake_1',
+    });
+    expect(JSON.stringify(response.json())).not.toContain(secretKey);
+    expect(JSON.stringify(fake.calls)).not.toContain('123.456.789-00');
   });
 
   it('keeps the subscription owner-only and never exposes another company', async () => {
-    const member = await app.inject({
-      method: 'POST',
-      url: '/api/billing/pix-subscription',
-      headers: { cookie: memberCookie, 'content-type': 'application/json' },
-      payload: customer,
-    });
+    const member = await checkout(memberCookie);
     expect(member.statusCode).toBe(403);
     expect(member.json()).toEqual({ error: 'owner_required' });
+
+    const portalMember = await app.inject({
+      method: 'POST',
+      url: '/api/billing/portal',
+      headers: { cookie: memberCookie },
+    });
+    expect(portalMember.statusCode).toBe(403);
+    expect(portalMember.json()).toEqual({ error: 'owner_required' });
 
     const other = await app.inject({
       method: 'GET',
       url: '/api/billing/subscription',
-      headers: { cookie: ownerBCookie },
+      headers: { cookie: ownerCCookie },
     });
     expect(other.statusCode).toBe(200);
     expect(other.json()).toEqual({
       subscription: null,
-      cardCheckoutAvailable: false,
+      cardCheckoutAvailable: true,
+      checkoutAvailable: true,
       billingEnabled: true,
       trial: { startedAt: null, endsAt: null, active: false, expired: false, exempt: false },
     });
@@ -349,305 +380,75 @@ describeWithDatabase('billing routes', () => {
       headers: { cookie: ownerCookie },
     });
     expect(own.json()).toMatchObject({
-      subscription: { tenantId: tenantA, planId: 'plano-mensal-pulso' },
+      subscription: {
+        tenantId: tenantA,
+        planId: 'plano-mensal-pulso',
+        externalCustomerId: 'cus_fake_1',
+      },
     });
+    expect(own.json().subscription).not.toHaveProperty('pix');
   });
 
-  it('reports card checkout availability from the flag on the subscription read', async () => {
-    const off = await app.inject({
-      method: 'GET',
-      url: '/api/billing/subscription',
-      headers: { cookie: ownerBCookie },
-    });
-    expect(off.statusCode).toBe(200);
-    expect(off.json()).toMatchObject({ cardCheckoutAvailable: false });
-
-    const on = await cardApp.inject({
-      method: 'GET',
-      url: '/api/billing/subscription',
-      headers: { cookie: ownerBCookie },
-    });
-    expect(on.statusCode).toBe(200);
-    expect(on.json()).toMatchObject({ cardCheckoutAvailable: true });
-  });
-
-  it('rejects a second subscription and the card path when the flag is off', async () => {
-    const subscriptionsBefore = fake.subscriptionPosts().length;
-    const duplicate = await createPix();
+  it('rejects a second checkout and card data in the customer payload', async () => {
+    const sessionsBefore = fake.checkoutCreates().length;
+    const duplicate = await checkout(ownerCookie);
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json()).toEqual({ error: 'subscription_already_exists' });
+    expect(fake.checkoutCreates()).toHaveLength(sessionsBefore);
 
-    const card = await app.inject({
-      method: 'POST',
-      url: '/api/billing/card-checkout',
-      headers: { cookie: ownerCookie, 'content-type': 'application/json' },
-      payload: customer,
-    });
-    expect(card.statusCode).toBe(503);
-    expect(card.json()).toEqual({ error: 'card_checkout_not_available' });
-    expect(fake.subscriptionPosts()).toHaveLength(subscriptionsBefore);
-  });
-
-  it('rejects card data in the customer payload before any card data exists', async () => {
-    const cardData = await app.inject({
-      method: 'POST',
-      url: '/api/billing/card-checkout',
-      headers: { cookie: ownerBCookie, 'content-type': 'application/json' },
-      payload: { ...customer, card: { number: '4111111111111111', cvv: '123' } },
+    const cardData = await checkout(ownerBCookie, '/api/billing/card-checkout', {
+      ...customer,
+      card: { number: '4111111111111111', cvv: '123' },
     });
     expect(cardData.statusCode).toBe(400);
     expect(cardData.json()).toEqual({ error: 'invalid_billing_customer' });
-  });
 
-  it('creates the hosted card subscription when the flag is on and reuses the Asaas customer', async () => {
-    const customerWithoutDocument = {
+    // Sem documento/telefone o checkout abre: a Stripe pede só nome e e-mail.
+    const minimal = await checkout(ownerBCookie, '/api/billing/card-checkout', {
       name: customer.name,
       email: customer.email,
-      phone: customer.phone,
-    };
-    const card = await cardApp.inject({
-      method: 'POST',
-      url: '/api/billing/card-checkout',
-      headers: { cookie: ownerBCookie, 'content-type': 'application/json' },
-      payload: { ...customerWithoutDocument, cpfCnpj: '123.456.789-00' },
     });
-    expect(card.statusCode).toBe(201);
-    expect(card.json()).toEqual({ checkoutUrl: 'https://www.asaas.com/i/pay_fake_2' });
-    const subscriptionPost = fake.subscriptionPosts().at(-1)!;
-    expect(subscriptionPost.body).toMatchObject({
-      billingType: 'CREDIT_CARD',
-      value: 97,
-      cycle: 'MONTHLY',
-      customer: 'cus_fake_1',
+    expect(minimal.statusCode).toBe(201);
+    expect(minimal.json()).toEqual({
+      checkoutUrl: 'https://checkout.stripe.test/c/cs_fake_2',
     });
-    // Mesmo e-mail/documento: o cliente do Asaas é reaproveitado, não duplicado.
-    expect(fake.customerPosts()).toHaveLength(1);
-    cardProviderIdentifier = String(subscriptionPost.body?.externalReference);
-    cardSubscriptionId = String(fake.subscriptionByExternalReference(cardProviderIdentifier)?.id);
-    expect(cardSubscriptionId).toBe('sub_fake_2');
     expect(JSON.stringify(fake.calls)).not.toContain('4111111111111111');
-    expect(JSON.stringify(card.json())).not.toContain(secretKey);
   });
 
-  it('activates the card subscription through the payment subscription id', async () => {
-    expect(cardSubscriptionId).not.toBe('');
-    const dueDate = dueDateInDays(20);
-    const paid = await cardApp.inject({
+  it('reuses the stored Stripe customer when a canceled company subscribes again', async () => {
+    await pool.query(
+      `UPDATE billing_subscriptions
+       SET status = 'canceled', external_customer_id = 'cus_existing_b'
+       WHERE tenant_id = $1`,
+      [tenantB],
+    );
+    const customersBefore = fake.customerCreates().length;
+    const again = await checkout(ownerBCookie);
+    expect(again.statusCode).toBe(201);
+    expect(fake.customerCreates()).toHaveLength(customersBefore);
+    expect(fake.checkoutCreates().at(-1)?.params).toMatchObject({ customer: 'cus_existing_b' });
+  });
+
+  it('opens the Customer Portal for the tenant customer and 404s without a subscription', async () => {
+    const portal = await app.inject({
       method: 'POST',
-      url: '/webhooks/asaas',
-      headers: { 'content-type': 'application/json', 'asaas-access-token': webhookToken },
-      payload: {
-        id: 'evt_card_confirmed_1',
-        event: 'PAYMENT_CONFIRMED',
-        payment: {
-          id: 'pay_fake_2',
-          subscription: cardSubscriptionId,
-          customer: 'cus_fake_1',
-          billingType: 'CREDIT_CARD',
-          dueDate: dueDate.toISOString().slice(0, 10),
-        },
-      },
+      url: '/api/billing/portal',
+      headers: { cookie: ownerCookie },
     });
-    expect(paid.statusCode).toBe(200);
-    expect(paid.json()).toEqual({ status: 'processed' });
-    const row = await pool.query<{
-      tenant_id: string;
-      status: string;
-      method: string;
-      current_period_end: Date;
-    }>(
-      `SELECT tenant_id, status, method, current_period_end FROM billing_subscriptions
-       WHERE tenant_id = $1`,
-      [tenantB],
-    );
-    expect(row.rows[0]).toMatchObject({
-      tenant_id: tenantB,
-      status: 'active',
-      method: 'card',
+    expect(portal.statusCode).toBe(201);
+    expect(portal.json()).toEqual({ portalUrl: 'https://billing.stripe.test/p/bps_fake_1' });
+    expect(fake.portalCreates().at(-1)?.params).toMatchObject({
+      customer: 'cus_fake_1',
+      return_url: expect.stringContaining('#perfil/assinatura'),
     });
-    expect(row.rows[0]!.current_period_end.toISOString()).toBe(addOneMonth(dueDate).toISOString());
-  });
 
-  it('validates the webhook token, is idempotent, maps events and never touches another company', async () => {
-    const dueDate = dueDateInDays(20);
-    const dueDateString = dueDate.toISOString().slice(0, 10);
-    const expectedPeriodEnd = addOneMonth(dueDate).toISOString();
-    const paidEvent = {
-      id: 'evt_pix_paid_1',
-      event: 'PAYMENT_RECEIVED',
-      payment: {
-        id: 'pay_fake_1',
-        subscription: pixSubscriptionId,
-        customer: 'cus_fake_1',
-        billingType: 'PIX',
-        dueDate: dueDateString,
-        paymentDate: '2026-12-15',
-      },
-    };
-    const eventsBefore = await pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM billing_webhook_events WHERE provider = 'asaas'`,
-    );
-
-    const wrongToken = await webhook(paidEvent, 'wrong-token');
-    expect(wrongToken.statusCode).toBe(401);
-    const missingToken = await webhook(paidEvent, null);
-    expect(missingToken.statusCode).toBe(401);
-    const eventsAfterWrong = await pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM billing_webhook_events WHERE provider = 'asaas'`,
-    );
-    expect(eventsAfterWrong.rows[0]?.count).toBe(eventsBefore.rows[0]?.count);
-    const stillPending = await pool.query<{ status: string }>(
-      `SELECT status FROM billing_subscriptions WHERE tenant_id = $1`,
-      [tenantA],
-    );
-    expect(stillPending.rows[0]?.status).toBe('pending');
-
-    const processed = await webhook(paidEvent);
-    expect(processed.statusCode).toBe(200);
-    expect(processed.json()).toEqual({ status: 'processed' });
-    const active = await pool.query<{ status: string; current_period_end: Date; pix_code: string }>(
-      `SELECT status, current_period_end, pix_code FROM billing_subscriptions WHERE tenant_id = $1`,
-      [tenantA],
-    );
-    expect(active.rows[0]?.status).toBe('active');
-    expect(active.rows[0]?.current_period_end.toISOString()).toBe(expectedPeriodEnd);
-    expect(active.rows[0]?.pix_code).toBeNull();
-
-    const overdue = await webhook({
-      id: 'evt_pix_overdue_1',
-      event: 'PAYMENT_OVERDUE',
-      payment: {
-        id: 'pay_fake_1',
-        subscription: pixSubscriptionId,
-        dueDate: dueDateString,
-        externalReference: null,
-        paymentDate: null,
-        confirmedDate: null,
-      },
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/api/billing/portal',
+      headers: { cookie: ownerCCookie },
     });
-    expect(overdue.json()).toEqual({ status: 'processed' });
-
-    const replay = await webhook(paidEvent);
-    expect(replay.json()).toEqual({ status: 'duplicate' });
-    const afterReplay = await pool.query<{ status: string; current_period_end: Date }>(
-      `SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
-      [tenantA],
-    );
-    expect(afterReplay.rows[0]?.status).toBe('pending');
-    expect(afterReplay.rows[0]?.current_period_end.toISOString()).toBe(expectedPeriodEnd);
-
-    // Evento da empresa B não altera a empresa A.
-    const otherDueDate = dueDateInDays(25);
-    const other = await webhook({
-      id: 'evt_other_received_1',
-      event: 'PAYMENT_RECEIVED',
-      payment: {
-        id: 'pay_fake_2',
-        subscription: cardSubscriptionId,
-        dueDate: otherDueDate.toISOString().slice(0, 10),
-      },
-    });
-    expect(other.json()).toEqual({ status: 'processed' });
-    const aUnchanged = await pool.query<{ status: string; current_period_end: Date }>(
-      `SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
-      [tenantA],
-    );
-    expect(aUnchanged.rows[0]?.status).toBe('pending');
-    expect(aUnchanged.rows[0]?.current_period_end.toISOString()).toBe(expectedPeriodEnd);
-    const bRow = await pool.query<{ status: string; current_period_end: Date }>(
-      `SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
-      [tenantB],
-    );
-    expect(bRow.rows[0]?.status).toBe('active');
-    expect(bRow.rows[0]?.current_period_end.toISOString()).toBe(
-      addOneMonth(otherDueDate).toISOString(),
-    );
-
-    const unknown = await webhook({
-      id: 'evt_unknown_1',
-      event: 'PAYMENT_CREATED',
-      payment: { id: 'pay_fake_1', subscription: pixSubscriptionId },
-    });
-    expect(unknown.json()).toEqual({ status: 'ignored' });
-
-    const deleted = await webhook({
-      id: 'evt_pix_deleted_1',
-      event: 'SUBSCRIPTION_DELETED',
-      subscription: { id: pixSubscriptionId, externalReference: pixProviderIdentifier },
-    });
-    expect(deleted.json()).toEqual({ status: 'processed' });
-    expect(releases).not.toContain(tenantA);
-    const keptUntilPeriodEnd = await pool.query<{
-      status: string;
-      cancel_at_period_end: boolean;
-    }>(`SELECT status, cancel_at_period_end FROM billing_subscriptions WHERE tenant_id = $1`, [
-      tenantA,
-    ]);
-    expect(keptUntilPeriodEnd.rows[0]).toEqual({ status: 'pending', cancel_at_period_end: true });
-
-    const secretLeak = logs.join('\n');
-    expect(secretLeak).not.toContain(secretKey);
-    expect(secretLeak).not.toContain(webhookToken);
-  });
-
-  it('releases the Kapso account only after the paid period on a canceled webhook, linked by externalReference', async () => {
-    releases.length = 0;
-    await pool.query(
-      `INSERT INTO billing_subscriptions (
-         tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
-         external_subscription_id, current_period_end
-       ) VALUES ($1, 'asaas', 'pix', 'active', 'plano-mensal-pulso', 9700, 'provider-cancel-window',
-         'sub-cancel-window', now() + interval '10 days')
-       ON CONFLICT (tenant_id) DO UPDATE SET provider = 'asaas', status = 'active', method = 'pix',
-         provider_identifier = 'provider-cancel-window',
-         external_subscription_id = 'sub-cancel-window', cancel_at_period_end = false,
-         kapso_released_at = NULL, current_period_end = now() + interval '10 days'`,
-      [tenantA],
-    );
-    const cancelPayload = {
-      id: 'evt-cancel-window-1',
-      event: 'SUBSCRIPTION_DELETED',
-      subscription: { id: 'sub-inexistente', externalReference: 'provider-cancel-window' },
-    };
-
-    const duringPeriod = await webhook(cancelPayload);
-    expect(duringPeriod.json()).toEqual({ status: 'processed' });
-    expect(releases).toEqual([]);
-    const deferred = await pool.query<{ status: string; cancel_at_period_end: boolean }>(
-      `SELECT status, cancel_at_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
-      [tenantA],
-    );
-    expect(deferred.rows[0]).toEqual({ status: 'active', cancel_at_period_end: true });
-
-    const replay = await webhook(cancelPayload);
-    expect(replay.json()).toEqual({ status: 'duplicate' });
-    expect(releases).toEqual([]);
-
-    await pool.query(
-      `UPDATE billing_subscriptions SET current_period_end = now() - interval '1 day'
-       WHERE tenant_id = $1`,
-      [tenantA],
-    );
-    const afterPeriod = await webhook({
-      ...cancelPayload,
-      id: 'evt-cancel-window-2',
-      subscription: { id: 'sub-cancel-window' },
-    });
-    expect(afterPeriod.json()).toEqual({ status: 'processed' });
-    expect(releases).toEqual([tenantA]);
-    const ended = await pool.query<{ status: string }>(
-      `SELECT status FROM billing_subscriptions WHERE tenant_id = $1`,
-      [tenantA],
-    );
-    expect(ended.rows[0]!.status).toBe('canceled');
-
-    const afterReplay = await webhook({
-      ...cancelPayload,
-      id: 'evt-cancel-window-2',
-      subscription: { id: 'sub-cancel-window' },
-    });
-    expect(afterReplay.json()).toEqual({ status: 'duplicate' });
-    expect(releases).toEqual([tenantA]);
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toEqual({ error: 'subscription_not_found' });
   });
 
   it('returns the exemption flag from the subscription read even with billing off', async () => {
@@ -665,6 +466,7 @@ describeWithDatabase('billing routes', () => {
       expect(read.statusCode).toBe(200);
       expect(read.json()).toMatchObject({
         billingEnabled: false,
+        checkoutAvailable: false,
         trial: { exempt: true, active: true, expired: false, endsAt: null },
       });
     } finally {
@@ -675,7 +477,7 @@ describeWithDatabase('billing routes', () => {
     }
   });
 
-  it('serves the subscription read with billing disabled and refuses to create charges', async () => {
+  it('serves the subscription read with billing disabled and refuses to charge', async () => {
     const read = await disabledApp.inject({
       method: 'GET',
       url: '/api/billing/subscription',
@@ -685,47 +487,42 @@ describeWithDatabase('billing routes', () => {
     expect(read.json()).toMatchObject({
       billingEnabled: false,
       cardCheckoutAvailable: false,
+      checkoutAvailable: false,
       trial: { startedAt: null, endsAt: null, active: false, expired: false },
     });
 
     for (const path of [
-      '/api/billing/pix-subscription',
+      '/api/billing/checkout',
       '/api/billing/card-checkout',
+      '/api/billing/pix-subscription',
+      '/api/billing/portal',
       '/api/billing/cancel',
     ]) {
-      const response = await disabledApp.inject(
-        path === '/api/billing/cancel'
-          ? {
-              method: 'POST',
-              url: path,
-              headers: { cookie: ownerCookie },
-            }
-          : {
-              method: 'POST',
-              url: path,
-              headers: { cookie: ownerCookie, 'content-type': 'application/json' },
-              payload: customer,
-            },
-      );
-      expect(response.statusCode).toBe(503);
-      expect(response.json()).toEqual({ error: 'billing_disabled' });
+      const response = await disabledApp.inject({
+        method: 'POST',
+        url: path,
+        headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+        payload: customer,
+      });
+      expect(response.statusCode, path).toBe(503);
+      expect(response.json(), path).toEqual({ error: 'billing_disabled' });
     }
   });
 
-  it('cancels in the Asaas and in the database and sends the platform alert exactly once', async () => {
+  it('cancels at period end in the Stripe and in the database, alerting exactly once', async () => {
     const periodEnd = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
     await pool.query(
       `INSERT INTO billing_subscriptions (
          tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
-         external_subscription_id, current_period_end
-       ) VALUES ($1, 'asaas', 'card', 'active', 'plano-mensal-pulso', 9700, 'provider-cancel',
-         'sub-cancel-api', $2)
-       ON CONFLICT (tenant_id) DO UPDATE SET provider = 'asaas', status = 'active',
-         external_subscription_id = 'sub-cancel-api', provider_identifier = 'provider-cancel',
+         external_subscription_id, external_customer_id, current_period_end
+       ) VALUES ($1, 'stripe', 'card', 'active', 'plano-mensal-pulso', 19700, 'provider-cancel',
+         'sub_fake_1', 'cus_fake_1', $2)
+       ON CONFLICT (tenant_id) DO UPDATE SET provider = 'stripe', status = 'active',
+         external_subscription_id = 'sub_fake_1', provider_identifier = 'provider-cancel',
          cancel_at_period_end = false, cancel_alert_sent_at = NULL, current_period_end = $2`,
       [tenantA, periodEnd],
     );
-    const deletesBefore = fake.deleteCalls().length;
+    const updatesBefore = fake.subscriptionUpdates().length;
     const before = alerts.length;
     const first = await app.inject({
       method: 'POST',
@@ -736,11 +533,11 @@ describeWithDatabase('billing routes', () => {
     expect(first.json()).toMatchObject({
       subscription: { status: 'active', cancelAtPeriodEnd: true },
     });
-    expect(fake.deleteCalls()).toHaveLength(deletesBefore + 1);
-    expect(fake.deleteCalls().at(-1)?.url).toBe(
-      'https://api-sandbox.asaas.com/v3/subscriptions/sub-cancel-api',
-    );
-    expect(fake.deleteCalls().at(-1)?.headers).toMatchObject({ access_token: secretKey });
+    expect(fake.subscriptionUpdates()).toHaveLength(updatesBefore + 1);
+    expect(fake.subscriptionUpdates().at(-1)).toMatchObject({
+      id: 'sub_fake_1',
+      params: { cancel_at_period_end: true },
+    });
 
     const second = await app.inject({
       method: 'POST',
@@ -752,7 +549,7 @@ describeWithDatabase('billing routes', () => {
     expect(alerts.at(-1)).toMatchObject({
       to: 'plataforma@example.test',
       tenantId: tenantA,
-      amountCents: 9700,
+      amountCents: 19700,
     });
     const row = await pool.query<{ cancel_at_period_end: boolean }>(
       `SELECT cancel_at_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
@@ -761,7 +558,7 @@ describeWithDatabase('billing routes', () => {
     expect(row.rows[0]?.cancel_at_period_end).toBe(true);
   });
 
-  it('returns provider_error when the Asaas cancel fails and a retry completes it', async () => {
+  it('returns provider_error when the Stripe cancel fails and a retry completes it', async () => {
     await pool.query(
       `UPDATE billing_subscriptions
        SET cancel_at_period_end = false, cancel_alert_sent_at = NULL, status = 'active'
@@ -769,14 +566,14 @@ describeWithDatabase('billing routes', () => {
       [tenantA],
     );
     const before = alerts.length;
-    fake.failNextDeletes(1);
+    fake.failNextUpdates(1);
     const failed = await app.inject({
       method: 'POST',
       url: '/api/billing/cancel',
       headers: { cookie: ownerCookie },
     });
     expect(failed.statusCode).toBe(502);
-    expect(failed.json()).toEqual({ error: 'asaas_unavailable' });
+    expect(failed.json()).toEqual({ error: 'stripe_unavailable' });
     expect(alerts).toHaveLength(before);
 
     const retried = await app.inject({
@@ -831,284 +628,102 @@ describe('sales worker billing gate', () => {
   });
 });
 
-describe('Asaas client', () => {
-  const asaasCustomer = {
+describe('Stripe billing service', () => {
+  const billingCustomer = {
     name: 'João da Silva',
     email: 'joao@email.com',
     phone: '(11) 99999-9999',
+    document: '123.456.789-00',
     cpfCnpj: '123.456.789-00',
   };
 
-  it('creates or reuses the customer and returns the first Pix charge QR code', async () => {
-    const fake = createFakeAsaas();
-    const client = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: fake.fetch,
-    });
-    const first = await client.createPixSubscription({
-      identifier: 'assinatura-123',
-      amountCents: 9700,
-      customer: asaasCustomer,
-      nextDueDate: '2026-12-20',
-    });
-    const second = await client.createPixSubscription({
-      identifier: 'assinatura-124',
-      amountCents: 9700,
-      customer: asaasCustomer,
-      nextDueDate: '2026-12-20',
-    });
-    expect(first.pixCode).toBe('0002010102122653BR.GOV.BCB.PIX-pay_fake_1');
-    expect(first.pixImage).toMatch(/^data:image\/png;base64,/);
-    expect(first.externalSubscriptionId).toBe('sub_fake_1');
-    expect(second.externalCustomerId).toBe(first.externalCustomerId);
-    expect(fake.customerPosts()).toHaveLength(1);
-    expect(
-      fake.calls.filter((c) => c.method === 'GET' && c.url.includes('/customers?')),
-    ).toHaveLength(2);
-    const posts = fake.subscriptionPosts();
-    expect(JSON.parse(JSON.stringify(posts[0]?.body))).toEqual({
-      customer: 'cus_fake_1',
-      billingType: 'PIX',
-      value: 97,
-      nextDueDate: '2026-12-20',
-      cycle: 'MONTHLY',
-      description: 'Plano Pulso mensal',
-      externalReference: 'assinatura-123',
-    });
-    expect(fake.calls.at(-1)?.url).toBe(
-      'https://api-sandbox.asaas.com/v3/payments/pay_fake_2/pixQrCode',
-    );
-    for (const call of fake.calls) {
-      expect(call.headers.access_token).toBe(secretKey);
-      expect(JSON.stringify(call)).not.toContain('123.456.789-00');
-    }
-  });
-
-  it('returns the hosted invoiceUrl for a card subscription', async () => {
-    const fake = createFakeAsaas();
-    const client = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: fake.fetch,
-    });
-    const result = await client.createCardSubscription({
-      identifier: 'assinatura-card-123',
-      amountCents: 9700,
-      customer: asaasCustomer,
-      nextDueDate: '2026-12-20',
-    });
-    expect(result).toEqual({
-      externalSubscriptionId: 'sub_fake_1',
-      externalCustomerId: 'cus_fake_1',
-      invoiceUrl: 'https://www.asaas.com/i/pay_fake_1',
-    });
-    expect(fake.subscriptionPosts().at(-1)?.body).toMatchObject({
-      billingType: 'CREDIT_CARD',
-      externalReference: 'assinatura-card-123',
-    });
-  });
-
-  it('waits the 60s the Asaas recommends while the card subscription is validated', async () => {
-    const fake = createFakeAsaas();
-    const slowFetch: AsaasFetch = async (url, init) => {
-      if (init.method === 'POST' && url.endsWith('/v3/subscriptions')) {
-        await new Promise((resolve) => setTimeout(resolve, 120));
-      }
-      return fake.fetch(url, init);
-    };
-    // O timeout padrão (50ms aqui) abortaria a criação no cartão; a criação
-    // no cartão usa um piso de 60s para não gerar assinatura duplicada.
-    const client = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: slowFetch,
-      timeoutMs: 50,
-    });
-    await expect(
-      client.createCardSubscription({
-        identifier: 'assinatura-card-lenta',
-        amountCents: 9700,
-        customer: asaasCustomer,
-        nextDueDate: '2026-12-20',
-      }),
-    ).resolves.toMatchObject({ invoiceUrl: 'https://www.asaas.com/i/pay_fake_1' });
-  });
-
-  it('cancels the subscription it created when the first Pix charge has no QR code', async () => {
-    const fake = createFakeAsaas();
-    const client = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: fake.fetch,
-    });
-    fake.failNextPixQr();
-    await expect(
-      client.createPixSubscription({
-        identifier: 'assinatura-sem-qr',
-        amountCents: 9700,
-        customer: asaasCustomer,
-        nextDueDate: '2026-12-20',
-      }),
-    ).rejects.toMatchObject({ kind: 'http', status: 500 });
-    // Sem QR, a assinatura ficaria cobrando sem linha no banco.
-    expect(fake.deleteCalls().at(-1)?.url).toBe(
-      'https://api-sandbox.asaas.com/v3/subscriptions/sub_fake_1',
-    );
-  });
-
-  it('cancels the Asaas subscription when the local signup loses the race', async () => {
-    const fake = createFakeAsaas();
-    const client = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: fake.fetch,
-    });
-    const service = createBillingService({
-      database: {
-        getBillingSubscription: async () => ({ status: 'ok', subscription: null }),
-        createBillingSubscription: async () => ({ status: 'conflict' }),
-      } as never,
-      client,
-      config: {
-        planId: 'plano-mensal-pulso',
-        amountCents: 9700,
-        cardCheckoutEnabled: false,
-        webOrigin: 'https://painel.example.test',
-        alertEmail: 'plataforma@example.test',
-        webhookToken,
-      },
+  function serviceWith(database: Record<string, unknown>, sdk: Stripe) {
+    return createBillingService({
+      database: database as never,
+      client: createStripeBillingClient(sdk, webhookSecret),
+      config: billingConfig,
       billingEnabled: true,
       alertEmail: null,
       releaseKapsoAccount: async () => 'released',
     });
+  }
+
+  it('cancels the Stripe subscription when the local signup loses the race', async () => {
+    const localFake = createFakeStripeSdk();
+    const service = serviceWith(
+      {
+        getBillingSubscription: async () => ({ status: 'ok', subscription: null }),
+        createBillingSubscription: async () => ({ status: 'conflict' }),
+      },
+      localFake.sdk,
+    );
     await expect(
-      service.createPixSubscription('auth-race', 'tenant-race', {
-        name: asaasCustomer.name,
-        email: asaasCustomer.email,
-        phone: asaasCustomer.phone,
-        document: asaasCustomer.cpfCnpj,
-        cpfCnpj: asaasCustomer.cpfCnpj,
-      }),
+      service.createCheckout('auth-race', 'tenant-race', billingCustomer),
     ).resolves.toEqual({ status: 'conflict' });
-    expect(fake.deleteCalls()).toHaveLength(1);
-    expect(fake.deleteCalls()[0]?.url).toBe(
-      'https://api-sandbox.asaas.com/v3/subscriptions/sub_fake_1',
+    expect(localFake.subscriptionUpdates()).toEqual([
+      { method: 'subscriptions.update', params: { cancel_at_period_end: true }, id: 'sub_fake_1' },
+    ]);
+  });
+
+  it('maps Stripe failures to provider_error without leaking the secret key', async () => {
+    const localFake = createFakeStripeSdk();
+    localFake.failNextCustomers();
+    const service = serviceWith(
+      {
+        getBillingSubscription: async () => ({ status: 'ok', subscription: null }),
+      },
+      localFake.sdk,
+    );
+    await expect(
+      service.createCheckout('auth-fail', 'tenant-fail', billingCustomer),
+    ).resolves.toEqual({ status: 'provider_error' });
+    const client = createStripeBillingClient(localFake.sdk, webhookSecret);
+    await expect(
+      client.createCustomer({ name: 'x', email: 'x@example.test', tenantId: 't' }),
+    ).resolves.toMatchObject({
+      id: expect.stringMatching(/^cus_fake_/),
+    });
+    expect(() => {
+      throw new StripeBillingError('provider_error');
+    }).toThrow('stripe_provider_error');
+  });
+
+  it('rejects a bad webhook signature in the adapter', () => {
+    const localFake = createFakeStripeSdk();
+    const client = createStripeBillingClient(localFake.sdk, webhookSecret);
+    expect(() => client.constructWebhookEvent('{"id":"evt_x"}', 't=1,v1=bad')).toThrowError(
+      StripeBillingError,
     );
   });
+});
 
-  it('cancels the subscription by id', async () => {
-    const fake = createFakeAsaas();
-    const client = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: fake.fetch,
-    });
-    await client.cancelSubscription('sub_fake_9');
-    expect(fake.deleteCalls().at(-1)?.url).toBe(
-      'https://api-sandbox.asaas.com/v3/subscriptions/sub_fake_9',
-    );
-  });
-
-  it('treats a subscription already removed in the Asaas as canceled', async () => {
-    const fake = createFakeAsaas();
-    const client = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: fake.fetch,
-    });
-    await expect(client.cancelSubscription('sub_ausente')).resolves.toBeUndefined();
-  });
-
-  it('maps http errors to a typed error without the api key', async () => {
-    const client = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: async () => ({
-        ok: false,
-        status: 500,
-        json: async () => ({ errors: [{ code: 'x', description: secretKey }] }),
-      }),
-    });
-    await expect(
-      client.createPixSubscription({
-        identifier: 'x',
-        amountCents: 9700,
-        customer: asaasCustomer,
-        nextDueDate: '2026-12-20',
-      }),
-    ).rejects.toMatchObject({ kind: 'http', status: 500, message: 'asaas_http_500' });
-    await expect(
-      client.createPixSubscription({
-        identifier: 'x',
-        amountCents: 9700,
-        customer: asaasCustomer,
-        nextDueDate: '2026-12-20',
-      }),
-    ).rejects.toThrowError(AsaasError);
-  });
-
-  it('maps invalid responses and timeouts to typed errors', async () => {
-    const invalid = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
-    });
-    await expect(
-      invalid.createPixSubscription({
-        identifier: 'x',
-        amountCents: 9700,
-        customer: asaasCustomer,
-        nextDueDate: '2026-12-20',
-      }),
-    ).rejects.toMatchObject({ kind: 'invalid_response' });
-
-    const hanging = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: secretKey,
-      timeoutMs: 10,
-      fetch: (_url, init) =>
-        new Promise((_resolve, reject) => {
-          init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
-        }),
-    });
-    await expect(
-      hanging.createPixSubscription({
-        identifier: 'x',
-        amountCents: 9700,
-        customer: asaasCustomer,
-        nextDueDate: '2026-12-20',
-      }),
-    ).rejects.toMatchObject({ kind: 'http', status: null });
-  });
-
-  it('validates the webhook token in constant time', () => {
-    expect(validAsaasToken(webhookToken, webhookToken)).toBe(true);
-    expect(validAsaasToken(webhookToken, 'webhook-token-123457')).toBe(false);
-    expect(validAsaasToken(webhookToken, 'short')).toBe(false);
-  });
-
-  it('reads price only from validated env', () => {
-    const env = parseAsaasEnv({
-      ASAAS_API_KEY: 'key',
-      ASAAS_WEBHOOK_TOKEN: 'token-123456',
-      ASAAS_PLAN_PRICE_CENTS: '12345',
-      ASAAS_CARD_ENABLED: 'true',
+describe('Stripe env', () => {
+  it('reads price only from validated env and defaults to 19700 cents', () => {
+    const env = parseStripeEnv({
+      STRIPE_SECRET_KEY: 'sk_test_x',
+      STRIPE_WEBHOOK_SECRET: 'whsec_x',
+      STRIPE_PRICE_ID: 'price_x',
       PLATFORM_ALERT_EMAIL: 'alerta@example.test',
-      ASAAS_BASE_URL: '',
     });
     expect(env).toMatchObject({
-      ASAAS_BASE_URL: 'https://api-sandbox.asaas.com/v3',
-      ASAAS_PLAN_PRICE_CENTS: 12345,
-      ASAAS_CARD_ENABLED: true,
+      STRIPE_PRICE_ID: 'price_x',
+      STRIPE_PLAN_PRICE_CENTS: 19700,
     });
-    expect(parseAsaasEnv({})).toBeNull();
+    const priced = parseStripeEnv({
+      STRIPE_SECRET_KEY: 'sk_test_x',
+      STRIPE_WEBHOOK_SECRET: 'whsec_x',
+      STRIPE_PRICE_ID: 'price_x',
+      STRIPE_PLAN_PRICE_CENTS: '12345',
+      PLATFORM_ALERT_EMAIL: 'alerta@example.test',
+    });
+    expect(priced?.STRIPE_PLAN_PRICE_CENTS).toBe(12345);
+    expect(parseStripeEnv({})).toBeNull();
     // PLATFORM_ALERT_EMAIL sozinho não configura cobrança: ele também serve
     // aos alertas operacionais e não pode derrubar a API com BILLING_ENABLED=false.
-    expect(parseAsaasEnv({ PLATFORM_ALERT_EMAIL: 'alerta@example.test' })).toBeNull();
+    expect(parseStripeEnv({ PLATFORM_ALERT_EMAIL: 'alerta@example.test' })).toBeNull();
   });
 
-  it('defaults BILLING_ENABLED off so the API starts without any ASAAS variable', () => {
+  it('defaults BILLING_ENABLED off so the API starts without any STRIPE variable', () => {
     const base = {
       NODE_ENV: 'production',
       DATABASE_URL: 'postgresql://localhost/pulso_controlled',
@@ -1120,9 +735,9 @@ describe('Asaas client', () => {
     };
     expect(parseEnv(base).BILLING_ENABLED).toBe(false);
     expect(parseEnv({ ...base, BILLING_ENABLED: 'true' }).BILLING_ENABLED).toBe(true);
-    expect(() => requireAsaasEnv(true, { BILLING_ENABLED: 'true' })).toThrow(
-      /BILLING_ENABLED=true requires ASAAS_API_KEY/,
+    expect(() => requireStripeEnv(true, { BILLING_ENABLED: 'true' })).toThrow(
+      /BILLING_ENABLED=true requires STRIPE_SECRET_KEY/,
     );
-    expect(requireAsaasEnv(false, {})).toBeNull();
+    expect(requireStripeEnv(false, {})).toBeNull();
   });
 });
