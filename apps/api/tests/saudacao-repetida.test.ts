@@ -1,0 +1,267 @@
+import { readFile } from 'node:fs/promises';
+import { describe, expect, it } from 'vitest';
+import type { ContextPack } from '../src/sales/contracts.js';
+import { buildContextPack } from '../src/sales/context.js';
+import { validateSalesDecision } from '../src/sales/decision.js';
+import { rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { salesInstructions } from '../src/sales/openai.js';
+import { buildSalesRoundContext, type SalesRoundSource } from '../src/sales/round.js';
+
+/**
+ * Saudação repetida no meio da conversa (observação do dono em conversas
+ * reais): a IA cumprimentava de novo depois de vários turnos, de uma pausa,
+ * de uma pendência em espera ou de uma resposta do dono pelo app.
+ *
+ * Causas reproduzidas aqui:
+ * - a instrução mandava responder saudação com saudação em qualquer turno;
+ * - o Context Pack guardava só as últimas 8 mensagens, sem dizer ao modelo
+ *   que a conversa já tinha começado;
+ * - o fallback determinístico de saudação isolada sempre abria com
+ *   "Oi! Tudo bem?", também no meio da conversa.
+ */
+
+const PLAYBOOK =
+  '# Playbook\n\n## Identidade\nAssistente virtual da empresa.\n\n## Serviços\nReforma de sofás.\n\n## Limites\nNunca inventar preço.';
+
+function message(direction: 'INBOUND' | 'OUTBOUND', body: string, minute: number) {
+  return {
+    direction,
+    body,
+    sent_at: new Date(Date.UTC(2026, 11, 1, 12, minute)).toISOString(),
+    interaction: null,
+    media: null,
+  };
+}
+
+/** Conversa já começada: a empresa já respondeu antes da última mensagem. */
+function startedContext(lastInbound: string): ContextPack {
+  return {
+    tenant: { id: 'tenant-saudacao', name: 'Empresa Teste' },
+    contact: { name: 'Cliente', relationship: 'KNOWN_CONTACT', stage: 'Em atendimento' },
+    motor_rules: [],
+    playbook: { version: '1.0', runtime_content: '' },
+    contact_memory: [],
+    approved_sources: [],
+    approved_catalog: [],
+    opportunity_summary: null,
+    session: { reentry_after_idle: true, playbook_changed_since_opportunity_started: false },
+    entry_route: null,
+    recent_messages: [
+      message('INBOUND', 'Oi, tudo bem?', 0),
+      message('OUTBOUND', 'Oi! Tudo bem? Me conta, o que você tá procurando?', 1),
+      message('INBOUND', 'Quero reformar um sofá de três lugares', 2),
+      message('OUTBOUND', 'Boa, um sofá de três lugares dá pra reformar. O tecido ainda tá bom?', 3),
+      message('INBOUND', lastInbound, 4),
+    ],
+    missing_required_fields: [],
+    quote_state: null,
+    approved_quote: null,
+    open_pendencies: [],
+    payment: { pix: null },
+    handoff_state: 'AI_ACTIVE',
+  } as unknown as ContextPack;
+}
+
+function firstReplyContext(): ContextPack {
+  return {
+    ...startedContext('Oi, tudo bem?'),
+    contact: { name: null, relationship: 'FIRST_CONTACT', stage: 'Novo' },
+    session: { reentry_after_idle: false, playbook_changed_since_opportunity_started: false },
+    recent_messages: [message('INBOUND', 'Oi, tudo bem?', 0)],
+  } as unknown as ContextPack;
+}
+
+function decision(replyParts: string[]): Record<string, unknown> {
+  return {
+    reply_parts: replyParts,
+    intent: 'ATENDIMENTO',
+    commercial_stage: 'Em atendimento',
+    contact_stage: 'Em atendimento',
+    temperature: 'MORNO',
+    signals: ['turno no meio da conversa'],
+    classification_reason: 'Teste de saudação repetida.',
+    owner_summary: 'Cliente segue a conversa sobre o sofá.',
+    objection: null,
+    facts_learned: [],
+    media_observations: [],
+    knowledge_sources_used: ['playbook:1.0'],
+    knowledge_status: 'SUFFICIENT',
+    missing_required_fields: [],
+    next_best_action: 'Seguir a conversa.',
+    proposed_action: 'REPLY_ONLY',
+    chasing_pending_subject: false,
+    quote_request: null,
+    handoff: { requested: false, reason: null, reason_code: null },
+    memory_updates: [],
+    opportunity_updates: [],
+  };
+}
+
+describe('decisão no meio da conversa', () => {
+  it('remove a saudação inicial quando a empresa já respondeu nesta conversa', () => {
+    const accepted = validateSalesDecision(
+      decision(['Oi! Tudo bem? Sobre o sofá, a espuma dá pra trocar.', 'Quer seguir?']),
+      startedContext('E a espuma, dá pra trocar?'),
+    );
+    expect(accepted.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.', 'Quer seguir?']);
+  });
+
+  it('descarta a bolha que é só saudação e mantém o resto da resposta', () => {
+    const accepted = validateSalesDecision(
+      decision(['Oi! Tudo bem?', 'Sobre o sofá, a espuma dá pra trocar.']),
+      startedContext('E a espuma?'),
+    );
+    expect(accepted.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.']);
+  });
+
+  it('remove "Seja bem-vindo" e a reapresentação do assistente', () => {
+    const welcomed = validateSalesDecision(
+      decision(['Seja bem-vindo! Sobre o sofá, a espuma dá pra trocar.']),
+      startedContext('E a espuma?'),
+    );
+    expect(welcomed.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.']);
+
+    const introduced = validateSalesDecision(
+      decision(['Olá! Sou o assistente virtual da empresa. Sobre o sofá, a espuma dá pra trocar.']),
+      startedContext('E a espuma?'),
+    );
+    expect(introduced.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.']);
+  });
+
+  it('uma resposta que é só saudação no meio da conversa vira continuação sem cumprimentar', () => {
+    const accepted = validateSalesDecision(
+      decision(['Oi! Tudo bem?']),
+      startedContext('Oi, tudo bem?'),
+    );
+    expect(accepted.reply_parts.join(' ')).not.toMatch(/\boi\b|olá|tudo bem/i);
+    expect(accepted.reply_parts.join(' ').trim()).not.toBe('');
+  });
+
+  it('mantém a saudação na primeira resposta da conversa', () => {
+    const accepted = validateSalesDecision(
+      decision(['Oi! Tudo bem? Me conta, o que você tá procurando?']),
+      firstReplyContext(),
+    );
+    expect(accepted.reply_parts).toEqual(['Oi! Tudo bem? Me conta, o que você tá procurando?']);
+  });
+});
+
+describe('fallback determinístico de saudação isolada', () => {
+  it('não cumprimenta de novo quando a conversa já começou', () => {
+    const fallback = rejectedDecisionFallback(startedContext('Oi, tudo bem?'));
+    expect(fallback.reply_parts.join(' ')).not.toMatch(/^\s*(oi|olá)\b/i);
+    expect(fallback.reply_parts.join(' ')).not.toContain('Tudo bem?');
+  });
+
+  it('cumprimenta apenas no primeiro contato', () => {
+    const fallback = rejectedDecisionFallback(firstReplyContext());
+    expect(fallback.reply_parts.join(' ')).toContain('Oi! Tudo bem?');
+  });
+});
+
+describe('Context Pack de conversa longa, com pausa, pendência e resposta do dono', () => {
+  const exchanges = [
+    ['INBOUND', 'Oi, tudo bem?'],
+    ['OUTBOUND', 'Oi! Tudo bem? Me conta, o que você tá procurando?'],
+    ['INBOUND', 'Quero reformar um sofá de três lugares'],
+    ['OUTBOUND', 'Boa, um sofá de três lugares. O tecido ainda tá bom?'],
+    ['INBOUND', 'O tecido tá gasto nas pontas'],
+    ['OUTBOUND', 'Entendi, tecido gasto dá pra trocar na reforma.'],
+    ['INBOUND', 'A espuma também afundou'],
+    ['OUTBOUND', 'Espuma afundada a gente troca também.'],
+    ['INBOUND', 'Boa, e quanto tempo leva?'],
+    ['OUTBOUND', 'Depende do tecido, mas a reforma costuma ser rápida.'],
+    ['INBOUND', 'E consigo ver o tecido antes?'],
+    ['OUTBOUND', 'Consegue, a gente mostra as opções de tecido.'],
+    ['INBOUND', 'Perfeito, quero reformar o sofá de três lugares'],
+    ['OUTBOUND', 'Combinado, seguimos com o sofá de três lugares.'],
+    ['INBOUND', 'Oi de novo, seguimos com o tecido gasto nas pontas?'],
+  ] as const;
+
+  it('guarda as últimas 12 mensagens com os turnos anteriores de que o modelo precisa', () => {
+    const recentMessages = exchanges.map(([direction, body], index) => ({
+      direction,
+      body,
+      sentAt: new Date(Date.UTC(2026, 11, 1, 12, index * 30)),
+    }));
+    const context = buildContextPack({
+      tenant: { id: 'tenant-saudacao', name: 'Empresa Teste' },
+      contact: { name: 'Cliente', relationship: 'KNOWN_CONTACT', stage: 'Em atendimento' },
+      playbookVersion: '1.0',
+      playbookMarkdown: PLAYBOOK,
+      approvedSources: ['PLAYBOOK.md'],
+      opportunitySummary: 'Cliente quer reformar sofá de três lugares.',
+      reentryAfterIdle: true,
+      recentMessages,
+    });
+
+    expect(context.recent_messages).toHaveLength(12);
+    expect(context.recent_messages.map((entry) => entry.body)).toContain(
+      'O tecido tá gasto nas pontas',
+    );
+    expect(context.motor_rules.join(' ')).toContain('não cumprimente');
+    expect(context.motor_rules.join(' ')).toContain('não repita o que já foi dito');
+  });
+
+  it('após pausa longa e com pendência aberta, o modelo recebe a resposta do dono e a regra de não repetir', async () => {
+    const source: SalesRoundSource = {
+      tenant: { id: 'tenant-saudacao', name: 'Empresa Teste' },
+      contact: { name: 'Cliente', relationship: 'KNOWN_CONTACT', stage: 'Aguardando orçamento' },
+      playbook: { version: '1.0', contentMarkdown: PLAYBOOK, sourceRefs: ['PLAYBOOK.md'] },
+      opportunitySummary: 'Cliente quer reformar sofá de três lugares.',
+      reentryAfterIdle: true,
+      recentMessages: [
+        { direction: 'INBOUND', body: 'Oi, tudo bem?', sentAt: new Date(Date.UTC(2026, 10, 30, 12)) },
+        {
+          direction: 'OUTBOUND',
+          body: 'Oi! Tudo bem? Me conta, o que você tá procurando?',
+          sentAt: new Date(Date.UTC(2026, 10, 30, 12, 1)),
+        },
+        {
+          direction: 'INBOUND',
+          body: 'Quero reformar um sofá de três lugares',
+          sentAt: new Date(Date.UTC(2026, 10, 30, 12, 2)),
+        },
+        {
+          direction: 'OUTBOUND',
+          body: 'Fica sim, a gente troca a espuma também.',
+          sentAt: new Date(Date.UTC(2026, 10, 30, 13)),
+        },
+        {
+          direction: 'INBOUND',
+          body: 'Oi de novo, e o orçamento?',
+          sentAt: new Date(Date.UTC(2026, 11, 1, 12)),
+        },
+      ],
+    };
+    const context = await buildSalesRoundContext(source, {
+      catalog: { kind: 'none' },
+      loadOpenPendencies: async () => [
+        { subject: 'orçamento', since: new Date(Date.UTC(2026, 10, 30, 13)) },
+      ],
+    });
+
+    expect(context.open_pendencies).toEqual([
+      { subject: 'orçamento', since: '2026-11-30T13:00:00.000Z' },
+    ]);
+    expect(context.recent_messages.map((entry) => entry.body)).toContain(
+      'Fica sim, a gente troca a espuma também.',
+    );
+    expect(context.motor_rules.join(' ')).toContain('não cumprimente');
+    expect(context.motor_rules.join(' ')).toContain('chasing_pending_subject');
+  });
+});
+
+describe('instruções do Sales Brain', () => {
+  it('a saudação acontece só na primeira resposta e o conteúdo não se repete', async () => {
+    const instructions = await readFile(
+      new URL('../../eve-agent/agent/instructions.md', import.meta.url),
+      'utf8',
+    );
+    for (const text of [instructions, salesInstructions]) {
+      expect(text).toContain('somente na primeira resposta');
+      expect(text).toContain('não cumprimente de novo');
+      expect(text).toContain('não repita o que já');
+    }
+  });
+});
