@@ -684,10 +684,7 @@ function stripLeadingGreeting(text: string): string {
  * espera ou de uma resposta do dono — porque `answeredBeforeThisTurn` só
  * olha se a empresa já respondeu antes da última mensagem do cliente.
  */
-function withoutRepeatedGreeting(
-  replyParts: readonly string[],
-  context: ContextPack,
-): string[] {
+function withoutRepeatedGreeting(replyParts: readonly string[], context: ContextPack): string[] {
   if (!answeredBeforeThisTurn(context)) return [...replyParts];
   const cleaned = replyParts.map((part) => stripLeadingGreeting(part).trim()).filter(Boolean);
   return cleaned.length > 0 ? cleaned : [CONTINUATION_WITHOUT_GREETING_REPLY];

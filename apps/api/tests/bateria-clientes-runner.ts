@@ -82,7 +82,12 @@ type ScenarioInput = ClientEvalSuite['scenarios'][number]['input'] & {
    * Resultado que o turno precisa produzir no worker real. Fica no `input`
    * porque é dado do cenário; o schema do eval preserva chaves extras.
    */
-  turn_expectations?: Array<{ turn: number; reply?: string; forbidden?: string[]; pendency?: string }>;
+  turn_expectations?: Array<{
+    turn: number;
+    reply?: string;
+    forbidden?: string[];
+    pendency?: string;
+  }>;
 };
 
 type DecisionSpec = {

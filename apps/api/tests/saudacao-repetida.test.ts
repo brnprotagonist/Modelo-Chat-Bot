@@ -2,7 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import type { ContextPack } from '../src/sales/contracts.js';
 import { buildContextPack } from '../src/sales/context.js';
-import { validateSalesDecision } from '../src/sales/decision.js';
+import {
+  HANDOFF_CUSTOMER_MESSAGES,
+  PENDING_SUBJECT_WAITING_MESSAGES,
+  validateSalesDecision,
+} from '../src/sales/decision.js';
+import { RESERVATION_RECEIPT_REPLY } from '../src/sales/post-reservation.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
 import { salesInstructions } from '../src/sales/openai.js';
 import { buildSalesRoundContext, type SalesRoundSource } from '../src/sales/round.js';
@@ -50,7 +55,11 @@ function startedContext(lastInbound: string): ContextPack {
       message('INBOUND', 'Oi, tudo bem?', 0),
       message('OUTBOUND', 'Oi! Tudo bem? Me conta, o que você tá procurando?', 1),
       message('INBOUND', 'Quero reformar um sofá de três lugares', 2),
-      message('OUTBOUND', 'Boa, um sofá de três lugares dá pra reformar. O tecido ainda tá bom?', 3),
+      message(
+        'OUTBOUND',
+        'Boa, um sofá de três lugares dá pra reformar. O tecido ainda tá bom?',
+        3,
+      ),
       message('INBOUND', lastInbound, 4),
     ],
     missing_required_fields: [],
@@ -159,6 +168,20 @@ describe('fallback determinístico de saudação isolada', () => {
   });
 });
 
+describe('falas fixas usadas depois da primeira resposta', () => {
+  it('handoff, espera de pendência e recibo de reserva não cumprimentam', () => {
+    const fixed = [
+      ...Object.values(HANDOFF_CUSTOMER_MESSAGES),
+      ...Object.values(PENDING_SUBJECT_WAITING_MESSAGES),
+      RESERVATION_RECEIPT_REPLY,
+    ];
+    for (const text of fixed) {
+      expect(text).not.toMatch(/^\s*(oi+|olá|bom dia|boa tarde|boa noite|seja bem-vindo)\b/i);
+      expect(text).not.toContain('Tudo bem?');
+    }
+  });
+});
+
 describe('Context Pack de conversa longa, com pausa, pendência e resposta do dono', () => {
   const exchanges = [
     ['INBOUND', 'Oi, tudo bem?'],
@@ -211,7 +234,11 @@ describe('Context Pack de conversa longa, com pausa, pendência e resposta do do
       opportunitySummary: 'Cliente quer reformar sofá de três lugares.',
       reentryAfterIdle: true,
       recentMessages: [
-        { direction: 'INBOUND', body: 'Oi, tudo bem?', sentAt: new Date(Date.UTC(2026, 10, 30, 12)) },
+        {
+          direction: 'INBOUND',
+          body: 'Oi, tudo bem?',
+          sentAt: new Date(Date.UTC(2026, 10, 30, 12)),
+        },
         {
           direction: 'OUTBOUND',
           body: 'Oi! Tudo bem? Me conta, o que você tá procurando?',
