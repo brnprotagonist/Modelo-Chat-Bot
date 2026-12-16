@@ -48,6 +48,72 @@ export function restoreFocus(target: (Focusable & { isConnected?: boolean }) | n
   target.focus();
 }
 
+/**
+ * Última modalidade de entrada: quem abriu o pop-up com toque ou mouse não
+ * deve ver anel de foco (o Safari pinta `:focus-visible` em foco programático
+ * após toque); quem abriu pelo teclado mantém o anel.
+ */
+export type InputModality = 'keyboard' | 'pointer' | 'unknown';
+
+let lastModality: InputModality = 'unknown';
+let trackingModality = false;
+
+export function noteInputModality(modality: InputModality) {
+  lastModality = modality;
+}
+
+function ensureInputModalityTracking() {
+  if (trackingModality || typeof document === 'undefined') return;
+  trackingModality = true;
+  document.addEventListener(
+    'pointerdown',
+    () => {
+      lastModality = 'pointer';
+    },
+    true,
+  );
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (
+        event.key === 'Tab' ||
+        event.key === 'Enter' ||
+        event.key === ' ' ||
+        event.key.startsWith('Arrow')
+      ) {
+        lastModality = 'keyboard';
+      }
+    },
+    true,
+  );
+}
+
+ensureInputModalityTracking();
+
+/** Modalidade da última entrada; instala a escuta na primeira leitura. */
+export function inputModality(): InputModality {
+  ensureInputModalityTracking();
+  return lastModality;
+}
+
+/**
+ * Foco ao abrir: teclado foca o primeiro controle (com anel visível); toque,
+ * mouse ou abertura sem entrada focam o próprio painel, sem anel em nenhum
+ * controle até a pessoa Tabular ou tocar.
+ */
+export function focusOnOpen(panel: {
+  querySelector: (selector: string) => Focusable | null;
+  querySelectorAll?: (selector: string) => ArrayLike<Focusable>;
+  focus?: () => void;
+}): Focusable | null {
+  if (inputModality() === 'keyboard') return focusFirst(panel);
+  if (panel.focus) {
+    panel.focus();
+    return null;
+  }
+  return focusFirst(panel);
+}
+
 /** Foca o elemento marcado com `data-autofocus` ou o primeiro focável do pop-up. */
 export function focusFirst(panel: {
   querySelector: (selector: string) => Focusable | null;
@@ -126,7 +192,7 @@ export function Popup({
       element.showModal();
     }
     const frame = requestAnimationFrame(() => {
-      if (element.open) focusFirst(element);
+      if (element.open) focusOnOpen(element);
     });
     return () => cancelAnimationFrame(frame);
   }, [open]);
@@ -174,6 +240,7 @@ export function Popup({
         .join(' ')}
       role="dialog"
       aria-modal="true"
+      tabIndex={-1}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {

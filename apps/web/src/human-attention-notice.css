@@ -475,11 +475,22 @@
   }
 
   .human-attention-popup .ui-popup-head {
-    padding: 26px var(--ui-space-4) 14px;
+    padding: 24px var(--ui-space-4) 12px;
+  }
+
+  .human-attention-popup .ui-popup-badge {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
   }
 }
 
 @media (max-width: 560px) {
+  /* Folha de borda a borda: a largura desktop não vaza para o celular. */
+  .human-attention-popup {
+    width: 100%;
+  }
+
   .human-attention-banner {
     border-radius: var(--ui-radius-lg);
   }
@@ -502,6 +513,7 @@
   }
 
   .human-attention-progress {
+    width: 100%;
     max-width: none;
     flex: none;
   }
@@ -509,6 +521,7 @@
   .human-attention-popup .ui-popup-footer {
     align-items: stretch;
     flex-direction: column;
+    gap: 10px;
   }
 }
 

@@ -189,13 +189,11 @@
   animation: notif-guide-rise var(--ui-duration-pop) var(--ui-ease-out);
 }
 
-.notif-guide-balloon:focus {
-  outline: none;
-}
-
+/* O balão recebe o foco programático a cada passo: os botões internos
+ * mostram o anel em :focus-visible, o cartão nunca. */
+.notif-guide-balloon:focus,
 .notif-guide-balloon:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ui-focus) 38%, transparent);
-  outline-offset: 2px;
+  outline: none;
 }
 
 .notif-guide-top {

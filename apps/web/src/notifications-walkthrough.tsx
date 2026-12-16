@@ -233,11 +233,13 @@ function measure(anchor: string): Box | null {
   if (!element) return null;
   const rect = element.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return null;
+  const left = Math.max(0, rect.left - PADDING);
+  const top = Math.max(0, rect.top - PADDING);
   return {
-    left: rect.left - PADDING,
-    top: rect.top - PADDING,
-    width: rect.width + PADDING * 2,
-    height: rect.height + PADDING * 2,
+    left,
+    top,
+    width: Math.max(0, Math.min(rect.width + PADDING * 2, window.innerWidth - left)),
+    height: Math.max(0, Math.min(rect.height + PADDING * 2, window.innerHeight - top)),
   };
 }
 
