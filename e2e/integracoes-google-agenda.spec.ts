@@ -303,7 +303,10 @@ test('sem o Google conectado, a configuração da agenda não aparece', async ({
   await expect(page.getByRole('button', { name: 'Salvar agenda' })).toHaveCount(0);
   // As sub-abas existem, mas Horários e Serviços só apontam para o Google.
   await openSubtab(page, 'Horários');
-  await expect(page.getByText(/Conecte o Google Agenda na aba/)).toBeVisible();
+  // A dica de Serviços tem o mesmo texto; mira só o painel aberto.
+  await expect(
+    page.getByRole('tabpanel', { name: 'Horários' }).getByText(/Conecte o Google Agenda na aba/),
+  ).toBeVisible();
   await expect(page.getByText('Horário de funcionamento')).toHaveCount(0);
 });
 

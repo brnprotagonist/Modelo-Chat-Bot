@@ -67,28 +67,42 @@ async function openAssistantPublishStep(page: Page) {
   await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
 }
 
-/** Publica o catálogo com o serviço novo, como o botão do painel de produtos e serviços faz. */
-async function publishCatalogWith(page: Page, name: string) {
-  const catalog = await (
-    await page.request.get(`${apiOrigin}/api/settings/assistant/catalog`)
-  ).json();
-  const entries = (catalog.entries as Array<Record<string, unknown>>).map(
-    ({ kind, name: entryName, priceCents, chargedBy, scope, durationDays }) => ({
-      kind,
-      name: entryName,
-      priceCents,
-      chargedBy,
-      ...(scope === undefined ? {} : { scope }),
-      ...(durationDays === undefined ? {} : { durationDays }),
-    }),
-  );
-  if (!entries.some((entry) => entry.name === name)) {
-    entries.push({ kind: 'SERVICE', name, priceCents: 200_000, chargedBy: '' });
-  }
-  const response = await page.request.put(`${apiOrigin}/api/settings/assistant/catalog`, {
-    data: { expectedVersion: catalog.version, entries, confirmed: true },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
+/**
+ * Publica o rascunho completo (com o serviço novo) pela Etapa 3, como o dono
+ * faz no painel. A publicação avulsa do catálogo é recusada quando há
+ * configuração integrada publicada (`assistant_catalog_conflict`).
+ */
+async function publishDraftWithService(page: Page, name: string) {
+  // O "Adicionar serviço" só mexe no rascunho; espera o salvamento automático.
+  await expect
+    .poll(
+      async () => {
+        const assistant = await (
+          await page.request.get(`${apiOrigin}/api/settings/assistant`)
+        ).json();
+        const entries = assistant.draft?.companyConfiguration?.catalogEntries ?? [];
+        return entries.some((entry: { name: string }) => entry.name === name);
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
+  await expect(publication).toBeVisible();
+  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await page
+    .getByRole('dialog', { name: 'Revisar e publicar' })
+    .getByRole('button', { name: 'Publicar perfil no WhatsApp' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('button', { name: 'Publicar', exact: true })
+    .click();
+  await expect(publication).toContainText('publicada para o atendimento.');
+  await page.keyboard.press('Escape');
 }
 
 test.beforeEach(async () => {
@@ -123,7 +137,7 @@ test('serviço criado com horário marcado aparece em Integrações com 60 min e
     await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
     await expect(dialog).toHaveCount(0);
 
-    await publishCatalogWith(page, name);
+    await publishDraftWithService(page, name);
 
     await openProfile(page);
     await page.getByRole('tab', { name: 'Integrações', exact: true }).click();
