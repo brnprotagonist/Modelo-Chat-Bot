@@ -25,7 +25,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(title, {
       tag: typeof payload.tag === 'string' ? payload.tag : undefined,
       data: { url: typeof payload.url === 'string' && payload.url ? payload.url : '/' },
-      icon: '/pulso-mark.svg',
+      icon: '/icon-192.png',
       badge: '/pulso-mark.svg',
       renotify: true,
     }),
