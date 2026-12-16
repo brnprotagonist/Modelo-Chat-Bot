@@ -79,7 +79,7 @@ describe('PendenciesView', () => {
     expect(markup).toContain('aria-label="Pendências"');
     // Cabeçalho do design: título do Atendimento e a contagem da espera.
     expect(markup).toContain('Atendimento');
-    expect(markup).toContain('Você tem 3 clientes esperando. Do mais antigo para o mais novo.');
+    expect(markup).toContain('Você tem 3 clientes esperando.');
     expect(markup).toContain('Portão basculante 3,20 m');
     expect(markup).toContain('Carla Menezes');
     expect(markup).toContain('Enviar orçamento');
@@ -216,7 +216,7 @@ describe('PendenciesView', () => {
     expect(markup).toContain('Vocês entregam o certificado no mesmo dia?');
     expect(markup).toContain('Sua resposta');
     expect(markup).toContain('Ensinar a IA a responder isso das próximas vezes');
-    expect(markup).toContain('A IA repassa a resposta no WhatsApp.');
+    expect(markup).not.toContain('A IA repassa a resposta no WhatsApp.');
     expect(markup).toContain('Enviar resposta');
     // Quem não pode responder continua com a ação de abrir o WhatsApp.
     expect(markup).not.toContain('Responder pelo WhatsApp');

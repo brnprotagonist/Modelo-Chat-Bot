@@ -241,7 +241,6 @@ export function CrmContactPopup({
     <Popup
       title={name}
       icon="person"
-      description="Dados do cliente e do atendimento."
       size="wide"
       className="crm-contact-popup"
       onClose={onClose}
@@ -319,7 +318,7 @@ export function CrmContactPopup({
           {card.pending ? (
             <div>
               <dt>Pendência</dt>
-              <dd>Aberta: a IA espera você no atendimento.</dd>
+              <dd>Aberta.</dd>
             </div>
           ) : null}
         </dl>
@@ -463,7 +462,6 @@ export function CrmContactByPhone({
     <Popup
       title="Contato no CRM"
       icon="person"
-      description="Dados do cliente e do atendimento."
       className="crm-contact-popup"
       onClose={onClose}
       footer={

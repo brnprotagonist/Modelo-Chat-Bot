@@ -568,15 +568,11 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
   }
 
   const boardTotal = columns.reduce((sum, column) => sum + column.total, 0);
-  const description =
-    view === 'kanban'
-      ? 'O funil inteiro, uma coluna por Etapa. A IA move o contato; você resolve as pendências pelo card.'
-      : 'Cadastro dos contatos, etiquetas e campos personalizados.';
 
   if (metaFailed && !meta) {
     return (
       <section className="crm crm-kanban">
-        <Page title="CRM" description={description}>
+        <Page title="CRM">
           <ErrorState
             title="Não foi possível carregar o CRM"
             description="Confira sua conexão e tente de novo."
@@ -591,7 +587,6 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
     <section className={'crm ' + (view === 'kanban' ? 'crm-kanban' : 'crm-contacts')}>
       <Page
         title={view === 'kanban' ? 'CRM' : 'Contatos'}
-        description={description}
         actions={
           view === 'kanban' ? (
             <div className="ui-page-actions" data-tour="crm-actions">
@@ -905,7 +900,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                         <p className="crm-col-empty">
                           {boardSearch
                             ? 'Ninguém com esse nome aqui.'
-                            : 'Nenhum contato nesta Etapa. A IA move o contato quando ele avança.'}
+                            : 'Nenhum contato nesta Etapa.'}
                         </p>
                       )}
                       {column.total > column.items.length && (
@@ -923,8 +918,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
                   <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
                   <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
                 </svg>
-                Só <strong>Confirmar pagamento</strong> leva um contato para Comprou. A IA move o
-                contato entre as Etapas.
+                Só <strong>Confirmar pagamento</strong> leva um contato para Comprou.
               </p>
             </>
           )}
@@ -938,10 +932,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
             hidden={!settingsOpen}
           >
             <h2 id="config-title">Configurar CRM</h2>
-            <p className="muted">
-              As Etapas do funil são fixas e a IA move o contato entre elas. Aqui ficam as etiquetas
-              e os campos de cada contato.
-            </p>
+            <p className="muted">As Etapas do funil são fixas.</p>
             <details>
               <summary>Etiquetas</summary>
               {config.tags.map((t) => (

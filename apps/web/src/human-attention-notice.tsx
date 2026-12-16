@@ -601,9 +601,6 @@ export function HumanAttentionNotice({
                       />
                     </div>
                     <div className="human-attention-foot">
-                      <span className="human-attention-hint">
-                        A IA envia o valor ao cliente no WhatsApp.
-                      </span>
                       <Button
                         type="submit"
                         variant="primary"
@@ -708,9 +705,6 @@ export function HumanAttentionNotice({
                       </label>
                     ) : null}
                     <div className="human-attention-foot">
-                      <span className="human-attention-hint">
-                        A IA repassa a resposta no WhatsApp.
-                      </span>
                       <Button
                         type="submit"
                         variant="primary"

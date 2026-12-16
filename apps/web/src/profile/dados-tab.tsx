@@ -76,7 +76,6 @@ export function CompanyDataTab() {
         <div className="perfil-block-head">
           <div>
             <h2>Identificação</h2>
-            <p>O horário de atendimento só informa. A IA continua respondendo 24 horas.</p>
           </div>
           {profile.canEdit ? null : <span className="ui-badge">Somente leitura</span>}
         </div>
@@ -136,7 +135,7 @@ export function CompanyDataTab() {
         <div className="perfil-block-head">
           <div>
             <h2>Horário de atendimento</h2>
-            <p>A IA usa para responder "vocês abrem sábado?".</p>
+            <p>A IA usa para responder "vocês abrem sábado?", mas responde 24 horas.</p>
           </div>
         </div>
         <fieldset

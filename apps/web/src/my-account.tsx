@@ -125,7 +125,6 @@ export function MyAccountPage({
   return (
     <Page
       title="Minha conta"
-      description="Seu nome é o que aparece no painel. A senha é a mesma do acesso."
       actions={
         <Button variant="soft" onClick={onBack}>
           Voltar ao painel
@@ -135,9 +134,6 @@ export function MyAccountPage({
       <div className="my-account-grid">
         <div className="my-account-block">
           <Section title="Nome e e-mail">
-            <p className="my-account-hint">
-              O nome aparece no cabeçalho do painel. O e-mail identifica sua conta.
-            </p>
             <form className="my-account-form" onSubmit={saveName}>
               <AccessTextField
                 name="email"
@@ -167,9 +163,7 @@ export function MyAccountPage({
 
         <div className="my-account-block">
           <Section title="Senha">
-            <p className="my-account-hint">
-              Ao trocar a senha, as outras sessões abertas são encerradas.
-            </p>
+            <p className="my-account-hint">Trocar a senha encerra as outras sessões.</p>
             <form className="my-account-form" key={passwordFormKey} onSubmit={changePassword}>
               <AccessPasswordField
                 name="currentPassword"

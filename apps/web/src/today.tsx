@@ -230,7 +230,7 @@ function TodayHero({
               ? 'A IA continua atendendo o resto enquanto você decide.'
               : conversations === 0
                 ? 'Sem conversas no período. O dia começa a aparecer aqui com a primeira mensagem.'
-                : 'Sem decisões pendentes. Os números do período estão logo abaixo.'}
+                : 'Sem decisões pendentes.'}
           </p>
         </div>
         {waiting ? (
@@ -652,7 +652,7 @@ function Metric({
   metric: string;
   label: string;
   value: string | null;
-  hint: ReactNode;
+  hint?: ReactNode;
   adornment?: ReactNode;
   tone?: 'attention';
   children?: ReactNode;
@@ -673,7 +673,7 @@ function Metric({
           {value ?? 'Sem dado'}
         </strong>
       )}
-      <span className="today-metric-note">{hint}</span>
+      {hint ? <span className="today-metric-note">{hint}</span> : null}
     </article>
   );
 }
@@ -855,7 +855,6 @@ export function TodayView({
                   // O mesmo número da aba Pendências e do menu: sai da lista
                   // acionável já carregada, não de uma segunda consulta.
                   value={actionCenter === null ? null : String(totalPendencies)}
-                  hint="Esperando você agora"
                   tone={totalPendencies > 0 ? 'attention' : undefined}
                 />
               </>

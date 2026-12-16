@@ -73,7 +73,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   await expect(page.locator('[data-metric="vendas"]')).toContainText('Comprou');
   await expect(page.locator('[data-metric="conversao"]')).toContainText('Comprou ÷ conversas');
   await expect(page.locator('[data-metric="tempo"]')).toContainText('Tempo de resposta');
-  await expect(page.locator('[data-metric="pendencias"]')).toContainText('Esperando você agora');
+  await expect(page.locator('[data-metric="pendencias"]')).toContainText('Pendências abertas');
   await expect(page.getByLabel('Período').getByRole('button', { name: 'Hoje' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -392,7 +392,11 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more).toBeVisible();
   await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
-  await expect(more.getByRole('link')).toHaveText(['Perfil da empresa', 'Ativar notificações']);
+  await expect(more.getByRole('link')).toHaveText([
+    'Perfil da empresa',
+    'Integrações',
+    'Ativar notificações',
+  ]);
   await more.getByRole('button', { name: 'Fechar' }).click();
 
   await mobileNavigation.getByRole('link', { name: 'Atendimento' }).click();

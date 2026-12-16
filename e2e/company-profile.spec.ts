@@ -118,7 +118,11 @@ test('Perfil da empresa replaces Configurações with nine tabs at 360px', async
   await page.getByRole('button', { name: 'Mais', exact: true }).click();
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
-  await expect(more.getByRole('link')).toHaveText(['Perfil da empresa', 'Ativar notificações']);
+  await expect(more.getByRole('link')).toHaveText([
+    'Perfil da empresa',
+    'Integrações',
+    'Ativar notificações',
+  ]);
 });
 
 test('Dados saves name, address, phone and business hours; only the OWNER edits', async ({
@@ -135,7 +139,9 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
     await openProfile(page);
     const form = page.locator('form.company-data-form');
     await expect(form.getByLabel('Nome da empresa')).toHaveValue(originalName);
-    await expect(page.getByText('A IA continua respondendo 24 horas.')).toBeVisible();
+    await expect(
+      page.getByText('A IA usa para responder "vocês abrem sábado?", mas responde 24 horas.'),
+    ).toBeVisible();
 
     await form.getByLabel('Nome da empresa').fill(`${originalName} Matriz`);
     await form.getByLabel('Endereço').fill('Rua das Flores, 100 - Santos/SP');

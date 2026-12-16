@@ -170,7 +170,7 @@ export function AiActivationPage() {
 
   if (activated || progress.facts.aiEnabled) {
     return (
-      <Page title="IA ligada" description="A IA já responde os novos clientes no WhatsApp.">
+      <Page title="IA ligada">
         <section className="ai-step" data-state="done">
           <StepMark done />
           <div className="ai-step-body">
@@ -241,10 +241,7 @@ export function AiActivationPage() {
 
   return (
     <>
-      <Page
-        title="Ligar a IA"
-        description="Falta um passo para a IA atender seus clientes no WhatsApp."
-      >
+      <Page title="Ligar a IA">
         <section className="ai-step" data-state="current">
           <StepMark done={false} />
           <div className="ai-step-body">

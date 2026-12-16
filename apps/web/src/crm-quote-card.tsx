@@ -162,9 +162,6 @@ export function CrmQuoteCard({
           {error}
         </p>
       )}
-      <p className="crm-quote-hint">
-        A IA envia o valor ao cliente no WhatsApp e move o card para Orçamento enviado.
-      </p>
       <Button
         type="submit"
         className="crm-quote-submit"

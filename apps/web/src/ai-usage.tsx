@@ -238,7 +238,6 @@ export function AiUsageCard({ expectedTenantId }: { expectedTenantId: string }) 
     >
       <div className="ai-usage-heading">
         <div>
-          <span className="eyebrow">Controle de consultas</span>
           <h2>Consumo de IA</h2>
         </div>
         <Button variant="soft" disabled={pending} onClick={() => void refresh()}>
