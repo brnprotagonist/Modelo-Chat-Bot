@@ -192,7 +192,6 @@ export function EquipeTab(props: {
       title="Equipe"
       meta={`${view.team.length} ${view.team.length === 1 ? 'integrante' : 'integrantes'}`}
     >
-      <p className="profile-hint">Quem pode ver e resolver pelo painel.</p>
       {view.canManageTeam ? (
         <>
           <form className="team-invite-form profile-form equipe-invite" onSubmit={inviteMember}>
@@ -202,7 +201,6 @@ export function EquipeTab(props: {
               </span>
               <div className="equipe-invite-copy">
                 <strong>Convidar pessoa</strong>
-                <span>Ela recebe um link para entrar no painel.</span>
               </div>
             </div>
             <Field

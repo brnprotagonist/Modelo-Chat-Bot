@@ -158,7 +158,7 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
           {view.reason?.step ? <span>{view.reason.step}</span> : null}
         </div>
       ) : null}
-      <p className="profile-hint">{hint}</p>
+      {view.state === 'disconnected' ? <p className="profile-hint">{hint}</p> : null}
       {error ? <Feedback tone="error">{error}</Feedback> : null}
       {setupError ? (
         <Feedback tone="error">

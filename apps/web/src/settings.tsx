@@ -199,10 +199,7 @@ export function SettingsPage(props: {
 
   return (
     <section className="profile-page" aria-label="Perfil da empresa">
-      <Page
-        title="Perfil da empresa"
-        description="Dados, canais e permissões da empresa em um só lugar."
-      >
+      <Page title="Perfil da empresa">
         {error && settings ? (
           <p className="profile-feedback" data-tone="error" role="alert">
             {error}

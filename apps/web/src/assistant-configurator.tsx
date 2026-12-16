@@ -648,7 +648,6 @@ export function AssistantConfigurator(props: {
           <strong>
             {botName ? `${botName} · aprendendo sobre a empresa` : 'Aprendendo sobre a empresa'}
           </strong>
-          <span>Ela guarda cada resposta no rascunho</span>
         </div>
         <Button variant="ghost" size="sm" disabled={busy} onClick={props.onOpenAdvanced}>
           <Icon name="sliders" />
@@ -775,8 +774,7 @@ export function AssistantConfigurator(props: {
                     </div>
                   ) : null}
                   <p className="asst-iv-help">
-                    Pode responder por texto ou áudio. Preços e prazos do site ficam como “Confirme
-                    este preço” até você aprovar.
+                    Preços e prazos do site ficam como “Confirme este preço” até você aprovar.
                   </p>
                   <ul className="assistant-company-checklist">
                     {companyBriefItems.map((item) => (
@@ -1016,11 +1014,9 @@ export function AssistantConfigurator(props: {
             <AssistantIcon name="send" />
           </button>
         </form>
-        <p className="asst-composer-hint">
-          {recording
-            ? 'Gravando. Toque em enviar quando terminar.'
-            : 'Tudo o que você pedir fica no rascunho até publicar.'}
-        </p>
+        {recording ? (
+          <p className="asst-composer-hint">Gravando. Toque em enviar quando terminar.</p>
+        ) : null}
         {state ? (
           <button
             type="button"

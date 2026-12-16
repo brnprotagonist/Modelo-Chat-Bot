@@ -159,7 +159,7 @@ test('pendência mostra motivo em português e todos os contadores batem', async
     );
     await expect(
       page.getByText(
-        `Você tem ${count} ${count === 1 ? 'cliente esperando' : 'clientes esperando'}. Do mais antigo para o mais novo.`,
+        `Você tem ${count} ${count === 1 ? 'cliente esperando' : 'clientes esperando'}.`,
       ),
     ).toBeVisible();
     await expect(

@@ -165,7 +165,6 @@ export function AssistantServicePanel({
             setFailed(false);
           }}
         />
-        <small>Escreva com suas palavras, como explicaria no balcão.</small>
         <div className="assistant-service-actions">
           <Button
             variant="soft"

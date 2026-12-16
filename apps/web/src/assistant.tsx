@@ -769,8 +769,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     testedForDraft ? testedQuestions : 0,
     serverTestedQuestions,
   );
-  const displayName =
-    assistantName.trim() || settings?.draft?.assistantName || published?.assistantName || '';
   const versionMeta = settings?.publishedVersion
     ? draftChanges
       ? `Versão ${settings.publishedVersion} · ${draftChanges} ${draftChanges === 1 ? 'alteração' : 'alterações'} no rascunho`
@@ -1145,7 +1143,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             minLength={1}
             required
             rows={6}
-            aria-describedby="assistant-objective-help assistant-objective-count"
+            aria-describedby="assistant-objective-count"
             onChange={(event) => {
               setObjectiveText(event.target.value);
               setNotice('');
@@ -1153,10 +1151,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
           />
         </label>
         <small id="assistant-objective-count">{objectiveText.length}/2000 caracteres</small>
-        <p id="assistant-objective-help">
-          Escreva seu próprio objetivo ou use uma sugestão como ponto de partida. As sugestões são
-          editáveis.
-        </p>
         <label>
           Orientações de atendimento (opcional)
           <textarea
@@ -1172,10 +1166,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
           />
         </label>
         <small>{instructionsText.length}/2000 caracteres</small>
-        <p>
-          São orientações de comportamento, não dados de preços ou horários. Elas entram no
-          atendimento apenas após publicação explícita do proprietário.
-        </p>
+        <p>Orientações de comportamento, não preços ou horários.</p>
         <div className="assistant-suggestions" role="group" aria-label="Sugestões de objetivo">
           {suggestions.map((item) => (
             <button
@@ -1374,11 +1365,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   return (
     <Page
       title="Meu Assistente"
-      description={
-        displayName
-          ? `Converse com a ${displayName} para ela aprender sobre a empresa. Teste e publique quando estiver pronto.`
-          : 'Converse com o assistente para ele aprender sobre a empresa. Teste e publique quando estiver pronto.'
-      }
       actions={
         <div className="assistant-toolbar" data-tour="assistant-toolbar">
           <span
@@ -1595,7 +1581,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                 settings.draft &&
                 settings.publishedProfile.draftRevision === settings.draft.revision
                   ? 'Esta revisão está publicada no WhatsApp.'
-                  : `O teste usa o rascunho salvo. O WhatsApp ${settings.publishedVersion ? `usa a versão publicada ${settings.publishedVersion}` : 'ainda não tem uma configuração publicada'}. Revise e publique para aplicar a atualização.`
+                  : `Teste usa o rascunho salvo. WhatsApp: ${settings.publishedVersion ? `versão ${settings.publishedVersion}` : 'nada publicado ainda'}.`
               }
               simulationAvailable={Boolean(settings.canEdit && settings.capabilities?.simulation)}
               canSaveDraft={Boolean(
@@ -1634,7 +1620,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
           <AssistantPanel
             title={editingService === null ? 'Adicionar serviço' : 'Editar serviço'}
             icon="tag"
-            description="Conte com suas palavras; a IA preenche e você confere."
             size="wide"
             open={panel === 'catalog'}
             onClose={closePanel}
@@ -1688,7 +1673,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             <header>
               <div>
                 <h3 id="assistant-services-title">Serviços</h3>
-                <p>O que a IA pode oferecer, com preço e condição que você aprovou.</p>
               </div>
               {studio && settings.canEdit ? (
                 <Button
@@ -1743,13 +1727,6 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                   : 'Mais ajustes'
             }
             icon={panel === 'company' ? 'building' : panel === 'review' ? 'rocket' : 'sliders'}
-            description={
-              panel === 'company'
-                ? 'O que a IA aprendeu sobre a sua empresa na conversa.'
-                : panel === 'review'
-                  ? 'Confira os pontos abaixo e coloque a configuração no WhatsApp.'
-                  : 'Perfil, orientações e limites do assistente.'
-            }
             {...(panel === 'advanced' ? { size: 'wide' as const } : {})}
             onClose={closePanel}
             footer={
@@ -1808,10 +1785,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                 ) : null}
                 {settings.capabilities?.publishing ? (
                   <PopupSection title="Publicação" icon="rocket">
-                    <p>
-                      Publicar só na Etapa 3, depois de testar. Aqui você só ajusta e salva o
-                      rascunho.
-                    </p>
+                    <p>Publicar só na Etapa 3, depois de testar.</p>
                     {advancedNextStep(testedCount) === 'testar' ? (
                       <Button variant="ghost" onClick={openSimulator}>
                         <Icon name="chat" />
