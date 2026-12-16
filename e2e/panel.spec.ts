@@ -392,7 +392,11 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more).toBeVisible();
   await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
-  await expect(more.getByRole('link')).toHaveText(['Perfil da empresa', 'Ativar notificações']);
+  await expect(more.getByRole('link')).toHaveText([
+    'Perfil da empresa',
+    'Integrações',
+    'Ativar notificações',
+  ]);
   await more.getByRole('button', { name: 'Fechar' }).click();
 
   await mobileNavigation.getByRole('link', { name: 'Atendimento' }).click();

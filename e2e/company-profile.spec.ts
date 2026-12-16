@@ -118,7 +118,11 @@ test('Perfil da empresa replaces Configurações with nine tabs at 360px', async
   await page.getByRole('button', { name: 'Mais', exact: true }).click();
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
-  await expect(more.getByRole('link')).toHaveText(['Perfil da empresa', 'Ativar notificações']);
+  await expect(more.getByRole('link')).toHaveText([
+    'Perfil da empresa',
+    'Integrações',
+    'Ativar notificações',
+  ]);
 });
 
 test('Dados saves name, address, phone and business hours; only the OWNER edits', async ({
