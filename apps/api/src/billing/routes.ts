@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ActorScope } from '@pulso/database';
 import {
-  amploPayWebhookSchema,
+  asaasWebhookSchema,
   parseBillingCustomer,
-  validAmploPayToken,
+  validAsaasToken,
   type BillingService,
 } from './service.js';
 
@@ -22,7 +22,7 @@ export type BillingRouteOptions = {
 const pixErrorStatus = {
   forbidden: [403, 'owner_required'],
   conflict: [409, 'subscription_already_exists'],
-  provider_error: [502, 'amplopay_unavailable'],
+  provider_error: [502, 'asaas_unavailable'],
   disabled: [503, 'billing_disabled'],
 } as const;
 
@@ -113,6 +113,9 @@ export function registerBillingRoutes(app: FastifyInstance, options: BillingRout
     if (result.status === 'alert_unavailable') {
       return reply.code(503).send({ error: 'billing_alert_unavailable' });
     }
+    if (result.status === 'provider_error') {
+      return reply.code(502).send({ error: 'asaas_unavailable' });
+    }
     if (result.status === 'disabled') {
       return reply.code(503).send({ error: 'billing_disabled' });
     }
@@ -121,12 +124,16 @@ export function registerBillingRoutes(app: FastifyInstance, options: BillingRout
 
   const webhookToken = options.webhookToken;
   if (!webhookToken) return;
-  app.post('/webhooks/amplopay', async (request, reply) => {
-    const parsed = amploPayWebhookSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: 'invalid_amplopay_webhook' });
-    if (!validAmploPayToken(webhookToken, parsed.data.token)) {
-      return reply.code(401).send({ error: 'invalid_amplopay_token' });
+  app.post('/webhooks/asaas', async (request, reply) => {
+    // Token antes de qualquer parse ou registro: com token errado nada é
+    // gravado em billing_webhook_events.
+    const header = request.headers['asaas-access-token'];
+    const received = (Array.isArray(header) ? header[0] : header) ?? '';
+    if (!validAsaasToken(webhookToken, received)) {
+      return reply.code(401).send({ error: 'invalid_asaas_token' });
     }
+    const parsed = asaasWebhookSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_asaas_webhook' });
     const result = await options.service.handleWebhook(parsed.data);
     // Replay, evento desconhecido e assinatura não encontrada não mudam nada.
     return reply.code(200).send({ status: result.status });

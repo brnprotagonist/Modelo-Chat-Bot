@@ -109,7 +109,7 @@ describeWithDatabase('billing subscriptions', () => {
       externalSubscriptionId: `sub-${identifier}`,
       externalCustomerId: `customer-${identifier}`,
       pixCode: '0002010102112653BR.GOV.BCB.PIX',
-      pixImage: 'https://app.amplopay.com/api/v1/pix/qr/abc',
+      pixImage: 'https://www.asaas.com/i/pix-qr-abc',
     });
   }
 
@@ -126,7 +126,7 @@ describeWithDatabase('billing subscriptions', () => {
       banner: false,
       pix: {
         code: '0002010102112653BR.GOV.BCB.PIX',
-        image: 'https://app.amplopay.com/api/v1/pix/qr/abc',
+        image: 'https://www.asaas.com/i/pix-qr-abc',
       },
     });
 
@@ -144,13 +144,52 @@ describeWithDatabase('billing subscriptions', () => {
     expect(own).toMatchObject({ status: 'ok', subscription: { tenantId: tenantA } });
   });
 
+  it('uses asaas as the provider default and keeps provider rows from before the migration valid', async () => {
+    await createPix('provider-asaas');
+    const created = await admin.query<{ provider: string }>(
+      `SELECT provider FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(created.rows[0]?.provider).toBe('asaas');
+
+    await admin.query(
+      `INSERT INTO billing_subscriptions (
+         tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
+         external_subscription_id
+       ) VALUES ($1, 'amplopay', 'pix', 'pending', 'plano-mensal', 9700, 'provider-legado', 'sub-legado')`,
+      [tenantB],
+    );
+    await expect(store.getBillingSubscription(ownerB, tenantB)).resolves.toMatchObject({
+      status: 'ok',
+      subscription: { tenantId: tenantB, status: 'pending' },
+    });
+
+    await expect(
+      admin.query(
+        `INSERT INTO billing_subscriptions (
+           tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier
+         ) VALUES ($1, 'outro-provedor', 'pix', 'pending', 'plano-mensal', 9700, 'provider-invalido')`,
+        [tenantC],
+      ),
+    ).rejects.toThrow();
+
+    await admin.query(
+      `INSERT INTO billing_webhook_events (event_key, event_type, external_subscription_id)
+       VALUES ('evt-provider-default', 'PAYMENT_RECEIVED', 'sub-provider-asaas')`,
+    );
+    const event = await admin.query<{ provider: string }>(
+      `SELECT provider FROM billing_webhook_events WHERE event_key = 'evt-provider-default'`,
+    );
+    expect(event.rows[0]?.provider).toBe('asaas');
+  });
+
   it('is idempotent and resolves the tenant only from stored provider ids', async () => {
     await createPix('webhook-key');
     const now = new Date('2026-11-14T12:00:00.000Z');
     const periodEnd = new Date('2026-12-14T12:00:00.000Z');
     const event = {
-      eventKey: 'TRANSACTION_PAID:tx-1',
-      eventType: 'TRANSACTION_PAID',
+      eventKey: 'PAYMENT_RECEIVED:tx-1',
+      eventType: 'PAYMENT_RECEIVED',
       providerSubscriptionId: 'sub-webhook-key',
       providerCustomerId: null,
       providerIdentifier: null,
@@ -175,7 +214,7 @@ describeWithDatabase('billing subscriptions', () => {
     await expect(
       store.applyBillingWebhookEvent({
         ...event,
-        eventKey: 'TRANSACTION_PAID:unknown',
+        eventKey: 'PAYMENT_RECEIVED:unknown',
         providerSubscriptionId: 'sub-inexistente',
       }),
     ).resolves.toEqual({ status: 'not_found' });
@@ -187,7 +226,7 @@ describeWithDatabase('billing subscriptions', () => {
     const periodEnd = new Date('2026-12-14T12:00:00.000Z');
     await store.applyBillingWebhookEvent({
       eventKey: 'started-grace',
-      eventType: 'SUBSCRIPTION_STARTED',
+      eventType: 'PAYMENT_RECEIVED',
       providerSubscriptionId: 'sub-grace',
       providerCustomerId: null,
       providerIdentifier: null,
@@ -197,7 +236,7 @@ describeWithDatabase('billing subscriptions', () => {
     });
     await store.applyBillingWebhookEvent({
       eventKey: 'renewal-pending-grace',
-      eventType: 'SUBSCRIPTION_RENEWAL_PENDING',
+      eventType: 'PAYMENT_OVERDUE',
       providerSubscriptionId: 'sub-grace',
       providerCustomerId: null,
       providerIdentifier: null,
@@ -226,8 +265,8 @@ describeWithDatabase('billing subscriptions', () => {
     const paid = new Date(periodEnd.getTime() + 6 * 24 * 60 * 60 * 1000);
     const nextPeriodEnd = new Date('2027-01-14T12:00:00.000Z');
     await store.applyBillingWebhookEvent({
-      eventKey: 'TRANSACTION_PAID:grace-reactivation',
-      eventType: 'TRANSACTION_PAID',
+      eventKey: 'PAYMENT_RECEIVED:grace-reactivation',
+      eventType: 'PAYMENT_RECEIVED',
       providerSubscriptionId: 'sub-grace',
       providerCustomerId: null,
       providerIdentifier: null,
@@ -256,7 +295,7 @@ describeWithDatabase('billing subscriptions', () => {
     const periodEnd = new Date('2026-12-14T12:00:00.000Z');
     await store.applyBillingWebhookEvent({
       eventKey: 'started-cancel',
-      eventType: 'SUBSCRIPTION_STARTED',
+      eventType: 'PAYMENT_RECEIVED',
       providerSubscriptionId: 'sub-cancel',
       providerCustomerId: null,
       providerIdentifier: null,
@@ -289,7 +328,7 @@ describeWithDatabase('billing subscriptions', () => {
     const periodEnd = new Date('2026-12-14T12:00:00.000Z');
     await store.applyBillingWebhookEvent({
       eventKey: 'started-cancel-webhook',
-      eventType: 'SUBSCRIPTION_STARTED',
+      eventType: 'PAYMENT_RECEIVED',
       providerSubscriptionId: 'sub-cancel-webhook',
       providerCustomerId: null,
       providerIdentifier: null,
@@ -299,8 +338,8 @@ describeWithDatabase('billing subscriptions', () => {
     });
 
     const cancelDuringPeriod = {
-      eventKey: 'SUBSCRIPTION_CANCELED:sub-cancel-webhook',
-      eventType: 'SUBSCRIPTION_CANCELED',
+      eventKey: 'SUBSCRIPTION_DELETED:sub-cancel-webhook',
+      eventType: 'SUBSCRIPTION_DELETED',
       providerSubscriptionId: 'sub-cancel-webhook',
       providerCustomerId: null,
       providerIdentifier: null,
@@ -353,7 +392,7 @@ describeWithDatabase('billing subscriptions', () => {
     await expect(
       store.applyBillingWebhookEvent({
         ...cancelDuringPeriod,
-        eventKey: 'SUBSCRIPTION_CANCELED:sub-cancel-webhook:past',
+        eventKey: 'SUBSCRIPTION_DELETED:sub-cancel-webhook:past',
         now: new Date('2026-11-15T12:00:00.000Z'),
       }),
     ).resolves.toMatchObject({ status: 'processed', subscriptionStatus: 'canceled' });
@@ -372,7 +411,7 @@ describeWithDatabase('billing subscriptions', () => {
     await expect(
       store.applyBillingWebhookEvent({
         ...cancelDuringPeriod,
-        eventKey: 'SUBSCRIPTION_CANCELED:sub-cancel-webhook:no-period',
+        eventKey: 'SUBSCRIPTION_DELETED:sub-cancel-webhook:no-period',
       }),
     ).resolves.toMatchObject({ status: 'processed', subscriptionStatus: 'canceled' });
   });

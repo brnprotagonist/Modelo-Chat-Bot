@@ -74,7 +74,7 @@ import {
   type KapsoReleaseResult,
 } from './billing/service.js';
 import { startBillingLifecycleWorker } from './billing/worker.js';
-import type { AmploPayClient } from './billing/amplopay-client.js';
+import type { AsaasClient } from './billing/asaas-client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import { registerAccessEmailWebhook } from './access-emails/routes.js';
@@ -170,7 +170,7 @@ export type BuildAppOptions = {
   billingEnabled?: boolean;
   /** Orçamento mensal de IA em dólares; `null`/ausente desliga o alerta. */
   aiMonthlyBudgetUsd?: number | null;
-  amploPayClient?: AmploPayClient;
+  asaasClient?: AsaasClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
   releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
   operationalAlerts?: {
@@ -220,8 +220,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
   const database = createDatabase(options.databaseUrl, {
-    billingEnabled:
-      options.billingEnabled ?? Boolean(options.billingConfig && options.amploPayClient),
+    billingEnabled: options.billingEnabled ?? Boolean(options.billingConfig && options.asaasClient),
     ...(options.databasePool ? { pool: options.databasePool } : {}),
   });
   if (options.requireRestrictedDatabaseRole) {
@@ -264,12 +263,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return kapsoAccountService.releaseAccountForTenant(owner, tenantId);
     });
   const billingEnabled =
-    options.billingEnabled ?? Boolean(options.billingConfig && options.amploPayClient);
+    options.billingEnabled ?? Boolean(options.billingConfig && options.asaasClient);
   const billingService =
     options.billingConfig || options.billingEnabled !== undefined
       ? createBillingService({
           database,
-          client: options.amploPayClient ?? null,
+          client: options.asaasClient ?? null,
           config: options.billingConfig ?? null,
           billingEnabled,
           alertEmail: options.billingAlertEmail ?? null,
