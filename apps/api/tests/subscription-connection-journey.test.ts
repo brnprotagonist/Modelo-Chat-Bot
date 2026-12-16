@@ -794,7 +794,6 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
         pix: {
           mandate_options: {
             amount: amountCents,
-            amount_type: 'fixed',
             payment_schedule: 'monthly',
           },
         },

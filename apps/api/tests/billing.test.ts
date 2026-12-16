@@ -315,7 +315,7 @@ describeWithDatabase('billing routes', () => {
       allowed_payment_method_types: ['card', 'pix'],
       payment_method_options: {
         pix: {
-          mandate_options: { amount: 19700, amount_type: 'fixed', payment_schedule: 'monthly' },
+          mandate_options: { amount: 19700, payment_schedule: 'monthly' },
         },
       },
       subscription_data: { metadata: { tenant_id: tenantA } },

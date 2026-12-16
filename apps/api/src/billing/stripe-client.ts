@@ -128,11 +128,12 @@ export function createStripeBillingClient(
           customer: input.customerId,
           line_items: [{ price: input.priceId, quantity: 1 }],
           allowed_payment_method_types: ['card', 'pix'],
+          // Em modo subscription a Stripe recusa `amount_type`: o mandato herda o
+          // valor fixo da assinatura (verificado em produção em 16/12/2026).
           payment_method_options: {
             pix: {
               mandate_options: {
                 amount: input.amountCents,
-                amount_type: 'fixed',
                 payment_schedule: 'monthly',
               },
             },
