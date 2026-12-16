@@ -11,7 +11,7 @@ import { FirstSteps, firstStepsIncomplete, getLoadedFirstStepsProgress } from '.
 import { notificationsHash } from '../notifications-client.js';
 import { panelHref } from '../panel-base.js';
 import { ProfileMenu } from '../profile-menu.js';
-import { inputModality } from '../ui/popup.js';
+import { cycleFocus, focusableItems, inputModality } from '../ui/popup.js';
 import { tourReplayEvent } from '../tour.js';
 import {
   ATTENDANCE_SUBITEMS,
@@ -391,18 +391,16 @@ export function MobileNavigation({
         return;
       }
       if (event.key !== 'Tab') return;
-      const items = sheetRef.current?.querySelectorAll<HTMLElement>('a, button');
-      if (!items?.length) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      const inside = sheetRef.current?.contains(document.activeElement) ?? false;
-      if (event.shiftKey && (!inside || document.activeElement === first)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (!inside || document.activeElement === last)) {
-        event.preventDefault();
-        first.focus();
-      }
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+      const items = focusableItems(sheet);
+      // Aberta por toque, a folha fica com o foco (tabindex -1) e não está na
+      // lista do ciclo: `cycleFocus` entra pela borda certa (Shift+Tab cai no
+      // último item) em vez de deixar o foco sair da folha.
+      const next = cycleFocus(items, document.activeElement as HTMLElement | null, event.shiftKey);
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
