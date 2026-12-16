@@ -19,18 +19,55 @@ export type PushSetupResult = {
 
 export type PushServerConfig = { enabled: boolean; publicKey: string | null };
 
+export type PushPlatform =
+  'ios-safari' | 'ios-chrome' | 'ios-other-browser' | 'ios-standalone' | 'android' | 'desktop';
+
+/**
+ * Aparelho e navegador num valor só, sem o dono escolher nada. iPadOS 13+ em
+ * Safari se anuncia como Mac: `maxTouchPoints > 1` com UA de Macintosh é iOS.
+ */
+export function detectPushPlatform(
+  userAgent: string,
+  maxTouchPoints: number,
+  standalone: boolean,
+): PushPlatform {
+  const ios =
+    /iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && maxTouchPoints > 1);
+  if (ios) {
+    if (standalone) return 'ios-standalone';
+    if (/CriOS/i.test(userAgent)) return 'ios-chrome';
+    if (/EdgiOS|FxiOS/i.test(userAgent)) return 'ios-other-browser';
+    return 'ios-safari';
+  }
+  if (/Android/i.test(userAgent)) return 'android';
+  return 'desktop';
+}
+
+export function isStandaloneDisplay(): boolean {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  return (
+    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+    window.matchMedia?.('(display-mode: standalone)').matches === true
+  );
+}
+
+export function currentPushPlatform(): PushPlatform {
+  if (typeof navigator === 'undefined') return 'desktop';
+  return detectPushPlatform(
+    navigator.userAgent,
+    navigator.maxTouchPoints ?? 0,
+    isStandaloneDisplay(),
+  );
+}
+
 /**
  * O iOS só entrega Web Push para o painel aberto pelo ícone depois de
- * "Adicionar à Tela de Início". No Safari em aba comum, o passo a passo vale
+ * "Adicionar à Tela de Início". Em aba comum, o passo a passo guiado vale
  * mais que um botão que nunca vai funcionar.
  */
 export function requiresIosInstall(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const standalone =
-    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
-    window.matchMedia?.('(display-mode: standalone)').matches === true;
-  return ios && !standalone;
+  const platform = currentPushPlatform();
+  return platform === 'ios-safari' || platform === 'ios-chrome' || platform === 'ios-other-browser';
 }
 
 export function pushSupported(): boolean {
