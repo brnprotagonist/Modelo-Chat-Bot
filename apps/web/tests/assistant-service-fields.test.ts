@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatServicePrice, validateServiceFields } from '../src/assistant-service-fields.js';
 
-const plain = (value: string) => value.replace(/[  ]/g, ' ');
+const plain = (value: string) => value.replace(/\s/g, ' ');
 
 describe('formatServicePrice', () => {
   it('renders the price with the owner basis text', () => {
