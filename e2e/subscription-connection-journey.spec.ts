@@ -5,10 +5,7 @@ import { completeMandatoryAssistantQuestions } from './assistant-company.js';
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
 const password = 'segredo-jornada';
-const pixCode =
-  '00020126580014BR.GOV.BCB.PIX0136pulso-jornada-assinatura-e2e-3545204000053039865802BR';
-const onePixelPng =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+const checkoutUrl = 'https://checkout.example.test/pulso-jornada';
 const authUrl = 'http://localhost:4010';
 const connectionRoute = '**/api/onboarding/whatsapp/connection';
 const connectionDownMessage = 'A conexão do WhatsApp caiu. Reconecte para a IA voltar a atender.';
@@ -17,7 +14,7 @@ type Subscription = {
   id: string;
   tenantId: string;
   status: 'pending' | 'active';
-  method: 'pix' | 'card';
+  method: 'pix' | 'card' | null;
   planId: string;
   amountCents: number;
   currentPeriodEnd: string | null;
@@ -25,12 +22,12 @@ type Subscription = {
   graceEndsAt: string | null;
   daysOfGraceLeft: number;
   banner: boolean;
-  pix: { code: string; image: string | null } | null;
+  externalCustomerId: string | null;
 };
 
 type BillingStub = {
   subscription: Subscription | null;
-  pixRequests: number;
+  checkoutRequests: number;
   markPaid: () => void;
 };
 
@@ -208,17 +205,24 @@ async function configureAssistant(page: Page) {
 async function mockBilling(page: Page): Promise<BillingStub> {
   const state: BillingStub = {
     subscription: null,
-    pixRequests: 0,
+    checkoutRequests: 0,
     markPaid() {
       if (!state.subscription) throw new Error('no subscription to pay');
       state.subscription = {
         ...state.subscription,
         status: 'active',
+        method: 'card',
         currentPeriodEnd: '2026-12-15T12:00:00.000Z',
-        pix: null,
       };
     },
   };
+  await page.route('https://checkout.example.test/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<main><h1>Checkout</h1></main>',
+    }),
+  );
   await page.route('**/api/billing/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -226,27 +230,31 @@ async function mockBilling(page: Page): Promise<BillingStub> {
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
     if (path === '/api/billing/subscription' && request.method() === 'GET') {
-      await json(200, { subscription: state.subscription });
+      await json(200, {
+        subscription: state.subscription,
+        cardCheckoutAvailable: true,
+        checkoutAvailable: true,
+        billingEnabled: true,
+      });
       return;
     }
-    if (path === '/api/billing/pix-subscription' && request.method() === 'POST') {
-      state.pixRequests += 1;
-      const pix = { code: pixCode, image: onePixelPng };
+    if (path === '/api/billing/checkout' && request.method() === 'POST') {
+      state.checkoutRequests += 1;
       state.subscription = {
         id: 'subscription-journey',
         tenantId: 'journey',
         status: 'pending',
-        method: 'pix',
+        method: null,
         planId: 'pulso-mensal',
-        amountCents: 19_900,
+        amountCents: 19_700,
         currentPeriodEnd: null,
         cancelAtPeriodEnd: false,
         graceEndsAt: null,
         daysOfGraceLeft: 0,
         banner: false,
-        pix,
+        externalCustomerId: 'cus_journey',
       };
-      await json(201, { subscription: state.subscription, pix });
+      await json(201, { checkoutUrl });
       return;
     }
     await json(404, { error: 'not_found' });
@@ -254,11 +262,11 @@ async function mockBilling(page: Page): Promise<BillingStub> {
   return state;
 }
 
-async function fillPixCustomer(page: Page) {
+async function fillSubscribeCustomer(page: Page) {
   const panel = page.getByRole('region', { name: 'Assinatura' });
   await expect(panel).toBeVisible();
-  await panel.getByLabel('Telefone', { exact: true }).fill('11999990000');
-  await panel.getByLabel('CPF ou CNPJ', { exact: true }).fill('12345678901');
+  await panel.getByLabel('Nome', { exact: true }).fill('Dona Jornada');
+  await panel.getByLabel('E-mail', { exact: true }).fill('dona@jornada.example.test');
   return panel;
 }
 
@@ -266,7 +274,7 @@ async function insertActiveSubscription(tenantId: string) {
   await pool.query(
     `INSERT INTO billing_subscriptions (
        tenant_id, method, status, plan_id, amount_cents, provider_identifier, current_period_end
-     ) VALUES ($1, 'pix', 'active', 'plano-mensal', 19900, $2, now() + interval '20 days')`,
+     ) VALUES ($1, 'card', 'active', 'plano-mensal', 19700, $2, now() + interval '20 days')`,
     [tenantId, `journey-${tenantId}`],
   );
 }
@@ -323,13 +331,15 @@ async function runHappyPath(page: Page, label: string) {
     .getByRole('region', { name: 'Assinatura' })
     .getByRole('button', { name: 'Assinar agora' })
     .click();
-  const panel = await fillPixCustomer(page);
-  await panel.getByRole('button', { name: 'Gerar Pix' }).click();
-  await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toBeVisible();
-  expect(billing.pixRequests).toBe(1);
+  const panel = await fillSubscribeCustomer(page);
+  await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
+  await page.waitForURL(checkoutUrl);
+  await expect(page.getByRole('heading', { name: 'Checkout' })).toBeVisible();
+  expect(billing.checkoutRequests).toBe(1);
 
   billing.markPaid();
   await insertActiveSubscription(tenantId);
+  await page.goto('/#perfil/assinatura');
   await page.reload();
   await goHome(page);
   await expect(step(page, 'connect')).toHaveAttribute('aria-current', 'step');
@@ -405,7 +415,7 @@ test.describe('mobile', () => {
   });
 });
 
-test('pending payment keeps the Pix panel and never opens the connection', async ({ page }) => {
+test('pending payment keeps the pending state and never opens the connection', async ({ page }) => {
   await forceBillingFlow(page);
   const { tenantId } = await signUpAndCreateCompany(page, 'pendente');
   await configureAssistant(page);
@@ -416,21 +426,21 @@ test('pending payment keeps the Pix panel and never opens the connection', async
     .getByRole('region', { name: 'Assinatura' })
     .getByRole('button', { name: 'Assinar agora' })
     .click();
-  const panel = await fillPixCustomer(page);
-  await panel.getByRole('button', { name: 'Gerar Pix' }).click();
-  await expect(panel.getByText('Pagamento pendente')).toBeVisible();
-  expect(billing.pixRequests).toBe(1);
+  const panel = await fillSubscribeCustomer(page);
+  await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
+  await page.waitForURL(checkoutUrl);
+  expect(billing.checkoutRequests).toBe(1);
 
+  await page.goto('/#perfil/assinatura');
   await expect(page.getByRole('button', { name: 'Conectar WhatsApp' })).toHaveCount(0);
   await expect(panel.getByText('Pagamento pendente')).toBeVisible();
-  await expect(panel.getByText('A confirmação pode levar alguns minutos.')).toBeVisible();
-
-  await panel.getByRole('button', { name: 'Já paguei, verificar pagamento' }).click();
-  await expect(panel.getByText(/Ainda não recebemos o pagamento/)).toBeVisible();
-  await expect(panel.getByText('Pagamento pendente')).toBeVisible();
+  await expect(
+    panel.getByText('O pagamento não foi concluído. Tente de novo abaixo.'),
+  ).toBeVisible();
+  await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toHaveCount(0);
 
   billing.markPaid();
-  await panel.getByRole('button', { name: 'Já paguei, verificar pagamento' }).click();
+  await page.reload();
   await expect(panel.getByText('Assinatura ativa')).toBeVisible();
   expect(tenantId).toBeTruthy();
 });
