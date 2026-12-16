@@ -65,10 +65,7 @@ describeWithDatabase('test push (#516)', () => {
   const testPush = (session: ReturnType<typeof authenticatedSession>) =>
     session.inject(app, { method: 'POST', url: '/api/notifications/push/test' });
 
-  const subscribe = (
-    session: ReturnType<typeof authenticatedSession>,
-    endpoint: string,
-  ) =>
+  const subscribe = (session: ReturnType<typeof authenticatedSession>, endpoint: string) =>
     session.inject(app, {
       method: 'POST',
       url: '/api/push/subscriptions',

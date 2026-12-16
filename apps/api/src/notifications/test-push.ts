@@ -16,8 +16,7 @@ export const TEST_PUSH_LIMIT = 3;
 export const TEST_PUSH_WINDOW_MS = 10 * 60 * 1_000;
 
 export type TestPushGate =
-  | { allowed: true; remaining: number }
-  | { allowed: false; retryAfterSeconds: number };
+  { allowed: true; remaining: number } | { allowed: false; retryAfterSeconds: number };
 
 /**
  * Limite em memória, por (empresa, integrante): o backend é uma instância só,
