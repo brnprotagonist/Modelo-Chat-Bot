@@ -213,3 +213,111 @@ export function validateAgendaSettings(
     },
   };
 }
+
+export type AgendaServiceSetting = {
+  name: string;
+  previousName: string | null;
+  scheduled: boolean;
+  durationMinutes: number | null;
+  capacity: number | null;
+};
+
+export type AgendaServiceSettingValidation =
+  | { ok: true; value: AgendaServiceSetting }
+  | { ok: false; fieldErrors: Record<string, string> };
+
+/**
+ * Valida o ajuste de UM serviço vindo do pop-up "Adicionar serviço". O serviço
+ * ainda pode estar só no rascunho do catálogo, por isso a identificação é pelo
+ * nome (o id deriva dele, como no catálogo publicado) e não há consulta ao
+ * catálogo publicado aqui.
+ */
+export function validateAgendaServiceSetting(
+  input: unknown,
+): AgendaServiceSettingValidation {
+  if (!isRecord(input)) return { ok: false, fieldErrors: { setting: 'Configuração inválida.' } };
+
+  const fieldErrors: Record<string, string> = {};
+  const add = (field: string, message: string) => {
+    if (!(field in fieldErrors)) fieldErrors[field] = message;
+  };
+
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (name.length < 2 || name.length > 100) add('name', 'Informe o nome do serviço.');
+
+  let previousName: string | null = null;
+  if (input.previousName !== undefined && input.previousName !== null) {
+    if (typeof input.previousName !== 'string' || input.previousName.trim().length > 100) {
+      add('previousName', 'Serviço inválido.');
+    } else {
+      previousName = input.previousName.trim() || null;
+    }
+  }
+
+  const scheduled = input.scheduled === true;
+  if (input.scheduled !== undefined && typeof input.scheduled !== 'boolean') {
+    add('scheduled', 'Informe se o serviço precisa de horário.');
+  }
+
+  let durationMinutes: number | null = null;
+  let capacity: number | null = null;
+  if (scheduled && !('scheduled' in fieldErrors)) {
+    if (
+      !isInteger(input.durationMinutes) ||
+      input.durationMinutes < 5 ||
+      input.durationMinutes > 720
+    ) {
+      add('durationMinutes', 'A duração deve ser entre 5 e 720 minutos.');
+    } else {
+      durationMinutes = input.durationMinutes;
+    }
+    if (!isInteger(input.capacity) || input.capacity < 1 || input.capacity > 50) {
+      add('capacity', 'Clientes por horário deve ser entre 1 e 50.');
+    } else {
+      capacity = input.capacity;
+    }
+  }
+
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, value: { name, previousName, scheduled, durationMinutes, capacity } };
+}
+
+/**
+ * Insere, atualiza ou remove a linha de um serviço na configuração salva,
+ * preservando o restante (prazo do Pix, horários e demais serviços). Renomear
+ * troca a linha do nome anterior pela do nome novo.
+ */
+export function applyAgendaServiceSetting(
+  settings: AgendaSettings,
+  value: AgendaServiceSetting,
+): AgendaSettings {
+  const catalogItemId = agendaCatalogItemId(value.name);
+  const previousId = value.previousName ? agendaCatalogItemId(value.previousName) : null;
+  const services: AgendaService[] = [];
+  let placed = false;
+  for (const service of settings.services) {
+    if (service.catalogItemId === previousId && previousId !== catalogItemId) continue;
+    if (service.catalogItemId === catalogItemId) {
+      if (value.scheduled && !placed) {
+        services.push({
+          catalogItemId,
+          name: value.name,
+          durationMinutes: value.durationMinutes!,
+          capacity: value.capacity!,
+        });
+        placed = true;
+      }
+      continue;
+    }
+    services.push(service);
+  }
+  if (value.scheduled && !placed) {
+    services.push({
+      catalogItemId,
+      name: value.name,
+      durationMinutes: value.durationMinutes!,
+      capacity: value.capacity!,
+    });
+  }
+  return { ...settings, services };
+}

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   agendaCatalogItemId,
+  applyAgendaServiceSetting,
   publishedCatalogServices,
+  validateAgendaServiceSetting,
   validateAgendaSettings,
 } from '../src/integrations/agenda-settings.js';
+import type { AgendaSettings } from '@pulso/database';
 
 const catalog = publishedCatalogServices([
   { kind: 'SERVICE', name: 'Corte de cabelo' },
@@ -174,6 +177,106 @@ describe('agenda settings validator', () => {
         },
       ]);
     }
+  });
+
+  it('validates one scheduled service setting by name', () => {
+    expect(
+      validateAgendaServiceSetting({
+        name: '  Corte de cabelo ',
+        previousName: null,
+        scheduled: true,
+        durationMinutes: 60,
+        capacity: 1,
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        name: 'Corte de cabelo',
+        previousName: null,
+        scheduled: true,
+        durationMinutes: 60,
+        capacity: 1,
+      },
+    });
+
+    expect(
+      validateAgendaServiceSetting({ name: 'Corte', scheduled: true, durationMinutes: 4, capacity: 0 }),
+    ).toEqual({
+      ok: false,
+      fieldErrors: {
+        durationMinutes: 'A duração deve ser entre 5 e 720 minutos.',
+        capacity: 'Clientes por horário deve ser entre 1 e 50.',
+      },
+    });
+
+    expect(validateAgendaServiceSetting({ name: 'Corte', scheduled: false })).toEqual({
+      ok: true,
+      value: {
+        name: 'Corte',
+        previousName: null,
+        scheduled: false,
+        durationMinutes: null,
+        capacity: null,
+      },
+    });
+  });
+
+  it('applies one service setting without touching the rest of the agenda', () => {
+    const base: AgendaSettings = {
+      timeZone: 'America/Sao_Paulo',
+      pixHoldMinutes: 60,
+      weeklyHours: [{ weekday: 1, open: '09:00', close: '18:00', breaks: [] }],
+      services: [
+        { catalogItemId: barba!.catalogItemId, name: 'Barba', durationMinutes: 45, capacity: 3 },
+      ],
+    };
+
+    const added = applyAgendaServiceSetting(base, {
+      name: 'Corte de cabelo',
+      previousName: null,
+      scheduled: true,
+      durationMinutes: 60,
+      capacity: 1,
+    });
+    expect(added).toEqual({
+      ...base,
+      services: [
+        { catalogItemId: barba!.catalogItemId, name: 'Barba', durationMinutes: 45, capacity: 3 },
+        {
+          catalogItemId: corte!.catalogItemId,
+          name: 'Corte de cabelo',
+          durationMinutes: 60,
+          capacity: 1,
+        },
+      ],
+    });
+
+    const renamed = applyAgendaServiceSetting(added, {
+      name: 'Corte novo',
+      previousName: 'Corte de cabelo',
+      scheduled: true,
+      durationMinutes: 30,
+      capacity: 2,
+    });
+    expect(renamed.services.map((service) => service.name)).toEqual(['Barba', 'Corte novo']);
+
+    const removed = applyAgendaServiceSetting(renamed, {
+      name: 'Barba',
+      previousName: null,
+      scheduled: false,
+      durationMinutes: null,
+      capacity: null,
+    });
+    expect(removed.services).toEqual([
+      {
+        catalogItemId: agendaCatalogItemId('Corte novo'),
+        name: 'Corte novo',
+        durationMinutes: 30,
+        capacity: 2,
+      },
+    ]);
+    expect(removed.pixHoldMinutes).toBe(60);
+    expect(removed.weeklyHours).toEqual(base.weeklyHours);
   });
 
   it('lists only SERVICE items and keeps the same id for the same name', () => {
