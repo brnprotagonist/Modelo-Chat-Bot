@@ -462,10 +462,9 @@ describeWithDatabase('billing routes', () => {
     expect(pastDue.json()).toEqual({ error: 'subscription_already_exists' });
 
     // Ativa: 409 e nenhuma sessão nova.
-    await pool.query(
-      `UPDATE billing_subscriptions SET status = 'active' WHERE tenant_id = $1`,
-      [tenantC],
-    );
+    await pool.query(`UPDATE billing_subscriptions SET status = 'active' WHERE tenant_id = $1`, [
+      tenantC,
+    ]);
     const sessionsNow = fake.checkoutCreates().length;
     const active = await checkout(ownerCCookie);
     expect(active.statusCode).toBe(409);

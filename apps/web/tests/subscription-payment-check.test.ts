@@ -41,9 +41,7 @@ describe('checkout abandonado', () => {
 
   it('pendente com pagamento anterior não pode', () => {
     expect(canRetryCheckout({ ...base, method: 'card' })).toBe(false);
-    expect(
-      canRetryCheckout({ ...base, currentPeriodEnd: '2026-12-15T12:00:00.000Z' }),
-    ).toBe(false);
+    expect(canRetryCheckout({ ...base, currentPeriodEnd: '2026-12-15T12:00:00.000Z' })).toBe(false);
   });
 
   it('ativa, pausada e cancelada não são retry', () => {

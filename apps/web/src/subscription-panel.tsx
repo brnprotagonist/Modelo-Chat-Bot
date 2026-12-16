@@ -404,7 +404,11 @@ export function SubscriptionPanel(props: {
     const returned = checkoutReturn.current;
     if (returned === 'success') setNotice(checkoutSuccessMessage);
     if (returned) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#perfil/assinatura');
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search + '#perfil/assinatura',
+      );
       checkoutReturn.current = null;
     }
     const subscriptionRequest = billingEnabled
@@ -733,11 +737,7 @@ export function SubscriptionPanel(props: {
 
           {!view.trialMain && subscription && subscription.status !== 'canceled' ? (
             <div className="subscription-actions">
-              <Button
-                variant="soft"
-                disabled={!canSubmit}
-                onClick={() => void openPortal()}
-              >
+              <Button variant="soft" disabled={!canSubmit} onClick={() => void openPortal()}>
                 {busy === 'portal' ? 'Abrindo…' : 'Gerenciar pagamento'}
               </Button>
               {!subscription.cancelAtPeriodEnd ? (
