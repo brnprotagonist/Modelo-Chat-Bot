@@ -80,13 +80,13 @@ test('a dica do Perfil deixa 8 px antes do primeiro rótulo em 1440 e 390 px', a
 
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width < 1000 ? 1600 : 1000 });
-    // A dica e o rótulo são do mesmo bloco: o primeiro bloco que ainda tem dica.
+    // A dica e o primeiro conteúdo são do mesmo bloco: o primeiro bloco que ainda tem dica.
     const block = page
       .locator('form.company-data-form .perfil-block')
       .filter({ has: page.locator('.perfil-block-head p') })
       .first();
     const hint = block.locator('.perfil-block-head p').first();
-    const label = block.locator('.ui-field-label').first();
+    const label = block.locator('.perfil-block-head + *').first();
     await expect(hint).toBeVisible();
     const hintBox = (await hint.boundingBox())!;
     const labelBox = (await label.boundingBox())!;
