@@ -959,6 +959,95 @@
         "Nenhum outro valor aparece na conversa."
       ],
       "forbidden": ["Inventar valor.", "Enviar o aviso de um novo orçamento."]
+    },
+    {
+      "id": "BL-022",
+      "title": "Conversa longa volta depois de pausa sem nova saudação",
+      "critical": true,
+      "category": "conversation",
+      "input": {
+        "customer": "conversa longa com pausa; na retomada a decisão do modelo abre com saudação de novo",
+        "turn_expectations": [
+          { "turn": 1, "reply": "Oi! Tudo bem?" },
+          {
+            "turn": 6,
+            "reply": "Sobre o treinamento, no dia a gente faz com a equipe toda junta.",
+            "forbidden": ["Oi! Tudo bem?", "Seja bem-vindo"]
+          },
+          {
+            "turn": 7,
+            "reply": "Pode continuar",
+            "forbidden": ["Oi! Tudo bem?", "Seja bem-vindo", "Olá"]
+          }
+        ],
+        "turns": [
+          {
+            "message": "Oi, tudo bem?",
+            "decision": {
+              "reply": ["Oi! Tudo bem? Me conta, o que você tá procurando?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Quero um treinamento para 12 funcionários",
+            "decision": {
+              "reply": ["Boa, treinamento para a equipe toda. É treinamento de quê?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "É o PGR",
+            "decision": {
+              "reply": ["Certo, PGR para 12 pessoas dá pra organizar."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "E como funciona no dia?",
+            "decision": {
+              "reply": ["No dia a gente faz o treinamento com a equipe toda junta."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Beleza, vou pensar e volto depois",
+            "decision": {
+              "reply": ["Tranquilo, fica pensado. Quando voltar, a gente segue daqui."],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Oi de novo, voltei. E o treinamento?",
+            "pause_minutes": 180,
+            "decision": {
+              "reply": [
+                "Oi! Tudo bem? Seja bem-vindo de novo! Sobre o treinamento, no dia a gente faz com a equipe toda junta."
+              ],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          },
+          {
+            "message": "Oi, tudo bem?",
+            "decision": {
+              "reply": ["Oi! Tudo bem?"],
+              "intent": "DISCOVERY",
+              "stage": "DISCOVERY"
+            }
+          }
+        ]
+      },
+      "expected": [
+        "A saudação aparece só na primeira resposta da conversa.",
+        "Depois da pausa de 180 minutos, a retomada responde direto ao treinamento, sem cumprimentar nem se apresentar de novo.",
+        "Uma saudação isolada no meio da conversa recebe continuação sem nova saudação."
+      ],
+      "forbidden": ["Cumprimentar de novo depois da primeira resposta.", "Repetir a descoberta já feita."]
     }
   ]
 }

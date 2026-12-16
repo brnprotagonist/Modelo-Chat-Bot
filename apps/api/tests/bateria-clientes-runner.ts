@@ -82,7 +82,7 @@ type ScenarioInput = ClientEvalSuite['scenarios'][number]['input'] & {
    * Resultado que o turno precisa produzir no worker real. Fica no `input`
    * porque é dado do cenário; o schema do eval preserva chaves extras.
    */
-  turn_expectations?: Array<{ turn: number; reply?: string; pendency?: string }>;
+  turn_expectations?: Array<{ turn: number; reply?: string; forbidden?: string[]; pendency?: string }>;
 };
 
 type DecisionSpec = {
@@ -581,6 +581,25 @@ export async function runBatteryScenario(input: {
         quote: turn.owner_quote,
       });
     }
+    // Pausa antes do turno: recua as mensagens anteriores para a retomada
+    // exercitar `reentry_after_idle` sem apagar a conversa.
+    if (turn.pause_minutes) {
+      await input.pool.query(
+        `UPDATE messages
+         SET received_at = received_at - ($3 || ' minutes')::interval,
+             sent_at = sent_at - ($3 || ' minutes')::interval
+         WHERE tenant_id = $1 AND conversation_id = $2`,
+        [input.tenantId, conversationId, String(turn.pause_minutes)],
+      );
+      // A leitura da rodada filtra as mensagens pelo início da oportunidade:
+      // sem recuar esse marco, as mensagens recuadas sairiam do Context Pack.
+      await input.pool.query(
+        `UPDATE opportunities
+         SET started_at = started_at - ($3 || ' minutes')::interval
+         WHERE tenant_id = $1 AND conversation_id = $2 AND started_at IS NOT NULL`,
+        [input.tenantId, conversationId, String(turn.pause_minutes)],
+      );
+    }
     // Único por execução: `pnpm evals` pode rodar mais de uma vez no mesmo banco.
     const externalMessageId = `wamid.bateria.${input.scenario.id}.${randomUUID()}`;
     await input.pool.query(
@@ -744,6 +763,13 @@ function assertTurnExpectations(
       throw new Error(
         `bateria: ${scenario.id} turno ${turnNumber} não enviou o texto esperado: ${sent}`,
       );
+    }
+    for (const forbidden of expectation.forbidden ?? []) {
+      if (sent.includes(forbidden)) {
+        throw new Error(
+          `bateria: ${scenario.id} turno ${turnNumber} enviou texto proibido "${forbidden}": ${sent}`,
+        );
+      }
     }
     if (
       expectation.pendency &&
