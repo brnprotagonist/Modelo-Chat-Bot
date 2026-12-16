@@ -50,7 +50,7 @@ function subscription(overrides: Partial<SubscriptionSummary> = {}): Subscriptio
     graceEndsAt: null,
     daysOfGraceLeft: 0,
     banner: false,
-    pix: null,
+    externalCustomerId: 'cus_1',
     ...overrides,
   };
 }
@@ -138,6 +138,17 @@ describe('aba Assinatura com a cobrança ligada', () => {
     expect(view.showStatus).toBe(true);
     expect(view.showCheckout).toBe(false);
     expect(view.offerSubscribe).toBe(false);
+  });
+
+  it('checkout abandonado (pendente sem pagamento) volta a oferecer assinar', () => {
+    const view = subscriptionPanelView({
+      billingEnabled: true,
+      selfService: true,
+      trial: expiredTrial,
+      subscription: subscription({ status: 'pending', method: null, currentPeriodEnd: null }),
+    });
+    expect(view.showCheckout).toBe(true);
+    expect(view.showStatus).toBe(true);
   });
 
   it('empresa fora do cadastro público não tem teste: a assinatura é o conteúdo principal', () => {

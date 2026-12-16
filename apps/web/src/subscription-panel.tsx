@@ -7,38 +7,50 @@ export type SubscriptionStatus = 'active' | 'pending' | 'paused' | 'canceled';
 export type SubscriptionSummary = {
   id: string;
   status: SubscriptionStatus;
-  method: 'pix' | 'card';
+  /** Null até a primeira fatura paga: o meio só aparece depois do pagamento. */
+  method: 'pix' | 'card' | null;
   amountCents: number;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   graceEndsAt: string | null;
   daysOfGraceLeft: number;
   banner: boolean;
-  pix: { code: string; image: string | null } | null;
+  externalCustomerId: string | null;
 };
 
 export type BillingCustomer = {
   name: string;
   email: string;
-  phone: string;
-  document: string;
 };
+
+/** Checkout abandonado: pendente sem pagamento — sem meio e sem período pago. */
+export function canRetryCheckout(subscription: SubscriptionSummary | null): boolean {
+  return (
+    subscription?.status === 'pending' &&
+    subscription.method === null &&
+    subscription.currentPeriodEnd === null
+  );
+}
+
+/** Retorno do Checkout hospedado da Stripe (`#perfil/assinatura?checkout=…`). */
+export function checkoutReturnState(hash: string): 'success' | 'cancelled' | null {
+  const query = hash.split('?')[1] ?? '';
+  const value = new URLSearchParams(query).get('checkout');
+  return value === 'success' ? 'success' : value === 'cancelled' ? 'cancelled' : null;
+}
+
+export const checkoutSuccessMessage =
+  'Pagamento recebido pela Stripe. A assinatura ativa quando o pagamento confirmar — no Pix Automático, pode levar dias.';
 
 const subscriptionEndpoint = '/api/billing/subscription';
 export const subscriptionUpdatedEvent = 'pulso:subscription-updated';
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
-const emptyCustomer: BillingCustomer = { name: '', email: '', phone: '', document: '' };
+const emptyCustomer: BillingCustomer = { name: '', email: '' };
 
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleDateString('pt-BR') : null;
-}
-
-function pixImageSource(image: string | null) {
-  if (!image) return null;
-  if (image.startsWith('data:') || /^https?:\/\//i.test(image)) return image;
-  return `data:image/png;base64,${image}`;
 }
 
 /** Teste grátis do cadastro público, contado da primeira vez que a empresa liga a IA. */
@@ -198,7 +210,7 @@ const emptyTrial: TrialSummary = {
 
 type SubscriptionSnapshot = {
   subscription: SubscriptionSummary | null;
-  cardCheckoutAvailable: boolean;
+  checkoutAvailable: boolean;
   billingEnabled: boolean;
   trial: TrialSummary;
 };
@@ -214,11 +226,11 @@ type SetupTrial = SetupProgress & {
 
 async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnapshot> {
   const response = await apiFetch(subscriptionEndpoint, signal ? { signal } : {});
-  // Billing is optional: an environment without the Asaas client has no route.
+  // Sem o cliente de cobrança no ambiente, a rota de assinatura não existe.
   if (response.status === 404) {
     return {
       subscription: null,
-      cardCheckoutAvailable: false,
+      checkoutAvailable: false,
       billingEnabled: false,
       trial: emptyTrial,
     };
@@ -226,13 +238,14 @@ async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnap
   if (!response.ok) throw new Error('subscription_failed');
   const body = (await response.json()) as {
     subscription: SubscriptionSummary | null;
+    checkoutAvailable?: boolean;
     cardCheckoutAvailable?: boolean;
     billingEnabled?: boolean;
     trial?: Partial<TrialSummary>;
   };
   return {
     subscription: body.subscription,
-    cardCheckoutAvailable: body.cardCheckoutAvailable === true,
+    checkoutAvailable: body.checkoutAvailable === true || body.cardCheckoutAvailable === true,
     billingEnabled: body.billingEnabled === true,
     trial: {
       startedAt: body.trial?.startedAt ?? null,
@@ -321,11 +334,12 @@ export function subscriptionPanelView(input: {
   const trialNotice = trial.exempt || selfService ? trialMessage(trial, subscription) : null;
   const trialMain = trialNotice !== null && !trialNotice.ended;
   // Assinar só aparece quando resolve alguma coisa: cobrança ligada, empresa não
-  // isenta e nenhum plano em andamento.
+  // isenta e nenhum plano em andamento — exceto o checkout abandonado, que
+  // nunca foi pago e pode ser tentado de novo.
   const canSubscribe =
     billingEnabled &&
     !trial.exempt &&
-    (subscription === null || subscription.status === 'canceled');
+    (subscription === null || subscription.status === 'canceled' || canRetryCheckout(subscription));
   return {
     trial: trialNotice,
     trialMain,
@@ -343,18 +357,7 @@ function customerError(customer: BillingCustomer) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email.trim())) {
     return 'Informe um e-mail válido para a cobrança.';
   }
-  if (customer.phone.trim().length < 8) return 'Informe o telefone de contato.';
-  if (customer.document.replace(/\D/g, '').length < 11) {
-    return 'Informe o CPF ou CNPJ do responsável.';
-  }
   return null;
-}
-
-/** Mensagem do botão "Já paguei": confirmação só com a assinatura ativa. */
-export function paymentCheckNotice(subscription: SubscriptionSummary | null): string {
-  return subscription?.status === 'active'
-    ? 'Pagamento confirmado.'
-    : 'Ainda não recebemos o pagamento. A confirmação pode levar alguns minutos — tente de novo em instantes.';
 }
 
 function billingError(status: number) {
@@ -374,15 +377,14 @@ export function SubscriptionPanel(props: {
   const customerDefaults = props.defaultCustomer;
   const billingEnabled = props.billingEnabled;
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
-  const [cardCheckoutAvailable, setCardCheckoutAvailable] = useState(false);
+  const [checkoutAvailable, setCheckoutAvailable] = useState(false);
   const [trialInfo, setTrialInfo] = useState<TrialSummary>(emptyTrial);
   const [selfService, setSelfService] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState<'pix' | 'card' | 'cancel' | null>(null);
-  const [cardUnavailable, setCardUnavailable] = useState(false);
+  const [busy, setBusy] = useState<'checkout' | 'portal' | 'cancel' | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [customer, setCustomer] = useState<BillingCustomer>({
@@ -391,7 +393,7 @@ export function SubscriptionPanel(props: {
     email: customerDefaults?.email ?? '',
   });
   const generation = useRef(getSessionGeneration());
-  const paymentCheckRequested = useRef(false);
+  const checkoutReturn = useRef(checkoutReturnState(window.location.hash));
   const confirm = useConfirm();
 
   useEffect(() => {
@@ -399,6 +401,12 @@ export function SubscriptionPanel(props: {
     const requestGeneration = generation.current;
     setLoading(true);
     setLoadFailed(false);
+    const returned = checkoutReturn.current;
+    if (returned === 'success') setNotice(checkoutSuccessMessage);
+    if (returned) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#perfil/assinatura');
+      checkoutReturn.current = null;
+    }
     const subscriptionRequest = billingEnabled
       ? fetchSubscription(controller.signal)
       : Promise.resolve(null);
@@ -407,7 +415,7 @@ export function SubscriptionPanel(props: {
         if (controller.signal.aborted || requestGeneration !== getSessionGeneration()) return;
         const setup = progress as SetupTrial | null;
         setSubscription(value?.subscription ?? null);
-        setCardCheckoutAvailable(value?.cardCheckoutAvailable ?? false);
+        setCheckoutAvailable(value?.checkoutAvailable ?? false);
         const trial = value?.trial;
         if (trial && (trial.startedAt || trial.exempt)) setTrialInfo(trial);
         else setTrialInfo(setup?.facts.trial ?? emptyTrial);
@@ -415,14 +423,10 @@ export function SubscriptionPanel(props: {
         setSelfService(setup?.selfService === true);
         setLoadFailed(!billingEnabled && !setup);
         setError('');
-        if (paymentCheckRequested.current) {
-          paymentCheckRequested.current = false;
-          setNotice(paymentCheckNotice(value?.subscription ?? null));
-        }
+        if (returned === 'success') announceUpdate();
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        paymentCheckRequested.current = false;
         setLoadFailed(true);
       })
       .finally(() => {
@@ -439,75 +443,27 @@ export function SubscriptionPanel(props: {
     window.dispatchEvent(new Event(subscriptionUpdatedEvent));
   }
 
-  async function createPix(event: FormEvent<HTMLFormElement>) {
+  async function startCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!checkoutAvailable) return;
     const invalid = customerError(customer);
     if (invalid) {
       setNotice('');
       setError(invalid);
       return;
     }
-    setBusy('pix');
+    setBusy('checkout');
     setError('');
     setNotice('');
     try {
-      const response = await apiFetch('/api/billing/pix-subscription', {
+      const response = await apiFetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           name: customer.name.trim(),
           email: customer.email.trim(),
-          phone: customer.phone.trim(),
-          document: customer.document.trim(),
         }),
       });
-      if (!response.ok) {
-        setError(billingError(response.status));
-        return;
-      }
-      const body = (await response.json()) as {
-        subscription: SubscriptionSummary;
-        pix: { code: string; image: string | null };
-      };
-      setSubscription({ ...body.subscription, pix: body.pix });
-      setCheckoutOpen(false);
-      setNotice('Pix gerado. Pague pelo QR code ou use o código copia e cola.');
-      announceUpdate();
-    } catch {
-      setError('Não foi possível gerar o Pix. Verifique sua conexão e tente novamente.');
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function startCardCheckout() {
-    if (!cardCheckoutAvailable || cardUnavailable) return;
-    const invalid = customerError(customer);
-    if (invalid) {
-      setNotice('');
-      setError(invalid);
-      return;
-    }
-    setBusy('card');
-    setError('');
-    setNotice('');
-    try {
-      const response = await apiFetch('/api/billing/card-checkout', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          name: customer.name.trim(),
-          email: customer.email.trim(),
-          phone: customer.phone.trim(),
-          document: customer.document.trim(),
-        }),
-      });
-      if (response.status === 503) {
-        // The hosted card checkout is not enabled yet; no card data ever passes here.
-        setCardUnavailable(true);
-        setNotice('Cartão em breve');
-        return;
-      }
       if (!response.ok) {
         setError(billingError(response.status));
         return;
@@ -515,7 +471,26 @@ export function SubscriptionPanel(props: {
       const body = (await response.json()) as { checkoutUrl: string };
       window.location.assign(body.checkoutUrl);
     } catch {
-      setError('Não foi possível abrir o pagamento com cartão. Verifique sua conexão.');
+      setError('Não foi possível abrir o pagamento. Verifique sua conexão.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function openPortal() {
+    setBusy('portal');
+    setError('');
+    setNotice('');
+    try {
+      const response = await apiFetch('/api/billing/portal', { method: 'POST' });
+      if (!response.ok) {
+        setError(billingError(response.status));
+        return;
+      }
+      const body = (await response.json()) as { portalUrl: string };
+      window.location.assign(body.portalUrl);
+    } catch {
+      setError('Não foi possível abrir o gerenciamento do pagamento. Verifique sua conexão.');
     } finally {
       setBusy(null);
     }
@@ -552,9 +527,7 @@ export function SubscriptionPanel(props: {
     }
   }
 
-  const renewLine = 'A cada mês, você recebe por e-mail o link para renovar a assinatura.';
   const periodEnd = formatDate(subscription?.currentPeriodEnd ?? null);
-  const pixSource = subscription?.pix ? pixImageSource(subscription.pix.image) : null;
   const canSubmit = busy === null;
   const view = subscriptionPanelView({
     billingEnabled,
@@ -564,8 +537,12 @@ export function SubscriptionPanel(props: {
     checkoutOpen,
   });
   const trialCta = trialCtaCopy(billingEnabled);
-  const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
-  const methodLabel = subscription?.method === 'pix' ? 'Pix' : 'cartão';
+  const methodLabel =
+    subscription?.method === 'pix'
+      ? 'Pix Automático'
+      : subscription?.method === 'card'
+        ? 'cartão'
+        : 'cartão ou Pix Automático';
 
   /** Estado principal da assinatura, no desenho `status-big` do Perfil. */
   const statusView = !subscription
@@ -593,8 +570,8 @@ export function SubscriptionPanel(props: {
               tone: 'warning' as const,
               icon: 'alert' as const,
               title: 'Pagamento pendente',
-              hint: subscription.pix
-                ? 'Pague o Pix abaixo para liberar o próximo ciclo.'
+              hint: canRetryCheckout(subscription)
+                ? 'O pagamento não foi concluído. Tente de novo abaixo.'
                 : 'O pagamento do ciclo está em aberto.',
             }
           : subscription.status === 'paused'
@@ -739,7 +716,11 @@ export function SubscriptionPanel(props: {
                     <strong>Forma de pagamento</strong>
                   </div>
                   <span className="subscription-row-value">
-                    {subscription.method === 'pix' ? 'Pix' : 'Cartão de crédito'}
+                    {subscription.method === 'pix'
+                      ? 'Pix Automático'
+                      : subscription.method === 'card'
+                        ? 'Cartão de crédito'
+                        : 'Cartão ou Pix Automático'}
                   </span>
                 </div>
               </div>
@@ -750,72 +731,29 @@ export function SubscriptionPanel(props: {
             <p className="subscription-note">Nenhuma assinatura ativa nesta empresa.</p>
           ) : null}
 
-          {!view.trialMain && subscription?.pix ? (
-            <div className="subscription-pix">
-              {pixSource ? (
-                <img
-                  className="subscription-pix-qr"
-                  src={pixSource}
-                  alt="QR code do Pix da assinatura"
-                />
-              ) : null}
-              <div className="subscription-pix-copy">
-                <span className="eyebrow">Pix copia e cola</span>
-                <label>
-                  Código copia e cola
-                  <textarea
-                    className="subscription-pix-code"
-                    readOnly
-                    rows={3}
-                    value={subscription.pix.code}
-                  />
-                </label>
-                <div className="subscription-pix-actions">
-                  <Button
-                    variant="soft"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(subscription.pix!.code).then(() => {
-                        setNotice('Código Pix copiado.');
-                      });
-                    }}
-                  >
-                    Copiar
-                  </Button>
-                  <Button
-                    disabled={loading}
-                    onClick={() => {
-                      paymentCheckRequested.current = true;
-                      setNotice('');
-                      setError('');
-                      setAttempt((n) => n + 1);
-                    }}
-                  >
-                    Já paguei, verificar pagamento
-                  </Button>
-                </div>
-                <small>A confirmação pode levar alguns minutos.</small>
-                <small>{renewLine}</small>
-              </div>
-            </div>
-          ) : null}
-
-          {!view.trialMain &&
-          subscription &&
-          !subscription.cancelAtPeriodEnd &&
-          subscription.status !== 'canceled' ? (
+          {!view.trialMain && subscription && subscription.status !== 'canceled' ? (
             <div className="subscription-actions">
               <Button
-                variant="danger-ghost"
+                variant="soft"
                 disabled={!canSubmit}
-                onClick={() => void cancelSubscription()}
+                onClick={() => void openPortal()}
               >
-                Cancelar assinatura
+                {busy === 'portal' ? 'Abrindo…' : 'Gerenciar pagamento'}
               </Button>
+              {!subscription.cancelAtPeriodEnd ? (
+                <Button
+                  variant="danger-ghost"
+                  disabled={!canSubmit}
+                  onClick={() => void cancelSubscription()}
+                >
+                  Cancelar assinatura
+                </Button>
+              ) : null}
             </div>
           ) : null}
 
           {view.showCheckout ? (
-            <form className="subscription-checkout" onSubmit={createPix}>
+            <form className="subscription-checkout" onSubmit={startCheckout}>
               <h3>Assinar o plano</h3>
               <label>
                 Nome
@@ -840,52 +778,13 @@ export function SubscriptionPanel(props: {
                   onChange={(event) => updateCustomer('email', event.target.value)}
                 />
               </label>
-              <label>
-                Telefone
-                <input
-                  name="phone"
-                  type="tel"
-                  autoComplete="tel"
-                  maxLength={32}
-                  required
-                  value={customer.phone}
-                  onChange={(event) => updateCustomer('phone', event.target.value)}
-                />
-              </label>
-              <label>
-                CPF ou CNPJ
-                <input
-                  name="document"
-                  inputMode="numeric"
-                  maxLength={20}
-                  required
-                  value={customer.document}
-                  onChange={(event) => updateCustomer('document', event.target.value)}
-                />
-              </label>
               <div className="subscription-checkout-actions">
-                <Button type="submit" variant="primary" disabled={!canSubmit}>
-                  {busy === 'pix' ? 'Gerando Pix…' : 'Gerar Pix'}
+                <Button type="submit" variant="primary" disabled={!canSubmit || !checkoutAvailable}>
+                  {busy === 'checkout' ? 'Abrindo pagamento…' : 'Assinar'}
                 </Button>
-                {cardEnabled ? (
-                  <Button
-                    variant="soft"
-                    disabled={!canSubmit}
-                    onClick={() => void startCardCheckout()}
-                  >
-                    {busy === 'card' ? 'Abrindo…' : 'Pagar com cartão de crédito'}
-                  </Button>
-                ) : (
-                  <Button variant="soft" disabled>
-                    Cartão em breve
-                  </Button>
-                )}
               </div>
-              {!cardEnabled ? (
-                <small>O pagamento com cartão de crédito ainda não está disponível.</small>
-              ) : null}
-              <small>O valor do plano aparece no Pix, antes de pagar.</small>
-              <small>{renewLine}</small>
+              {!checkoutAvailable ? <small>Pagamento em breve.</small> : null}
+              <small>Cartão ou Pix Automático, na página segura da Stripe.</small>
             </form>
           ) : null}
         </>
