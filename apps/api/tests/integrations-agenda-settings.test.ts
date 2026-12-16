@@ -424,6 +424,50 @@ describeWithDatabase('Google Calendar agenda settings routes', () => {
     ).not.toContain('Aula de dança');
   });
 
+  it('keeps a draft-only service row when the full agenda PUT is saved', async () => {
+    await connect();
+    await publishCatalog();
+
+    // Serviço só no rascunho: o pop-up salva duração e capacidade antes de publicar.
+    const draftRow = {
+      catalogItemId: agendaCatalogItemId('Aula de dança'),
+      name: 'Aula de dança',
+      durationMinutes: 60,
+      capacity: 2,
+    };
+    const perService = await putServiceSetting(ownerCookie, {
+      name: 'Aula de dança',
+      previousName: null,
+      scheduled: true,
+      durationMinutes: 60,
+      capacity: 2,
+    });
+    expect(perService.statusCode, perService.body).toBe(200);
+    expect(perService.json().settings.services).toContainEqual(draftRow);
+
+    // Salvar Horários (PUT completo) antes de publicar não pode apagar a linha do rascunho.
+    const full = await putSettings(ownerCookie, {
+      ...agendaInput(),
+      services: [{ catalogItemId: corteId, name: 'Ignorado', durationMinutes: 50, capacity: 2 }],
+    });
+    expect(full.statusCode, full.body).toBe(200);
+    expect(full.json().settings.services).toEqual([
+      { catalogItemId: corteId, name: 'Corte de cabelo', durationMinutes: 50, capacity: 2 },
+      draftRow,
+    ]);
+    // Linhas do catálogo publicado continuam substituídas: Barba, fora do PUT, sai.
+    expect(full.json().settings.services.map((s: { name: string }) => s.name)).not.toContain(
+      'Barba',
+    );
+
+    const read = await getSettings(ownerCookie);
+    expect(read.json().settings.services).toContainEqual(draftRow);
+    expect((await storedSettings()).rows[0]?.services).toEqual([
+      { catalogItemId: corteId, name: 'Corte de cabelo', durationMinutes: 50, capacity: 2 },
+      draftRow,
+    ]);
+  });
+
   it('refuses one service setting without connection, as member, and with invalid values', async () => {
     const disconnected = await putServiceSetting(ownerCookie, {
       name: 'Aula de dança',

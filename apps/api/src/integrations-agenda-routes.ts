@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { createDatabase } from '@pulso/database';
 import {
   applyAgendaServiceSetting,
+  preserveDraftOnlyAgendaServices,
   publishedCatalogServices,
   validateAgendaServiceSetting,
   validateAgendaSettings,
@@ -73,9 +74,11 @@ export function registerIntegrationAgendaRoutes(
         if (!parsed.ok) {
           return reply.code(400).send({ error: 'validation', fieldErrors: parsed.fieldErrors });
         }
+        const current = await database.getAgendaSettings(actor.tenant.id);
+        const settings = preserveDraftOnlyAgendaServices(current, parsed.settings, catalogServices);
         const saved = await database.saveAgendaSettings(
           actor.tenant.id,
-          parsed.settings,
+          settings,
           actor.authSubject,
           request.id,
           actor.scope,
@@ -83,7 +86,7 @@ export function registerIntegrationAgendaRoutes(
         if (saved === 'forbidden') {
           throw new TenantRouteError(403, { error: 'owner_required' });
         }
-        return { settings: parsed.settings };
+        return { settings };
       },
     }),
   );

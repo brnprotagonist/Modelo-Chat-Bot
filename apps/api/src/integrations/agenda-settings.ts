@@ -318,3 +318,22 @@ export function applyAgendaServiceSetting(
   }
   return { ...settings, services };
 }
+
+/**
+ * PUT completo da agenda: as linhas do catálogo publicado são substituídas
+ * pelas enviadas, mas as linhas salvas de serviços ainda só no rascunho ficam
+ * intactas, para salvar Horários antes de publicar não apagar a duração e a
+ * capacidade marcadas no "Adicionar serviço".
+ */
+export function preserveDraftOnlyAgendaServices(
+  current: AgendaSettings,
+  incoming: AgendaSettings,
+  catalog: readonly AgendaCatalogService[],
+): AgendaSettings {
+  const publishedNames = new Set(catalog.map((item) => item.name));
+  const incomingIds = new Set(incoming.services.map((service) => service.catalogItemId));
+  const draftOnly = current.services.filter(
+    (service) => !publishedNames.has(service.name) && !incomingIds.has(service.catalogItemId),
+  );
+  return { ...incoming, services: [...incoming.services, ...draftOnly] };
+}

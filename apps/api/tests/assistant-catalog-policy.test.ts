@@ -130,6 +130,53 @@ describe('Motor protege valores do catálogo do proprietário', () => {
       ),
     ).toThrow(/unapproved price/);
   });
+  it('compara a base do dono por palavras inteiras, não por substring', () => {
+    const packFor = (chargedBy: string) =>
+      buildContextPack({
+        tenant: { id: 'catalog-tenant', name: 'Clínica teste' },
+        contact: { name: null },
+        playbookVersion: 'catalog-v1',
+        playbookMarkdown: '# Atendimento da clínica',
+        approvedSources: [],
+        approvedCatalog: [{ ...item, name: 'massagem', priceCents: 5000, chargedBy }],
+        opportunitySummary: null,
+        recentMessages: [
+          { direction: 'INBOUND', body: 'Quanto custa a massagem?', sentAt: new Date() },
+        ],
+      });
+    const reply = (basis: string) => `A massagem custa R$ 50,00 ${basis}.`;
+
+    // Exata também aceita, com acento normalizado dos dois lados.
+    expect(
+      validateSalesDecision({ ...base, reply_parts: [reply('por mesa')] }, packFor('por mesa')),
+    ).toBeTruthy();
+    expect(
+      validateSalesDecision(
+        { ...base, reply_parts: [reply('por horário')] },
+        packFor('por horário'),
+      ),
+    ).toBeTruthy();
+    expect(
+      validateSalesDecision(
+        { ...base, reply_parts: [reply('por curso completo')] },
+        packFor('por curso completo'),
+      ),
+    ).toBeTruthy();
+    // Sequência inicial de palavras inteiras da base também aceita.
+    expect(
+      validateSalesDecision(
+        { ...base, reply_parts: [reply('por curso')] },
+        packFor('por curso completo'),
+      ),
+    ).toBeTruthy();
+    // "por mês" não é "por mesa" e "por hora" não é "por horário".
+    expect(() =>
+      validateSalesDecision({ ...base, reply_parts: [reply('por mês')] }, packFor('por mesa')),
+    ).toThrow(/unapproved price/);
+    expect(() =>
+      validateSalesDecision({ ...base, reply_parts: [reply('por hora')] }, packFor('por horário')),
+    ).toThrow(/unapproved price/);
+  });
   it('não inventa base por sessão, desconto ou parcelamento', () => {
     expect(() =>
       validateSalesDecision(

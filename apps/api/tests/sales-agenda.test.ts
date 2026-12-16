@@ -289,6 +289,32 @@ describe('sales agenda context pack', () => {
     expect(result.agenda).toMatchObject({ pixHoldMinutes: 30, pixKey: pix.key });
   });
 
+  it('offers a published service after five draft-only rows without offering the drafts', async () => {
+    const draftOnly = [
+      'Rascunho um',
+      'Rascunho dois',
+      'Rascunho três',
+      'Rascunho quatro',
+      'Rascunho cinco',
+    ].map((name) => ({
+      catalogItemId: agendaCatalogItemId(name),
+      name,
+      durationMinutes: 30,
+      capacity: 1,
+    }));
+    const { result } = await load({
+      settings: {
+        ...settings,
+        services: [
+          ...draftOnly,
+          { catalogItemId: cutId, name: 'Corte de cabelo', durationMinutes: 30, capacity: 1 },
+        ],
+      },
+    });
+    expect(result.omission).toBeNull();
+    expect(result.agenda?.services.map((service) => service.name)).toEqual(['Corte de cabelo']);
+  });
+
   it('omits the section on Google failure, missing default Pix key or no fixed catalog price', async () => {
     await expect(
       load({ failure: { code: 'google_not_connected', message: 'sem google' } }),
