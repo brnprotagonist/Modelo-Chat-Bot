@@ -170,7 +170,7 @@ Mostra a política de retenção vigente e o canal para pedidos de privacidade. 
 
 ### Assinatura
 
-Mostra o plano mensal, o estado `ativa`, `pendente`, `pausada` ou `cancelada`, o vencimento e a forma de pagamento. O Pix usa QR code na página da Pulso. O cartão usa só o checkout hospedado da AmploPay. O botão `Cancelar assinatura` vale até o fim do mês pago.
+Mostra o plano mensal, o estado `ativa`, `pendente`, `pausada` ou `cancelada`, o vencimento e a forma de pagamento. O Pix usa QR code na página da Pulso. O cartão usa só a página hospedada do Asaas. O botão `Cancelar assinatura` vale até o fim do mês pago.
 
 ## Página `Minha conta`
 
