@@ -716,7 +716,6 @@ function QuoteForm({ item, onRetry }: { item: QueueItem; onRetry: () => void }) 
         </p>
       ) : null}
       <div className="pend-foot">
-        <span className="pend-hint">A IA envia o valor ao cliente no WhatsApp.</span>
         <Button
           type="submit"
           variant="primary"
@@ -904,7 +903,6 @@ function HumanAnswer({ item, onRetry }: { item: QueueItem; onRetry: () => void }
         </p>
       ) : null}
       <div className="pend-foot">
-        <span className="pend-hint">A IA repassa a resposta no WhatsApp.</span>
         <Button
           type="submit"
           variant="primary"
@@ -1183,7 +1181,7 @@ export function PendenciesView({
       ? 'Carregando as pendências.'
       : total === 0
         ? 'Ninguém esperando por você.'
-        : `Você tem ${total} ${total === 1 ? 'cliente esperando' : 'clientes esperando'}. Do mais antigo para o mais novo.`;
+        : `Você tem ${total} ${total === 1 ? 'cliente esperando' : 'clientes esperando'}.`;
   const retry = () => {
     requestWaitingRefresh();
     onRetry();
@@ -1212,7 +1210,7 @@ export function PendenciesView({
               <EmptyState
                 icon="check"
                 title="Nenhuma pendência"
-                description="A IA está dando conta. Quando ela precisar de uma decisão sua, o pedido aparece aqui e no pop-up."
+                description="A IA está dando conta. Quando ela precisar de uma decisão sua, o pedido aparece aqui."
                 action={
                   <Button variant="soft" onClick={onOpenConversations}>
                     Ver conversas

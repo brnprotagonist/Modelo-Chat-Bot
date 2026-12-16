@@ -18,7 +18,6 @@ export function AssinaturaTab(props: {
         <header className="assinatura-head">
           <div>
             <h2>Assinatura</h2>
-            <p>Pagamento mensal por Pix.</p>
           </div>
         </header>
         <div className="assinatura-status" data-tone="off">

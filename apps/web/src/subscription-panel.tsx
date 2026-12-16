@@ -618,11 +618,6 @@ export function SubscriptionPanel(props: {
       <header className="subscription-head">
         <div>
           <h2 id="subscription-title">Assinatura</h2>
-          <p>
-            {cardCheckoutAvailable
-              ? 'Pagamento mensal por Pix ou cartão.'
-              : 'Pagamento mensal por Pix.'}
-          </p>
         </div>
       </header>
 
@@ -724,8 +719,6 @@ export function SubscriptionPanel(props: {
                 <div className="subscription-row">
                   <div>
                     <strong>Plano Pulso</strong>
-                    <br />
-                    <span>WhatsApp com IA, CRM e painel</span>
                   </div>
                   <span className="subscription-row-value">
                     {money.format(subscription.amountCents / 100)} por mês
@@ -768,7 +761,6 @@ export function SubscriptionPanel(props: {
               ) : null}
               <div className="subscription-pix-copy">
                 <span className="eyebrow">Pix copia e cola</span>
-                {pixSource ? null : <p>Use o código copia e cola abaixo para pagar.</p>}
                 <label>
                   Código copia e cola
                   <textarea
@@ -825,7 +817,6 @@ export function SubscriptionPanel(props: {
           {view.showCheckout ? (
             <form className="subscription-checkout" onSubmit={createPix}>
               <h3>Assinar o plano</h3>
-              <p>Informe os dados do responsável pela cobrança.</p>
               <label>
                 Nome
                 <input

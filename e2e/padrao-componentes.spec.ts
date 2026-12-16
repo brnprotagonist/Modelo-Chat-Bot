@@ -262,7 +262,7 @@ test('o simulador explica o rascunho salvo uma vez só', async ({ page }) => {
   // O design trocou o aviso de consumo pela legenda única que diz qual versão
   // o teste usa. Só um texto pode explicar o rascunho salvo.
   await expect(simulator.locator('.asst-sim-live')).toContainText('IA · rascunho salvo');
-  await expect(simulator.getByText(/O teste usa o rascunho salvo/)).toHaveCount(1);
+  await expect(simulator.getByText(/Teste usa o rascunho salvo/)).toHaveCount(1);
   await expect(simulator).not.toContainText('Suas edições salvam sozinhas');
   await expect(simulator).not.toContainText('Cada envio consulta a IA e consome créditos.');
 });

@@ -135,7 +135,9 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
     await openProfile(page);
     const form = page.locator('form.company-data-form');
     await expect(form.getByLabel('Nome da empresa')).toHaveValue(originalName);
-    await expect(page.getByText('A IA continua respondendo 24 horas.')).toBeVisible();
+    await expect(
+      page.getByText('A IA usa para responder "vocês abrem sábado?", mas responde 24 horas.'),
+    ).toBeVisible();
 
     await form.getByLabel('Nome da empresa').fill(`${originalName} Matriz`);
     await form.getByLabel('Endereço').fill('Rua das Flores, 100 - Santos/SP');

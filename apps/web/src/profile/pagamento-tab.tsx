@@ -158,7 +158,6 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
                 <Field
                   label="Favorecido"
                   id="pix-recipient"
-                  hint="Nome que o cliente verá."
                   control={(fieldProps) => (
                     <input
                       {...fieldProps}
@@ -272,10 +271,7 @@ export function PagamentoTab(props: { view: SettingsView; feedback: ProfileFeedb
       </div>
 
       <Section title="Texto de Pagamento não identificado">
-        <p className="profile-hint">
-          Texto pronto que o card do CRM abre para revisão antes de avisar o cliente que o
-          comprovante não foi identificado.
-        </p>
+        <p className="profile-hint">Texto enviado quando o pagamento não é identificado.</p>
         {view.canEditPaymentNotIdentifiedText ? (
           <form
             className="profile-form pagamento-message-form"

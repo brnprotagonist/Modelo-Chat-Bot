@@ -288,9 +288,7 @@ export function AssistantCatalog({
       <header className="assistant-catalog-head">
         <div>
           <h3 id="assistant-catalog-title">Produtos e serviços da empresa</h3>
-          <p>
-            Ensine à IA o que sua empresa oferece. Ela só repete o preço que você publicar aqui.
-          </p>
+          <p>A IA só repete o preço publicado aqui.</p>
           <small role="status">Versão ativa: {version || 'nenhuma'}</small>
         </div>
         {editable ? (
@@ -307,10 +305,7 @@ export function AssistantCatalog({
       ) : null}
       {editable && proposals.length ? (
         <div className="assistant-catalog-card">
-          <p>
-            A conversa propôs {proposals.length} itens. Confira cada nome, preço e unidade. A
-            confirmação e publicação deste catálogo continuam separadas do perfil.
-          </p>
+          <p>A conversa propôs {proposals.length} itens. Confira nome, preço e unidade.</p>
           <Button variant="soft" disabled={busy} onClick={importProposals}>
             Preparar propostas para revisão
           </Button>
@@ -418,7 +413,6 @@ export function AssistantCatalog({
         <Popup
           title={editedItem ? 'Editar serviço' : 'Adicionar serviço'}
           icon="tag"
-          description="Conte com suas palavras; a IA preenche e você confere."
           size="wide"
           onClose={() => setEditing(null)}
           footer={

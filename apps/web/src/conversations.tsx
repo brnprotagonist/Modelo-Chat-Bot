@@ -459,13 +459,13 @@ function stateCopy(state: ConversationStateView, gate?: AiGate | null) {
     if (paused) {
       return {
         title: paused,
-        text: aiGateHint(gate) ?? 'A IA está pausada e não responde sozinha.',
+        text: aiGateHint(gate) ?? '',
         side: 'IA pausada',
       };
     }
     return {
       title: 'IA atendendo',
-      text: 'A IA está conduzindo a conversa e responde sozinha.',
+      text: '',
       side: 'IA no controle',
     };
   }
@@ -848,9 +848,13 @@ export function ConversationChat({
                 copy.title
               )}
             </strong>
-            <span data-testid={state.kind === 'pendencia' ? 'conversation-state-side' : undefined}>
-              {state.kind === 'pendencia' ? copy.side : copy.text}
-            </span>
+            {state.kind === 'pendencia' || copy.text ? (
+              <span
+                data-testid={state.kind === 'pendencia' ? 'conversation-state-side' : undefined}
+              >
+                {state.kind === 'pendencia' ? copy.side : copy.text}
+              </span>
+            ) : null}
           </div>
           {state.kind !== 'ia' || hasOpenPendency ? (
             <Button
@@ -1464,7 +1468,7 @@ export function ConversationsPage({
   if (!loading && conversations.length === 0) {
     return (
       <div className="conversations-screen">
-        <Page title="Atendimento" description="As conversas do WhatsApp aparecem aqui.">
+        <Page title="Atendimento">
           <EmptyState
             icon="chat"
             title="Ainda sem conversas"
