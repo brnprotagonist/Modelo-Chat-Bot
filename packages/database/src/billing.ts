@@ -101,6 +101,18 @@ export function billingAllowsAi(
   return subscriptionPeriodAllowsAi(access.status, access.currentPeriodEnd, now);
 }
 
+/**
+ * O Asaas manda PAYMENT_CONFIRMED quando o cartão é aprovado e
+ * PAYMENT_RECEIVED cerca de 30 dias depois, quando o dinheiro liquida. O
+ * RECEIVED do mês 1 chega depois do CONFIRMED do mês 2 e traz um fim de
+ * período mais antigo: o período pago nunca anda para trás, e uma renovação
+ * legítima (vencimento mais novo) continua estendendo.
+ */
+function greatestPeriodEnd(current: Date | null, next: Date | null, now: Date): Date {
+  const candidate = next ?? current ?? now;
+  return current !== null && current.getTime() > candidate.getTime() ? current : candidate;
+}
+
 const projection = `
   billing_subscriptions.id,
   billing_subscriptions.tenant_id,
@@ -457,10 +469,15 @@ export function createBillingStore(pool: Pool) {
         );
         const row = found.rows[0];
         if (!row) return { status: 'not_found' as const };
+        // Cancelada não volta: um evento atrasado do provedor não reativa a
+        // assinatura encerrada. Só um novo cadastro cria outra.
+        if (row.status === 'canceled' && targetStatus !== 'canceled') {
+          return { status: 'ignored' as const };
+        }
 
         const periodEnd =
           targetStatus === 'active'
-            ? (input.periodEnd ?? row.current_period_end ?? new Date(input.now.getTime()))
+            ? greatestPeriodEnd(row.current_period_end, input.periodEnd, input.now)
             : row.current_period_end;
         // O cancelamento pedido pelo dono vale ate o fim do mes pago: antes
         // disso a assinatura continua ativa e o worker de tempo encerra no
