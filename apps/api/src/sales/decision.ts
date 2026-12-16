@@ -647,12 +647,12 @@ export const CONTINUATION_WITHOUT_GREETING_REPLY = 'Pode continuar, tô te ouvin
 
 /**
  * Só cláusula de saudação isolada sai: palavra de cumprimento, "seja
- * bem-vindo(a) [de volta]" com fecho ou no fim da bolha, ou "tudo bem" com
- * fecho `.!?` ou no fim. "Tudo bem se …" não é fechamento e fica intacto, e
- * nenhum padrão cruza a primeira vírgula com conteúdo depois dela.
+ * bem-vindo(a) …" até o fecho `.!?` ou até a primeira vírgula (o conteúdo
+ * depois dela fica), ou "tudo bem" com fecho `.!?` ou no fim. "Tudo bem
+ * se …" não é fechamento e fica intacto.
  */
 const leadingGreetingPattern =
-  /^\s*(?:(?:oi+|ol[aá]|alô|alo|bom\s+dia|boa\s+tarde|boa\s+noite|e\s+a[ií]|opa)(?!\p{L})[!?,.]*|seja\s+bem[-\s]?vind[oa](?!\p{L})(?:\s+de\s+volta(?!\p{L}))?(?:[.!?,]+|(?=\s*$))|tudo\s+bem(?!\p{L})(?:[.!?]+|(?=\s*$)))\s*/iu;
+  /^\s*(?:(?:oi+|ol[aá]|alô|alo|bom\s+dia|boa\s+tarde|boa\s+noite|e\s+a[ií]|opa)(?!\p{L})[!?,.]*|seja\s+bem[-\s]?vind[oa](?!\p{L})(?:[^.!?,\n]*?(?:[.!?]+|,(?=\s|$))|(?:\s+de\s+(?:volta|novo)(?!\p{L}))?(?=\s*$))|tudo\s+bem(?!\p{L})(?:[.!?]+|(?=\s*$)))\s*/iu;
 /**
  * Autoapresentação pura: uma frase sem vírgula, terminada em `.!?` ou no fim
  * da bolha. Com vírgula, a frase carrega outra cláusula ("…, posso seguir?")

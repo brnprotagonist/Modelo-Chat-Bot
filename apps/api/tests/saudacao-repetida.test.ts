@@ -130,6 +130,12 @@ describe('decisão no meio da conversa', () => {
     );
     expect(welcomed.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.']);
 
+    const welcomedAgain = validateSalesDecision(
+      decision(['Seja bem-vindo de novo! Sobre o treinamento, a gente faz junto.']),
+      startedContext('E o treinamento?'),
+    );
+    expect(welcomedAgain.reply_parts).toEqual(['Sobre o treinamento, a gente faz junto.']);
+
     const introduced = validateSalesDecision(
       decision(['Olá! Sou o assistente virtual da empresa. Sobre o sofá, a espuma dá pra trocar.']),
       startedContext('E a espuma?'),
