@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { createDatabase } from '@pulso/database';
+import { PushSubscriptionForbiddenError, type createDatabase } from '@pulso/database';
 import { z } from 'zod';
 import { createTenantRoute, TenantRouteError, type TenantActor } from '../tenant-route.js';
 import type { PushExternalAdapter } from './worker.js';
@@ -25,7 +25,14 @@ export function registerNotificationTestRoutes(
   resolve: (request: FastifyRequest, reply: FastifyReply) => Promise<TenantActor | null>,
   options: { adapter: PushExternalAdapter | null },
 ) {
-  const tenantRoute = createTenantRoute({ resolveActor: resolve });
+  const tenantRoute = createTenantRoute({
+    resolveActor: resolve,
+    mapError(error) {
+      if (error instanceof PushSubscriptionForbiddenError)
+        return { status: 403, body: { error: 'push_subscription_forbidden' } };
+      return null;
+    },
+  });
   const limiter = createTestPushLimiter();
 
   app.post(
