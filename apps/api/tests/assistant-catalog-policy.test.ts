@@ -177,6 +177,54 @@ describe('Motor protege valores do catálogo do proprietário', () => {
       validateSalesDecision({ ...base, reply_parts: [reply('por hora')] }, packFor('por horário')),
     ).toThrow(/unapproved price/);
   });
+  it('lê unit legado do catálogo publicado como chargedBy no Context Pack', () => {
+    const legacy = {
+      kind: 'SERVICE' as const,
+      name: 'Treinamento',
+      priceCents: 55000,
+      unit: 'COURSE',
+    };
+    const pack = buildContextPack({
+      tenant: { id: 'catalog-tenant', name: 'Clínica teste' },
+      contact: { name: null },
+      playbookVersion: 'catalog-v1',
+      playbookMarkdown: '# Atendimento da clínica',
+      approvedSources: [],
+      companyConfiguration: {
+        businessSummary: 'Treinamentos.',
+        pricingPolicy: 'FIXED',
+        requiredCustomerData: 'Nome.',
+        handoffRules: 'Humano nas exceções.',
+        catalogEntries: [legacy],
+      },
+      opportunitySummary: null,
+      recentMessages: [
+        { direction: 'INBOUND', body: 'Quanto custa o Treinamento?', sentAt: new Date() },
+      ],
+    });
+    expect(pack.approved_catalog).toEqual([
+      expect.objectContaining({ name: 'Treinamento', chargedBy: 'por curso completo' }),
+    ]);
+    expect(pack.approved_catalog?.[0]).not.toHaveProperty('unit');
+    expect(JSON.stringify(pack.approved_catalog)).toContain('por curso completo');
+
+    const catalogOnly = buildContextPack({
+      tenant: { id: 'catalog-tenant', name: 'Clínica teste' },
+      contact: { name: null },
+      playbookVersion: 'catalog-v1',
+      playbookMarkdown: '# Atendimento da clínica',
+      approvedSources: [],
+      approvedCatalog: [legacy] as unknown as (typeof item)[],
+      opportunitySummary: null,
+      recentMessages: [
+        { direction: 'INBOUND', body: 'Quanto custa o Treinamento?', sentAt: new Date() },
+      ],
+    });
+    expect(catalogOnly.approved_catalog).toEqual([
+      expect.objectContaining({ chargedBy: 'por curso completo' }),
+    ]);
+    expect(catalogOnly.approved_catalog?.[0]).not.toHaveProperty('unit');
+  });
   it('não inventa base por sessão, desconto ou parcelamento', () => {
     expect(() =>
       validateSalesDecision(

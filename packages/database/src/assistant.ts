@@ -11,6 +11,49 @@ export type CompanyCatalogEntry = {
   scope?: string | undefined;
   durationDays?: number | null | undefined;
 };
+
+const legacyUnitChargedBy: Record<string, string> = {
+  SESSION: 'por sessão',
+  UNIT: 'por unidade',
+  COURSE: 'por curso completo',
+};
+
+/**
+ * Leitura de item de catálogo persistido: versão publicada antiga guarda o
+ * enum `unit` em vez de `chargedBy` e não é reescrita (registro imutável).
+ * Um item com `unit` e sem `chargedBy` ganha a base correspondente e perde
+ * a chave antiga; quem já tem `chargedBy` o mantém.
+ */
+export function normalizeCatalogEntry<T extends object>(entry: T): T & CompanyCatalogEntry {
+  const raw = entry as Record<string, unknown>;
+  const { unit, chargedBy, ...rest } = raw;
+  const basis =
+    typeof chargedBy === 'string'
+      ? chargedBy
+      : typeof unit === 'string'
+        ? (legacyUnitChargedBy[unit] ?? '')
+        : '';
+  return { ...rest, chargedBy: basis } as T & CompanyCatalogEntry;
+}
+
+export function normalizeCatalogEntries<T extends object>(
+  entries: readonly T[] | null | undefined,
+): Array<T & CompanyCatalogEntry> {
+  return (entries ?? []).map((entry) => normalizeCatalogEntry(entry));
+}
+
+export function normalizeCompanyConfiguration<T extends object>(
+  configuration: T | null | undefined,
+): (T & { catalogEntries: CompanyCatalogEntry[] }) | null | undefined {
+  if (!configuration || typeof configuration !== 'object') return configuration;
+  const raw = configuration as { catalogEntries?: unknown };
+  if (!Array.isArray(raw.catalogEntries))
+    return configuration as T & { catalogEntries: CompanyCatalogEntry[] };
+  return {
+    ...configuration,
+    catalogEntries: normalizeCatalogEntries(raw.catalogEntries as object[]),
+  };
+}
 /** Resposta da pergunta obrigatória de desconto; `null` enquanto não respondida. */
 export type DiscountPolicy = { offered: boolean; maxPercentPix: number | null };
 /** Resposta da pergunta obrigatória de parcelamento; `null` enquanto não respondida. */
@@ -106,11 +149,15 @@ export function createAssistantStore(transactions: TenantTransaction) {
            WHERE p.tenant_id=$1 ORDER BY p.version DESC LIMIT 30`,
           [tenantId],
         );
+        const normalizedHistory = history.rows.map((row) => ({
+          ...row,
+          companyConfiguration: normalizeCompanyConfiguration(row.companyConfiguration),
+        }));
         return {
           status: 'ok' as const,
           version: active.rows[0]?.version ?? 0,
-          profile: history.rows.find((row) => row.version === active.rows[0]?.version) ?? null,
-          history: history.rows,
+          profile: normalizedHistory.find((row) => row.version === active.rows[0]?.version) ?? null,
+          history: normalizedHistory,
         };
       });
     },
@@ -161,8 +208,13 @@ export function createAssistantStore(transactions: TenantTransaction) {
                FROM assistant_profile_versions WHERE tenant_id=$1 AND version=$2`,
                 [tenantId, restoreVersion],
               );
-        const draft = source.rows[0];
-        if (!draft) return { status: 'conflict' as const };
+        const sourceDraft = source.rows[0];
+        if (!sourceDraft) return { status: 'conflict' as const };
+        const draft: AssistantDraft = {
+          ...sourceDraft,
+          companyConfiguration:
+            normalizeCompanyConfiguration(sourceDraft.companyConfiguration) ?? null,
+        };
         if (restoreVersion === null) {
           const tenant = await client.query<{ name: string }>(
             'SELECT name FROM tenants WHERE id=$1',
@@ -312,8 +364,11 @@ export function createAssistantStore(transactions: TenantTransaction) {
         return {
           status: 'ok' as const,
           version: result.rows[0]?.version ?? 0,
-          entries: result.rows[0]?.entries ?? [],
-          history: history.rows,
+          entries: normalizeCatalogEntries(result.rows[0]?.entries),
+          history: history.rows.map((row) => ({
+            ...row,
+            entries: normalizeCatalogEntries(row.entries),
+          })),
         };
       });
     },
@@ -353,10 +408,11 @@ export function createAssistantStore(transactions: TenantTransaction) {
         if ((current.rows[0]?.version ?? 0) !== expectedVersion)
           return { status: 'conflict' as const };
         const version = expectedVersion + 1;
+        const normalizedEntries = normalizeCatalogEntries(entries);
         await client.query(
           `INSERT INTO assistant_catalog_versions (tenant_id,version,entries,published_by_auth_subject)
            VALUES ($1,$2,$3::jsonb,$4)`,
-          [tenantId, version, JSON.stringify(entries), authSubject],
+          [tenantId, version, JSON.stringify(normalizedEntries), authSubject],
         );
         await client.query(
           `INSERT INTO assistant_catalog_active (tenant_id,version) VALUES ($1,$2)
@@ -368,7 +424,7 @@ export function createAssistantStore(transactions: TenantTransaction) {
            VALUES ($1,$2,'ASSISTANT_CATALOG_PUBLISHED','ASSISTANT_CATALOG',$1,$3)`,
           [tenantId, authSubject, correlationId],
         );
-        return { status: 'ok' as const, version, entries };
+        return { status: 'ok' as const, version, entries: normalizedEntries };
       });
     },
     async restoreAssistantCatalog(
@@ -413,10 +469,11 @@ export function createAssistantStore(transactions: TenantTransaction) {
         ]);
         if (!original.rows[0]) return { status: 'conflict' as const };
         const version = expectedVersion + 1;
+        const restoredEntries = normalizeCatalogEntries(original.rows[0].entries);
         await client.query(
           `INSERT INTO assistant_catalog_versions(tenant_id,version,entries,published_by_auth_subject)
            VALUES ($1,$2,$3::jsonb,$4)`,
-          [tenantId, version, JSON.stringify(original.rows[0].entries), authSubject],
+          [tenantId, version, JSON.stringify(restoredEntries), authSubject],
         );
         await client.query(
           `UPDATE assistant_catalog_active SET version=$2,activated_at=now() WHERE tenant_id=$1`,
@@ -427,7 +484,7 @@ export function createAssistantStore(transactions: TenantTransaction) {
            VALUES ($1,$2,'ASSISTANT_CATALOG_ROLLED_BACK','ASSISTANT_CATALOG',$1,$3)`,
           [tenantId, authSubject, correlationId],
         );
-        return { status: 'ok' as const, version, entries: original.rows[0].entries };
+        return { status: 'ok' as const, version, entries: restoredEntries };
       });
     },
     async reserveAssistantSimulation(authSubject: string, tenantId: string, revision: number) {
@@ -495,11 +552,21 @@ export function createAssistantStore(transactions: TenantTransaction) {
           VALUES ($1,$2,'ASSISTANT_SIMULATION_STARTED','ASSISTANT_DRAFT',$1,$3)`,
           [tenantId, authSubject, lease.rows[0].runId],
         );
+        const draftRow = draft.rows[0];
         return {
           status: 'ok' as const,
-          draft: draft.rows[0],
+          draft: {
+            ...draftRow,
+            companyConfiguration:
+              normalizeCompanyConfiguration(draftRow.companyConfiguration) ?? null,
+          },
           playbook: playbook.rows[0] ?? null,
-          catalog: catalog.rows[0] ?? null,
+          catalog: catalog.rows[0]
+            ? {
+                ...catalog.rows[0],
+                entries: normalizeCatalogEntries(catalog.rows[0].entries),
+              }
+            : null,
           runId: lease.rows[0].runId,
           remaining: 30 - lease.rows[0].attempts,
         };
@@ -591,9 +658,16 @@ export function createAssistantStore(transactions: TenantTransaction) {
           `SELECT ${fields} FROM assistant_drafts WHERE tenant_id=$1`,
           [tenantId],
         );
+        const draftRow = result.rows[0] ?? null;
         return {
           status: 'ok' as const,
-          draft: result.rows[0] ?? null,
+          draft: draftRow
+            ? {
+                ...draftRow,
+                companyConfiguration:
+                  normalizeCompanyConfiguration(draftRow.companyConfiguration) ?? null,
+              }
+            : null,
           canEdit: actor.rows[0].role === 'OWNER',
         };
       });
@@ -668,7 +742,15 @@ export function createAssistantStore(transactions: TenantTransaction) {
           VALUES ($1,$2,'ASSISTANT_DRAFT_SAVED','ASSISTANT_DRAFT',$1,$3)`,
           [tenantId, authSubject, correlationId],
         );
-        return { status: 'ok' as const, draft: result.rows[0] };
+        const savedRow = result.rows[0];
+        return {
+          status: 'ok' as const,
+          draft: {
+            ...savedRow,
+            companyConfiguration:
+              normalizeCompanyConfiguration(savedRow.companyConfiguration) ?? null,
+          },
+        };
       });
     },
   };

@@ -1,5 +1,9 @@
 import { basename } from 'node:path';
-import type { PlaybookEntryFlow } from '@pulso/database';
+import {
+  normalizeCatalogEntries,
+  normalizeCompanyConfiguration,
+  type PlaybookEntryFlow,
+} from '@pulso/database';
 import type { ContactRelationship, ContextPack, QuoteContextState } from './contracts.js';
 import { companyConfigurationSchema } from '../assistant-company.js';
 
@@ -405,7 +409,9 @@ export function buildContextPack(input: {
   const companyConfiguration =
     input.companyConfiguration == null
       ? null
-      : companyConfigurationSchema.parse(input.companyConfiguration);
+      : companyConfigurationSchema.parse(
+          normalizeCompanyConfiguration(input.companyConfiguration as object),
+        );
   const preview = input.configurationSource === 'DRAFT_PREVIEW';
   const configuredPolicy = companyConfiguration?.commercialPolicy ?? null;
   // Pergunta em aberto não entra no Context Pack: sem nenhuma das três
@@ -415,7 +421,8 @@ export function buildContextPack(input: {
     (configuredPolicy.discount || configuredPolicy.installments || configuredPolicy.deposit)
       ? configuredPolicy
       : null;
-  const catalog = companyConfiguration?.catalogEntries ?? input.approvedCatalog ?? [];
+  const catalog =
+    companyConfiguration?.catalogEntries ?? normalizeCatalogEntries(input.approvedCatalog ?? []);
   const draftOnlyCatalog = preview && companyConfiguration != null;
   const catalogFiltered = !draftOnlyCatalog && catalog.length > CATALOG_INLINE_LIMIT;
   // Uma única representação do catálogo no pacote: `approved_catalog` (o

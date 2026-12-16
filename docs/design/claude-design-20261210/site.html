@@ -80,9 +80,19 @@
       .nav.on-dark .nav-links { background: #24232b; }
       .nav-links a { padding: 12px 14px; font-size: 15px; }
       .nav-burger { display: inline-grid; }
-      .nav-cta .btn-line { display: none; }
+      .nav-cta .btn-line { min-height: 36px; padding: 8px 12px; font-size: 13px; }
       .nav-in { gap: 10px; }
       .nav-cta { margin-left: auto; }
+    }
+    /* celular estreito: Entrar e Testar grátis cabem lado a lado com o menu */
+    @media (max-width: 420px) {
+      .nav { width: calc(100% - 16px); }
+      .nav-in { gap: 6px; padding: 6px 6px 6px 12px; }
+      .nav-in .brand-wordmark { width: 70px; }
+      .nav-cta { gap: 5px; }
+      .nav-cta .btn-line { padding: 8px 10px; }
+      .nav-cta .cta-sm { min-height: 36px; padding: 10px 10px; letter-spacing: 0.02em; }
+      .nav-burger { width: 36px; height: 36px; }
     }
 
     /* =====================================================================
