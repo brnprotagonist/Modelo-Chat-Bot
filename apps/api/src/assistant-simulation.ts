@@ -105,7 +105,7 @@ export type SimulationTurnInput = {
     kind: 'SERVICE' | 'PRODUCT';
     name: string;
     priceCents: number | null;
-    unit: 'UNSPECIFIED' | 'SESSION' | 'UNIT' | 'COURSE';
+    chargedBy: string;
     scope?: string | undefined;
     durationDays?: number | null | undefined;
   }>;

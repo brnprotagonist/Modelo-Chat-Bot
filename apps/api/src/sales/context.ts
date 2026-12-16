@@ -48,7 +48,7 @@ export const MOTOR_RULES = {
   entryRoute:
     'entry_route é escolha explícita em botão aprovado: siga a rota sem ampliar capacidades, promessas ou fatos.',
   pricedCatalog:
-    'Pedido de preço de item com valor recebe o valor neste turno, com o nome exato e sem condição; unit UNSPECIFIED não tem base, então não invente por sessão, unidade ou curso.',
+    'Pedido de preço de item com valor recebe o valor neste turno, com o nome exato e sem condição; repita chargedBy exatamente como está quando houver texto, e quando chargedBy estiver vazio informe só o preço, sem inventar base como por sessão, unidade, curso, pessoa ou mês.',
   largeCatalog: (count: number) =>
     `Catálogo com ${count} itens; peça o nome se o cliente citar outro.`,
 } as const;
@@ -321,7 +321,7 @@ export function buildContextPack(input: {
     kind: 'SERVICE' | 'PRODUCT';
     name: string;
     priceCents: number | null;
-    unit: 'SESSION' | 'UNIT' | 'COURSE' | 'UNSPECIFIED';
+    chargedBy: string;
     scope?: string | undefined;
     durationDays?: number | null | undefined;
   }>;

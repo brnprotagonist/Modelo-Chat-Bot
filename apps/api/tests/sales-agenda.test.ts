@@ -64,9 +64,19 @@ const barbaId = agendaCatalogItemId('Barba');
 const now = new Date('2026-11-27T12:00:00.000Z');
 
 const catalog = [
-  { kind: 'SERVICE' as const, name: 'Corte de cabelo', priceCents: 5000, unit: 'SESSION' as const },
-  { kind: 'SERVICE' as const, name: 'Barba', priceCents: 3000, unit: 'SESSION' as const },
-  { kind: 'PRODUCT' as const, name: 'Shampoo', priceCents: 2000, unit: 'UNIT' as const },
+  {
+    kind: 'SERVICE' as const,
+    name: 'Corte de cabelo',
+    priceCents: 5000,
+    chargedBy: 'por sessão' as const,
+  },
+  { kind: 'SERVICE' as const, name: 'Barba', priceCents: 3000, chargedBy: 'por sessão' as const },
+  {
+    kind: 'PRODUCT' as const,
+    name: 'Shampoo',
+    priceCents: 2000,
+    chargedBy: 'por unidade' as const,
+  },
 ];
 
 const settings: AgendaSettings = {

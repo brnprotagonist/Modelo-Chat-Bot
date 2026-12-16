@@ -35,7 +35,13 @@ function context(overrides: Partial<ContextPack> = {}): ContextPack {
     contact_memory: [],
     approved_sources: ['catalog:owner-approved'],
     approved_catalog: [
-      { kind: 'SERVICE', name: 'Treinamento', priceCents: 15_000, unit: 'COURSE', durationDays: 1 },
+      {
+        kind: 'SERVICE',
+        name: 'Treinamento',
+        priceCents: 15_000,
+        chargedBy: 'por curso completo',
+        durationDays: 1,
+      },
     ],
     opportunity_summary: null,
     session: { reentry_after_idle: false, playbook_changed_since_opportunity_started: false },

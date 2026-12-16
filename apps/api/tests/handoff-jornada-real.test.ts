@@ -31,7 +31,7 @@ const catalog = [
     kind: 'SERVICE' as const,
     name: 'Treinamento NR-17',
     priceCents: 15000,
-    unit: 'COURSE' as const,
+    chargedBy: 'por curso completo' as const,
   },
 ];
 

@@ -961,6 +961,17 @@ function catalogAuthorizes(
     if (!named) return false;
     const predicate = clause.slice(named.position + named.variant.length).trim();
     const name = variants[0] ?? label(item.name);
+    const basis = plain(item.chargedBy ?? '')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    const unsupportedCovered = [
+      ...priceTail.matchAll(new RegExp(unsupportedCatalogUnit.source, 'gu')),
+    ].every((mention) => basis.includes(mention[0].replace(/\s+/gu, ' ').trim()));
+    const knownBasesCovered = ['por sessao', 'por unidade', 'por curso'].every(
+      (phrase) => !priceTail.includes(phrase) || basis.includes(phrase),
+    );
+    const inventedBasis =
+      !basis && /\bpor\s+(?:aula|atendimento|visita|projeto|item|servico)\b/u.test(priceTail);
     return (
       item.priceCents === cents &&
       /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
@@ -974,11 +985,10 @@ function catalogAuthorizes(
         );
         return otherName !== name && Math.max(...otherPositions) > named.position;
       }) &&
-      !unsupportedCatalogUnit.test(priceTail) &&
-      (!/\bpor\s+sessao\b/u.test(priceTail) || item.unit === 'SESSION') &&
-      (!/\bpor\s+unidade\b/u.test(priceTail) || item.unit === 'UNIT') &&
-      (!/\bpor\s+curso\b/u.test(priceTail) || item.unit === 'COURSE') &&
-      (item.unit !== 'COURSE' ||
+      unsupportedCovered &&
+      knownBasesCovered &&
+      !inventedBasis &&
+      (!basis.includes('curso') ||
         [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
           (duration) => Number(duration[1]) === item.durationDays,
         ))
@@ -988,12 +998,8 @@ function catalogAuthorizes(
 
 const priceQuestion = /\b(?:quanto|preco|valores?|custa|custam|custo|orcamento)\b/u;
 
-const catalogUnitLabels = {
-  COURSE: ' por curso completo',
-  SESSION: ' por sessão',
-  UNIT: ' por unidade',
-  UNSPECIFIED: '',
-} as const;
+const chargedBySuffix = (chargedBy: string | undefined) =>
+  chargedBy?.trim() ? ` ${chargedBy.trim()}` : '';
 
 /**
  * Preço publicado de um item que o cliente acabou de pedir. Resposta
@@ -1015,7 +1021,7 @@ export function catalogPriceAnswerForInbound(context: ContextPack): string | nul
   const price = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
     item.priceCents / 100,
   );
-  return `${item.name} custa ${price}${catalogUnitLabels[item.unit]}. Quer seguir?`;
+  return `${item.name} custa ${price}${chargedBySuffix(item.chargedBy)}. Quer seguir?`;
 }
 
 export type CommercialValueCheck = {

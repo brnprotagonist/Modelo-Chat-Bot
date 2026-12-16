@@ -14,13 +14,19 @@ const company = companyConfigurationSchema.parse({
   requiredCustomerData: 'Nome e serviço.',
   handoffRules: 'Humano somente para exceções.',
   catalogEntries: [
-    { kind: 'SERVICE', name: 'Consultoria', priceCents: 15000, currency: 'BRL', unit: 'UNIT' },
+    {
+      kind: 'SERVICE',
+      name: 'Consultoria',
+      priceCents: 15000,
+      currency: 'BRL',
+      chargedBy: 'por unidade',
+    },
     {
       kind: 'SERVICE',
       name: 'Treinamento empresarial',
       priceCents: 55000,
       currency: 'BRL',
-      unit: 'COURSE',
+      chargedBy: 'por curso completo',
       durationDays: 3,
       scope: 'Curso completo para funcionários.',
     },
@@ -139,7 +145,7 @@ describe('same company configuration in isolated test and published service', ()
           {
             ...company.catalogEntries[1],
             name: 'Treinamento completo na empresa (3 dias)',
-            unit: 'UNIT',
+            chargedBy: 'por unidade',
             durationDays: null,
           },
         ],
@@ -197,13 +203,13 @@ describe('same company configuration in isolated test and published service', ()
       ),
     ).toThrow(/unapproved price/);
   });
-  it('rejects ambiguous billing, duplicate catalog items and unsupported extra fields', () => {
+  it('accepts a fixed price with empty chargedBy and rejects duplicate items and extra fields', () => {
     expect(
       companyConfigurationSchema.safeParse({
         ...company,
-        catalogEntries: [{ ...company.catalogEntries[0], unit: 'UNSPECIFIED' }],
+        catalogEntries: [{ ...company.catalogEntries[0], chargedBy: '' }],
       }).success,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       companyConfigurationSchema.safeParse({
         ...company,

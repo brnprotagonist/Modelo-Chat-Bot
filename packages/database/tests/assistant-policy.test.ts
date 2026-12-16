@@ -144,9 +144,7 @@ describe('mandatory Meu Assistente questions', () => {
         configuration: {
           ...completeConfiguration,
           pricingPolicy: 'FIXED',
-          catalogEntries: [
-            { kind: 'SERVICE', name: 'Sem preço', priceCents: null, unit: 'UNSPECIFIED' },
-          ],
+          catalogEntries: [{ kind: 'SERVICE', name: 'Sem preço', priceCents: null, chargedBy: '' }],
         },
       }),
     ).toEqual(['pricing']);

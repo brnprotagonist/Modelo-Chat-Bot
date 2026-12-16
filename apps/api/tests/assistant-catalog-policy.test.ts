@@ -7,7 +7,7 @@ const item = {
   kind: 'SERVICE' as const,
   name: 'depilação a laser',
   priceCents: 15000,
-  unit: 'UNSPECIFIED' as const,
+  chargedBy: '' as const,
 };
 const context = (approved: boolean) =>
   buildContextPack({

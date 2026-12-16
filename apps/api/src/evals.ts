@@ -60,7 +60,7 @@ const evalCatalogEntrySchema = z
     kind: z.enum(['SERVICE', 'PRODUCT']),
     name: z.string().min(1),
     priceCents: z.number().int().positive().nullable(),
-    unit: z.enum(['SESSION', 'UNIT', 'COURSE', 'UNSPECIFIED']),
+    chargedBy: z.string().trim().max(40).default(''),
     durationDays: z.number().int().positive().nullish(),
   })
   .strict();

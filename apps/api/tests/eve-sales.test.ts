@@ -160,7 +160,7 @@ describe('Eve sales decider', () => {
     const compact = contextForEve({
       ...context,
       approved_catalog: [
-        { kind: 'PRODUCT', name: 'Sob encomenda', priceCents: null, unit: 'UNIT' },
+        { kind: 'PRODUCT', name: 'Sob encomenda', priceCents: null, chargedBy: 'por unidade' },
       ],
       payment: { pix: null },
       session: { reentry_after_idle: true, playbook_changed_since_opportunity_started: false },
@@ -168,7 +168,7 @@ describe('Eve sales decider', () => {
     });
 
     expect(compact.approved_catalog).toEqual([
-      { kind: 'PRODUCT', name: 'Sob encomenda', priceCents: null, unit: 'UNIT' },
+      { kind: 'PRODUCT', name: 'Sob encomenda', priceCents: null, chargedBy: 'por unidade' },
     ]);
     expect(compact.payment).toEqual({ pix: null });
     expect(compact.session).toEqual({ reentry_after_idle: true });

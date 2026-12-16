@@ -436,7 +436,7 @@ describe('sales decision guardrails', () => {
       kind: 'SERVICE',
       name: 'Treinamento',
       priceCents: 15000,
-      unit: 'COURSE',
+      chargedBy: 'por curso completo',
     };
     const withCatalog = (
       body: string | string[],
@@ -479,7 +479,7 @@ describe('sales decision guardrails', () => {
       const fallback = rejectedDecisionFallback(
         withCatalog('qual o valor da consultoria?', [
           treinamento,
-          { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, unit: 'SESSION' },
+          { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, chargedBy: 'por sessão' },
         ]),
       );
       expect(fallback.reply_parts[0]).toMatch(/^Consultoria custa R\$\s500,00 por sessão\./);
@@ -494,7 +494,7 @@ describe('sales decision guardrails', () => {
         rejectedDecisionFallback(
           withCatalog('quanto custa?', [
             treinamento,
-            { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, unit: 'SESSION' },
+            { kind: 'SERVICE', name: 'Consultoria', priceCents: 50000, chargedBy: 'por sessão' },
           ]),
         ).reply_parts[0],
       ).toSatisfy((reply) => fixed.includes(reply));
@@ -524,7 +524,7 @@ describe('sales decision guardrails', () => {
         handoff(
           withCatalog('quanto custa a auditoria?', [
             treinamento,
-            { kind: 'SERVICE', name: 'Auditoria', priceCents: null, unit: 'UNSPECIFIED' },
+            { kind: 'SERVICE', name: 'Auditoria', priceCents: null, chargedBy: '' },
           ]),
         ),
       ).toEqual([SALES_FALLBACK_REPLY]);

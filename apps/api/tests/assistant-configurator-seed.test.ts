@@ -25,7 +25,13 @@ const completeCompanyConfiguration = {
   requiredCustomerData: 'Quantidade de pessoas e cidade.',
   handoffRules: 'Chamar uma pessoa quando o cliente pedir desconto.',
   catalogEntries: [
-    { kind: 'SERVICE', name: 'Treinamento', priceCents: 15000, currency: 'BRL', unit: 'SESSION' },
+    {
+      kind: 'SERVICE',
+      name: 'Treinamento',
+      priceCents: 15000,
+      currency: 'BRL',
+      chargedBy: 'por sessão',
+    },
   ],
 };
 const fullCommercialPolicy = {

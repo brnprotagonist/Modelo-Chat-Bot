@@ -30,7 +30,7 @@ function context(overrides: Partial<ContextPack> = {}): ContextPack {
         kind: 'SERVICE',
         name: 'Treinamento',
         priceCents: 15_000,
-        unit: 'COURSE',
+        chargedBy: 'por curso completo',
         durationDays: 1,
       },
     ],

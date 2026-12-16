@@ -98,7 +98,7 @@ withDatabase('assistant catalog interpret API', () => {
       name: 'Depilação a laser',
       type: 'SERVICE',
       priceCents: 15000,
-      unit: 'SESSION',
+      chargedBy: 'por sessão',
     };
     const response = await call(owner(), 'Agora faço depilação a laser por R$ 150 por sessão');
     expect(response.statusCode).toBe(200);
@@ -106,7 +106,7 @@ withDatabase('assistant catalog interpret API', () => {
       name: 'Depilação a laser',
       type: 'SERVICE',
       priceCents: 15000,
-      unit: 'SESSION',
+      chargedBy: 'por sessão',
       source: 'ai',
     });
     expect(calls).toBe(1);
@@ -123,7 +123,7 @@ withDatabase('assistant catalog interpret API', () => {
       name: 'Massagem relaxante',
       type: 'SERVICE',
       priceCents: 20000,
-      unit: 'SESSION',
+      chargedBy: 'por sessão',
     };
     const response = await call(owner(), 'Faço massagem relaxante, valor a combinar');
     expect(response.statusCode).toBe(200);
@@ -135,7 +135,7 @@ withDatabase('assistant catalog interpret API', () => {
   });
 
   it('accepts the price written as "150,00" or "150 reais"', async () => {
-    answer = { name: 'Peeling', type: 'SERVICE', priceCents: 15000, unit: 'UNIT' };
+    answer = { name: 'Peeling', type: 'SERVICE', priceCents: 15000, chargedBy: 'por unidade' };
     expect((await call(owner(), 'Peeling de diamante por 150,00')).json().priceCents).toBe(15000);
     expect((await call(owner(), 'Peeling de diamante por 150 reais')).json().priceCents).toBe(
       15000,
@@ -150,7 +150,7 @@ withDatabase('assistant catalog interpret API', () => {
       name: 'depilação a laser',
       type: 'SERVICE',
       priceCents: 15000,
-      unit: 'UNSPECIFIED',
+      chargedBy: '',
       source: 'fallback',
     });
   });
@@ -162,13 +162,13 @@ withDatabase('assistant catalog interpret API', () => {
     expect(response.json()).toMatchObject({
       name: 'sobrancelha',
       priceCents: 7000,
-      unit: 'SESSION',
+      chargedBy: 'por sessão',
       source: 'fallback',
     });
   });
 
   it('is owner only, requires a tenant session and respects the catalog gate', async () => {
-    answer = { name: 'Curso', type: 'SERVICE', priceCents: 55000, unit: 'COURSE' };
+    answer = { name: 'Curso', type: 'SERVICE', priceCents: 55000, chargedBy: 'por curso completo' };
     // Só quem salva o serviço gasta IA para preenchê-lo.
     expect((await call(member(), 'Curso completo por 550 reais')).statusCode).toBe(403);
     expect(

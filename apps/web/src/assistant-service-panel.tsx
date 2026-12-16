@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { apiFetch, getSessionGeneration } from './api.js';
 import type { Item } from './assistant-catalog.js';
+import { validateServiceFields, type ServiceFieldErrors } from './assistant-service-fields.js';
 import { Button, PopupSection } from './ui/index.js';
 import './assistant-service-panel.css';
 
@@ -9,12 +10,11 @@ type ReadService = {
   name: string;
   type: Item['kind'];
   priceCents: number | null;
-  unit: Item['unit'];
+  chargedBy: string;
   source: 'ai' | 'fallback';
 };
 const servicePrice = (cents: number | null) =>
   cents === null ? '' : (cents / 100).toFixed(2).replace('.', ',');
-const serviceNamePattern = /^[\p{L}\p{N} .,&/()-]{2,100}$/u;
 
 /**
  * "Adicionar serviço" por frase livre: a IA lê, preenche os campos com uma
@@ -40,11 +40,12 @@ export function AssistantServicePanel({
   const [name, setName] = useState(initial?.name ?? '');
   const [kind, setKind] = useState<Item['kind']>(initial?.kind ?? 'SERVICE');
   const [price, setPrice] = useState(servicePrice(initial?.priceCents ?? null));
-  const [unit, setUnit] = useState<Item['unit']>(initial?.unit ?? 'UNSPECIFIED');
+  const [chargedBy, setChargedBy] = useState(initial?.chargedBy ?? '');
   const [scope, setScope] = useState(initial?.scope ?? '');
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<ServiceFieldErrors>({});
   const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const generation = useRef(getSessionGeneration());
   useEffect(
@@ -60,16 +61,18 @@ export function AssistantServicePanel({
     setName('');
     setKind('SERVICE');
     setPrice('');
-    setUnit('UNSPECIFIED');
+    setChargedBy('');
     setScope('');
-    setError('');
+    setFormError('');
+    setFieldErrors({});
   }
   async function fillWithAi() {
     if (reading || !text.trim()) return;
     const current = getSessionGeneration();
     generation.current = current;
     setFailed(false);
-    setError('');
+    setFormError('');
+    setFieldErrors({});
     setReading(true);
     clearFields();
     try {
@@ -86,7 +89,7 @@ export function AssistantServicePanel({
         () => setName(data.name.trim().slice(0, 100)),
         () => setKind(data.type === 'PRODUCT' ? 'PRODUCT' : 'SERVICE'),
         () => setPrice(servicePrice(data.priceCents)),
-        () => setUnit(data.unit ?? 'UNSPECIFIED'),
+        () => setChargedBy(data.chargedBy ?? ''),
       ];
       let delay = 0;
       for (const step of steps) {
@@ -117,30 +120,17 @@ export function AssistantServicePanel({
   }
   function attemptSave() {
     if (reading) {
-      setError('Aguarde a IA terminar de preencher os campos.');
+      setFormError('Aguarde a IA terminar de preencher os campos.');
       return;
     }
-    const clean = name.trim();
-    const raw = price.trim();
-    const validCurrency = !raw || /^\d{1,7}(?:[,.]\d{1,2})?$/.test(raw);
-    const cents = raw && validCurrency ? Math.round(Number(raw.replace(',', '.')) * 100) : null;
-    if (
-      !serviceNamePattern.test(clean) ||
-      !validCurrency ||
-      (raw && unit === 'UNSPECIFIED') ||
-      (cents !== null && (!Number.isSafeInteger(cents) || cents < 100 || cents > 100_000_000)) ||
-      existingNames.some(
-        (item) => item.toLocaleLowerCase('pt-BR') === clean.toLocaleLowerCase('pt-BR'),
-      )
-    ) {
-      setError('Corrija nome, preço, base do preço ou item duplicado.');
-      return;
-    }
+    const result = validateServiceFields({ name, price, chargedBy, existingNames });
+    setFieldErrors(result.errors);
+    if (Object.keys(result.errors).length) return;
     onSave({
       kind,
-      name: clean,
-      priceCents: cents,
-      unit,
+      name: result.name,
+      priceCents: result.priceCents,
+      chargedBy: result.chargedBy,
       ...(scope.trim() ? { scope: scope.trim() } : {}),
     });
   }
@@ -206,8 +196,19 @@ export function AssistantServicePanel({
           maxLength={100}
           value={name}
           placeholder="Como a IA chama este serviço"
+          aria-invalid={fieldErrors.name ? true : undefined}
+          aria-describedby={fieldErrors.name ? 'assistant-service-name-error' : undefined}
           onChange={(event) => setName(event.target.value)}
         />
+        {fieldErrors.name ? (
+          <p
+            className="assistant-service-field-error"
+            id="assistant-service-name-error"
+            role="alert"
+          >
+            {fieldErrors.name}
+          </p>
+        ) : null}
         <label htmlFor="assistant-service-kind">Tipo</label>
         <select
           id="assistant-service-kind"
@@ -225,20 +226,42 @@ export function AssistantServicePanel({
           inputMode="decimal"
           value={price}
           placeholder="Valor em reais"
+          aria-invalid={fieldErrors.price ? true : undefined}
+          aria-describedby={fieldErrors.price ? 'assistant-service-price-error' : undefined}
           onChange={(event) => setPrice(event.target.value)}
         />
+        {fieldErrors.price ? (
+          <p
+            className="assistant-service-field-error"
+            id="assistant-service-price-error"
+            role="alert"
+          >
+            {fieldErrors.price}
+          </p>
+        ) : null}
         <small>A IA só repete o valor que estiver aqui. Deixe vazio para orçamento.</small>
-        <label htmlFor="assistant-service-unit">Base do preço</label>
-        <select
-          id="assistant-service-unit"
-          value={unit}
-          onChange={(event) => setUnit(event.target.value as Item['unit'])}
-        >
-          <option value="UNSPECIFIED">Não informada</option>
-          <option value="SESSION">Por sessão</option>
-          <option value="UNIT">Por unidade</option>
-          <option value="COURSE">Por curso completo</option>
-        </select>
+        <label htmlFor="assistant-service-charged-by">
+          Cobrado por <span className="assistant-service-optional">opcional</span>
+        </label>
+        <input
+          id="assistant-service-charged-by"
+          value={chargedBy}
+          placeholder="Ex.: por pessoa, por mês, por turma"
+          aria-invalid={fieldErrors.chargedBy ? true : undefined}
+          aria-describedby={
+            fieldErrors.chargedBy ? 'assistant-service-charged-by-error' : undefined
+          }
+          onChange={(event) => setChargedBy(event.target.value)}
+        />
+        {fieldErrors.chargedBy ? (
+          <p
+            className="assistant-service-field-error"
+            id="assistant-service-charged-by-error"
+            role="alert"
+          >
+            {fieldErrors.chargedBy}
+          </p>
+        ) : null}
       </PopupSection>
       <PopupSection title="O que a IA pode dizer" icon="chat">
         <label htmlFor="assistant-service-scope">
@@ -253,9 +276,9 @@ export function AssistantServicePanel({
           onChange={(event) => setScope(event.target.value)}
         />
       </PopupSection>
-      {error ? (
+      {formError ? (
         <p className="error" role="alert">
-          {error}
+          {formError}
         </p>
       ) : null}
     </form>
