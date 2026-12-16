@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { describe, expect, it } from 'vitest';
+import { createDatabase, normalizeCatalogEntry } from '../src/index.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = databaseUrl ? describe.sequential : describe.skip;
 const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
-const migrationVersion = '0074_catalog_charged_by.sql';
+const migrationVersion = '0075_catalog_charged_by.sql';
 const tenantId = '74000000-0000-4000-8000-000000000001';
 const authSubject = 'auth-t1-charged-by-migration';
 
@@ -49,6 +50,25 @@ const companyConfiguration = (entries: unknown[]) => ({
   catalogEntries: entries,
 });
 
+/** Mesma impressão digital do ensaio de release (`scripts/verify-audit-database.ts`). */
+async function publishedFingerprints(client: PoolClient) {
+  const value: Record<string, unknown> = {};
+  for (const table of [
+    'assistant_profile_active',
+    'assistant_profile_versions',
+    'assistant_catalog_active',
+    'assistant_catalog_versions',
+  ]) {
+    value[table] = (
+      await client.query(
+        "SELECT count(*)::int AS count,md5(COALESCE(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text)::text,'[]')) AS fingerprint FROM public." +
+          `"${table}" x`,
+      )
+    ).rows[0];
+  }
+  return value;
+}
+
 async function seed(client: PoolClient) {
   await client.query(`INSERT INTO admin_identities (auth_subject, email) VALUES ($1, $2)`, [
     authSubject,
@@ -57,6 +77,11 @@ async function seed(client: PoolClient) {
   await client.query(
     `INSERT INTO tenants (id, slug, name) VALUES ($1, 'tenant-t1-cb', 'Tenant T1')`,
     [tenantId],
+  );
+  await client.query(
+    `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+     VALUES ($1, $2, 'OWNER', true)`,
+    [tenantId, authSubject],
   );
   await client.query(
     `INSERT INTO assistant_catalog_versions (tenant_id, version, entries, published_by_auth_subject)
@@ -69,10 +94,14 @@ async function seed(client: PoolClient) {
         legacyEntry('Curso', 'COURSE'),
         legacyEntry('Sem base', 'UNSPECIFIED'),
         legacyEntry('Sem chave'),
+        { kind: 'SERVICE', name: 'Com base', priceCents: 15000, chargedBy: 'por turma' },
       ]),
       authSubject,
     ],
   );
+  await client.query(`INSERT INTO assistant_catalog_active (tenant_id, version) VALUES ($1, 1)`, [
+    tenantId,
+  ]);
   await client.query(
     `INSERT INTO assistant_drafts
        (tenant_id, assistant_name, personality, objective_text, company_configuration,
@@ -102,6 +131,9 @@ async function seed(client: PoolClient) {
       authSubject,
     ],
   );
+  await client.query(`INSERT INTO assistant_profile_active (tenant_id, version) VALUES ($1, 1)`, [
+    tenantId,
+  ]);
   await client.query(
     `INSERT INTO assistant_configurator_sessions (tenant_id, session)
      VALUES ($1, $2::jsonb)`,
@@ -116,8 +148,45 @@ async function seed(client: PoolClient) {
   );
 }
 
-describeWithDatabase('migration 0074 catalog chargedBy', () => {
-  it('converts SESSION/UNIT/COURSE/UNSPECIFIED/missing in every persisted copy and removes unit', async () => {
+describe('migration numbers', () => {
+  it('não repete número de migration novo (o migrador chaveia pelo nome inteiro)', async () => {
+    // 0014/0015/0027 já existiam em duplicidade antes desta trava e foram
+    // aplicados com a versão pelo nome cheio; número novo não pode colidir.
+    const legacyDuplicates = new Set(['0014', '0015', '0027']);
+    const byNumber = new Map<string, string[]>();
+    for (const filename of await migrationFiles()) {
+      const number = filename.slice(0, 4);
+      byNumber.set(number, [...(byNumber.get(number) ?? []), filename]);
+    }
+    const collisions = [...byNumber.entries()]
+      .filter(([number, files]) => files.length > 1 && !legacyDuplicates.has(number))
+      .map(([number, files]) => `${number}: ${files.join(', ')}`);
+    expect(collisions).toEqual([]);
+    expect(await migrationFiles()).toContain(migrationVersion);
+  });
+
+  it('normaliza unit legado sem tocar em chargedBy existente', () => {
+    expect(normalizeCatalogEntry(legacyEntry('Curso', 'COURSE'))).toEqual({
+      kind: 'SERVICE',
+      name: 'Curso',
+      priceCents: 15000,
+      chargedBy: 'por curso completo',
+    });
+    expect(normalizeCatalogEntry(legacyEntry('X', 'OTHER'))).toMatchObject({ chargedBy: '' });
+    expect(
+      normalizeCatalogEntry({
+        kind: 'SERVICE',
+        name: 'Y',
+        priceCents: 1,
+        chargedBy: 'por turma',
+        unit: 'SESSION',
+      }),
+    ).toEqual({ kind: 'SERVICE', name: 'Y', priceCents: 1, chargedBy: 'por turma' });
+  });
+});
+
+describeWithDatabase('migration 0075 catalog chargedBy', () => {
+  it('converte só rascunho/sessão, mantém publicados idênticos e lê unit como chargedBy', async () => {
     if (!databaseUrl) throw new Error('TEST_DATABASE_URL is required');
     const name = `pulso_t1_migration_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
     const admin = new Pool({ connectionString: databaseUrl, max: 1 });
@@ -126,6 +195,7 @@ describeWithDatabase('migration 0074 catalog chargedBy', () => {
       const scratchUrl = new URL(databaseUrl);
       scratchUrl.pathname = `/${name}`;
       const scratch = new Pool({ connectionString: scratchUrl.toString(), max: 1 });
+      let database: ReturnType<typeof createDatabase> | null = null;
       try {
         const client = await scratch.connect();
         try {
@@ -134,20 +204,14 @@ describeWithDatabase('migration 0074 catalog chargedBy', () => {
             await applyMigrationFile(client, filename);
           }
           await seed(client);
+          const before = await publishedFingerprints(client);
+
           await applyMigrationFile(client, migrationVersion);
 
-          const catalog = await client.query<{ entries: Array<Record<string, unknown>> }>(
-            `SELECT entries FROM assistant_catalog_versions WHERE tenant_id = $1 AND version = 1`,
-            [tenantId],
-          );
-          expect(catalog.rows[0]?.entries.map((entry) => entry.chargedBy)).toEqual([
-            'por sessão',
-            'por unidade',
-            'por curso completo',
-            '',
-            '',
-          ]);
+          // (b) publicados byte-idênticos: mesma impressão do script de auditoria.
+          expect(await publishedFingerprints(client)).toEqual(before);
 
+          // (a) rascunho e sessão da configuradora convertidos, sem `unit`.
           const draft = await client.query<{
             companyConfiguration: { catalogEntries: Array<Record<string, unknown>> };
           }>(
@@ -158,17 +222,9 @@ describeWithDatabase('migration 0074 catalog chargedBy', () => {
           expect(
             draft.rows[0]?.companyConfiguration.catalogEntries.map((entry) => entry.chargedBy),
           ).toEqual(['por sessão', '']);
-
-          const profile = await client.query<{
-            companyConfiguration: { catalogEntries: Array<Record<string, unknown>> };
-          }>(
-            `SELECT company_configuration AS "companyConfiguration"
-               FROM assistant_profile_versions WHERE tenant_id = $1 AND version = 1`,
-            [tenantId],
-          );
           expect(
-            profile.rows[0]?.companyConfiguration.catalogEntries.map((entry) => entry.chargedBy),
-          ).toEqual(['por curso completo', '']);
+            draft.rows[0]?.companyConfiguration.catalogEntries.every((entry) => !('unit' in entry)),
+          ).toBe(true);
 
           const session = await client.query<{
             session: {
@@ -183,30 +239,44 @@ describeWithDatabase('migration 0074 catalog chargedBy', () => {
             ),
           ).toEqual(['por unidade']);
 
-          const remaining = await client.query<{ count: number }>(
-            `SELECT (
-                 (SELECT count(*) FROM assistant_catalog_versions v,
-                    jsonb_array_elements(v.entries) e
-                  WHERE v.tenant_id = $1 AND e ? 'unit')
-                 + (SELECT count(*) FROM assistant_drafts d,
-                      jsonb_array_elements(d.company_configuration -> 'catalogEntries') e
-                    WHERE d.tenant_id = $1 AND e ? 'unit')
-                 + (SELECT count(*) FROM assistant_profile_versions p,
-                      jsonb_array_elements(p.company_configuration -> 'catalogEntries') e
-                    WHERE p.tenant_id = $1 AND e ? 'unit')
-                 + (SELECT count(*) FROM assistant_configurator_sessions s,
-                      jsonb_array_elements(
-                        s.session -> 'configuration' -> 'proposedCatalogEntries') e
-                    WHERE s.tenant_id = $1 AND e ? 'unit')
-                 + (SELECT count(*) FROM assistant_catalog_versions v,
-                      jsonb_array_elements(v.entries) e
-                    WHERE v.tenant_id = $1 AND NOT (e ? 'chargedBy'))
-               )::int AS count`,
+          // Publicado continua cru no banco (unit presente, sem chargedBy).
+          const rawCatalog = await client.query<{ entries: Array<Record<string, unknown>> }>(
+            `SELECT entries FROM assistant_catalog_versions WHERE tenant_id = $1 AND version = 1`,
             [tenantId],
           );
-          expect(remaining.rows[0]?.count).toBe(0);
+          expect(rawCatalog.rows[0]?.entries[2]).toMatchObject({ unit: 'COURSE' });
+          expect(rawCatalog.rows[0]?.entries[2]).not.toHaveProperty('chargedBy');
+
+          // (c) leitura pela camada de dados: unit vira chargedBy, sem a chave antiga.
+          database = createDatabase(scratchUrl.toString());
+          const catalog = await database.getAssistantCatalog(authSubject, tenantId);
+          expect(catalog.status).toBe('ok');
+          if (catalog.status !== 'ok') throw new Error('catalog read failed');
+          expect(catalog.entries.map((entry) => entry.chargedBy)).toEqual([
+            'por sessão',
+            'por unidade',
+            'por curso completo',
+            '',
+            '',
+            'por turma',
+          ]);
+          expect(catalog.entries.every((entry) => !('unit' in entry))).toBe(true);
+          expect(catalog.entries[2]).toMatchObject({ chargedBy: 'por curso completo' });
+          expect(catalog.history[0]?.entries[2]?.chargedBy).toBe('por curso completo');
+
+          const published = await database.getPublishedAssistantProfile(authSubject, tenantId);
+          expect(published.status).toBe('ok');
+          if (published.status !== 'ok') throw new Error('published read failed');
+          const profileEntries = published.profile?.companyConfiguration?.catalogEntries ?? [];
+          expect(profileEntries.map((entry) => entry.chargedBy)).toEqual([
+            'por curso completo',
+            '',
+          ]);
+          expect(profileEntries.every((entry) => !('unit' in entry))).toBe(true);
         } finally {
           client.release();
+          await database?.close();
+          database = null;
         }
       } finally {
         await scratch.end();
