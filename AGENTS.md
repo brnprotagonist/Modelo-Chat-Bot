@@ -62,3 +62,7 @@ Decisões, restrições, preferências do Brian e fatos operacionais datados fic
 Pedem autorização explícita do Brian: merge na `main`, force push, reescrita de histórico publicado, release ou deploy, migration em banco real, mensagem real de WhatsApp, mudança em conta Meta e limpeza destrutiva de branches ou worktrees. Issues com label `ready-for-human` são do Brian.
 
 Repositório `brnprotagonist/Modelo-Chat-Bot`, commits em Conventional Commits. Segredos ficam fora do Git.
+
+## Ritmo de uso
+
+Todo trabalho de agente segue o ritmo das duas janelas de uso da assinatura Claude: a de 5 horas e a semanal. Rode o probe `uv run --no-project python C:/Users/Bryan/.claude/skills/orchestrator/scripts/usage.py` antes de começar e depois de cada etapa, sem pedir confirmação ao Brian. Obedeça ao veredito: `GO` segue; `SLOW` roda um filho por vez; `PAUSE`, `HALT` ou `STOP` não começa trabalho novo e retoma no `resume_at`. Ao pausar, informe o estado em uma linha. Sair do ritmo pede autorização explícita do Brian, válida só para a tarefa em que ele a deu.

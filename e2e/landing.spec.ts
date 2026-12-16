@@ -151,6 +151,16 @@ for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     const { errors } = await open(page);
     await expectNoHorizontalOverflow(page, `${width}px`);
+    // Quem já tem conta entra pelo topo em qualquer largura, sem passar pelo Testar grátis.
+    const login = page.locator('.nav-cta').getByRole('link', { name: 'Entrar' });
+    await expect(login).toBeVisible();
+    await expect(login).toHaveAttribute('href', PANEL);
+    await expect(
+      page.locator('.nav-cta').getByRole('link', { name: 'Testar grátis' }),
+    ).toBeVisible();
+    const burger = await page.locator('#burger').boundingBox();
+    if (burger)
+      expect(burger.x + burger.width, `${width}px: menu fora da tela`).toBeLessThanOrEqual(width);
     for (const id of ['recursos', 'como-funciona', 'integracoes', 'preco', 'duvidas']) {
       await page.locator(`#${id}`).scrollIntoViewIfNeeded();
       await expectNoHorizontalOverflow(page, `${width}px #${id}`);
