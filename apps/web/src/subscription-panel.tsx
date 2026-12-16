@@ -214,7 +214,7 @@ type SetupTrial = SetupProgress & {
 
 async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnapshot> {
   const response = await apiFetch(subscriptionEndpoint, signal ? { signal } : {});
-  // Billing is optional: an environment without the AmploPay client has no route.
+  // Billing is optional: an environment without the Asaas client has no route.
   if (response.status === 404) {
     return {
       subscription: null,

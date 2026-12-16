@@ -5,7 +5,7 @@ import { completeMandatoryAssistantQuestions } from './assistant-company.js';
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 test.skip(
   process.env.E2E_BILLING_ENABLED !== '1',
-  'pagamento fora do fluxo até a AmploPay voltar (PM-20261116-073803ed)',
+  'cobrança desligada: o teste grátis segue sem pagamento (PM-20261116-073803ed)',
 );
 
 test.use({ viewport: { width: 360, height: 740 } });
