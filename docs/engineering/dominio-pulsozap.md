@@ -21,7 +21,7 @@ links enviados continuam funcionando.
 | `https://pulsozap.online/api/*` | API do painel | API (3000) pelo túnel |
 | `https://pulsozap.online/webhooks/meta/whatsapp` | Webhook do WhatsApp (Meta/Kapso) | API (3000) pelo túnel |
 | `https://pulsozap.online/webhooks/neon-auth` | Webhook do Neon Auth (e-mails) | API (3000) pelo túnel |
-| `https://pulsozap.online/webhooks/asaas` | Webhook do Asaas (assinatura) | API (3000) pelo túnel |
+| `https://pulsozap.online/webhooks/stripe` | Webhook da Stripe (assinatura) | API (3000) pelo túnel |
 | `https://pulsozap.online/health` | Liveness | API (3000) pelo túnel |
 | `https://pulsozap.online/readiness` | Readiness (consulta o banco) | API (3000) pelo túnel |
 | `https://www.pulsozap.online/*` | Redirect 301 para `https://pulsozap.online` com o mesmo caminho e a mesma query | Servidor estático (4173) pelo túnel; nada é servido em `www` |
@@ -164,7 +164,7 @@ o antigo.
 | Meta (app Pulso) | Website URL | `https://pulsozap.online/` | Pode esperar |
 | Neon Auth | Domínios confiáveis (trusted domains) | Adicionar `https://pulsozap.online` mantendo `https://pulsoadm.dashblock.fun` | Junto do corte; é adição, sem janela. `www` não precisa: `www.pulsozap.online` só redireciona 301 para o domínio sem `www` |
 | Neon Auth | Webhook `send.otp` | `https://pulsozap.online/webhooks/neon-auth` | Pode esperar. Só troque com `RESEND_API_KEY` e `RESEND_FROM` no ar (ver `acesso-runbook.md` §3) |
-| Asaas | URL do webhook | `https://pulsozap.online/webhooks/asaas` | Pode esperar; hoje a cobrança está desligada por padrão. A configuração está em `docs/engineering/asaas-ativacao.md` |
+| Stripe | URL do webhook | `https://pulsozap.online/webhooks/stripe` | Pode esperar; hoje a cobrança está desligada por padrão. A configuração está em `docs/engineering/stripe-ativacao.md` |
 | Google Cloud (cliente "Pulso Agenda") | Redirect URI autorizado | `https://pulsozap.online/api/integrations/google-calendar/callback` | Fazer junto do passo 3, antes de trocar `PANEL_PUBLIC_URL`: o callback é derivado da origem de `PANEL_PUBLIC_URL` (`apps/api/src/integrations-routes.ts`), então, sem o redirect novo já cadastrado, conectar o Google Agenda pelo domínio novo falha. O host antigo continua valendo ao lado |
 | Google Cloud (tela de consentimento) | Página inicial e Política de privacidade | `https://pulsozap.online/` e `https://pulsozap.online/privacidade/` | Pode esperar; entra no pedido de verificação |
 | Google Cloud | Domínios autorizados / origens JS | Adicionar `pulsozap.online` mantendo o antigo | Pode esperar, junto do redirect |

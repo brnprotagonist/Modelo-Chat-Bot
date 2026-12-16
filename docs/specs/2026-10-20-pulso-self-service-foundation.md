@@ -106,7 +106,7 @@ Cenários observáveis mínimos:
 
 ## Out of Scope
 
-Nesta **primeira fatia**: editor visual de fluxos, Integrador, campanhas, assinatura recorrente, onboarding Meta, conectores Google/Asaas, modelos de IA trocáveis, agentes múltiplos, skills arbitrárias e remodelagem geral do painel. Estão no roadmap #244/PR #245, não são dependência para provar a autoconfiguração inicial.
+Nesta **primeira fatia**: editor visual de fluxos, Integrador, campanhas, assinatura recorrente, onboarding Meta, conectores Google/Stripe, modelos de IA trocáveis, agentes múltiplos, skills arbitrárias e remodelagem geral do painel. Estão no roadmap #244/PR #245, não são dependência para provar a autoconfiguração inicial.
 
 ## Sequência de tickets após revisão
 
