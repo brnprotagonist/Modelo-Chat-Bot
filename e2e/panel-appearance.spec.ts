@@ -379,7 +379,11 @@ test('mobile keeps the same names in the more menu', async ({ page }) => {
     .click();
   const more = page.getByRole('dialog', { name: 'Mais opções' });
   await expect(more.getByRole('heading', { name: 'Mais', exact: true })).toBeVisible();
-  await expect(more.getByRole('link')).toHaveText(['Perfil da empresa', 'Ativar notificações']);
+  await expect(more.getByRole('link')).toHaveText([
+    'Perfil da empresa',
+    'Integrações',
+    'Ativar notificações',
+  ]);
   await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
 });
 

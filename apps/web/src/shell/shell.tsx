@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { FirstSteps, firstStepsIncomplete, getLoadedFirstStepsProgress } from '../first-steps.js';
 import { notificationsHash } from '../notifications-client.js';
+import { panelHref } from '../panel-base.js';
 import { ProfileMenu } from '../profile-menu.js';
 import { tourReplayEvent } from '../tour.js';
 import {
@@ -549,6 +550,29 @@ export function MobileNavigation({
               >
                 <NavIcon page="perfil" size={19} />
                 <span>Perfil da empresa</span>
+              </a>
+              {/* Aba Integrações do Perfil: no celular o dono conecta o Google
+                  Agenda direto da folha "Mais" (#519). */}
+              <a
+                className="mobile-more-item"
+                href={panelHref('/#perfil/integracoes')}
+                onClick={closeMore}
+              >
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+                  <path d="M14 4v4M8 10v4M16 16v4" />
+                </svg>
+                <span>Integrações</span>
               </a>
               <a className="mobile-more-item" href={notificationsHash} onClick={closeMore}>
                 <svg
