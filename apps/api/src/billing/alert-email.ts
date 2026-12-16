@@ -22,11 +22,11 @@ export function createResendBillingAlertEmail(input: {
       body: JSON.stringify({
         from: input.from,
         to: [message.to],
-        subject: `Cancelar assinatura no Asaas: ${message.tenantName}`,
+        subject: `Cancelar assinatura na Stripe: ${message.tenantName}`,
         text: [
           `A empresa ${message.tenantName} (${message.tenantId}) pediu o cancelamento da assinatura mensal de ${amount}.`,
           `O cancelamento vale até o fim do período pago (${periodEnd}) e a conta Kapso deve voltar para a reserva.`,
-          'Confira o cancelamento no painel do Asaas.',
+          'Confira o cancelamento no painel da Stripe.',
         ].join('\n'),
       }),
     });
