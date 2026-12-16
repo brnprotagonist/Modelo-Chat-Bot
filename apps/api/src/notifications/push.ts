@@ -19,12 +19,16 @@ function statusCodeOf(error: unknown): number | null {
  * linha. Os demais erros sobem para o worker registrar e seguir com os outros
  * aparelhos.
  */
+/** Teto do socket com o serviço de push: nenhum envio fica pendurado para sempre. */
+export const WEB_PUSH_TIMEOUT_MS = 10_000;
+
 export function createWebPushAdapter(
   config: WebPushConfig,
-  options: { sendNotification?: SendNotification } = {},
+  options: { sendNotification?: SendNotification; timeoutMs?: number } = {},
 ): PushExternalAdapter {
   setVapidDetails(config.subject, config.publicKey, config.privateKey);
   const dispatch = options.sendNotification ?? sendNotification;
+  const timeoutMs = options.timeoutMs ?? WEB_PUSH_TIMEOUT_MS;
 
   return {
     async send({ subscription, payload }) {
@@ -37,7 +41,7 @@ export function createWebPushAdapter(
           JSON.stringify(payload),
           // O lembrete de 15 min é o último uso; guardar mais tempo no serviço
           // de push só faria um aviso velho aparecer depois.
-          { TTL: 15 * 60 },
+          { TTL: 15 * 60, timeout: timeoutMs },
         );
         return 'sent';
       } catch (error) {
