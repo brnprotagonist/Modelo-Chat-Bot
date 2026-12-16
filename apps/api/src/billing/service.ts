@@ -204,6 +204,79 @@ export function createBillingService(options: {
     }
   }
 
+  /**
+   * O objeto Mandate não tem Customer: a empresa do mandato revogado vem
+   * do Customer do PaymentMethod dele.
+   */
+  async function retrievePaymentMethodCustomer(
+    paymentMethodId: string,
+  ): Promise<string | null> {
+    if (!client) return null;
+    try {
+      return (await client.retrievePaymentMethod(paymentMethodId)).customerId;
+    } catch (error) {
+      if (error instanceof StripeBillingError) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Segunda assinatura viva do mesmo Customer (duas sessões concluídas):
+   * a acompanhada continua valendo, a extra é cancelada já na Stripe e a
+   * plataforma é alertada — uma empresa nunca paga duas assinaturas.
+   */
+  async function cancelExtraSubscription(input: {
+    tenantId: string;
+    trackedSubscriptionId: string;
+    extraSubscriptionId: string;
+  }): Promise<void> {
+    if (!client || !config) return;
+    try {
+      await client.cancelSubscription(input.extraSubscriptionId);
+    } catch (error) {
+      options.logger?.error(
+        {
+          event: 'billing_duplicate_subscription_cancel_failed',
+          tenantId: input.tenantId,
+          trackedSubscriptionId: input.trackedSubscriptionId,
+          extraSubscriptionId: input.extraSubscriptionId,
+          reason: error instanceof Error ? error.message : 'unknown error',
+        },
+        'billing duplicate subscription cancel failed',
+      );
+      return;
+    }
+    options.logger?.error(
+      {
+        event: 'billing_duplicate_subscription_canceled',
+        tenantId: input.tenantId,
+        trackedSubscriptionId: input.trackedSubscriptionId,
+        extraSubscriptionId: input.extraSubscriptionId,
+      },
+      'billing duplicate subscription canceled',
+    );
+    if (!alertEmail) return;
+    try {
+      await alertEmail({
+        to: config.alertEmail,
+        tenantName: input.tenantId,
+        tenantId: input.tenantId,
+        periodEnd: null,
+        amountCents: config.amountCents,
+      });
+    } catch (error) {
+      options.logger?.error(
+        {
+          event: 'billing_duplicate_subscription_alert_failed',
+          tenantId: input.tenantId,
+          extraSubscriptionId: input.extraSubscriptionId,
+          reason: error instanceof Error ? error.message : 'unknown error',
+        },
+        'billing duplicate subscription alert failed',
+      );
+    }
+  }
+
   return {
     verifyWebhookSignature(rawBody: Buffer | string, signature: string): StripeWebhookEventLike {
       if (!client) throw new StripeBillingError('provider_error');
@@ -264,6 +337,7 @@ export function createBillingService(options: {
         return { status: 'conflict' };
       }
       let customerId = existing?.externalCustomerId ?? null;
+      const previousSessionId = abandoned ? (existing?.checkoutSessionId ?? null) : null;
       try {
         if (!customerId) {
           const customer = await client.createCustomer({
@@ -273,6 +347,31 @@ export function createBillingService(options: {
             tenantId,
           });
           customerId = customer.id;
+        }
+        if (previousSessionId) {
+          // A sessão anterior em aberto é expirada antes de criar outra:
+          // duas sessões concluídas gerariam duas assinaturas cobrando.
+          const expired = await client.expireCheckoutSession(previousSessionId);
+          if (expired === 'already_completed') {
+            // O cliente concluiu a sessão anterior: nenhuma sessão nova;
+            // a assinatura dela é o estado que vale (o webhook sincroniza).
+            options.logger?.error(
+              {
+                event: 'billing_checkout_session_already_completed',
+                tenantId,
+                checkoutSessionId: previousSessionId,
+              },
+              'billing checkout retry found a completed session',
+            );
+            const reread = await database.getBillingSubscription(
+              authSubject,
+              tenantId,
+              scope,
+              clock(),
+            );
+            if (reread.status === 'forbidden') return { status: 'forbidden' };
+            return { status: 'conflict' };
+          }
         }
         // Cartão e Pix Automático são digitados/autorizados só no Checkout
         // hospedado da Stripe; a Pulso nunca recebe número de cartão.
@@ -339,6 +438,7 @@ export function createBillingService(options: {
             providerIdentifier: randomUUID(),
             externalSubscriptionId: session.subscriptionId,
             externalCustomerId: session.customerId ?? customerId,
+            checkoutSessionId: session.id,
           },
           scope,
         );
@@ -527,11 +627,17 @@ export function createBillingService(options: {
         }
         case 'mandate.updated': {
           // Mandato revogado do Pix Automático: o meio de pagamento se
-          // perdeu e a assinatura volta ao estado pendente. Sem o Customer
-          // no evento não há empresa a resolver; o invoice seguinte (ou o
-          // subscription.updated) conduz o estado.
+          // perdeu e a assinatura volta ao estado pendente. O objeto
+          // Mandate não traz Customer; a empresa é resolvida pelo Customer
+          // do PaymentMethod do mandato. Sem resolver, ignora.
           if (object.status === 'active') return { status: 'ignored' };
           customerId = stringId(object.customer);
+          if (!customerId) {
+            const paymentMethodId = stringId(object.payment_method);
+            if (paymentMethodId) {
+              customerId = await retrievePaymentMethodCustomer(paymentMethodId);
+            }
+          }
           if (!customerId) return { status: 'ignored' };
           effect = { targetStatus: 'pending', periodEnd: null };
           break;
@@ -561,6 +667,18 @@ export function createBillingService(options: {
       });
       if (result.status === 'processed' && result.subscriptionStatus === 'canceled') {
         await release(result.tenantId);
+      }
+      if (
+        result.status === 'ignored' &&
+        'extraSubscriptionId' in result &&
+        snapshot?.status !== 'canceled' &&
+        snapshot?.status !== 'incomplete_expired'
+      ) {
+        await cancelExtraSubscription({
+          tenantId: result.tenantId,
+          trackedSubscriptionId: result.trackedSubscriptionId,
+          extraSubscriptionId: result.extraSubscriptionId,
+        });
       }
       return result.status === 'processed'
         ? { status: 'processed', tenantId: result.tenantId }

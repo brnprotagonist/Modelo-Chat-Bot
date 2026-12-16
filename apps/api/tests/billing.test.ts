@@ -64,6 +64,10 @@ function subscriptionObject(input: {
 function createFakeStripeSdk() {
   const calls: FakeStripeCall[] = [];
   const subscriptions = new Map<string, Record<string, unknown>>();
+  const sessions = new Map<
+    string,
+    { id: string; status: string; subscriptionId: string | null; customer: string }
+  >();
   const real = new Stripe(secretKey);
   let customerSeq = 0;
   let sessionSeq = 0;
@@ -101,11 +105,44 @@ function createFakeStripeSdk() {
               tenantId: subscriptionData?.metadata?.tenant_id ?? '',
             }),
           );
+          const sessionId = `cs_fake_${sessionSeq}`;
+          sessions.set(sessionId, {
+            id: sessionId,
+            status: 'open',
+            subscriptionId,
+            customer: String(params.customer),
+          });
           return {
-            id: `cs_fake_${sessionSeq}`,
-            url: `https://checkout.stripe.test/c/cs_fake_${sessionSeq}`,
+            id: sessionId,
+            url: `https://checkout.stripe.test/c/${sessionId}`,
             subscription: subscriptionId,
             customer: params.customer,
+          };
+        },
+        retrieve: async (id: string) => {
+          calls.push({ method: 'checkout.sessions.retrieve', params: null, id });
+          const session = sessions.get(id);
+          if (!session) throw new Error(`no such checkout session: ${id}`);
+          return {
+            id: session.id,
+            status: session.status,
+            subscription: session.subscriptionId,
+            customer: session.customer,
+          };
+        },
+        expire: async (id: string) => {
+          calls.push({ method: 'checkout.sessions.expire', params: null, id });
+          const session = sessions.get(id);
+          if (!session) throw new Error(`no such checkout session: ${id}`);
+          if (session.status === 'complete') {
+            throw new Error('Checkout Session has already completed.');
+          }
+          session.status = 'expired';
+          return {
+            id: session.id,
+            status: session.status,
+            subscription: session.subscriptionId,
+            customer: session.customer,
           };
         },
       },
@@ -166,6 +203,20 @@ function createFakeStripeSdk() {
     },
     subscriptionUpdates() {
       return calls.filter((c) => c.method === 'subscriptions.update');
+    },
+    checkoutExpires() {
+      return calls
+        .filter((c) => c.method === 'checkout.sessions.expire')
+        .map((c) => c.id as string);
+    },
+    setCheckoutSessionStatus(id: string, status: string) {
+      const current = sessions.get(id);
+      sessions.set(id, {
+        id,
+        status,
+        subscriptionId: current?.subscriptionId ?? `sub_${id}`,
+        customer: current?.customer ?? 'cus_fake_1',
+      });
     },
     setSubscription(
       id: string,
@@ -331,8 +382,10 @@ describeWithDatabase('billing routes', () => {
       method: string | null;
       external_subscription_id: string;
       external_customer_id: string;
+      checkout_session_id: string;
     }>(
-      `SELECT provider, status, method, external_subscription_id, external_customer_id
+      `SELECT provider, status, method, external_subscription_id, external_customer_id,
+              checkout_session_id
        FROM billing_subscriptions WHERE tenant_id = $1`,
       [tenantA],
     );
@@ -342,6 +395,7 @@ describeWithDatabase('billing routes', () => {
       method: null,
       external_subscription_id: 'sub_fake_1',
       external_customer_id: 'cus_fake_1',
+      checkout_session_id: 'cs_fake_1',
     });
     expect(JSON.stringify(response.json())).not.toContain(secretKey);
     expect(JSON.stringify(fake.calls)).not.toContain('123.456.789-00');
@@ -399,11 +453,22 @@ describeWithDatabase('billing routes', () => {
     });
     expect(fake.customerCreates()).toHaveLength(customersBefore);
     expect(fake.checkoutCreates().at(-1)?.params).toMatchObject({ customer: 'cus_fake_1' });
-    const row = await pool.query<{ status: string; external_subscription_id: string }>(
-      `SELECT status, external_subscription_id FROM billing_subscriptions WHERE tenant_id = $1`,
+    // A sessão abandonada (cs_fake_1) foi expirada antes da nova ser criada.
+    expect(fake.checkoutExpires()).toEqual(['cs_fake_1']);
+    const row = await pool.query<{
+      status: string;
+      external_subscription_id: string;
+      checkout_session_id: string;
+    }>(
+      `SELECT status, external_subscription_id, checkout_session_id
+       FROM billing_subscriptions WHERE tenant_id = $1`,
       [tenantA],
     );
-    expect(row.rows[0]).toEqual({ status: 'pending', external_subscription_id: 'sub_fake_2' });
+    expect(row.rows[0]).toEqual({
+      status: 'pending',
+      external_subscription_id: 'sub_fake_2',
+      checkout_session_id: 'cs_fake_2',
+    });
 
     const cardData = await checkout(ownerBCookie, '/api/billing/card-checkout', {
       ...customer,
@@ -425,30 +490,46 @@ describeWithDatabase('billing routes', () => {
   });
 
   it('retries an abandoned checkout for the same customer but conflicts when there is payment history', async () => {
-    await pool.query(
-      `INSERT INTO billing_subscriptions (
-         tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
-         external_subscription_id, external_customer_id
-       ) VALUES ($1, 'stripe', NULL, 'pending', 'plano-mensal-pulso', 19700, 'provider-abandoned-c',
-         'sub_abandoned_c', 'cus_abandoned_c')
-       ON CONFLICT (tenant_id) DO UPDATE SET provider = 'stripe', method = NULL, status = 'pending',
-         external_subscription_id = 'sub_abandoned_c', external_customer_id = 'cus_abandoned_c',
-         current_period_end = NULL, cancel_at_period_end = false`,
+    // Estado real de abandono: a primeira sessão foi criada pela API e
+    // nunca concluída (pendente, sem pagamento, sessão guardada).
+    const first = await checkout(ownerCCookie);
+    expect(first.statusCode).toBe(201);
+    const firstSessionId = String(first.json().checkoutUrl).split('/').at(-1);
+    const beforeRetry = await pool.query<{
+      external_subscription_id: string;
+      external_customer_id: string;
+    }>(
+      `SELECT external_subscription_id, external_customer_id
+       FROM billing_subscriptions WHERE tenant_id = $1`,
       [tenantC],
     );
+    const customerC = beforeRetry.rows[0]!.external_customer_id;
+
     const customersBefore = fake.customerCreates().length;
     const sessionsBefore = fake.checkoutCreates().length;
     const retry = await checkout(ownerCCookie);
     expect(retry.statusCode).toBe(201);
     expect(fake.customerCreates()).toHaveLength(customersBefore);
     expect(fake.checkoutCreates()).toHaveLength(sessionsBefore + 1);
-    expect(fake.checkoutCreates().at(-1)?.params).toMatchObject({ customer: 'cus_abandoned_c' });
-    const replaced = await pool.query<{ external_subscription_id: string; method: string | null }>(
-      `SELECT external_subscription_id, method FROM billing_subscriptions WHERE tenant_id = $1`,
+    expect(fake.checkoutCreates().at(-1)?.params).toMatchObject({ customer: customerC });
+    // A sessão abandonada foi expirada antes da nova existir.
+    expect(fake.checkoutExpires()).toContain(firstSessionId);
+    const replaced = await pool.query<{
+      external_subscription_id: string;
+      method: string | null;
+      checkout_session_id: string;
+    }>(
+      `SELECT external_subscription_id, method, checkout_session_id
+       FROM billing_subscriptions WHERE tenant_id = $1`,
       [tenantC],
     );
     expect(replaced.rows[0]?.method).toBeNull();
-    expect(replaced.rows[0]?.external_subscription_id).not.toBe('sub_abandoned_c');
+    expect(replaced.rows[0]?.external_subscription_id).not.toBe(
+      beforeRetry.rows[0]!.external_subscription_id,
+    );
+    expect(replaced.rows[0]?.checkout_session_id).toBe(
+      String(retry.json().checkoutUrl).split('/').at(-1),
+    );
 
     // Pendente com pagamento anterior (equivalente local de past_due): 409.
     await pool.query(
@@ -470,6 +551,29 @@ describeWithDatabase('billing routes', () => {
     expect(active.statusCode).toBe(409);
     expect(active.json()).toEqual({ error: 'subscription_already_exists' });
     expect(fake.checkoutCreates()).toHaveLength(sessionsNow);
+  });
+
+  it('creates no new session when the abandoned checkout already completed', async () => {
+    await pool.query(
+      `INSERT INTO billing_subscriptions (
+         tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
+         external_subscription_id, external_customer_id, checkout_session_id
+       ) VALUES ($1, 'stripe', NULL, 'pending', 'plano-mensal-pulso', 19700,
+         'provider-completed-c', 'sub_completed_c', 'cus_completed_c', 'cs_completed_c')
+       ON CONFLICT (tenant_id) DO UPDATE SET provider = 'stripe', method = NULL,
+         status = 'pending', external_subscription_id = 'sub_completed_c',
+         external_customer_id = 'cus_completed_c', checkout_session_id = 'cs_completed_c',
+         current_period_end = NULL, cancel_at_period_end = false`,
+      [tenantC],
+    );
+    fake.setCheckoutSessionStatus('cs_completed_c', 'complete');
+
+    const sessionsBefore = fake.checkoutCreates().length;
+    const response = await checkout(ownerCCookie);
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: 'subscription_already_exists' });
+    expect(fake.checkoutCreates()).toHaveLength(sessionsBefore);
+    expect(fake.checkoutExpires()).not.toContain('cs_completed_c');
   });
 
   it('reuses the stored Stripe customer when a canceled company subscribes again', async () => {

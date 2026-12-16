@@ -50,7 +50,16 @@ export type StripeBillingClient = {
     returnUrl: string;
   }): Promise<{ id: string; url: string }>;
   retrieveSubscription(subscriptionId: string): Promise<StripeSubscriptionSnapshot>;
+  /**
+   * Expira a sessão de Checkout em aberto antes de criar outra. Se a sessão
+   * já concluiu, quem chamou não cria sessão nova: a assinatura dela é a
+   * que vale e chega pelo webhook.
+   */
+  expireCheckoutSession(sessionId: string): Promise<'expired' | 'already_completed'>;
   cancelSubscriptionAtPeriodEnd(subscriptionId: string): Promise<void>;
+  /** Cancela já (sem esperar o período): usado só na assinatura extra duplicada. */
+  cancelSubscription(subscriptionId: string): Promise<void>;
+  retrievePaymentMethod(paymentMethodId: string): Promise<{ id: string; customerId: string | null }>;
   constructWebhookEvent(rawBody: Buffer | string, signature: string): StripeWebhookEventLike;
 };
 
@@ -177,6 +186,32 @@ export function createStripeBillingClient(
       await providerCall(() =>
         stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }),
       );
+    },
+
+    async expireCheckoutSession(sessionId) {
+      const session = await providerCall(() => stripe.checkout.sessions.retrieve(sessionId));
+      if (session.status === 'complete') return 'already_completed';
+      if (session.status === 'expired') return 'expired';
+      try {
+        await stripe.checkout.sessions.expire(sessionId);
+      } catch (error) {
+        // Corrida: a sessão concluiu entre a leitura e a expiração.
+        const message = error instanceof Error ? error.message : '';
+        if (/already completed/i.test(message)) return 'already_completed';
+        throw new StripeBillingError('provider_error');
+      }
+      return 'expired';
+    },
+
+    async cancelSubscription(subscriptionId) {
+      await providerCall(() => stripe.subscriptions.cancel(subscriptionId));
+    },
+
+    async retrievePaymentMethod(paymentMethodId) {
+      const paymentMethod = await providerCall(() =>
+        stripe.paymentMethods.retrieve(paymentMethodId),
+      );
+      return { id: paymentMethod.id, customerId: stringId(paymentMethod.customer) };
     },
 
     constructWebhookEvent(rawBody, signature) {

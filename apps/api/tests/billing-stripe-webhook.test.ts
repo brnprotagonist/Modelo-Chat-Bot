@@ -3,6 +3,7 @@ import Stripe from 'stripe';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
+import type { BillingAlert } from '../src/billing/service.js';
 import { createStripeBillingClient } from '../src/billing/stripe-client.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 
@@ -50,9 +51,20 @@ function subscriptionObject(input: {
 
 function createFakeStripeSdk() {
   const subscriptions = new Map<string, Record<string, unknown>>();
+  const paymentMethods = new Map<string, string>();
+  const paymentMethodLookups: string[] = [];
+  const canceledSubscriptions: string[] = [];
   const real = new Stripe(secretKey);
   const sdk = {
     customers: { create: async () => ({ id: 'cus_fake' }) },
+    paymentMethods: {
+      retrieve: async (id: string) => {
+        paymentMethodLookups.push(id);
+        const customerId = paymentMethods.get(id);
+        if (!customerId) throw new Error(`no such payment method: ${id}`);
+        return { id, customer: customerId };
+      },
+    },
     checkout: {
       sessions: {
         create: async () => ({
@@ -61,6 +73,8 @@ function createFakeStripeSdk() {
           subscription: null,
           customer: null,
         }),
+        retrieve: async (id: string) => ({ id, status: 'open' }),
+        expire: async (id: string) => ({ id, status: 'expired' }),
       },
     },
     billingPortal: {
@@ -75,12 +89,23 @@ function createFakeStripeSdk() {
         return subscription;
       },
       update: async (id: string) => ({ id }),
+      cancel: async (id: string) => {
+        canceledSubscriptions.push(id);
+        const subscription = subscriptions.get(id);
+        if (subscription) subscription.status = 'canceled';
+        return { id };
+      },
     },
     webhooks: real.webhooks,
   };
   return {
     sdk: sdk as unknown as Stripe,
     subscriptions,
+    paymentMethodLookups,
+    canceledSubscriptions,
+    setPaymentMethod(id: string, customerId: string) {
+      paymentMethods.set(id, customerId);
+    },
     setSubscription(
       id: string,
       state: {
@@ -123,6 +148,7 @@ describeWithDatabase('stripe webhook', () => {
   const fake = createFakeStripeSdk();
   const signer = new Stripe(secretKey);
   const releases: string[] = [];
+  const alerts: BillingAlert[] = [];
   let commonOptions: Parameters<typeof buildApp>[0];
 
   beforeAll(async () => {
@@ -158,7 +184,9 @@ describeWithDatabase('stripe webhook', () => {
       metaAppSecret: 'test-meta-app-secret',
       metaWebhookVerifyToken: 'test-meta-verify-token',
       stripeClient: createStripeBillingClient(fake.sdk, webhookSecret),
-      billingAlertEmail: async () => undefined,
+      billingAlertEmail: async (message: BillingAlert) => {
+        alerts.push(message);
+      },
       releaseKapsoAccount: async (tenantId: string) => {
         releases.push(tenantId);
         return 'released' as const;
@@ -493,6 +521,87 @@ describeWithDatabase('stripe webhook', () => {
     });
     expect(response.json()).toEqual({ status: 'processed' });
     expect((await billingRow())?.status).toBe('pending');
+  });
+
+  it('resolves a revoked mandate through the payment method customer', async () => {
+    await seedSubscription({
+      status: 'active',
+      periodEnd: new Date('2027-02-15T12:00:00.000Z'),
+    });
+    fake.setPaymentMethod('pm_pix_revoked', 'cus_a');
+    const lookupsBefore = fake.paymentMethodLookups.length;
+    const response = await signedEvent({
+      id: 'evt_mandate_pm_1',
+      type: 'mandate.updated',
+      data: {
+        object: {
+          id: 'mandate_pm_1',
+          object: 'mandate',
+          status: 'revoked',
+          payment_method: 'pm_pix_revoked',
+          payment_method_details: { type: 'pix' },
+        },
+      },
+    });
+    expect(response.json()).toEqual({ status: 'processed' });
+    expect((await billingRow())?.status).toBe('pending');
+    expect(fake.paymentMethodLookups.slice(lookupsBefore)).toEqual(['pm_pix_revoked']);
+
+    const unknown = await signedEvent({
+      id: 'evt_mandate_pm_unknown',
+      type: 'mandate.updated',
+      data: {
+        object: {
+          id: 'mandate_pm_unknown',
+          object: 'mandate',
+          status: 'revoked',
+          payment_method: 'pm_desconhecido',
+          payment_method_details: { type: 'pix' },
+        },
+      },
+    });
+    expect(unknown.json()).toEqual({ status: 'ignored' });
+    expect((await billingRow())?.status).toBe('pending');
+  });
+
+  it('cancels a second completed checkout subscription and alerts the platform', async () => {
+    const periodEnd = new Date('2027-03-15T12:00:00.000Z');
+    await seedSubscription({ status: 'active', periodEnd });
+    fake.setSubscription('sub_extra', {
+      customerId: 'cus_a',
+      status: 'active',
+      periodEnd,
+      tenantId: tenantA,
+    });
+    const cancelsBefore = fake.canceledSubscriptions.length;
+    const alertsBefore = alerts.length;
+
+    const response = await signedEvent({
+      id: 'evt_checkout_extra_1',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_extra_1',
+          object: 'checkout.session',
+          mode: 'subscription',
+          customer: 'cus_a',
+          subscription: 'sub_extra',
+          payment_status: 'paid',
+          metadata: { tenant_id: tenantA },
+          client_reference_id: tenantA,
+        },
+      },
+    });
+
+    expect(response.json()).toEqual({ status: 'ignored' });
+    expect(fake.canceledSubscriptions.slice(cancelsBefore)).toEqual(['sub_extra']);
+    expect(fake.subscriptions.get('sub_extra')?.status).toBe('canceled');
+    expect(alerts).toHaveLength(alertsBefore + 1);
+    expect(alerts.at(-1)).toMatchObject({ tenantId: tenantA });
+    expect(await billingRow()).toMatchObject({
+      status: 'active',
+      external_subscription_id: 'sub_a',
+    });
   });
 
   it('stores the subscription id learned from checkout.session.completed', async () => {
