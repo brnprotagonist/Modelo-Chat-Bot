@@ -163,6 +163,7 @@ export function MyAccountPage({
 
         <div className="my-account-block">
           <Section title="Senha">
+            <p className="my-account-hint">Trocar a senha encerra as outras sessões.</p>
             <form className="my-account-form" key={passwordFormKey} onSubmit={changePassword}>
               <AccessPasswordField
                 name="currentPassword"

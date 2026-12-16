@@ -166,9 +166,11 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
     const currentKind = currentNotificationGuideKind();
     setKind(currentKind);
     if (currentKind === 'ios-safari') {
-      // A folha é do sistema: abre na hora e o passo a passo continua ao voltar.
-      const outcome = await trySharePanel();
-      setGuideSteps(iosSafariGuideSteps(outcome === 'shared'));
+      // O passo a passo aparece antes da folha: ela só devolve a promessa ao
+      // fechar, e nem toda folha aberta pelo site traz "Adicionar à Tela de
+      // Início". O passo Compartilhar fica para quem precisar reabrir.
+      setGuideSteps(iosSafariGuideSteps(false));
+      void trySharePanel();
       return;
     }
     if (currentKind === 'ios-standalone') {

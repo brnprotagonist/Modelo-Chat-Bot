@@ -395,6 +395,7 @@ export function AssistantSimulator(props: {
         </form>
       </div>
       <div className="asst-sim-foot">
+        <span className="asst-sim-note">{waIcon('lock')} Não envia mensagens a clientes</span>
         <button
           type="button"
           className="secondary"
