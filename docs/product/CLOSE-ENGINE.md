@@ -162,7 +162,7 @@ O mesmo comprovante ou mensagem externa não pode criar múltiplas verificaçõe
 
 Se um cliente real justificar integração bancária ou PSP, a confirmação `CONFIRMED` poderá vir de webhook confiável em vez do ADM. O restante do fluxo permanece igual.
 
-Próximo passo registrado: quando a **AmploPay** estiver ligada, o webhook dela confirma o Pix automaticamente e o passo **Confirmar pagamento** deixa de ser manual. O comprovante sozinho continua sem confirmar enquanto a integração não existir.
+Próximo passo registrado: a confirmação do Pix da venda por webhook confiável. O Asaas cobre a assinatura da Pulso, não a cobrança que a empresa faz ao cliente; o passo **Confirmar pagamento** continua manual e o comprovante sozinho continua sem confirmar.
 
 ## Etapa *Comprou* — DECIDIDO
 

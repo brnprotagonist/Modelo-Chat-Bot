@@ -5,8 +5,8 @@ Status: **CÓDIGO ENTREGUE; CORTE NO SERVIDOR E NOS CONSOLES PENDENTE**.
 
 O domínio novo entra ao lado dos antigos. Nenhum hostname antigo muda.
 Não há janela sem serviço: o corte só adiciona DNS, rotas de túnel e
-variáveis novas. Os endereços já cadastrados na Meta, na AmploPay, no
-Neon Auth e nos links enviados continuam funcionando.
+variáveis novas. Os endereços já cadastrados na Meta, no Neon Auth e nos
+links enviados continuam funcionando.
 
 ## Mapa final de URL
 
@@ -21,7 +21,7 @@ Neon Auth e nos links enviados continuam funcionando.
 | `https://pulsozap.online/api/*` | API do painel | API (3000) pelo túnel |
 | `https://pulsozap.online/webhooks/meta/whatsapp` | Webhook do WhatsApp (Meta/Kapso) | API (3000) pelo túnel |
 | `https://pulsozap.online/webhooks/neon-auth` | Webhook do Neon Auth (e-mails) | API (3000) pelo túnel |
-| `https://pulsozap.online/webhooks/amplopay` | Webhook da AmploPay | API (3000) pelo túnel |
+| `https://pulsozap.online/webhooks/asaas` | Webhook do Asaas (assinatura) | API (3000) pelo túnel |
 | `https://pulsozap.online/health` | Liveness | API (3000) pelo túnel |
 | `https://pulsozap.online/readiness` | Readiness (consulta o banco) | API (3000) pelo túnel |
 | `https://www.pulsozap.online/*` | Redirect 301 para `https://pulsozap.online` com o mesmo caminho e a mesma query | Servidor estático (4173) pelo túnel; nada é servido em `www` |
@@ -62,9 +62,8 @@ O painel é compilado uma vez, com `VITE_API_BASE_URL` vazia.
   sessão `PLATFORM` em qualquer caminho (com login antes, se preciso).
 - A API aceita a origem canônica nova mais as antigas
   (`ADDITIONAL_WEB_ORIGINS`). Links gerados pelo servidor (convite,
-  redefinição, retorno do WhatsApp, Google, retorno da AmploPay,
-  alertas, logo do e-mail) saem de `PANEL_PUBLIC_URL` preservando o
-  caminho `/painel`.
+  redefinição, retorno do WhatsApp, Google, alertas, logo do e-mail)
+  saem de `PANEL_PUBLIC_URL` preservando o caminho `/painel`.
 - O remetente de e-mail não muda. `RESEND_FROM` continua no domínio
   atual, verificado no Resend.
 
@@ -109,8 +108,6 @@ release anterior já no ar.
    - `WEB_PUSH_SUBJECT` = `https://pulsozap.online/painel` (pode esperar)
    - `KAPSO_WEBHOOK_URL`: trocar o host para `pulsozap.online`
      mantendo o caminho (pode esperar; vale para conexões novas)
-   - `AMPLOPAY_CALLBACK_URL`, se definida: conferir o host novo
-     (pode esperar)
    Reinicie a API (`pulso-api.service`) só depois do passo 2.
 4. **Unidade do painel.** Atualize `/etc/systemd/system/pulso-panel.service`
    com o arquivo de `ops/systemd/pulso-panel.service` desta release:
@@ -167,7 +164,7 @@ o antigo.
 | Meta (app Pulso) | Website URL | `https://pulsozap.online/` | Pode esperar |
 | Neon Auth | Domínios confiáveis (trusted domains) | Adicionar `https://pulsozap.online` mantendo `https://pulsoadm.dashblock.fun` | Junto do corte; é adição, sem janela. `www` não precisa: `www.pulsozap.online` só redireciona 301 para o domínio sem `www` |
 | Neon Auth | Webhook `send.otp` | `https://pulsozap.online/webhooks/neon-auth` | Pode esperar. Só troque com `RESEND_API_KEY` e `RESEND_FROM` no ar (ver `acesso-runbook.md` §3) |
-| AmploPay | URL do webhook | `https://pulsozap.online/webhooks/amplopay` | Pode esperar; hoje a cobrança está desligada por padrão |
+| Asaas | URL do webhook | `https://pulsozap.online/webhooks/asaas` | Pode esperar; hoje a cobrança está desligada por padrão. A configuração está em `docs/engineering/asaas-ativacao.md` |
 | Google Cloud (cliente "Pulso Agenda") | Redirect URI autorizado | `https://pulsozap.online/api/integrations/google-calendar/callback` | Fazer junto do passo 3, antes de trocar `PANEL_PUBLIC_URL`: o callback é derivado da origem de `PANEL_PUBLIC_URL` (`apps/api/src/integrations-routes.ts`), então, sem o redirect novo já cadastrado, conectar o Google Agenda pelo domínio novo falha. O host antigo continua valendo ao lado |
 | Google Cloud (tela de consentimento) | Página inicial e Política de privacidade | `https://pulsozap.online/` e `https://pulsozap.online/privacidade/` | Pode esperar; entra no pedido de verificação |
 | Google Cloud | Domínios autorizados / origens JS | Adicionar `pulsozap.online` mantendo o antigo | Pode esperar, junto do redirect |

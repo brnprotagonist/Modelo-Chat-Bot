@@ -102,7 +102,7 @@ Conta da Kapso que a Pulso usa como ponte de coexistência até a Meta aprovar a
 
 ## Assinatura
 
-Plano mensal único da empresa, cobrado pela AmploPay. Tem quatro estados:
+Plano mensal único da empresa, cobrado pelo Asaas. Tem quatro estados:
 
 - ativa: o pagamento do ciclo está em dia;
 - pendente: o pagamento do ciclo está em aberto, dentro da tolerância de 5 dias;
