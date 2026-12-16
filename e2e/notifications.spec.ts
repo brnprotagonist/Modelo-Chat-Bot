@@ -58,10 +58,19 @@ async function openNotifications(page: Page) {
   await expect(page.getByRole('button', { name: 'Ativar notificações' })).toBeVisible();
 }
 
-async function mockIphone(page: Page, standalone: boolean) {
+const IPHONE_CHROME_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.6099.119 Mobile/15E148 Safari/604.1';
+const IPADOS_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+
+async function mockIphone(page: Page, standalone: boolean, ua = IPHONE_UA, touch = 5) {
   await page.evaluate(
-    ({ ua, installed }) => {
-      Object.defineProperty(window.navigator, 'userAgent', { configurable: true, value: ua });
+    ({ ua: agent, installed, points }) => {
+      Object.defineProperty(window.navigator, 'userAgent', { configurable: true, value: agent });
+      Object.defineProperty(window.navigator, 'maxTouchPoints', {
+        configurable: true,
+        value: points,
+      });
       if (installed) {
         Object.defineProperty(window.navigator, 'standalone', {
           configurable: true,
@@ -69,8 +78,12 @@ async function mockIphone(page: Page, standalone: boolean) {
         });
       }
     },
-    { ua: IPHONE_UA, installed: standalone },
+    { ua, installed: standalone, points: touch },
   );
+}
+
+function rootInert(page: Page) {
+  return page.evaluate(() => document.getElementById('root')?.hasAttribute('inert') ?? false);
 }
 
 function guide(page: Page) {
@@ -105,9 +118,10 @@ test('no Safari do iPhone o botão abre o Compartilhar e aponta Adicionar à Tel
   expect(shared?.url).toContain('#notificacoes');
 
   await expect(guide(page)).toBeVisible();
+  await expect.poll(() => rootInert(page)).toBe(true);
   // O passo a passo aparece antes da folha e começa pelo Compartilhar.
   await expect(guide(page)).toContainText('1 de 3');
-  await expect(guide(page)).toContainText('Toque em Compartilhar');
+  await expect(guide(page)).toContainText('Na barra do Safari, toque em Compartilhar.');
   await expect(page.locator('.notif-guide-highlight')).toBeVisible();
   const box = await guide(page).locator('.notif-guide-balloon').boundingBox();
   expect(box).not.toBeNull();
@@ -128,6 +142,33 @@ test('no Safari do iPhone o botão abre o Compartilhar e aponta Adicionar à Tel
   await expect(guide(page)).toContainText('Abra a Pulso pelo ícone');
   await guide(page).getByRole('button', { name: 'Concluir', exact: true }).click();
   await expect(guide(page)).toBeHidden();
+  await expect.poll(() => rootInert(page)).toBe(false);
+  const focused = await page.evaluate(() => document.activeElement?.textContent ?? '');
+  expect(focused).toContain('Ativar notificações');
+});
+
+test('no Chrome do iPhone o primeiro passo muda e no iPadOS o fluxo é o de instalar', async ({
+  page,
+}) => {
+  await openNotifications(page);
+  await mockIphone(page, false, IPHONE_CHROME_UA);
+  await page.evaluate(() => {
+    Object.defineProperty(window.navigator, 'share', { configurable: true, value: undefined });
+  });
+  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await expect(guide(page)).toContainText('Toque em Compartilhar, ao lado do endereço.');
+  await expect(guide(page)).not.toContainText('Na barra do Safari');
+  await page.keyboard.press('Escape');
+  await expect(guide(page)).toBeHidden();
+
+  await mockIphone(page, false, IPADOS_UA, 5);
+  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await expect(guide(page)).toContainText('1 de 3');
+  await expect(guide(page)).not.toContainText('Use o Safari no iPhone');
+  await guide(page).getByRole('button', { name: 'Pular', exact: true }).click();
+  await expect(guide(page)).toBeHidden();
+  const focused = await page.evaluate(() => document.activeElement?.textContent ?? '');
+  expect(focused).toContain('Ativar notificações');
 });
 
 test('sem o Compartilhar, o passo mostra a barra do Safari', async ({ page }) => {

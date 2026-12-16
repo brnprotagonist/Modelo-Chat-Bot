@@ -6,7 +6,13 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from './ui/index.js';
+import {
+  currentPushPlatform,
+  detectPushPlatform,
+  type PushPlatform,
+} from './notifications-client.js';
 
 /**
  * Passo a passo guiado de "Ativar notificações" (#515), no mesmo estilo do
@@ -15,7 +21,7 @@ import { Button } from './ui/index.js';
  * Safari), então o passo mostra a barra ou a folha como desenho destacado.
  */
 
-export type NotificationGuideKind = 'ios-safari' | 'ios-standalone' | 'direct';
+export type NotificationGuideKind = PushPlatform;
 
 export type NotificationGuideVisual = 'safari-share' | 'add-to-home' | 'open-icon';
 
@@ -33,25 +39,32 @@ export type NotificationGuideStep = {
 export function notificationGuideKind(
   userAgent: string,
   standalone: boolean,
+  maxTouchPoints = 0,
 ): NotificationGuideKind {
-  if (!/iPhone|iPad|iPod/i.test(userAgent)) return 'direct';
-  return standalone ? 'ios-standalone' : 'ios-safari';
+  return detectPushPlatform(userAgent, maxTouchPoints, standalone);
 }
 
 export function currentNotificationGuideKind(): NotificationGuideKind {
-  if (typeof navigator === 'undefined') return 'direct';
-  const standalone =
-    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
-    window.matchMedia?.('(display-mode: standalone)').matches === true;
-  return notificationGuideKind(navigator.userAgent, standalone);
+  return currentPushPlatform();
 }
 
+export type IosInstallPlatform = 'ios-safari' | 'ios-chrome' | 'ios-other-browser';
+
+const iosShareStepText: Record<IosInstallPlatform, string> = {
+  'ios-safari': 'Na barra do Safari, toque em Compartilhar.',
+  'ios-chrome': 'Toque em Compartilhar, ao lado do endereço.',
+  'ios-other-browser': 'Abra o menu do navegador e toque em Compartilhar.',
+};
+
 /**
- * Passos no Safari do iPhone. Com a folha aberta pela Web Share API, o
- * primeiro passo é o item "Adicionar à Tela de Início" dentro dela; sem a
- * folha, o primeiro passo mostra onde fica o Compartilhar na barra do Safari.
+ * Passos para instalar pelo ícone no iPhone/iPad. Com a folha aberta pela Web
+ * Share API, o primeiro passo é "Adicionar à Tela de Início" dentro dela; sem
+ * a folha, o primeiro passo mostra onde fica o Compartilhar de cada navegador.
  */
-export function iosSafariGuideSteps(shared: boolean): NotificationGuideStep[] {
+export function iosSafariGuideSteps(
+  shared: boolean,
+  platform: IosInstallPlatform = 'ios-safari',
+): NotificationGuideStep[] {
   const addStep: NotificationGuideStep = {
     id: 'add-to-home',
     title: 'Adicionar à Tela de Início',
@@ -69,11 +82,43 @@ export function iosSafariGuideSteps(shared: boolean): NotificationGuideStep[] {
     {
       id: 'share',
       title: 'Toque em Compartilhar',
-      text: 'Na barra do Safari, toque em Compartilhar.',
+      text: iosShareStepText[platform],
       visual: 'safari-share',
     },
     addStep,
     openStep,
+  ];
+}
+
+/** Permissão negada no Android: como liberar no navegador e voltar. */
+export function androidDeniedGuideSteps(): NotificationGuideStep[] {
+  return [
+    {
+      id: 'unblock-address',
+      title: 'Libere no endereço',
+      text: 'Toque no ícone ao lado do endereço e abra Permissões.',
+    },
+    {
+      id: 'unblock-notifications',
+      title: 'Permita as notificações',
+      text: 'Em Notificações, toque em Permitir e volte à Pulso.',
+    },
+  ];
+}
+
+/** Ícone opcional na tela inicial do Android, quando o navegador não disparou o aviso. */
+export function androidHomeGuideSteps(): NotificationGuideStep[] {
+  return [
+    {
+      id: 'home-menu',
+      title: 'Toque no menu ⋮',
+      text: 'Toque no menu ⋮ do navegador.',
+    },
+    {
+      id: 'home-add',
+      title: 'Coloque na tela inicial',
+      text: 'Toque em Adicionar à tela inicial ou Instalar app.',
+    },
   ];
 }
 
@@ -238,6 +283,32 @@ export function NotificationWalkthrough({
   const [box, setBox] = useState<Box | null>(null);
   const [balloonHeight, setBalloonHeight] = useState(BALLOON_ESTIMATE);
   const balloonRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    returnFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, []);
+
+  const restoreFocus = useCallback(() => {
+    document.getElementById('root')?.removeAttribute('inert');
+    const target = returnFocusRef.current;
+    if (target?.isConnected) {
+      target.focus();
+      return;
+    }
+    const fallback =
+      document.querySelector<HTMLElement>('[data-notif-guide="activate"] button') ??
+      Array.from(document.querySelectorAll('button')).find((button) =>
+        button.textContent?.includes('Enviar notificação de teste'),
+      );
+    fallback?.focus();
+  }, []);
+
+  useEffect(() => {
+    document.getElementById('root')?.setAttribute('inert', '');
+    return restoreFocus;
+  }, [restoreFocus]);
 
   const step = steps[index] ?? null;
   const last = index + 1 >= steps.length;
@@ -277,8 +348,9 @@ export function NotificationWalkthrough({
   }, []);
 
   const close = useCallback(() => {
+    restoreFocus();
     onClose();
-  }, [onClose]);
+  }, [onClose, restoreFocus]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {
@@ -305,7 +377,8 @@ export function NotificationWalkthrough({
   if (!step) return null;
   const position = balloonPosition(box, balloonHeight);
 
-  return (
+  // Portal fora de `#root`: só assim o `inert` no app não prende o próprio balão.
+  return createPortal(
     <div className="notif-guide-overlay" data-testid="notif-guide" data-step={index + 1}>
       {box ? (
         <div
@@ -364,6 +437,7 @@ export function NotificationWalkthrough({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

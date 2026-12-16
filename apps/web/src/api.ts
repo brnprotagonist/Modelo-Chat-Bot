@@ -426,10 +426,6 @@ function readConnectionReason(value: unknown): WhatsAppConnectionReason | null {
   };
 }
 
-/**
- * Sonda o canal ao abrir o painel. O backend respeita o cache de 3 min e nunca
- * devolve 5xx para falha de sonda; a tela trata qualquer erro como "nada mudou".
- */
 export type TestPushResult =
   { status: 'sent'; sent: number; devices: number } | { status: 'error'; message: string };
 
@@ -456,6 +452,10 @@ export async function sendTestPushNotification(): Promise<TestPushResult> {
   };
 }
 
+/**
+ * Sonda o canal ao abrir o painel. O backend respeita o cache de 3 min e nunca
+ * devolve 5xx para falha de sonda; a tela trata qualquer erro como "nada mudou".
+ */
 export async function checkWhatsappHealth(): Promise<WhatsAppConnectionView | null> {
   try {
     const response = await apiFetch('/api/whatsapp/health-check', { method: 'POST' });

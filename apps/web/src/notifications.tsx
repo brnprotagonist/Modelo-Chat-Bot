@@ -2,20 +2,23 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, sendTestPushNotification } from './api.js';
 import { Button, Icon, Page } from './ui/index.js';
 import {
+  currentPushPlatform,
   disablePushNotifications,
   enablePushNotifications,
+  isStandaloneDisplay,
   loadPushServerConfig,
   notificationState,
   pushSupported,
+  type PushPlatform,
   type PushSetupResult,
 } from './notifications-client.js';
 import {
-  currentNotificationGuideKind,
+  androidDeniedGuideSteps,
+  androidHomeGuideSteps,
   iosSafariGuideSteps,
   iosStandaloneGuideSteps,
   NotificationWalkthrough,
   trySharePanel,
-  type NotificationGuideKind,
   type NotificationGuideStep,
 } from './notifications-walkthrough.js';
 import './notifications.css';
@@ -71,7 +74,7 @@ function messageFor(result: PushSetupResult): string {
     case 'denied':
       return 'O navegador bloqueou as notificações. Libere o aviso nas configurações do aparelho e tente de novo.';
     case 'unsupported':
-      return 'Este navegador não entrega notificação no celular. Use o Safari no iPhone ou o Chrome no Android.';
+      return 'Este navegador não entrega notificação neste aparelho.';
     case 'server_disabled':
       return 'O aviso no celular ainda não foi ligado nesta instalação da Pulso.';
     case 'ios_install_required':
@@ -83,18 +86,34 @@ function messageFor(result: PushSetupResult): string {
   }
 }
 
+type InstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+};
+
+function isIosInstall(
+  platform: PushPlatform,
+): platform is 'ios-safari' | 'ios-chrome' | 'ios-other-browser' {
+  return platform === 'ios-safari' || platform === 'ios-chrome' || platform === 'ios-other-browser';
+}
+
 /**
  * Tela "Ativar notificações" (#464, #515, #516): cada pessoa ativa o aviso no
- * próprio aparelho. No iPhone em aba do Safari, tocar abre o Compartilhar e o
- * passo a passo guiado; aberto pelo ícone, o passo final pede a permissão. No
- * Android e no computador a permissão vem direto do botão.
+ * próprio aparelho, sem escolher o aparelho. No iPhone/iPad em aba, tocar
+ * abre o passo a passo de instalar pelo ícone; aberto pelo ícone, o passo
+ * final pede a permissão. No Android e no computador a permissão vem direto
+ * do botão; no Android, uma ação opcional coloca o ícone na tela inicial.
  */
 export function NotificationsPage({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
   const [subscribed, setSubscribed] = useState(false);
   const [supported, setSupported] = useState(true);
   const [serverEnabled, setServerEnabled] = useState(true);
-  const [kind, setKind] = useState<NotificationGuideKind>('direct');
+  const [platform, setPlatform] = useState<PushPlatform>(() => currentPushPlatform());
+  const [standalone, setStandalone] = useState(() => isStandaloneDisplay());
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [homeDismissed, setHomeDismissed] = useState(false);
+  const [homeGuide, setHomeGuide] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
   const [guideSteps, setGuideSteps] = useState<NotificationGuideStep[] | null>(null);
@@ -102,8 +121,26 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
   const [notice, setNotice] = useState('');
   const [waiting, setWaiting] = useState<WaitingExample | null>(null);
 
+  useEffect(() => {
+    const onBeforeInstall = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as InstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setHomeDismissed(true);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
   const refresh = useCallback(async () => {
-    setKind(currentNotificationGuideKind());
+    setPlatform(currentPushPlatform());
+    setStandalone(isStandaloneDisplay());
     if (!pushSupported()) {
       setSupported(false);
       setLoading(false);
@@ -148,8 +185,15 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
         return true;
       }
       setError(messageFor(result));
-      if (result.status === 'denied') setSubscribed(false);
-      if (result.status === 'ios_install_required') setGuideSteps(iosSafariGuideSteps(false));
+      const detected = currentPushPlatform();
+      setPlatform(detected);
+      if (result.status === 'denied') {
+        setSubscribed(false);
+        if (detected === 'android') setGuideSteps(androidDeniedGuideSteps());
+      }
+      if (result.status === 'ios_install_required' && isIosInstall(detected)) {
+        setGuideSteps(iosSafariGuideSteps(false, detected));
+      }
       return false;
     } catch {
       setError('Não foi possível ativar as notificações. Verifique sua conexão e tente novamente.');
@@ -163,21 +207,39 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
     if (busy) return;
     setError('');
     setNotice('');
-    const currentKind = currentNotificationGuideKind();
-    setKind(currentKind);
-    if (currentKind === 'ios-safari') {
+    const detected = currentPushPlatform();
+    setPlatform(detected);
+    setStandalone(isStandaloneDisplay());
+    if (isIosInstall(detected)) {
       // O passo a passo aparece antes da folha: ela só devolve a promessa ao
       // fechar, e nem toda folha aberta pelo site traz "Adicionar à Tela de
       // Início". O passo Compartilhar fica para quem precisar reabrir.
-      setGuideSteps(iosSafariGuideSteps(false));
+      setGuideSteps(iosSafariGuideSteps(false, detected));
       void trySharePanel();
       return;
     }
-    if (currentKind === 'ios-standalone') {
+    if (detected === 'ios-standalone') {
       setGuideSteps(iosStandaloneGuideSteps());
       return;
     }
     await subscribe();
+  }
+
+  async function putOnHomeScreen() {
+    if (installPrompt) {
+      const prompt = installPrompt;
+      setInstallPrompt(null);
+      setHomeDismissed(true);
+      try {
+        await prompt.prompt();
+        await prompt.userChoice;
+      } catch {
+        // O navegador recusou o aviso nativo; o passo a passo manual segue disponível em nova visita.
+      }
+      return;
+    }
+    setHomeGuide(true);
+    setGuideSteps(androidHomeGuideSteps());
   }
 
   async function activateFromGuide() {
@@ -220,8 +282,9 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
     }
   }
 
-  const iosSafari = kind === 'ios-safari';
-  const activationBlocked = loading || busy || (!iosSafari && (!supported || !serverEnabled));
+  const iosInstall = isIosInstall(platform);
+  const activationBlocked = loading || busy || (!iosInstall && (!supported || !serverEnabled));
+  const showHomeAction = subscribed && platform === 'android' && !standalone && !homeDismissed;
 
   return (
     <Page
@@ -257,6 +320,11 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
                 <Button type="button" onClick={() => void sendTest()} disabled={testBusy || busy}>
                   {testBusy ? 'Enviando…' : 'Enviar notificação de teste'}
                 </Button>
+                {showHomeAction ? (
+                  <Button type="button" onClick={() => void putOnHomeScreen()}>
+                    Colocar na tela inicial
+                  </Button>
+                ) : null}
               </>
             ) : (
               <span data-notif-guide="activate">
@@ -305,13 +373,12 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
             Toque no aviso para ver: o painel abre direto no cliente.
           </span>
 
-          {!supported && !iosSafari ? (
+          {!supported && !iosInstall ? (
             <p className="notifications-hint" role="status">
-              Este navegador não entrega notificação no celular. Use o Chrome no Android ou o Safari
-              no iPhone.
+              Este navegador não entrega notificação neste aparelho.
             </p>
           ) : null}
-          {supported && !serverEnabled && !iosSafari ? (
+          {supported && !serverEnabled && !iosInstall ? (
             <p className="notifications-hint" role="status">
               O aviso no celular ainda não foi ligado nesta instalação da Pulso.
             </p>
@@ -334,7 +401,13 @@ export function NotificationsPage({ onBack }: { onBack: () => void }) {
         <NotificationWalkthrough
           steps={guideSteps}
           busy={busy}
-          onClose={() => setGuideSteps(null)}
+          onClose={() => {
+            setGuideSteps(null);
+            if (homeGuide) {
+              setHomeGuide(false);
+              setHomeDismissed(true);
+            }
+          }}
           onAction={() => void activateFromGuide()}
         />
       ) : null}
