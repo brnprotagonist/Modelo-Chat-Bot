@@ -416,6 +416,107 @@ describeWithDatabase('billing subscriptions', () => {
     ).resolves.toMatchObject({ status: 'processed', subscriptionStatus: 'canceled' });
   });
 
+  it('never moves the paid period back when the month-1 receipt arrives after month 2 is confirmed', async () => {
+    await createPix('out-of-order');
+    const at = (value: string) => new Date(value);
+    const confirmed = (payment: string, periodEnd: string, now: string) =>
+      store.applyBillingWebhookEvent({
+        eventKey: `PAYMENT_CONFIRMED:${payment}`,
+        eventType: 'PAYMENT_CONFIRMED',
+        providerSubscriptionId: 'sub-out-of-order',
+        providerCustomerId: null,
+        providerIdentifier: null,
+        targetStatus: 'active',
+        periodEnd: at(periodEnd),
+        now: at(now),
+      });
+
+    // Cartão aprovado: o Asaas confirma o mês 1 e, um mês depois, o mês 2.
+    await expect(
+      confirmed('pay_1', '2027-02-10T00:00:00.000Z', '2027-01-10T12:00:00.000Z'),
+    ).resolves.toMatchObject({
+      status: 'processed',
+      subscriptionStatus: 'active',
+    });
+    await confirmed('pay_2', '2027-03-10T00:00:00.000Z', '2027-02-10T12:00:00.000Z');
+
+    // O RECEIVED do mês 1 liquida em 11/02 e traz vencimento 10/01, ou seja,
+    // fim de período 10/02: mais antigo que o mês 2 já confirmado.
+    await expect(
+      store.applyBillingWebhookEvent({
+        eventKey: 'PAYMENT_RECEIVED:pay_1',
+        eventType: 'PAYMENT_RECEIVED',
+        providerSubscriptionId: 'sub-out-of-order',
+        providerCustomerId: null,
+        providerIdentifier: null,
+        targetStatus: 'active',
+        periodEnd: at('2027-02-10T00:00:00.000Z'),
+        now: at('2027-02-11T12:00:00.000Z'),
+      }),
+    ).resolves.toMatchObject({ status: 'processed', subscriptionStatus: 'active' });
+
+    const kept = await admin.query<{ status: string; current_period_end: Date }>(
+      `SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(kept.rows[0]?.status).toBe('active');
+    expect(kept.rows[0]?.current_period_end.toISOString()).toBe('2027-03-10T00:00:00.000Z');
+    expect(await store.runBillingLifecycle(at('2027-02-16T12:00:00.000Z'))).toHaveLength(0);
+    await expect(store.subscriptionAllowsAi(tenantA, at('2027-02-16T12:00:00.000Z'))).resolves.toBe(
+      true,
+    );
+
+    // Renovação de verdade, com vencimento mais novo, continua estendendo.
+    await confirmed('pay_3', '2027-04-10T00:00:00.000Z', '2027-03-10T12:00:00.000Z');
+    const renewed = await admin.query<{ current_period_end: Date }>(
+      `SELECT current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(renewed.rows[0]?.current_period_end.toISOString()).toBe('2027-04-10T00:00:00.000Z');
+  });
+
+  it('keeps a canceled subscription canceled when a late payment event arrives', async () => {
+    await createPix('canceled-guard');
+    await store.applyBillingWebhookEvent({
+      eventKey: 'SUBSCRIPTION_DELETED:sub-canceled-guard',
+      eventType: 'SUBSCRIPTION_DELETED',
+      providerSubscriptionId: 'sub-canceled-guard',
+      providerCustomerId: null,
+      providerIdentifier: null,
+      targetStatus: 'canceled',
+      periodEnd: null,
+      now: new Date('2027-01-05T12:00:00.000Z'),
+    });
+    const canceled = await admin.query<{ status: string }>(
+      `SELECT status FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(canceled.rows[0]?.status).toBe('canceled');
+
+    // Pagamento atrasado do provedor não ressuscita a assinatura encerrada.
+    await expect(
+      store.applyBillingWebhookEvent({
+        eventKey: 'PAYMENT_RECEIVED:late-canceled',
+        eventType: 'PAYMENT_RECEIVED',
+        providerSubscriptionId: 'sub-canceled-guard',
+        providerCustomerId: null,
+        providerIdentifier: null,
+        targetStatus: 'active',
+        periodEnd: new Date('2027-02-10T00:00:00.000Z'),
+        now: new Date('2027-01-10T12:00:00.000Z'),
+      }),
+    ).resolves.toEqual({ status: 'ignored' });
+
+    const row = await admin.query<{ status: string; current_period_end: Date | null }>(
+      `SELECT status, current_period_end FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(row.rows[0]).toEqual({ status: 'canceled', current_period_end: null });
+    await expect(
+      store.subscriptionAllowsAi(tenantA, new Date('2027-01-10T12:00:00.000Z')),
+    ).resolves.toBe(false);
+  });
+
   it('does not block a company without a subscription', async () => {
     await expect(store.subscriptionAllowsAi(tenantB, new Date())).resolves.toBe(true);
     await expect(store.getBillingTenantOwner(tenantB)).resolves.toBe(ownerB);
