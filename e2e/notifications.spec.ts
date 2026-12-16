@@ -105,8 +105,9 @@ test('no Safari do iPhone o botão abre o Compartilhar e aponta Adicionar à Tel
   expect(shared?.url).toContain('#notificacoes');
 
   await expect(guide(page)).toBeVisible();
-  await expect(guide(page)).toContainText('1 de 2');
-  await expect(guide(page)).toContainText('Adicionar à Tela de Início');
+  // O passo a passo aparece antes da folha e começa pelo Compartilhar.
+  await expect(guide(page)).toContainText('1 de 3');
+  await expect(guide(page)).toContainText('Toque em Compartilhar');
   await expect(page.locator('.notif-guide-highlight')).toBeVisible();
   const box = await guide(page).locator('.notif-guide-balloon').boundingBox();
   expect(box).not.toBeNull();
@@ -120,7 +121,10 @@ test('no Safari do iPhone o botão abre o Compartilhar e aponta Adicionar à Tel
   ).toBe(false);
 
   await guide(page).getByRole('button', { name: 'Próximo', exact: true }).click();
-  await expect(guide(page)).toContainText('2 de 2');
+  await expect(guide(page)).toContainText('2 de 3');
+  await expect(guide(page)).toContainText('Adicionar à Tela de Início');
+  await guide(page).getByRole('button', { name: 'Próximo', exact: true }).click();
+  await expect(guide(page)).toContainText('3 de 3');
   await expect(guide(page)).toContainText('Abra a Pulso pelo ícone');
   await guide(page).getByRole('button', { name: 'Concluir', exact: true }).click();
   await expect(guide(page)).toBeHidden();
