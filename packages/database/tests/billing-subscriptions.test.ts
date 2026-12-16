@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from '../src/index.js';
@@ -638,5 +639,153 @@ describeWithDatabase('billing subscriptions', () => {
       [tenantC],
     );
     expect(again.rows[0]!.trial_started_at).toEqual(first.rows[0]!.trial_started_at);
+  });
+
+  it('stores the open checkout session and clears it when the session completes', async () => {
+    const created = await store.createBillingSubscription(ownerA, tenantA, {
+      method: null,
+      planId: 'plano-mensal',
+      amountCents: 19700,
+      providerIdentifier: 'checkout-session',
+      externalSubscriptionId: 'sub-checkout-session',
+      externalCustomerId: 'cus_checkout_session',
+      checkoutSessionId: 'cs_open_1',
+    });
+    expect(created).toMatchObject({
+      status: 'ok',
+      subscription: { checkoutSessionId: 'cs_open_1' },
+    });
+    const stored = await admin.query<{ checkout_session_id: string }>(
+      `SELECT checkout_session_id FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(stored.rows[0]?.checkout_session_id).toBe('cs_open_1');
+
+    await store.applyBillingWebhookEvent({
+      eventKey: 'checkout.session.completed:cs_open_1',
+      eventType: 'checkout.session.completed',
+      providerSubscriptionId: 'sub-checkout-session',
+      providerCustomerId: 'cus_checkout_session',
+      providerIdentifier: null,
+      targetStatus: 'active',
+      periodEnd: new Date('2027-01-14T12:00:00.000Z'),
+      now: new Date('2026-12-15T12:00:00.000Z'),
+      externalSubscriptionId: 'sub-checkout-session',
+      externalCustomerId: 'cus_checkout_session',
+    });
+    const completed = await admin.query<{ checkout_session_id: string | null }>(
+      `SELECT checkout_session_id FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(completed.rows[0]?.checkout_session_id).toBeNull();
+  });
+
+  it('reports a second subscription for the same customer so the service can cancel the extra', async () => {
+    await createSubscription('mismatch');
+    const now = new Date('2026-12-15T12:00:00.000Z');
+    await store.applyBillingWebhookEvent({
+      eventKey: 'started-mismatch',
+      eventType: 'invoice.paid',
+      providerSubscriptionId: 'sub-mismatch',
+      providerCustomerId: null,
+      providerIdentifier: null,
+      targetStatus: 'active',
+      periodEnd: new Date('2027-01-14T12:00:00.000Z'),
+      now,
+    });
+
+    await expect(
+      store.applyBillingWebhookEvent({
+        eventKey: 'checkout.session.completed:extra',
+        eventType: 'checkout.session.completed',
+        providerSubscriptionId: 'sub_extra',
+        providerCustomerId: 'cus_mismatch',
+        providerIdentifier: null,
+        targetStatus: 'active',
+        periodEnd: new Date('2027-01-14T12:00:00.000Z'),
+        now,
+        externalSubscriptionId: 'sub_extra',
+        externalCustomerId: 'cus_mismatch',
+      }),
+    ).resolves.toEqual({
+      status: 'ignored',
+      tenantId: tenantA,
+      trackedSubscriptionId: 'sub-mismatch',
+      extraSubscriptionId: 'sub_extra',
+    });
+
+    const kept = await admin.query<{ status: string; external_subscription_id: string }>(
+      `SELECT status, external_subscription_id FROM billing_subscriptions WHERE tenant_id = $1`,
+      [tenantA],
+    );
+    expect(kept.rows[0]).toEqual({ status: 'active', external_subscription_id: 'sub-mismatch' });
+  });
+
+  it('applies 0074 on a database that already holds an asaas webhook row', async () => {
+    const scratchName = `pulso_mig74_${Math.floor(Math.random() * 1_000_000)}`;
+    const maintenanceUrl = new URL(databaseUrl!);
+    maintenanceUrl.pathname = '/postgres';
+    const scratchUrl = new URL(databaseUrl!);
+    scratchUrl.pathname = `/${scratchName}`;
+    const maintenance = new Pool({ connectionString: maintenanceUrl.toString() });
+    try {
+      await maintenance.query(`CREATE DATABASE ${scratchName}`);
+      await migrate(scratchUrl.toString());
+      const scratch = new Pool({ connectionString: scratchUrl.toString() });
+      try {
+        // Volta ao estado pré-0074 (CHECK do 0073) já com a linha 'asaas'
+        // dos smoke tests de ativação em produção.
+        await scratch.query(
+          `ALTER TABLE billing_webhook_events ALTER COLUMN provider SET DEFAULT 'asaas'`,
+        );
+        await scratch.query(
+          `ALTER TABLE billing_webhook_events DROP CONSTRAINT billing_webhook_events_provider_check`,
+        );
+        await scratch.query(
+          `ALTER TABLE billing_webhook_events
+             ADD CONSTRAINT billing_webhook_events_provider_check
+             CHECK (provider IN ('amplopay', 'asaas'))`,
+        );
+        await scratch.query(`ALTER TABLE billing_subscriptions DROP COLUMN checkout_session_id`);
+        await scratch.query(`ALTER TABLE billing_subscriptions ADD COLUMN pix_code text`);
+        await scratch.query(`ALTER TABLE billing_subscriptions ADD COLUMN pix_image text`);
+        await scratch.query(`ALTER TABLE billing_subscriptions ALTER COLUMN method SET NOT NULL`);
+        await scratch.query(
+          `INSERT INTO billing_webhook_events (provider, event_key, event_type)
+           VALUES ('asaas', 'evt-smoke-asaas', 'invoice.paid')`,
+        );
+
+        const migration = await readFile(
+          new URL('../migrations/0074_billing_stripe.sql', import.meta.url),
+          'utf8',
+        );
+        await scratch.query(migration);
+
+        const kept = await scratch.query<{ provider: string }>(
+          `SELECT provider FROM billing_webhook_events WHERE event_key = 'evt-smoke-asaas'`,
+        );
+        expect(kept.rows[0]?.provider).toBe('asaas');
+
+        await scratch.query(
+          `INSERT INTO billing_webhook_events (event_key, event_type)
+           VALUES ('evt-nova-stripe', 'invoice.paid')`,
+        );
+        const created = await scratch.query<{ provider: string }>(
+          `SELECT provider FROM billing_webhook_events WHERE event_key = 'evt-nova-stripe'`,
+        );
+        expect(created.rows[0]?.provider).toBe('stripe');
+
+        const column = await scratch.query(
+          `SELECT column_name FROM information_schema.columns
+           WHERE table_name = 'billing_subscriptions' AND column_name = 'checkout_session_id'`,
+        );
+        expect(column.rows).toHaveLength(1);
+      } finally {
+        await scratch.end();
+      }
+    } finally {
+      await maintenance.query(`DROP DATABASE IF EXISTS ${scratchName} WITH (FORCE)`);
+      await maintenance.end();
+    }
   });
 });

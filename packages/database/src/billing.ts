@@ -18,6 +18,8 @@ export type BillingSubscriptionSummary = {
   daysOfGraceLeft: number;
   banner: boolean;
   externalCustomerId: string | null;
+  /** Sessão de Checkout em aberto aguardando o cliente; null depois de concluída/expirada. */
+  checkoutSessionId: string | null;
 };
 
 type SubscriptionRow = {
@@ -30,6 +32,7 @@ type SubscriptionRow = {
   current_period_end: Date | null;
   cancel_at_period_end: boolean;
   external_customer_id: string | null;
+  checkout_session_id: string | null;
 };
 
 export const GRACE_PERIOD_MS = 5 * 24 * 60 * 60 * 1000;
@@ -119,7 +122,8 @@ const projection = `
   billing_subscriptions.amount_cents,
   billing_subscriptions.current_period_end,
   billing_subscriptions.cancel_at_period_end,
-  billing_subscriptions.external_customer_id`;
+  billing_subscriptions.external_customer_id,
+  billing_subscriptions.checkout_session_id`;
 
 export function mapBillingSubscription(
   row: SubscriptionRow,
@@ -143,6 +147,7 @@ export function mapBillingSubscription(
     daysOfGraceLeft,
     banner: periodEnd !== null && now > periodEnd && row.status !== 'canceled',
     externalCustomerId: row.external_customer_id,
+    checkoutSessionId: row.checkout_session_id ?? null,
   };
 }
 
@@ -154,6 +159,8 @@ export type CreateBillingSubscriptionInput = {
   providerIdentifier: string;
   externalSubscriptionId: string | null;
   externalCustomerId: string | null;
+  /** Sessão de Checkout hospedado recém-criada; a próxima tentativa a expira antes de criar outra. */
+  checkoutSessionId?: string | null;
 };
 
 export type BillingWebhookEventInput = {
@@ -177,6 +184,17 @@ export type BillingWebhookEventInput = {
 
 export type BillingWebhookResult =
   | { status: 'processed'; tenantId: string; subscriptionStatus: SubscriptionState }
+  | {
+      status: 'ignored';
+      /**
+       * O evento trouxe outra assinatura para o mesmo Customer enquanto a
+       * acompanhada está ativa/pendente: o serviço cancela a extra na
+       * Stripe na hora (uma empresa nunca paga duas assinaturas).
+       */
+      tenantId: string;
+      trackedSubscriptionId: string;
+      extraSubscriptionId: string;
+    }
   | { status: 'duplicate' | 'ignored' | 'not_found' };
 
 export type BillingLifecycleTransition = {
@@ -252,7 +270,7 @@ export function createBillingStore(pool: Pool) {
                  provider_identifier = $5, external_subscription_id = $6,
                  external_customer_id = $7, current_period_end = NULL,
                  cancel_at_period_end = false, cancel_alert_sent_at = NULL,
-                 kapso_released_at = NULL, updated_at = now()
+                 kapso_released_at = NULL, checkout_session_id = $9, updated_at = now()
              WHERE tenant_id = $1`,
             [
               tenantId,
@@ -263,14 +281,15 @@ export function createBillingStore(pool: Pool) {
               input.externalSubscriptionId,
               input.externalCustomerId,
               input.provider ?? 'stripe',
+              input.checkoutSessionId ?? null,
             ],
           );
         } else {
           await client.query(
             `INSERT INTO billing_subscriptions (
                tenant_id, provider, method, status, plan_id, amount_cents, provider_identifier,
-               external_subscription_id, external_customer_id
-             ) VALUES ($1, $8, $2, 'pending', $3, $4, $5, $6, $7)`,
+               external_subscription_id, external_customer_id, checkout_session_id
+             ) VALUES ($1, $8, $2, 'pending', $3, $4, $5, $6, $7, $9)`,
             [
               tenantId,
               input.method,
@@ -280,6 +299,7 @@ export function createBillingStore(pool: Pool) {
               input.externalSubscriptionId,
               input.externalCustomerId,
               input.provider ?? 'stripe',
+              input.checkoutSessionId ?? null,
             ],
           );
         }
@@ -483,6 +503,17 @@ export function createBillingStore(pool: Pool) {
           row.external_subscription_id &&
           row.external_subscription_id !== input.externalSubscriptionId
         ) {
+          // Outra assinatura do mesmo Customer (ex.: duas sessões de
+          // Checkout concluídas): a acompanhada continua valendo e o
+          // serviço cancela a extra na Stripe — nunca duas cobranças.
+          if (row.status === 'active' || row.status === 'pending') {
+            return {
+              status: 'ignored' as const,
+              tenantId: row.tenant_id,
+              trackedSubscriptionId: row.external_subscription_id,
+              extraSubscriptionId: input.externalSubscriptionId,
+            };
+          }
           return { status: 'ignored' as const };
         }
         // Cancelada não volta: um evento atrasado do provedor não reativa a
@@ -513,6 +544,8 @@ export function createBillingStore(pool: Pool) {
                  ELSE cancel_at_period_end END,
                external_subscription_id = COALESCE($6, external_subscription_id),
                external_customer_id = COALESCE($7, external_customer_id),
+               checkout_session_id = CASE WHEN $10::boolean THEN NULL
+                 ELSE checkout_session_id END,
                method = COALESCE($8, method),
                kapso_released_at = CASE WHEN $2 = 'canceled' AND NOT $5::boolean THEN NULL
                  ELSE kapso_released_at END,
@@ -528,6 +561,9 @@ export function createBillingStore(pool: Pool) {
             input.externalCustomerId ?? null,
             input.method ?? null,
             input.cancelAtPeriodEnd ?? null,
+            // Sessão concluída ou assinatura encerrada: nada fica em aberto
+            // para expirar numa próxima tentativa.
+            input.eventType === 'checkout.session.completed' || targetStatus === 'canceled',
           ],
         );
         return {
