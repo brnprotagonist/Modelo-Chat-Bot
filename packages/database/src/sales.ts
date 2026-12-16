@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { APP_REPLY_AI_PAUSE_MS, APP_REPLY_PAUSE_REASON } from './app-reply-pause.js';
 import { Pool, type PoolClient } from 'pg';
 import type { MediaObservation } from './media.js';
-import type { CompanyConfiguration } from './assistant.js';
+import {
+  normalizeCatalogEntries,
+  normalizeCompanyConfiguration,
+  type CompanyConfiguration,
+} from './assistant.js';
 import type { ContactStage } from './contact-stage.js';
 import { claimWaitingMessage } from './handoff.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
@@ -1269,8 +1273,20 @@ export function createSalesStore(pool: Pool) {
 
         return {
           tenant: { id: job.tenantId, name: row.tenant_name, slug: row.tenant_slug },
-          catalog: row.published_catalog ?? null,
-          profile: row.published_profile ?? null,
+          catalog: row.published_catalog
+            ? {
+                ...row.published_catalog,
+                entries: normalizeCatalogEntries(row.published_catalog.entries),
+              }
+            : null,
+          profile: row.published_profile
+            ? {
+                ...row.published_profile,
+                companyConfiguration: (normalizeCompanyConfiguration(
+                  row.published_profile.companyConfiguration,
+                ) ?? null) as CompanyConfiguration | null,
+              }
+            : null,
           contact: {
             id: row.contact_id,
             name: row.display_name,

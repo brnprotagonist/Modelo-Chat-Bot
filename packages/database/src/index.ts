@@ -202,6 +202,11 @@ export type {
   AssistantDraft,
   PublishedAssistantProfile,
 } from './assistant.js';
+export {
+  normalizeCatalogEntries,
+  normalizeCatalogEntry,
+  normalizeCompanyConfiguration,
+} from './assistant.js';
 export { HANDOFF_REMINDER_INTERVAL_MS, HANDOFF_RESUME_DELAY_MS } from './handoff.js';
 export {
   POLICY_EXCEPTION_CODE,

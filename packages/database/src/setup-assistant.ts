@@ -7,7 +7,7 @@ import {
   type BillingTrial,
   type SubscriptionState,
 } from './billing.js';
-import type { CompanyConfiguration } from './assistant.js';
+import { normalizeCompanyConfiguration, type CompanyConfiguration } from './assistant.js';
 import { whatsappConnectedSql } from './kapso-connection.js';
 import type { ActorScope } from './principal.js';
 import { createTenantTransaction, isOwner } from './tenant-transaction.js';
@@ -249,7 +249,9 @@ async function readProgress(
     companyName: row.name,
     assistantName: row.has_draft ? row.draft_assistant_name : row.assistant_name,
     objectiveText: row.has_draft ? row.draft_objective_text : row.objective_text,
-    configuration: row.has_draft ? row.draft_company_configuration : row.company_configuration,
+    configuration: normalizeCompanyConfiguration(
+      row.has_draft ? row.draft_company_configuration : row.company_configuration,
+    ) as CompanyConfiguration | null,
   };
   const facts: SetupFacts = {
     assistantExplained: assistantExplainedDone(explainFacts),
@@ -272,7 +274,9 @@ async function readProgress(
       companyName: row.name,
       assistantName: row.assistant_name,
       objectiveText: row.objective_text,
-      configuration: row.company_configuration,
+      configuration: normalizeCompanyConfiguration(
+        row.company_configuration,
+      ) as CompanyConfiguration | null,
     }),
   };
 }
