@@ -106,7 +106,10 @@ status() {
   echo "held"
   print_info
   started="$(info_value started_at)"
-  start_epoch="$(date -u -d "$started" +%s 2>/dev/null || true)"
+  start_epoch=""
+  [ -n "$started" ] && start_epoch="$(date -u -d "$started" +%s 2>/dev/null || true)"
+  # Lock antigo sem info: a idade vem da modificação do diretório.
+  [ -z "$start_epoch" ] && start_epoch="$(date -u -r "$LOCK_DIR" +%s 2>/dev/null || true)"
   if [ -n "$start_epoch" ]; then
     age_minutes=$((($(date -u +%s) - start_epoch) / 60))
     [ "$age_minutes" -lt 0 ] && age_minutes=0
