@@ -660,6 +660,8 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(request.reasoning.effort).toBe('low');
     expect(request.max_output_tokens).toBe(2500);
     expect(request.text.format.type).toBe('json_schema');
+    expect(request.instructions).toContain('chargedBy é o texto livre');
+    expect(request.instructions).not.toContain('SESSION (sessão)');
     const context = JSON.parse(request.input[0].content);
     expect(context.configuration).toEqual(state.configuration);
     expect(context.lastQuestion).toBe(state.nextQuestion);

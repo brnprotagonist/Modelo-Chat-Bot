@@ -167,6 +167,21 @@ withDatabase('assistant catalog interpret API', () => {
     });
   });
 
+  it('reads the owner basis locally and drops a basis the owner did not write', async () => {
+    answer = 'error';
+    const local = await call(owner(), 'Agora faço massagem por R$ 80 por pessoa');
+    expect(local.json()).toMatchObject({
+      name: 'massagem',
+      priceCents: 8000,
+      chargedBy: 'por pessoa',
+      source: 'fallback',
+    });
+
+    answer = { name: 'Massagem', type: 'SERVICE', priceCents: 8000, chargedBy: 'por sessão' };
+    const model = await call(owner(), 'Faço massagem por R$ 80');
+    expect(model.json()).toMatchObject({ priceCents: 8000, chargedBy: '', source: 'ai' });
+  });
+
   it('is owner only, requires a tenant session and respects the catalog gate', async () => {
     answer = { name: 'Curso', type: 'SERVICE', priceCents: 55000, chargedBy: 'por curso completo' };
     // Só quem salva o serviço gasta IA para preenchê-lo.
