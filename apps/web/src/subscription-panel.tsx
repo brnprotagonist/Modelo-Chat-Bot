@@ -289,6 +289,55 @@ export function trialCtaCopy(billingEnabled: boolean) {
     : { label: 'Assinar', hint: 'Pagamento em breve · cobrança indisponível.' };
 }
 
+/** O que a aba Assinatura mostra: teste grátis, assinatura, checkout e avisos. */
+export type SubscriptionPanelView = {
+  /** Texto do teste grátis, quando a empresa tem um. */
+  trial: { text: string; ended: boolean } | null;
+  /** O teste grátis ocupa o lugar principal da aba. */
+  trialMain: boolean;
+  /** Ação secundária "Assinar agora" enquanto o teste está em curso. */
+  offerSubscribe: boolean;
+  showCheckout: boolean;
+  showUnavailable: boolean;
+  showNoSubscription: boolean;
+  showStatus: boolean;
+};
+
+/**
+ * O teste grátis é o conteúdo principal da aba antes de começar e durante os 7
+ * dias, com a cobrança ligada ou desligada — só a empresa do cadastro público
+ * (ou a isenta) tem teste. Assinar continua possível, mas como ação secundária;
+ * vencido o teste, o checkout volta a ser o caminho principal.
+ */
+export function subscriptionPanelView(input: {
+  billingEnabled: boolean;
+  selfService: boolean;
+  trial: TrialSummary;
+  subscription: SubscriptionSummary | null;
+  /** O dono abriu o checkout pelo botão secundário. */
+  checkoutOpen?: boolean;
+}): SubscriptionPanelView {
+  const { billingEnabled, selfService, trial, subscription, checkoutOpen = false } = input;
+  const trialNotice = trial.exempt || selfService ? trialMessage(trial, subscription) : null;
+  const trialMain = trialNotice !== null && !trialNotice.ended;
+  // Assinar só aparece quando resolve alguma coisa: cobrança ligada, empresa não
+  // isenta e nenhum plano em andamento.
+  const canSubscribe =
+    billingEnabled &&
+    !trial.exempt &&
+    (subscription === null || subscription.status === 'canceled');
+  return {
+    trial: trialNotice,
+    trialMain,
+    offerSubscribe: canSubscribe && trialMain,
+    showCheckout: canSubscribe && (!trialMain || checkoutOpen),
+    showUnavailable: !billingEnabled && !trial.exempt && !selfService,
+    showNoSubscription:
+      billingEnabled && !trial.exempt && subscription === null && trialNotice === null,
+    showStatus: subscription !== null && !trialMain,
+  };
+}
+
 function customerError(customer: BillingCustomer) {
   if (customer.name.trim().length < 2) return 'Informe o nome de quem contrata o plano.';
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email.trim())) {
@@ -335,6 +384,7 @@ export function SubscriptionPanel(props: {
   const [busy, setBusy] = useState<'pix' | 'card' | 'cancel' | null>(null);
   const [cardUnavailable, setCardUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [customer, setCustomer] = useState<BillingCustomer>({
     ...emptyCustomer,
     name: customerDefaults?.name ?? '',
@@ -420,6 +470,7 @@ export function SubscriptionPanel(props: {
         pix: { code: string; image: string | null };
       };
       setSubscription({ ...body.subscription, pix: body.pix });
+      setCheckoutOpen(false);
       setNotice('Pix gerado. Pague pelo QR code ou use o código copia e cola.');
       announceUpdate();
     } catch {
@@ -505,16 +556,14 @@ export function SubscriptionPanel(props: {
   const periodEnd = formatDate(subscription?.currentPeriodEnd ?? null);
   const pixSource = subscription?.pix ? pixImageSource(subscription.pix.image) : null;
   const canSubmit = busy === null;
-  // Sem cobrança ligada, o cadastro público vê o teste grátis no lugar do pagamento.
-  // A empresa isenta vê o teste sem prazo em qualquer ambiente e nunca o checkout.
-  const trialMode = trialInfo.exempt || (!billingEnabled && selfService);
-  const trialNotice = trialMode ? trialMessage(trialInfo, subscription) : null;
+  const view = subscriptionPanelView({
+    billingEnabled,
+    selfService,
+    trial: trialInfo,
+    subscription,
+    checkoutOpen,
+  });
   const trialCta = trialCtaCopy(billingEnabled);
-  const showCheckout =
-    !trialInfo.exempt &&
-    billingEnabled &&
-    !trialMode &&
-    (!subscription || subscription.status === 'canceled');
   const cardEnabled = cardCheckoutAvailable && !cardUnavailable;
   const methodLabel = subscription?.method === 'pix' ? 'Pix' : 'cartão';
 
@@ -607,38 +656,38 @@ export function SubscriptionPanel(props: {
         </>
       ) : (
         <>
-          {!billingEnabled && !trialMode ? (
+          {view.showUnavailable ? (
             <EmptyState
               flat
               title="A assinatura ainda não está disponível nesta conta."
               description="Fale com a Pulso para liberar a cobrança assim que ela estiver disponível."
             />
           ) : null}
-          {trialNotice ? (
+          {view.trial ? (
             <div className="subscription-trial" data-testid="trial-status">
               <div
                 className="subscription-status"
-                data-tone={trialNotice.ended ? 'warning' : 'brand'}
+                data-tone={view.trial.ended ? 'warning' : 'brand'}
               >
                 <span
                   className="subscription-status-icon"
-                  data-tone={trialNotice.ended ? 'warning' : 'brand'}
+                  data-tone={view.trial.ended ? 'warning' : 'brand'}
                   aria-hidden="true"
                 >
-                  <Icon name={trialNotice.ended ? 'alert' : 'sparkles'} />
+                  <Icon name={view.trial.ended ? 'alert' : 'sparkles'} />
                 </span>
                 <div>
                   <strong>
                     {trialInfo.exempt
                       ? 'Sem cobrança'
-                      : trialNotice.ended
+                      : view.trial.ended
                         ? 'Teste grátis encerrado'
                         : 'Teste grátis'}
                   </strong>
-                  <span>{trialNotice.text}</span>
+                  <span>{view.trial.text}</span>
                 </div>
               </div>
-              {trialNotice.ended ? (
+              {view.trial.ended && !billingEnabled ? (
                 <div className="subscription-actions">
                   <Button variant="soft" disabled>
                     {trialCta.label}
@@ -648,8 +697,15 @@ export function SubscriptionPanel(props: {
               ) : null}
             </div>
           ) : null}
+          {view.offerSubscribe ? (
+            <div className="subscription-actions">
+              <Button variant="soft" onClick={() => setCheckoutOpen((open) => !open)}>
+                {checkoutOpen ? 'Agora não' : 'Assinar agora'}
+              </Button>
+            </div>
+          ) : null}
 
-          {statusView && subscription ? (
+          {view.showStatus && statusView && subscription ? (
             <>
               <div className="subscription-status" data-tone={statusView.tone}>
                 <span
@@ -695,11 +751,13 @@ export function SubscriptionPanel(props: {
                 </div>
               </div>
             </>
-          ) : trialMode || !billingEnabled ? null : (
-            <p className="subscription-note">Nenhuma assinatura ativa nesta empresa.</p>
-          )}
+          ) : null}
 
-          {!trialMode && subscription?.pix ? (
+          {view.showNoSubscription ? (
+            <p className="subscription-note">Nenhuma assinatura ativa nesta empresa.</p>
+          ) : null}
+
+          {!view.trialMain && subscription?.pix ? (
             <div className="subscription-pix">
               {pixSource ? (
                 <img
@@ -749,7 +807,7 @@ export function SubscriptionPanel(props: {
             </div>
           ) : null}
 
-          {!trialMode &&
+          {!view.trialMain &&
           subscription &&
           !subscription.cancelAtPeriodEnd &&
           subscription.status !== 'canceled' ? (
@@ -764,7 +822,7 @@ export function SubscriptionPanel(props: {
             </div>
           ) : null}
 
-          {showCheckout ? (
+          {view.showCheckout ? (
             <form className="subscription-checkout" onSubmit={createPix}>
               <h3>Assinar o plano</h3>
               <p>Informe os dados do responsável pela cobrança.</p>

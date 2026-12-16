@@ -318,6 +318,11 @@ async function runHappyPath(page: Page, label: string) {
   const billing = await mockBilling(page);
   await page.goto('/#perfil/assinatura');
   await expectProfileSection(page, 'Assinatura', 'Assinatura');
+  // Com o teste grátis em curso, o checkout fica atrás da ação secundária.
+  await page
+    .getByRole('region', { name: 'Assinatura' })
+    .getByRole('button', { name: 'Assinar agora' })
+    .click();
   const panel = await fillPixCustomer(page);
   await panel.getByRole('button', { name: 'Gerar Pix' }).click();
   await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toBeVisible();
@@ -406,6 +411,11 @@ test('pending payment keeps the Pix panel and never opens the connection', async
   await configureAssistant(page);
   const billing = await mockBilling(page);
   await page.goto('/#perfil/assinatura');
+  // Com o teste grátis em curso, o checkout fica atrás da ação secundária.
+  await page
+    .getByRole('region', { name: 'Assinatura' })
+    .getByRole('button', { name: 'Assinar agora' })
+    .click();
   const panel = await fillPixCustomer(page);
   await panel.getByRole('button', { name: 'Gerar Pix' }).click();
   await expect(panel.getByText('Pagamento pendente')).toBeVisible();

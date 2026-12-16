@@ -384,9 +384,10 @@ export function stepsFromProgress(
   const facts = progress.facts;
   const questions = Math.min(facts.questionsTested, testedQuestionsRequired);
   // O passo do WhatsApp vem do mesmo fato do rodapé "Conectado". A assinatura
-  // só entra aqui quando a cobrança está ligada e o passo vira "Assinar e conectar".
-  const connectDone =
-    facts.whatsappConnected && (!progress.billingEnabled || facts.subscriptionAllowsAi);
+  // só entra no nome e no destino do passo quando ela é exigida de fato: com o
+  // teste grátis em curso (ou antes de começar) conectar não custa nada.
+  const subscriptionRequired = progress.billingEnabled && !facts.subscriptionAllowsAi;
+  const connectDone = facts.whatsappConnected && !subscriptionRequired;
   return [
     {
       key: 'explain',
@@ -409,13 +410,10 @@ export function stepsFromProgress(
     },
     {
       key: 'connect',
-      label: progress.billingEnabled ? 'Assinar e conectar' : 'Conectar o WhatsApp',
+      label: subscriptionRequired ? 'Assinar e conectar' : 'Conectar o WhatsApp',
       hint: !connectDone && connectionState === 'disconnected' ? 'Reconectar' : undefined,
       done: connectDone,
-      href:
-        progress.billingEnabled && !facts.subscriptionAllowsAi
-          ? '#perfil/assinatura'
-          : '#perfil/whatsapp',
+      href: subscriptionRequired ? '#perfil/assinatura' : '#perfil/whatsapp',
     },
     {
       key: 'enable',

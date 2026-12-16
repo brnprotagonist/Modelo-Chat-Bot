@@ -23,7 +23,7 @@ type Progress = {
     whatsappConnected: boolean;
     aiEnabled: boolean;
     firstConversation: boolean;
-    trial?: { exempt?: boolean };
+    trial?: { startedAt?: string | null; active?: boolean; expired?: boolean; exempt?: boolean };
   };
   billingEnabled: boolean;
   missingAssistantQuestions?: string[];
@@ -35,6 +35,21 @@ const enableAiErrors: Record<string, string> = {
   whatsapp_not_connected: 'Conecte o WhatsApp antes de ligar a IA.',
   assistant_incomplete: 'Responda as perguntas obrigatórias do Meu Assistente antes de ligar a IA.',
 };
+
+/**
+ * Frase do teste grátis no passo Ligar a IA. O teste começa na primeira vez que
+ * a IA é ligada, com a cobrança ligada ou desligada; a empresa isenta vê o teste
+ * sem prazo e a que está fora do cadastro público não tem teste.
+ */
+export function aiStartTrialNote(progress: {
+  selfService: boolean;
+  facts: { trial?: { startedAt?: string | null; exempt?: boolean } };
+}): string | null {
+  const trial = progress.facts.trial;
+  if (trial?.exempt) return 'Teste grátis sem prazo';
+  if (!progress.selfService || trial?.startedAt) return null;
+  return 'Ao ligar a IA, começa seu teste grátis de 7 dias.';
+}
 
 /** A mensagem do erro da ativação: o servidor manda o código, a tela traduz. */
 export function enableAiErrorMessage(code: string | null | undefined): string {
@@ -151,6 +166,7 @@ export function AiActivationPage() {
     progress.facts.whatsappConnected &&
     progress.facts.subscriptionAllowsAi &&
     !(progress.missingAssistantQuestions?.length ?? 0);
+  const trialNote = aiStartTrialNote(progress);
 
   if (activated || progress.facts.aiEnabled) {
     return (
@@ -235,13 +251,7 @@ export function AiActivationPage() {
             <p>
               A IA começa a responder seus clientes no WhatsApp. Você pode desligar quando quiser.
             </p>
-            {!progress.billingEnabled ? (
-              <p>
-                {progress.facts.trial?.exempt
-                  ? 'Teste grátis sem prazo'
-                  : 'Ao ligar a IA, começa seu teste grátis de 7 dias.'}
-              </p>
-            ) : null}
+            {trialNote ? <p>{trialNote}</p> : null}
             <div className="ai-step-actions">
               <Button variant="primary" onClick={() => setConfirming(true)}>
                 Ligar a IA
