@@ -8,13 +8,10 @@ test.skip(
   'cobrança desligada: o teste grátis segue sem pagamento (PM-20261116-073803ed)',
 );
 
-test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
-
 const tenantId = '60606060-6060-4060-8060-606060606060';
 const memberSubject = 'auth-e2e-team-member';
-const pixCode = '00020126580014BR.GOV.BCB.PIX0136pulso-assinatura-e2e-3505204000053039865802BR';
-const onePixelPng =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+const checkoutUrl = 'https://checkout.example.test/pulso-assinatura';
+const portalUrl = 'https://portal.example.test/pulso-gerenciar';
 
 type SubscriptionState = 'active' | 'pending' | 'paused' | 'canceled';
 
@@ -22,7 +19,7 @@ type Subscription = {
   id: string;
   tenantId: string;
   status: SubscriptionState;
-  method: 'pix' | 'card';
+  method: 'pix' | 'card' | null;
   planId: string;
   amountCents: number;
   currentPeriodEnd: string | null;
@@ -30,44 +27,43 @@ type Subscription = {
   graceEndsAt: string | null;
   daysOfGraceLeft: number;
   banner: boolean;
-  pix: { code: string; image: string | null } | null;
+  externalCustomerId: string | null;
 };
 
-type BillingCustomer = { name: string; email: string; phone: string; document: string };
+type BillingCustomer = { name: string; email: string };
 
 const activeSubscription: Subscription = {
   id: 'subscription-e2e',
   tenantId,
   status: 'active',
-  method: 'pix',
+  method: 'card',
   planId: 'pulso-mensal',
-  amountCents: 19_900,
+  amountCents: 19_700,
   currentPeriodEnd: '2026-12-15T12:00:00.000Z',
   cancelAtPeriodEnd: false,
   graceEndsAt: null,
   daysOfGraceLeft: 0,
   banner: false,
-  pix: null,
+  externalCustomerId: 'cus_e2e',
 };
 
 /**
- * The Playwright API fixture uses a fake Asaas client, so the billing
- * endpoints are served here. The same stub feeds the panel and the shell banner.
+ * A API de e2e sobe com a Stripe em modo fake, então as rotas de cobrança são
+ * servidas aqui. O mesmo stub alimenta o painel e a faixa do shell.
  */
 async function mockBilling(
   page: Page,
   options: {
     subscription: Subscription | null;
-    cardMode?: 'unavailable' | 'checkout';
-    cardCheckoutAvailable?: boolean;
+    checkoutAvailable?: boolean;
   },
 ) {
   const state = {
     subscription: options.subscription ? structuredClone(options.subscription) : null,
-    cardMode: options.cardMode ?? 'unavailable',
-    cardCheckoutAvailable: options.cardCheckoutAvailable ?? false,
-    pixRequests: [] as BillingCustomer[],
-    cardRequests: [] as BillingCustomer[],
+    checkoutAvailable: options.checkoutAvailable ?? true,
+    checkoutRequests: [] as BillingCustomer[],
+    portalRequests: 0,
+    legacyRequests: [] as string[],
     cancelRequests: 0,
   };
 
@@ -81,37 +77,31 @@ async function mockBilling(
     if (path === '/api/billing/subscription' && method === 'GET') {
       await json(200, {
         subscription: state.subscription,
-        cardCheckoutAvailable: state.cardCheckoutAvailable,
+        cardCheckoutAvailable: state.checkoutAvailable,
+        checkoutAvailable: state.checkoutAvailable,
+        billingEnabled: true,
+        trial: { startedAt: null, endsAt: null, active: false, expired: false, exempt: false },
       });
       return;
     }
 
-    if (path === '/api/billing/pix-subscription' && method === 'POST') {
-      const customer = request.postDataJSON() as BillingCustomer;
-      state.pixRequests.push(customer);
-      const pix = { code: pixCode, image: onePixelPng };
+    if (path === '/api/billing/checkout' && method === 'POST') {
+      state.checkoutRequests.push(request.postDataJSON() as BillingCustomer);
       state.subscription = {
         ...activeSubscription,
         status: 'pending',
+        method: null,
         currentPeriodEnd: null,
         cancelAtPeriodEnd: false,
         banner: false,
-        pix,
       };
-      await json(201, {
-        subscription: state.subscription,
-        pix,
-      });
+      await json(201, { checkoutUrl });
       return;
     }
 
-    if (path === '/api/billing/card-checkout' && method === 'POST') {
-      state.cardRequests.push(request.postDataJSON() as BillingCustomer);
-      if (state.cardMode === 'unavailable') {
-        await json(503, { error: 'card_checkout_not_available' });
-        return;
-      }
-      await json(201, { checkoutUrl: 'https://checkout.example.test/pulso-assinatura' });
+    if (path === '/api/billing/portal' && method === 'POST') {
+      state.portalRequests += 1;
+      await json(201, { portalUrl });
       return;
     }
 
@@ -124,10 +114,26 @@ async function mockBilling(
       return;
     }
 
+    if (path === '/api/billing/pix-subscription' || path === '/api/billing/card-checkout') {
+      state.legacyRequests.push(path);
+      await json(404, { error: 'not_found' });
+      return;
+    }
+
     await json(404, { error: 'not_found' });
   });
 
   return state;
+}
+
+async function mockHostedPage(page: Page, url: string, heading: string) {
+  await page.route(`${new URL(url).origin}/**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<main><h1>${heading}</h1></main>`,
+    }),
+  );
 }
 
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
@@ -143,12 +149,10 @@ async function openSettings(page: Page) {
   await page.getByRole('tab', { name: 'Assinatura', exact: true }).click();
 }
 
-async function fillCustomer(page: Page) {
+async function fillSubscribeForm(page: Page) {
   const panel = page.getByRole('region', { name: 'Assinatura' });
   await panel.getByLabel('Nome', { exact: true }).fill('Daniel Prado');
   await panel.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-  await panel.getByLabel('Telefone', { exact: true }).fill('11999990000');
-  await panel.getByLabel('CPF ou CNPJ', { exact: true }).fill('12345678901');
   return panel;
 }
 
@@ -167,8 +171,9 @@ test('owner sees the subscription state in Portuguese', async ({ page }) => {
   const panel = page.getByRole('region', { name: 'Assinatura' });
   await expect(panel).toBeVisible();
   await expect(panel).toContainText('Assinatura ativa');
-  await expect(panel).toContainText('R$ 199,00');
+  await expect(panel).toContainText('R$ 197,00');
   await expect(panel).toContainText('15/12/2026');
+  await expect(panel.getByRole('button', { name: 'Gerenciar pagamento' })).toBeVisible();
 });
 
 test('a member never sees the subscription section', async ({ page }) => {
@@ -204,73 +209,85 @@ test('a member never sees the subscription section', async ({ page }) => {
   }
 });
 
-test('Pix shows the QR code and the copy-and-paste code', async ({ page }) => {
+test('Assinar abre o Checkout da Stripe na mesma aba, sem rotas antigas', async ({ page }) => {
   const state = await mockBilling(page, { subscription: null });
+  await mockHostedPage(page, checkoutUrl, 'Checkout');
   await signIn(page);
   await openSettings(page);
-  const panel = await fillCustomer(page);
+  const panel = await fillSubscribeForm(page);
 
-  await panel.getByRole('button', { name: 'Gerar Pix' }).click();
+  await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
 
-  await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toBeVisible();
-  const code = panel.getByLabel('Código copia e cola');
-  await expect(code).toHaveValue(pixCode);
-  await expect(panel.getByText(/recebe por e-mail o link para renovar/)).toBeVisible();
-
-  await panel.getByRole('button', { name: 'Copiar', exact: true }).click();
-  await expect(panel.getByText('Código Pix copiado.')).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(pixCode);
-  expect(state.pixRequests).toEqual([
-    {
-      name: 'Daniel Prado',
-      email: 'daniel-e2e@example.test',
-      phone: '11999990000',
-      document: '12345678901',
-    },
-  ]);
-});
-
-test('card checkout disabled shows Cartão em breve before any click and never renders card fields', async ({
-  page,
-}) => {
-  const state = await mockBilling(page, { subscription: null, cardMode: 'unavailable' });
-  await signIn(page);
-  await openSettings(page);
-  const panel = await fillCustomer(page);
-
-  const unavailable = panel.getByRole('button', { name: 'Cartão em breve' });
-  await expect(unavailable).toBeVisible();
-  await expect(unavailable).toBeDisabled();
-  await expect(panel.getByRole('button', { name: 'Pagar com cartão de crédito' })).toHaveCount(0);
-  expect(page.url()).toContain('#perfil');
-  await expect(panel.locator('input[autocomplete="cc-number"]')).toHaveCount(0);
-  await expect(panel.getByLabel(/número do cartão/i)).toHaveCount(0);
-  // The disabled button never calls the checkout endpoint.
-  expect(state.cardRequests).toHaveLength(0);
-});
-
-test('an available card checkout navigates in the same tab', async ({ page }) => {
-  await mockBilling(page, {
-    subscription: null,
-    cardMode: 'checkout',
-    cardCheckoutAvailable: true,
-  });
-  await page.route('https://checkout.example.test/**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'text/html',
-      body: '<main><h1>Checkout</h1></main>',
-    }),
-  );
-  await signIn(page);
-  await openSettings(page);
-  const panel = await fillCustomer(page);
-
-  await panel.getByRole('button', { name: 'Pagar com cartão de crédito' }).click();
-
-  await page.waitForURL('https://checkout.example.test/pulso-assinatura');
+  await page.waitForURL(checkoutUrl);
   await expect(page.getByRole('heading', { name: 'Checkout' })).toBeVisible();
   expect(page.context().pages()).toHaveLength(1);
+  expect(state.checkoutRequests).toEqual([
+    { name: 'Daniel Prado', email: 'daniel-e2e@example.test' },
+  ]);
+  expect(state.legacyRequests).toEqual([]);
+});
+
+test('Gerenciar pagamento abre o Portal da Stripe na mesma aba', async ({ page }) => {
+  const state = await mockBilling(page, { subscription: activeSubscription });
+  await mockHostedPage(page, portalUrl, 'Portal');
+  await signIn(page);
+  await openSettings(page);
+  const panel = page.getByRole('region', { name: 'Assinatura' });
+
+  await panel.getByRole('button', { name: 'Gerenciar pagamento' }).click();
+
+  await page.waitForURL(portalUrl);
+  await expect(page.getByRole('heading', { name: 'Portal' })).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1);
+  expect(state.portalRequests).toBe(1);
+  expect(state.legacyRequests).toEqual([]);
+});
+
+test('checkout indisponível mostra Pagamento em breve e não chama a Stripe', async ({ page }) => {
+  const state = await mockBilling(page, { subscription: null, checkoutAvailable: false });
+  await signIn(page);
+  await openSettings(page);
+  const panel = await fillSubscribeForm(page);
+
+  const subscribe = panel.getByRole('button', { name: 'Assinar', exact: true });
+  await expect(subscribe).toBeVisible();
+  await expect(subscribe).toBeDisabled();
+  await expect(panel.getByText('Pagamento em breve.')).toBeVisible();
+  await expect(panel.locator('input[autocomplete="cc-number"]')).toHaveCount(0);
+  await expect(panel.getByLabel(/número do cartão/i)).toHaveCount(0);
+  expect(state.checkoutRequests).toHaveLength(0);
+});
+
+test('retorno ?checkout=success mostra a confirmação e recarrega a assinatura', async ({
+  page,
+}) => {
+  await mockBilling(page, {
+    subscription: {
+      ...activeSubscription,
+      status: 'pending',
+      method: null,
+      currentPeriodEnd: null,
+    },
+  });
+  await signIn(page);
+  await page.goto('/#perfil/assinatura?checkout=success');
+
+  const panel = page.getByRole('region', { name: 'Assinatura' });
+  await expect(panel.getByText(/Pagamento recebido pela Stripe/)).toBeVisible();
+  await expect(panel.getByText(/assinatura ativa quando o pagamento confirmar/)).toBeVisible();
+  // A leitura recém-feita mostra o estado que o webhook ainda vai virar.
+  await expect(panel).toContainText('Pagamento pendente');
+});
+
+test('retorno ?checkout=cancelled mostra o estado normal, sem alarme', async ({ page }) => {
+  await mockBilling(page, { subscription: activeSubscription });
+  await signIn(page);
+  await page.goto('/#perfil/assinatura?checkout=cancelled');
+
+  const panel = page.getByRole('region', { name: 'Assinatura' });
+  await expect(panel).toContainText('Assinatura ativa');
+  await expect(panel.locator('.subscription-error')).toHaveCount(0);
+  await expect(panel.getByText(/Pagamento recebido pela Stripe/)).toHaveCount(0);
 });
 
 test('cancel asks for confirmation and keeps the plan active until the paid month ends', async ({
@@ -402,18 +419,21 @@ test.describe('teste grátis com a cobrança ligada', () => {
     );
     await expect(panel.getByTestId('trial-status')).toContainText(`Teste grátis até ${endsAt}.`);
     await expect(panel).not.toContainText('Nenhuma assinatura ativa');
-    await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Assinar', exact: true })).toHaveCount(0);
     await expect(panel.getByLabel('Nome', { exact: true })).toHaveCount(0);
 
-    // Assinar continua possível, como ação secundária.
+    // Assinar continua possível, como ação secundária — sem QR de Pix.
     await panel.getByRole('button', { name: 'Assinar agora' }).click();
     await expect(panel.getByRole('button', { name: 'Agora não' })).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Assinar', exact: true })).toBeVisible();
+    await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toHaveCount(0);
+    await expect(panel.getByLabel('Código copia e cola')).toHaveCount(0);
   });
 
-  test('o teste grátis vencido mantém o Assinar e o Pix funcionando', async ({ page }) => {
+  test('o teste grátis vencido mantém o Assinar abrindo o Checkout da Stripe', async ({ page }) => {
     await seedTrialTenant(8);
     const state = await mockBilling(page, { subscription: null });
+    await mockHostedPage(page, checkoutUrl, 'Checkout');
     await signIn(page, 'daniel@example.test');
     await openSettings(page);
 
@@ -421,29 +441,54 @@ test.describe('teste grátis com a cobrança ligada', () => {
     await expect(panel.getByTestId('trial-status')).toContainText(
       'Seu teste grátis acabou. A IA está pausada.',
     );
-    await expect(panel.getByRole('button', { name: 'Assinar', exact: true })).toHaveCount(0);
 
     // O checkout é o caminho principal: o formulário já está aberto.
-    await fillCustomer(page);
-    await panel.getByRole('button', { name: 'Gerar Pix' }).click();
+    await fillSubscribeForm(page);
+    await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
 
-    await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toBeVisible();
-    expect(state.pixRequests).toHaveLength(1);
+    await page.waitForURL(checkoutUrl);
+    await expect(page.getByRole('heading', { name: 'Checkout' })).toBeVisible();
+    expect(state.checkoutRequests).toHaveLength(1);
+    expect(state.legacyRequests).toEqual([]);
   });
 });
 
-test.describe('mobile', () => {
-  test.use({ viewport: { width: 360, height: 740 } });
+test.describe('desktop 1440px', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('the subscription panel stays usable at 360px', async ({ page }) => {
-    await mockBilling(page, { subscription: null });
+  test('assinar e gerenciar funcionam em 1440px', async ({ page }) => {
+    const state = await mockBilling(page, { subscription: null });
+    await mockHostedPage(page, checkoutUrl, 'Checkout');
     await signIn(page);
     await openSettings(page);
-    const panel = await fillCustomer(page);
-    await panel.getByRole('button', { name: 'Gerar Pix' }).click();
-
-    await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Copiar', exact: true })).toBeVisible();
+    const panel = await fillSubscribeForm(page);
     await expectNoHorizontalOverflow(page);
+
+    await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
+    await page.waitForURL(checkoutUrl);
+    expect(state.checkoutRequests).toHaveLength(1);
+  });
+});
+
+test.describe('mobile 390px', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('o painel de assinatura assina pela Stripe em 390px sem QR de Pix', async ({ page }) => {
+    const state = await mockBilling(page, { subscription: null });
+    await mockHostedPage(page, checkoutUrl, 'Checkout');
+    await signIn(page);
+    await openSettings(page);
+    const panel = await fillSubscribeForm(page);
+    await expectNoHorizontalOverflow(page);
+    await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toHaveCount(0);
+
+    await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
+
+    await page.waitForURL(checkoutUrl);
+    await expect(page.getByRole('heading', { name: 'Checkout' })).toBeVisible();
+    expect(state.checkoutRequests).toEqual([
+      { name: 'Daniel Prado', email: 'daniel-e2e@example.test' },
+    ]);
+    expect(state.legacyRequests).toEqual([]);
   });
 });

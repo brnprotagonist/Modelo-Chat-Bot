@@ -228,46 +228,38 @@ export type InviteEmailEnv = z.infer<typeof inviteEmailEnvSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
 export type NotificationEnv = z.infer<typeof notificationEnvSchema>;
 
-const asaasEnvSchema = z.object({
-  ASAAS_BASE_URL: z.string().url().default('https://api-sandbox.asaas.com/v3'),
-  ASAAS_API_KEY: z.string().min(1),
-  ASAAS_WEBHOOK_TOKEN: z.string().min(8),
-  ASAAS_PLAN_PRICE_CENTS: z.coerce.number().int().positive(),
-  ASAAS_CARD_ENABLED: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((value) => value === 'true'),
+const stripeEnvSchema = z.object({
+  STRIPE_SECRET_KEY: z.string().min(1),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1),
+  STRIPE_PRICE_ID: z.string().min(1),
+  STRIPE_PLAN_PRICE_CENTS: z.coerce.number().int().positive().default(19700),
   PLATFORM_ALERT_EMAIL: z.string().trim().email(),
 });
-export type AsaasEnv = z.infer<typeof asaasEnvSchema>;
+export type StripeEnv = z.infer<typeof stripeEnvSchema>;
 
-export function parseAsaasEnv(input: NodeJS.ProcessEnv = process.env): AsaasEnv | null {
+export function parseStripeEnv(input: NodeJS.ProcessEnv = process.env): StripeEnv | null {
   // PLATFORM_ALERT_EMAIL sozinho não é configuração de cobrança: ele também
-  // alimenta os alertas operacionais. Só uma variável ASAAS_* liga o parse.
+  // alimenta os alertas operacionais. Só uma variável STRIPE_* liga o parse.
   const configured = [
-    input.ASAAS_API_KEY,
-    input.ASAAS_WEBHOOK_TOKEN,
-    input.ASAAS_PLAN_PRICE_CENTS,
+    input.STRIPE_SECRET_KEY,
+    input.STRIPE_WEBHOOK_SECRET,
+    input.STRIPE_PRICE_ID,
   ].some((value) => value !== undefined && value.trim() !== '');
   if (!configured) return null;
-  const baseUrl = input.ASAAS_BASE_URL?.trim();
-  return asaasEnvSchema.parse({
-    ...input,
-    ...(baseUrl ? { ASAAS_BASE_URL: baseUrl } : { ASAAS_BASE_URL: undefined }),
-  });
+  return stripeEnvSchema.parse(input);
 }
 
-/** Com a cobrança ligada, todas as variáveis do Asaas são obrigatórias. */
-export function requireAsaasEnv(
+/** Com a cobrança ligada, todas as variáveis da Stripe são obrigatórias. */
+export function requireStripeEnv(
   billingEnabled: boolean,
   input: NodeJS.ProcessEnv = process.env,
-): AsaasEnv | null {
+): StripeEnv | null {
   if (!billingEnabled) return null;
-  const env = parseAsaasEnv(input);
+  const env = parseStripeEnv(input);
   if (!env) {
     throw new Error(
-      'BILLING_ENABLED=true requires ASAAS_API_KEY, ASAAS_WEBHOOK_TOKEN, ' +
-        'ASAAS_PLAN_PRICE_CENTS and PLATFORM_ALERT_EMAIL (ASAAS_BASE_URL defaults to sandbox)',
+      'BILLING_ENABLED=true requires STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, ' +
+        'STRIPE_PRICE_ID and PLATFORM_ALERT_EMAIL (STRIPE_PLAN_PRICE_CENTS defaults to 19700)',
     );
   }
   return env;

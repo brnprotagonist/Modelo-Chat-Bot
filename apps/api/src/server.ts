@@ -6,7 +6,7 @@ import {
   parseKapsoEnv,
   parseNotificationEnv,
   parseSalesProviderEnv,
-  requireAsaasEnv,
+  requireStripeEnv,
   useAgenticSalesRuntime,
 } from './config/env.js';
 import { createProductionMediaAdapters, createGatewayTranscriber } from './media-providers.js';
@@ -24,7 +24,7 @@ import { parseWebPushConfig } from './push-config.js';
 import { createMetaWhatsAppReplyButtonsSender, createMetaWhatsAppSender } from './sales/meta.js';
 import { createEveSalesDecider } from './sales/eve.js';
 import { createOpenAISalesDecider } from './sales/openai.js';
-import { createAsaasClient } from './billing/asaas-client.js';
+import { createStripeClient } from './billing/stripe-client.js';
 import { createResendBillingAlertEmail } from './billing/alert-email.js';
 import { createResendOperationalAlertEmail } from './alerts/email.js';
 import type { WhatsAppTransportResolver } from './whatsapp/transport.js';
@@ -53,7 +53,7 @@ const googleCalendar =
         clientSecret: env.GOOGLE_CALENDAR_CLIENT_SECRET,
       }
     : null;
-const asaasEnv = requireAsaasEnv(env.BILLING_ENABLED);
+const stripeEnv = requireStripeEnv(env.BILLING_ENABLED);
 const notificationEnv = providerEnv ? parseNotificationEnv() : null;
 const agenticSalesRuntime = providerEnv
   ? useAgenticSalesRuntime(providerEnv.SALES_AGENT_RUNTIME, providerEnv.ALLOW_AGENTIC_SALES_RUNTIME)
@@ -154,32 +154,31 @@ const mediaAdapters = providerEnv
         resolveTransport: (phoneNumberId) => resolveTransport.forPhoneNumber(phoneNumberId),
       })
   : null;
-const asaasClient = asaasEnv
-  ? createAsaasClient({
-      baseUrl: asaasEnv.ASAAS_BASE_URL,
-      apiKey: asaasEnv.ASAAS_API_KEY,
-      fetch,
+const stripeClient = stripeEnv
+  ? createStripeClient({
+      secretKey: stripeEnv.STRIPE_SECRET_KEY,
+      webhookSecret: stripeEnv.STRIPE_WEBHOOK_SECRET,
     })
   : null;
 const billingAlertEmail =
-  asaasEnv && inviteEmailEnv
+  stripeEnv && inviteEmailEnv
     ? createResendBillingAlertEmail({
         apiKey: inviteEmailEnv.RESEND_API_KEY,
         from: inviteEmailEnv.RESEND_FROM,
       })
     : null;
-const billingConfig = asaasEnv
+const billingConfig = stripeEnv
   ? {
       planId: 'plano-mensal-pulso',
-      amountCents: asaasEnv.ASAAS_PLAN_PRICE_CENTS,
-      cardCheckoutEnabled: asaasEnv.ASAAS_CARD_ENABLED,
+      amountCents: stripeEnv.STRIPE_PLAN_PRICE_CENTS,
+      priceId: stripeEnv.STRIPE_PRICE_ID,
       webOrigin: env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
-      alertEmail: asaasEnv.PLATFORM_ALERT_EMAIL,
-      webhookToken: asaasEnv.ASAAS_WEBHOOK_TOKEN,
+      alertEmail: stripeEnv.PLATFORM_ALERT_EMAIL,
+      webhookSecret: stripeEnv.STRIPE_WEBHOOK_SECRET,
     }
   : null;
 const operationalAlertEmail =
-  inviteEmailEnv && (asaasEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL)
+  inviteEmailEnv && (stripeEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL)
     ? createResendOperationalAlertEmail({
         apiKey: inviteEmailEnv.RESEND_API_KEY,
         from: inviteEmailEnv.RESEND_FROM,
@@ -187,7 +186,7 @@ const operationalAlertEmail =
     : null;
 const operationalAlerts = {
   panelPublicUrl: env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
-  platformAlertEmail: asaasEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL ?? null,
+  platformAlertEmail: stripeEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL ?? null,
   monthlyMessageLimit: env.KAPSO_MONTHLY_MESSAGE_LIMIT,
   ...(operationalAlertEmail ? { emailSender: operationalAlertEmail } : {}),
 };
@@ -254,7 +253,7 @@ const app = await buildApp({
       }
     : {}),
   ...(googleCalendar ? { googleCalendar } : {}),
-  ...(billingConfig && asaasClient ? { billingConfig, asaasClient, billingAlertEmail } : {}),
+  ...(billingConfig && stripeClient ? { billingConfig, stripeClient, billingAlertEmail } : {}),
   billingEnabled: env.BILLING_ENABLED,
   ...(env.AI_MONTHLY_BUDGET_USD !== undefined
     ? { aiMonthlyBudgetUsd: env.AI_MONTHLY_BUDGET_USD }

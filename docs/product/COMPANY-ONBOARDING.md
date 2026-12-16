@@ -104,9 +104,9 @@ Empresa fora do cadastro, como piloto e convite, não tem teste grátis.
 
 O pagamento fica atrás de `BILLING_ENABLED`, desligado por padrão.
 
-Desligado, a API sobe sem variáveis `ASAAS_*`. Criar Pix, criar checkout de cartão e cancelar respondem `billing_disabled`. A leitura da assinatura continua funcionando.
+Desligado, a API sobe sem variáveis `STRIPE_*`. Criar checkout, abrir o Portal e cancelar respondem `billing_disabled`. A leitura da assinatura continua funcionando.
 
-Ligado, `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN`, `ASAAS_PLAN_PRICE_CENTS` e `PLATFORM_ALERT_EMAIL` são obrigatórias. Sem elas, a API não sobe. `ASAAS_BASE_URL` tem o sandbox como padrão e `ASAAS_CARD_ENABLED` desliga o cartão por padrão.
+Ligado, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID` e `PLATFORM_ALERT_EMAIL` são obrigatórias. Sem elas, a API não sobe. `STRIPE_PLAN_PRICE_CENTS` tem 19700 como padrão. O pagamento (cartão e Pix Automático) acontece no Checkout hospedado da Stripe, numa página só, e a gestão fica no Customer Portal; a Pulso nunca recebe número de cartão.
 
 ### Conta Kapso
 
@@ -134,17 +134,13 @@ Várias contas gratuitas são um risco aceito pelo Brian. A reserva também acei
 
 ## Assinatura
 
-A cobrança usa o Asaas. O preço fica no Perfil da empresa e é configurável.
+A cobrança usa a Stripe, num plano mensal único de R$ 197,00. O preço fica no Perfil da empresa.
 
-### Pix
+### Pix Automático e cartão
 
-O Pix é cobrado na página da Pulso, com QR code no painel. O Asaas oferece o Pix Automático ao pagador: ele autoriza uma vez e os ciclos seguintes não pedem QR code novo. A oferta é opcional por padrão. A renovação de cada ciclo chega por e-mail.
+Os dois são cobrados no Checkout hospedado da Stripe, numa sessão só de assinatura: o pagador escolhe cartão ou Pix. No Pix Automático, ele autoriza uma vez no aplicativo do banco e os ciclos seguintes são debitados sem QR code novo; o mandato tem valor fixo mensal. O número do cartão nunca passa pelo servidor da Pulso.
 
-### Cartão
-
-O cartão é cobrado só na página hospedada do Asaas. O número do cartão nunca passa pelo servidor da Pulso.
-
-O caminho de cartão depende de `ASAAS_CARD_ENABLED=true`. Desligado, o painel mostra "Cartão em breve" e a rota responde `card_checkout_not_available`.
+A gestão da assinatura (trocar cartão, ver faturas, cancelar ao fim do período) fica no Customer Portal da Stripe, aberto pelo painel.
 
 Não existe débito. O teste grátis com WhatsApp real vale por 7 dias para a empresa do cadastro público; depois dele, a assinatura libera a IA.
 
@@ -152,7 +148,7 @@ Não existe débito. O teste grátis com WhatsApp real vale por 7 dias para a em
 
 O botão de cancelar fica no Perfil da empresa e vale até o fim do mês pago.
 
-A Pulso cancela a assinatura no Asaas pela API. O Brian recebe o alerta de cancelamento para conferir o caso no painel do Asaas.
+A Pulso cancela a assinatura na Stripe pela API (ao fim do período pago). O Brian recebe o alerta de cancelamento para conferir o caso no painel da Stripe.
 
 ## Falhas
 
@@ -194,7 +190,6 @@ Quando a Meta aprovar a Pulso como Tech Provider, o caminho direto substitui a K
 
 ## Fora desta decisão
 
-- O preço da assinatura ainda não está definido.
-- O sandbox do Asaas é o padrão de `ASAAS_BASE_URL`; a produção exige trocar a URL.
+- O preço da assinatura é R$ 197,00 por mês, configurado no produto/preço da Stripe e no mandato do Pix Automático.
 - Reativação outbound continua fora do MVP.
 - O modo escuro do painel fica para depois.

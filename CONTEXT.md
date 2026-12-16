@@ -102,14 +102,14 @@ Conta da Kapso que a Pulso usa como ponte de coexistência até a Meta aprovar a
 
 ## Assinatura
 
-Plano mensal único da empresa, cobrado pelo Asaas. Tem quatro estados:
+Plano mensal único da empresa, cobrado pela Stripe. Tem quatro estados:
 
 - ativa: o pagamento do ciclo está em dia;
 - pendente: o pagamento do ciclo está em aberto, dentro da tolerância de 5 dias;
 - pausada: o atraso passou de 5 dias, a IA está pausada e o WhatsApp continua conectado;
 - cancelada: o dono pediu o cancelamento, que vale até o fim do mês pago, ou o atraso chegou a 30 dias. A Conta Kapso volta para a reserva.
 
-O preço é configurável e ainda está em aberto.
+O preço é R$ 197,00 por mês.
 
 ## Teste grátis
 

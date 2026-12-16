@@ -75,7 +75,7 @@ import {
   type KapsoReleaseResult,
 } from './billing/service.js';
 import { startBillingLifecycleWorker } from './billing/worker.js';
-import type { AsaasClient } from './billing/asaas-client.js';
+import type { StripeBillingClient } from './billing/stripe-client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
 import { registerAccessEmailWebhook } from './access-emails/routes.js';
@@ -171,7 +171,7 @@ export type BuildAppOptions = {
   billingEnabled?: boolean;
   /** Orçamento mensal de IA em dólares; `null`/ausente desliga o alerta. */
   aiMonthlyBudgetUsd?: number | null;
-  asaasClient?: AsaasClient;
+  stripeClient?: StripeBillingClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
   releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
   operationalAlerts?: {
@@ -221,7 +221,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     },
   });
   const database = createDatabase(options.databaseUrl, {
-    billingEnabled: options.billingEnabled ?? Boolean(options.billingConfig && options.asaasClient),
+    billingEnabled:
+      options.billingEnabled ?? Boolean(options.billingConfig && options.stripeClient),
     ...(options.databasePool ? { pool: options.databasePool } : {}),
   });
   if (options.requireRestrictedDatabaseRole) {
@@ -264,12 +265,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       return kapsoAccountService.releaseAccountForTenant(owner, tenantId);
     });
   const billingEnabled =
-    options.billingEnabled ?? Boolean(options.billingConfig && options.asaasClient);
+    options.billingEnabled ?? Boolean(options.billingConfig && options.stripeClient);
   const billingService =
     options.billingConfig || options.billingEnabled !== undefined
       ? createBillingService({
           database,
-          client: options.asaasClient ?? null,
+          client: options.stripeClient ?? null,
           config: options.billingConfig ?? null,
           billingEnabled,
           alertEmail: options.billingAlertEmail ?? null,
@@ -919,7 +920,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   if (billingService) {
     registerBillingRoutes(app, {
       service: billingService,
-      webhookToken: options.billingConfig?.webhookToken ?? null,
+      webhookSecret: options.billingConfig?.webhookSecret ?? null,
       resolveActor: resolveTenantRequestActor,
     });
   }

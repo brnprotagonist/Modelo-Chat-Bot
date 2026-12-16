@@ -3,7 +3,8 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase, migrate, type ClaimedSalesJob } from '@pulso/database';
 import { buildApp } from '../src/app.js';
-import { createAsaasClient } from '../src/billing/asaas-client.js';
+import Stripe from 'stripe';
+import { createStripeBillingClient } from '../src/billing/stripe-client.js';
 import { createKapsoClient, type KapsoPhoneNumber } from '../src/kapso/client.js';
 import { encryptSecret, parseEncryptionKey } from '../src/kapso/crypto.js';
 import { PULSO_THEME_CONFIG } from '../src/onboarding/connection.js';
@@ -26,8 +27,8 @@ const kapsoProxyBaseUrl = 'https://api.kapso.ai/meta/whatsapp/v24.0';
 const kapsoPlatformBaseUrl = 'https://api.kapso.ai/platform/v1';
 const kapsoProjectWebhookPath = '/webhooks/kapso/project';
 const planId = 'plano-mensal-jornada';
-const amountCents = 9700;
-const webhookToken = 'journey-asaas-webhook-token';
+const amountCents = 19700;
+const webhookSecret = 'whsec_journey_secret';
 const platformAlertEmail = 'platform@example.test';
 const platformAdmin = 'auth-platform-admin';
 const keyEncryptionKey = randomBytes(32).toString('base64');
@@ -295,8 +296,12 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   const kapso = createFakeKapso();
-  const asaasCalls: Array<{ method: string; url: string; body: Record<string, unknown> | null }> =
-    [];
+  const stripeCalls: Array<{
+    method: string;
+    params: Record<string, unknown> | null;
+    id?: string;
+  }> = [];
+  const journeySubscriptions = new Map<string, Record<string, unknown>>();
   const alertEmails: Array<{ to: string; subject: string; text: string }> = [];
   let journeyTenantId = '';
   let journeyCookie = '';
@@ -318,43 +323,76 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       [platformAdmin],
     );
     authServer = await startFakeNeonAuth();
-    const asaasClient = createAsaasClient({
-      baseUrl: 'https://api-sandbox.asaas.com/v3',
-      apiKey: 'journey-asaas-key',
-      fetch: async (url, init) => {
-        const parsedUrl = new URL(url);
-        const path = parsedUrl.pathname;
-        const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : null;
-        asaasCalls.push({ method: init.method, url, body });
-        const json = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
-        if (init.method === 'GET' && path === '/v3/customers') return json({ data: [] });
-        if (init.method === 'POST' && path === '/v3/customers') {
-          return json({ id: 'cus_journey_1', ...(body ?? {}) });
-        }
-        if (init.method === 'POST' && path === '/v3/subscriptions') {
-          return json({
-            id: `sub_${String(body?.externalReference)}`,
-            customer: body?.customer,
-            billingType: body?.billingType,
-            externalReference: body?.externalReference,
-          });
-        }
-        if (init.method === 'GET' && /^\/v3\/subscriptions\/[^/]+\/payments$/.test(path)) {
-          return json({
-            data: [{ id: 'pay_journey_1', invoiceUrl: 'https://www.asaas.com/i/pay_journey_1' }],
-          });
-        }
-        if (init.method === 'GET' && path.startsWith('/v3/payments/')) {
-          return json({
-            payload: '0002010102122653BR.GOV.BCB.PIX-journey',
-            encodedImage:
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
-          });
-        }
-        if (init.method === 'DELETE') return json({ deleted: true });
-        return { ok: false, status: 404, json: async () => ({}) };
+    let journeyCustomerSeq = 0;
+    let journeySessionSeq = 0;
+    const realJourneyStripe = new Stripe('sk_test_journey');
+    const stripeSdk = {
+      customers: {
+        create: async (params: Record<string, unknown>) => {
+          stripeCalls.push({ method: 'customers.create', params });
+          journeyCustomerSeq += 1;
+          return { id: `cus_journey_${journeyCustomerSeq}` };
+        },
       },
-    });
+      checkout: {
+        sessions: {
+          create: async (params: Record<string, unknown>) => {
+            stripeCalls.push({ method: 'checkout.sessions.create', params });
+            journeySessionSeq += 1;
+            const subscriptionId = `sub_journey_${journeySessionSeq}`;
+            const subscriptionData = params.subscription_data as
+              { metadata?: Record<string, unknown> } | undefined;
+            journeySubscriptions.set(subscriptionId, {
+              id: subscriptionId,
+              object: 'subscription',
+              customer: params.customer,
+              status: 'incomplete',
+              cancel_at_period_end: false,
+              metadata: subscriptionData?.metadata ?? {},
+              items: {
+                data: [
+                  {
+                    current_period_end: Math.floor((Date.now() + 30 * 24 * 60 * 60 * 1000) / 1000),
+                  },
+                ],
+              },
+            });
+            return {
+              id: `cs_journey_${journeySessionSeq}`,
+              url: `https://checkout.stripe.test/c/cs_journey_${journeySessionSeq}`,
+              subscription: subscriptionId,
+              customer: params.customer,
+            };
+          },
+        },
+      },
+      billingPortal: {
+        sessions: {
+          create: async (params: Record<string, unknown>) => {
+            stripeCalls.push({ method: 'billingPortal.sessions.create', params });
+            return { id: 'bps_journey_1', url: 'https://billing.stripe.test/p/bps_journey_1' };
+          },
+        },
+      },
+      subscriptions: {
+        retrieve: async (id: string) => {
+          stripeCalls.push({ method: 'subscriptions.retrieve', params: null, id });
+          const subscription = journeySubscriptions.get(id);
+          if (!subscription) throw new Error(`no such subscription: ${id}`);
+          return subscription;
+        },
+        update: async (id: string, params: Record<string, unknown>) => {
+          stripeCalls.push({ method: 'subscriptions.update', params, id });
+          const subscription = journeySubscriptions.get(id);
+          if (subscription) {
+            subscription.cancel_at_period_end = params.cancel_at_period_end === true;
+          }
+          return subscription ?? { id };
+        },
+      },
+      webhooks: realJourneyStripe.webhooks,
+    };
+    const stripeClient = createStripeBillingClient(stripeSdk as unknown as Stripe, webhookSecret);
     app = await buildApp({
       databaseUrl,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -366,14 +404,14 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       kapsoKeyEncryptionKey: keyEncryptionKey,
       kapsoWebhookUrl,
       panelPublicUrl,
-      asaasClient,
+      stripeClient,
       billingConfig: {
         planId,
         amountCents,
-        cardCheckoutEnabled: false,
+        priceId: 'price_fake_journey',
         webOrigin,
         alertEmail: 'billing@example.test',
-        webhookToken,
+        webhookSecret,
       },
       billingAlertEmail: async () => undefined,
       assistantDraftEnabled: true,
@@ -731,30 +769,37 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
     expect(trialNeedsWhatsapp.statusCode).toBe(409);
     expect(trialNeedsWhatsapp.json()).toEqual({ error: 'whatsapp_not_connected' });
 
-    // Assinatura Pix criada no Asaas simulado.
-    const pix = await app.inject({
+    // Checkout da Stripe criado no fake (cartão ou Pix Automático).
+    const checkout = await app.inject({
       method: 'POST',
       url: '/api/billing/pix-subscription',
       headers: { cookie: journeyCookie, 'content-type': 'application/json' },
       payload: customer,
     });
-    expect(pix.statusCode, JSON.stringify(pix.json())).toBe(201);
-    expect(pix.json().subscription).toMatchObject({
+    expect(checkout.statusCode, JSON.stringify(checkout.json())).toBe(201);
+    expect(checkout.json().subscription).toMatchObject({
       status: 'pending',
-      method: 'pix',
+      method: null,
       planId,
       amountCents,
-      pix: { code: expect.stringContaining('BR.GOV.BCB.PIX') },
     });
-    const subscriptionCall = asaasCalls
-      .filter((call) => call.method === 'POST' && call.url.endsWith('/v3/subscriptions'))
+    expect(checkout.json().checkoutUrl).toBe('https://checkout.stripe.test/c/cs_journey_1');
+    const sessionCall = stripeCalls
+      .filter((call) => call.method === 'checkout.sessions.create')
       .at(-1)!;
-    expect(subscriptionCall.method).toBe('POST');
-    expect(subscriptionCall.url).toBe('https://api-sandbox.asaas.com/v3/subscriptions');
-    const providerIdentifier = String(subscriptionCall.body?.externalReference);
-    expect(subscriptionCall.body).toMatchObject({ billingType: 'PIX', cycle: 'MONTHLY' });
-    expect(subscriptionCall.body).not.toHaveProperty('pixAutomaticAuthorizationMode');
-    const providerSubscriptionId = `sub_${providerIdentifier}`;
+    expect(sessionCall.params).toMatchObject({
+      mode: 'subscription',
+      allowed_payment_method_types: ['card', 'pix'],
+      payment_method_options: {
+        pix: {
+          mandate_options: {
+            amount: amountCents,
+            payment_schedule: 'monthly',
+          },
+        },
+      },
+    });
+    const providerSubscriptionId = [...journeySubscriptions.keys()].at(-1)!;
     const pending = await pool.query<{ status: string; external_subscription_id: string }>(
       `SELECT status, external_subscription_id FROM billing_subscriptions WHERE tenant_id = $1`,
       [journeyTenantId],
@@ -764,26 +809,40 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       external_subscription_id: providerSubscriptionId,
     });
 
-    // Webhook do Asaas confirma o pagamento e ativa a assinatura.
+    // Webhook assinado da Stripe confirma o pagamento e ativa a assinatura.
     const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     const paidPeriodEndDate = new Date(`${dueDate.toISOString().slice(0, 10)}T00:00:00.000Z`);
     paidPeriodEndDate.setUTCMonth(paidPeriodEndDate.getUTCMonth() + 1);
     const paidPeriodEnd = paidPeriodEndDate.toISOString();
-    const paid = await app.inject({
-      method: 'POST',
-      url: '/webhooks/asaas',
-      headers: { 'content-type': 'application/json', 'asaas-access-token': webhookToken },
-      payload: {
-        id: 'evt_journey_paid',
-        event: 'PAYMENT_RECEIVED',
-        payment: {
-          id: 'pay_journey_1',
+    const journeySubscription = journeySubscriptions.get(providerSubscriptionId)!;
+    journeySubscription.status = 'active';
+    (
+      journeySubscription.items as { data: Array<{ current_period_end: number }> }
+    ).data[0]!.current_period_end = Math.floor(paidPeriodEndDate.getTime() / 1000);
+    const paidPayload = JSON.stringify({
+      id: 'evt_journey_paid',
+      type: 'invoice.paid',
+      data: {
+        object: {
+          id: 'in_journey_1',
+          object: 'invoice',
+          customer: 'cus_journey_1',
           subscription: providerSubscriptionId,
-          externalReference: providerIdentifier,
-          billingType: 'PIX',
-          dueDate: dueDate.toISOString().slice(0, 10),
+          payments: { data: [{ payment: { payment_method_type: 'pix' } }] },
         },
       },
+    });
+    const paid = await app.inject({
+      method: 'POST',
+      url: '/webhooks/stripe',
+      headers: {
+        'stripe-signature': new Stripe('sk_test_journey').webhooks.generateTestHeaderString({
+          payload: paidPayload,
+          secret: webhookSecret,
+        }),
+        'content-type': 'application/json',
+      },
+      payload: paidPayload,
     });
     expect(paid.statusCode).toBe(200);
     expect(paid.json()).toEqual({ status: 'processed' });
@@ -1067,14 +1126,14 @@ describeWithDatabase('subscription and WhatsApp connection journey', () => {
       },
     });
     const cookie = fakeNeonSessionCookie('auth-platform-owner-a');
-    const pix = await app.inject({
+    const checkout = await app.inject({
       method: 'POST',
       url: '/api/billing/pix-subscription',
       headers: { cookie, 'content-type': 'application/json' },
       payload: customer,
     });
-    expect(pix.statusCode).toBe(201);
-    expect(pix.json().subscription.status).toBe('pending');
+    expect(checkout.statusCode).toBe(201);
+    expect(checkout.json().subscription.status).toBe('pending');
     const customersBefore = kapso.customerCreations().length;
 
     const connection = await app.inject({
