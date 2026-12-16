@@ -130,6 +130,12 @@ describe('decisão no meio da conversa', () => {
     );
     expect(welcomed.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.']);
 
+    const welcomedAgain = validateSalesDecision(
+      decision(['Seja bem-vindo de novo! Sobre o treinamento, a gente faz junto.']),
+      startedContext('E o treinamento?'),
+    );
+    expect(welcomedAgain.reply_parts).toEqual(['Sobre o treinamento, a gente faz junto.']);
+
     const introduced = validateSalesDecision(
       decision(['Olá! Sou o assistente virtual da empresa. Sobre o sofá, a espuma dá pra trocar.']),
       startedContext('E a espuma?'),
@@ -144,6 +150,61 @@ describe('decisão no meio da conversa', () => {
     );
     expect(accepted.reply_parts.join(' ')).not.toMatch(/\boi\b|olá|tudo bem/i);
     expect(accepted.reply_parts.join(' ').trim()).not.toBe('');
+  });
+
+  it('mantém a autoapresentação quando o cliente pergunta quem fala ou se é robô', () => {
+    const whoSpeaks = validateSalesDecision(
+      decision(['Sou a assistente virtual da Blessing, posso seguir com seu orçamento?']),
+      startedContext('quem fala?'),
+    );
+    expect(whoSpeaks.reply_parts).toEqual([
+      'Sou a assistente virtual da Blessing, posso seguir com seu orçamento?',
+    ]);
+
+    const isBot = validateSalesDecision(
+      decision(['Sou a assistente virtual da Blessing.']),
+      startedContext('é robô?'),
+    );
+    expect(isBot.reply_parts).toEqual(['Sou a assistente virtual da Blessing.']);
+
+    const companyName = validateSalesDecision(
+      decision(['Sou a assistente virtual da Blessing.']),
+      startedContext('Qual é o nome da empresa?'),
+    );
+    expect(companyName.reply_parts).toEqual(['Sou a assistente virtual da Blessing.']);
+  });
+
+  it('não apaga o preço depois de "Seja bem-vinda de volta,"', () => {
+    const context = {
+      ...startedContext('E o orçamento?'),
+      approved_quote: {
+        amountCents: 35_000,
+        conditions: null,
+        expiresAt: new Date(Date.UTC(2027, 0, 1)).toISOString(),
+      },
+    } as unknown as ContextPack;
+    const accepted = validateSalesDecision(
+      decision(['Seja bem-vinda de volta, o orçamento de R$ 350,00 continua valendo']),
+      context,
+    );
+    expect(accepted.reply_parts.join(' ')).toContain('R$ 350,00');
+    expect(accepted.reply_parts).toEqual(['O orçamento de R$ 350,00 continua valendo']);
+  });
+
+  it('mantém "Tudo bem se ..." intacto, sem mudar o sentido', () => {
+    const accepted = validateSalesDecision(
+      decision(['Tudo bem se eu te mandar o Pix agora?']),
+      startedContext('E aí, seguimos?'),
+    );
+    expect(accepted.reply_parts).toEqual(['Tudo bem se eu te mandar o Pix agora?']);
+  });
+
+  it('remove a bolha que é só "Olá! Tudo bem?" no meio da conversa', () => {
+    const accepted = validateSalesDecision(
+      decision(['Olá! Tudo bem?', 'Sobre o sofá, a espuma dá pra trocar.']),
+      startedContext('E a espuma, dá pra trocar?'),
+    );
+    expect(accepted.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.']);
   });
 
   it('mantém a saudação na primeira resposta da conversa', () => {

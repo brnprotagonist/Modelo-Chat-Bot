@@ -135,7 +135,8 @@ export function focusFirst(panel: {
   return null;
 }
 
-function focusableItems(element: HTMLElement): HTMLElement[] {
+/** Focáveis visíveis de um painel aberto, na ordem do documento. */
+export function focusableItems(element: HTMLElement): HTMLElement[] {
   return Array.from(element.querySelectorAll<HTMLElement>(popupFocusableSelector)).filter(
     (candidate) => candidate.getClientRects().length > 0,
   );
