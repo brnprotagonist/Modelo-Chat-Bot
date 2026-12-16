@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SalesContextData } from '@pulso/database';
 import { SALES_AGENDA_MOTOR_RULES } from '../src/sales/agenda.js';
-import { buildContextPack, OPEN_PENDENCY_MOTOR_RULE } from '../src/sales/context.js';
+import { buildContextPack, MOTOR_RULES, OPEN_PENDENCY_MOTOR_RULE } from '../src/sales/context.js';
 import {
   buildSalesRoundContext,
   catalogScopeApplies,
@@ -344,7 +344,13 @@ describe('Rodada de vendas', () => {
       { catalog: catalogScopeForTenantSlug('*') },
     );
 
-    expect(whatsapp.motor_rules).toEqual(simulation.motor_rules.slice(0, -1));
+    // O WhatsApp já conversou com este contato (KNOWN_CONTACT): a regra de
+    // conversa continuada entra antes do estilo fixo; o resto é o mesmo.
+    expect(whatsapp.motor_rules).toEqual([
+      ...simulation.motor_rules.slice(0, -2),
+      MOTOR_RULES.conversationContinued,
+      ...simulation.motor_rules.slice(-2, -1),
+    ]);
     expect(whatsapp.motor_rules.join(' ')).toContain('Estilo fixo: Profissional e objetivo');
     expect(whatsapp.motor_rules.join(' ')).toContain('sem emoji');
   });
