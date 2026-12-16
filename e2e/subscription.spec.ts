@@ -166,7 +166,7 @@ test('owner sees the subscription state in Portuguese', async ({ page }) => {
 
   const panel = page.getByRole('region', { name: 'Assinatura' });
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText('Ativa');
+  await expect(panel).toContainText('Assinatura ativa');
   await expect(panel).toContainText('R$ 199,00');
   await expect(panel).toContainText('15/12/2026');
 });
