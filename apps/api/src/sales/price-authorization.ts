@@ -930,6 +930,28 @@ function quoteAuthorizes(
 const unsupportedCatalogUnit =
   /\b(?:por|cada|ao)\s+(?:\d+\s+)?(?:dia|pessoa|pessoas|funcionari[oa]s?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres|turma|turmas)\b|\b(?:mensal|mensais?|bimestral|bimestrais?|trimestral|trimestrais?|semestral|semestrais?|anual|anuais?|semanal|semanais?)\b|\ba\s+cada\s+(?:\d+\s+)?(?:dias?|semanas?|meses|anos?)\b/u;
 
+function basisWords(text: string): string[] {
+  return text.match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** A base dita só é a do dono se for igual ou o início dela em palavras inteiras. */
+function basisCovers(basis: string, stated: string): boolean {
+  const ownerWords = basisWords(basis);
+  const statedWords = basisWords(stated);
+  return statedWords.length > 0 && statedWords.every((word, index) => word === ownerWords[index]);
+}
+
+function textStatesPhrase(text: string, phrase: string): boolean {
+  const textWords = basisWords(text);
+  const phraseWords = basisWords(phrase);
+  return (
+    phraseWords.length > 0 &&
+    textWords.some((_, index) =>
+      phraseWords.every((word, offset) => textWords[index + offset] === word),
+    )
+  );
+}
+
 /** O preço precisa do item aprovado na mesma oração, com unidade e duração do catálogo. */
 function catalogAuthorizes(
   text: string,
@@ -966,9 +988,9 @@ function catalogAuthorizes(
       .trim();
     const unsupportedCovered = [
       ...priceTail.matchAll(new RegExp(unsupportedCatalogUnit.source, 'gu')),
-    ].every((mention) => basis.includes(mention[0].replace(/\s+/gu, ' ').trim()));
+    ].every((mention) => basisCovers(basis, mention[0]));
     const knownBasesCovered = ['por sessao', 'por unidade', 'por curso'].every(
-      (phrase) => !priceTail.includes(phrase) || basis.includes(phrase),
+      (phrase) => !textStatesPhrase(priceTail, phrase) || basisCovers(basis, phrase),
     );
     const inventedBasis =
       !basis && /\bpor\s+(?:aula|atendimento|visita|projeto|item|servico)\b/u.test(priceTail);
@@ -988,7 +1010,7 @@ function catalogAuthorizes(
       unsupportedCovered &&
       knownBasesCovered &&
       !inventedBasis &&
-      (!basis.includes('curso') ||
+      (!basisWords(basis).includes('curso') ||
         [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
           (duration) => Number(duration[1]) === item.durationDays,
         ))
