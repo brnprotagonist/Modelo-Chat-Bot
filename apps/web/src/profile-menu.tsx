@@ -25,6 +25,12 @@ const menuIcons: Record<string, ReactNode> = {
       <path d="M8 7h4M8 11h4M8 15h4M2 21h20" />
     </>
   ),
+  integrations: (
+    <>
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+      <path d="M14 4v4M8 10v4M16 16v4" />
+    </>
+  ),
   user: (
     <>
       <circle cx="12" cy="8" r="4" />
@@ -175,6 +181,17 @@ export function ProfileMenu({
           >
             <MenuIcon name="building" />
             Perfil da empresa
+          </a>
+          {/* A mesma aba do Perfil, inclusive no celular: o dono conecta o
+              Google Agenda sem passar pelo computador (#519). */}
+          <a
+            className="profile-menu-item"
+            role="menuitem"
+            href={panelHref('/#perfil/integracoes')}
+            onClick={() => setOpen(false)}
+          >
+            <MenuIcon name="integrations" />
+            Integrações
           </a>
           <button
             type="button"
