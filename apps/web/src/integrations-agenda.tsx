@@ -21,8 +21,19 @@ import {
 import { Button, Field, Section, SkeletonText } from './ui/index.js';
 
 const weekdayNames = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-const horariosExplanation = integracoesSubtabs.find((tab) => tab.id === 'horarios')!.explanation;
-const servicosExplanation = integracoesSubtabs.find((tab) => tab.id === 'servicos')!.explanation;
+const horariosSteps = integracoesSubtabs.find((tab) => tab.id === 'horarios')!.steps;
+const servicosSteps = integracoesSubtabs.find((tab) => tab.id === 'servicos')!.steps;
+
+/** Passos da sub-aba de Integrações como lista ordenada, um item por passo. */
+export function IntegracoesExplanation({ steps }: { steps: string[] }) {
+  return (
+    <ol className="profile-hint integracoes-explicacao">
+      {steps.map((step) => (
+        <li key={step}>{step}</li>
+      ))}
+    </ol>
+  );
+}
 
 function AgendaFeedback({ children, tone }: { children: ReactNode; tone: 'error' | 'success' }) {
   return (
@@ -133,7 +144,7 @@ export function AgendaSettingsSection(props: { horariosActive: boolean; servicos
           tabIndex={0}
           hidden={!props.servicosActive}
         >
-          <p className="profile-hint integracoes-explicacao">{servicosExplanation}</p>
+          <IntegracoesExplanation steps={servicosSteps} />
           <div className="profile-subsection">
             <h3 className="profile-subtitle">Serviços com horário</h3>
             <p className="profile-hint">
@@ -268,7 +279,7 @@ export function AgendaSettingsSection(props: { horariosActive: boolean; servicos
           tabIndex={0}
           hidden={!props.horariosActive}
         >
-          <p className="profile-hint integracoes-explicacao">{horariosExplanation}</p>
+          <IntegracoesExplanation steps={horariosSteps} />
           <div className="profile-subsection">
             <h3 className="profile-subtitle">Horário de funcionamento</h3>
             <ul className="agenda-list">

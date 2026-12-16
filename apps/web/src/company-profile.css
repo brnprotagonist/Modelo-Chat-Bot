@@ -903,6 +903,11 @@
 
 .profile-page .integracoes-explicacao {
   margin-top: 0;
+  padding-left: var(--ui-space-5);
+}
+
+.profile-page .integracoes-explicacao li + li {
+  margin-top: var(--ui-space-1);
 }
 
 /* As seções ficam um nível abaixo do `.perfil-body > div`, então o cartão

@@ -12,10 +12,21 @@ describe('Sub-abas de Integrações', () => {
   });
 
   it('cada sub-aba explica em passos curtos o que o dono configura', () => {
-    expect(integracoesSubtabs.map((tab) => tab.explanation)).toEqual([
-      '1. Conecte a agenda do Google onde você quer receber as reservas. 2. A IA marca cada reserva nessa agenda. 3. Você recebe o aviso no celular pelo app do Google Agenda.',
-      '1. Marque os dias e horários em que você atende. 2. A IA só oferece horários dentro deles.',
-      '1. Escolha os serviços que precisam de horário marcado. 2. Informe quanto tempo cada um dura. 3. A IA oferece só horários livres na sua agenda.',
+    expect(integracoesSubtabs.map((tab) => tab.steps)).toEqual([
+      [
+        'Conecte a agenda do Google onde você quer receber as reservas.',
+        'A IA marca cada reserva nessa agenda.',
+        'Você recebe o aviso no celular pelo app do Google Agenda.',
+      ],
+      [
+        'Marque os dias e horários em que você atende.',
+        'A IA só oferece horários dentro deles.',
+      ],
+      [
+        'Escolha os serviços que precisam de horário marcado.',
+        'Informe quanto tempo cada um dura.',
+        'A IA oferece só horários livres na sua agenda.',
+      ],
     ]);
   });
 });

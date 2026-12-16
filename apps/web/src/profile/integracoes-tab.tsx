@@ -10,7 +10,7 @@ import {
   GoogleAgendaRevokeHint,
   GoogleAgendaStatus,
 } from '../google-agenda-guidance.js';
-import { AgendaSettingsSection } from '../integrations-agenda.js';
+import { AgendaSettingsSection, IntegracoesExplanation } from '../integrations-agenda.js';
 import { integracoesSubtabs, type IntegracoesSubtabId } from '../integrations-agenda-model.js';
 import { nextTabIndex } from '../ui/tabs.js';
 import { Button, ConfirmDialog, EmptyState, ErrorState, Section } from '../ui/index.js';
@@ -18,8 +18,8 @@ import { Feedback, ProfileTabSkeleton } from './shared.js';
 
 type GoogleNotice = 'connected' | 'error' | 'missing_scopes' | null;
 
-const horariosExplanation = integracoesSubtabs.find((tab) => tab.id === 'horarios')!.explanation;
-const servicosExplanation = integracoesSubtabs.find((tab) => tab.id === 'servicos')!.explanation;
+const horariosSteps = integracoesSubtabs.find((tab) => tab.id === 'horarios')!.steps;
+const servicosSteps = integracoesSubtabs.find((tab) => tab.id === 'servicos')!.steps;
 
 function googleNoticeFromLocation(): GoogleNotice {
   const value = new URLSearchParams(window.location.search).get('google');
@@ -183,9 +183,9 @@ export function IntegrationsTab() {
         tabIndex={0}
         hidden={subtab !== 'google'}
       >
-        <p className="profile-hint integracoes-explicacao">
-          {integracoesSubtabs.find((tab) => tab.id === 'google')!.explanation}
-        </p>
+        <IntegracoesExplanation
+          steps={integracoesSubtabs.find((tab) => tab.id === 'google')!.steps}
+        />
         <Section
           title="Google Agenda"
           meta={google.available ? (google.connected ? 'Conectado' : 'Desconectado') : undefined}
@@ -270,7 +270,7 @@ export function IntegrationsTab() {
             tabIndex={0}
             hidden={subtab !== 'horarios'}
           >
-            <p className="profile-hint integracoes-explicacao">{horariosExplanation}</p>
+            <IntegracoesExplanation steps={horariosSteps} />
             <p className="profile-hint">
               Conecte o Google Agenda na aba “Google Agenda” para marcar os dias e horários de
               atendimento.
@@ -283,7 +283,7 @@ export function IntegrationsTab() {
             tabIndex={0}
             hidden={subtab !== 'servicos'}
           >
-            <p className="profile-hint integracoes-explicacao">{servicosExplanation}</p>
+            <IntegracoesExplanation steps={servicosSteps} />
             <p className="profile-hint">
               Conecte o Google Agenda na aba “Google Agenda” para escolher os serviços com horário.
             </p>
