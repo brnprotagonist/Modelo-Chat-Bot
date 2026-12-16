@@ -66,6 +66,7 @@ describe('Sales Dojo eval runner', () => {
     expect(Object.keys(clientEvalProbeGroups).sort()).toEqual([...scenarioIds].sort());
     expect(Object.keys(coreEvalProbeGroups).sort()).toEqual(
       [
+        'configurator-agenda',
         'conversation-style',
         'etapa',
         'handoff',
