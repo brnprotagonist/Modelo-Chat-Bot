@@ -28,6 +28,34 @@ export function billingExemptionView(exempt: boolean) {
     : { state: 'Cobrança normal', action: 'Isentar de cobrança', nextExempt: true };
 }
 
+/** Escreve `text` no clipboard; `false` quando o navegador não deixa. */
+export async function copyTextToClipboard(
+  text: string,
+  writeText: (text: string) => Promise<void> = (value) => navigator.clipboard.writeText(value),
+): Promise<boolean> {
+  try {
+    await writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Copia o ID da empresa e avisa pelo toast: o sucesso só aparece depois que a
+ * escrita resolve; quando falha, o erro traz o ID para copiar à mão.
+ */
+export async function copyTenantIdToClipboard(
+  id: string,
+  showToast: (message: string, tone?: 'success' | 'danger' | 'info') => void,
+  writeText?: (text: string) => Promise<void>,
+): Promise<boolean> {
+  const copied = await copyTextToClipboard(id, writeText);
+  if (copied) showToast(`ID ${id} copiado.`);
+  else showToast(`Não deu para copiar o ID. Copie à mão: ${id}`, 'danger');
+  return copied;
+}
+
 export type WhatsAppStateMarker = 'ok' | 'verificar' | 'nenhum';
 
 /** Mapa do estado fino do WhatsApp para o rótulo e a bolinha do desenho (D9). */
@@ -1136,11 +1164,8 @@ export function EmpresasPage({
   }, [openMenu]);
 
   async function copyToClipboard(text: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Sem clipboard disponível, o texto continua visível na tela.
-    }
+    // Sem clipboard disponível, o texto continua visível na tela.
+    await copyTextToClipboard(text);
   }
 
   async function enterSupport(tenant: PlatformTenant) {
@@ -1236,8 +1261,7 @@ export function EmpresasPage({
   function handleMenuSelect(tenant: PlatformTenant, key: EmpresaRowMenuKey) {
     setOpenMenu(null);
     if (key === 'details') onOpenDetails?.(tenant);
-    else if (key === 'copy-id')
-      void copyToClipboard(tenant.id).then(() => showToast(`ID ${tenant.id} copiado.`));
+    else if (key === 'copy-id') void copyTenantIdToClipboard(tenant.id, showToast);
     else if (key === 'resend-invite') void resendInvite(tenant);
     else if (key === 'revoke-invite') void revokeInvite(tenant);
     else if (key === 'exemption') {

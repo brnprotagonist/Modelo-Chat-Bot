@@ -205,7 +205,7 @@ describe('avisar o proprietário por e-mail (mailto)', () => {
     expect(ownerNoticeSubject(company)).toBe(expectedSubject);
     expect(ownerNoticeBody(company)).toBe(expectedBody);
     expect(buildOwnerMailto(company)).toBe(
-      `mailto:dono@empresa.com.br?subject=${encodeURIComponent(expectedSubject)}` +
+      `mailto:${encodeURIComponent('dono@empresa.com.br')}?subject=${encodeURIComponent(expectedSubject)}` +
         `&body=${encodeURIComponent(expectedBody)}`,
     );
   });
@@ -216,6 +216,17 @@ describe('avisar o proprietário por e-mail (mailto)', () => {
     expect(mailto).toContain('Ol%C3%A1');
     expect(mailto).not.toContain(' ');
     expect(decodeURIComponent(mailto.split('&body=')[1])).toContain('Perfil da empresa');
+  });
+
+  it('codifica o e-mail: "+" e "?" não viram separadores do mailto', () => {
+    const email = 'dono+tag?assunto@empresa.com.br';
+    const company = tenant({ owner: { email, displayName: 'Dono' } });
+    const mailto = buildOwnerMailto(company) ?? '';
+
+    expect(mailto.startsWith(`mailto:${encodeURIComponent(email)}?subject=`)).toBe(true);
+    expect(mailto).not.toContain('dono+tag');
+    expect(mailto.slice('mailto:'.length, mailto.indexOf('?subject='))).not.toContain('?');
+    expect(mailto.match(/\?/g)).toHaveLength(1);
   });
 
   it('sem proprietário ativo, usa o e-mail do convite pendente', () => {
@@ -229,7 +240,9 @@ describe('avisar o proprietário por e-mail (mailto)', () => {
       },
     });
 
-    expect(buildOwnerMailto(invitee)).toContain('mailto:convite@empresa.com.br?');
+    expect(buildOwnerMailto(invitee)).toContain(
+      `mailto:${encodeURIComponent('convite@empresa.com.br')}?`,
+    );
   });
 
   it('sem e-mail conhecido, não monta link', () => {
@@ -246,7 +259,7 @@ describe('lista de empresas a verificar', () => {
 
     expect(html).toContain('Empresa Exemplo');
     expect(html).toContain('Número cadastrado · verificar conexão · Dono da Empresa');
-    expect(html).toContain('mailto:dono@empresa.com.br?subject=');
+    expect(html).toContain(`mailto:${encodeURIComponent('dono@empresa.com.br')}?subject=`);
     expect(html).toContain('Avisar proprietário');
     expect(html).toContain('>Verificar</button>');
     expect(html).toContain('data-variant="primary"');
