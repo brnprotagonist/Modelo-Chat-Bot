@@ -1,11 +1,8 @@
 import { generateVAPIDKeys } from 'web-push';
 import { describe, expect, it } from 'vitest';
+import type { PushNotificationDispatch } from '@pulso/database';
 import { createWebPushAdapter, WEB_PUSH_TIMEOUT_MS } from '../src/notifications/push.js';
-import {
-  AI_PROVIDER_BUDGET_NOTICE,
-  pushPayloadFor,
-  pushSubjectFor,
-} from '../src/notifications/worker.js';
+import { pushPayloadFor } from '../src/notifications/worker.js';
 import { parseWebPushConfig } from '../src/push-config.js';
 
 const vapid = generateVAPIDKeys();
@@ -16,7 +13,12 @@ const config = {
 };
 
 const subscription = { id: 'sub-1', endpoint: 'https://push.test/1', p256dh: 'p', auth: 'a' };
-const payload = { title: '🔔 Talita aguarda um orçamento', url: '/?conversa=abc', tag: 'pend-1' };
+const payload = {
+  title: '💬 Talita está esperando você',
+  body: 'Quer um orçamento seu. Toque para responder.',
+  url: '/?conversa=abc',
+  tag: 'pend-1',
+};
 
 describe('web push configuration', () => {
   it('desliga sem as três variáveis e lista o que falta', () => {
@@ -79,64 +81,151 @@ describe('web push configuration', () => {
   });
 });
 
+function dispatch(overrides: Partial<PushNotificationDispatch> = {}): PushNotificationDispatch {
+  return {
+    tenantId: 'tenant-1',
+    pendencyId: 'pendency-1',
+    kind: 'QUOTE_REQUEST',
+    conversationId: 'conversation-1',
+    contactName: 'Talita',
+    reasonCode: null,
+    sequence: 0,
+    subject: null,
+    recipients: [],
+    ...overrides,
+  };
+}
+
 describe('push payload', () => {
-  it('deriva o assunto do tipo da Pendência e usa o id como tag', () => {
-    expect(pushSubjectFor('QUOTE_REQUEST', null)).toBe('um orçamento');
-    expect(pushSubjectFor('PAYMENT_VERIFICATION', null)).toBe('um comprovante');
-    expect(pushSubjectFor('HUMAN_REQUEST', null)).toBe('um atendimento');
-    expect(pushSubjectFor('UNANSWERED_QUESTION', null)).toBe('uma resposta');
-    expect(pushSubjectFor('CRITICAL_BLOCK', 'KNOWLEDGE_GAP')).toBe('uma resposta');
-    expect(pushSubjectFor('CRITICAL_BLOCK', 'SALES_DECISION_REJECTED')).toBe('uma condição');
-    expect(pushSubjectFor('CRITICAL_BLOCK', 'AI_PROVIDER_BUDGET')).toBe('uma IA sem crédito');
-
-    expect(
-      pushPayloadFor({
-        tenantId: 'tenant-1',
-        pendencyId: 'pendency-budget',
-        kind: 'CRITICAL_BLOCK',
-        conversationId: 'conversation-9',
-        contactName: 'Talita',
-        reasonCode: 'AI_PROVIDER_BUDGET',
-        sequence: 0,
-        recipients: [],
-      }),
-    ).toEqual({
-      title: `🔔 ${AI_PROVIDER_BUDGET_NOTICE}`,
-      url: '/?conversa=conversation-9',
-      tag: 'pendency-budget',
-    });
-    expect(AI_PROVIDER_BUDGET_NOTICE).toBe(
-      'A IA está sem crédito no provedor e parou de responder. Responda os clientes pelo WhatsApp até o crédito voltar.',
-    );
-
-    expect(
-      pushPayloadFor({
-        tenantId: 'tenant-1',
-        pendencyId: 'pendency-1',
-        kind: 'QUOTE_REQUEST',
-        conversationId: 'conversation-1',
-        contactName: 'Talita',
-        reasonCode: null,
-        sequence: 0,
-        recipients: [],
-      }),
-    ).toEqual({
-      title: '🔔 Talita aguarda um orçamento',
+  it('QUOTE_REQUEST com assunto: nome, título e valor do item pedido', () => {
+    expect(pushPayloadFor(dispatch({ subject: 'Lavagem de carro' }))).toEqual({
+      title: '💬 Talita está esperando você',
+      body: 'Quer saber o valor de Lavagem de carro. Toque para responder.',
       url: '/?conversa=conversation-1',
       tag: 'pendency-1',
     });
+  });
 
-    expect(
-      pushPayloadFor({
-        tenantId: 'tenant-1',
-        pendencyId: 'pendency-2',
-        kind: 'HUMAN_REQUEST',
-        conversationId: null,
-        contactName: null,
-        reasonCode: 'HUMAN_REQUESTED',
-        sequence: 1,
-        recipients: [],
+  it('QUOTE_REQUEST sem assunto: orçamento genérico', () => {
+    expect(pushPayloadFor(dispatch())).toEqual({
+      title: '💬 Talita está esperando você',
+      body: 'Quer um orçamento seu. Toque para responder.',
+      url: '/?conversa=conversation-1',
+      tag: 'pendency-1',
+    });
+  });
+
+  it('PAYMENT_VERIFICATION: comprovante para conferir no painel', () => {
+    const payload = pushPayloadFor(
+      dispatch({ kind: 'PAYMENT_VERIFICATION', reasonCode: 'PAYMENT_PROOF_SENT' }),
+    );
+    expect(payload.title).toBe('💸 Talita mandou um comprovante');
+    expect(payload.body).toBe('Confira se o pagamento caiu e confirme no painel.');
+  });
+
+  it('HUMAN_REQUEST: cliente quer falar com o dono', () => {
+    const payload = pushPayloadFor(
+      dispatch({ kind: 'HUMAN_REQUEST', reasonCode: 'HUMAN_REQUESTED' }),
+    );
+    expect(payload.title).toBe('🙋 Talita quer falar com você');
+    expect(payload.body).toBe('A IA segue atendendo o resto. Toque para assumir a conversa.');
+  });
+
+  it('UNANSWERED_QUESTION com assunto: a pergunta do cliente entre aspas', () => {
+    const payload = pushPayloadFor(
+      dispatch({ kind: 'UNANSWERED_QUESTION', subject: 'Vocês atendem aos sábados?' }),
+    );
+    expect(payload.title).toBe('🤔 Talita tem uma pergunta para você');
+    expect(payload.body).toBe('“Vocês atendem aos sábados?” Só você sabe responder.');
+  });
+
+  it('KNOWLEDGE_GAP sem assunto: a IA precisa da resposta do dono', () => {
+    const payload = pushPayloadFor(
+      dispatch({ kind: 'CRITICAL_BLOCK', reasonCode: 'KNOWLEDGE_GAP' }),
+    );
+    expect(payload.title).toBe('🤔 Talita tem uma pergunta para você');
+    expect(payload.body).toBe('A IA precisa da sua resposta para continuar a venda.');
+  });
+
+  it('KNOWLEDGE_CONFLICT com assunto: mesmo texto da pergunta em espera', () => {
+    const payload = pushPayloadFor(
+      dispatch({
+        kind: 'CRITICAL_BLOCK',
+        reasonCode: 'KNOWLEDGE_CONFLICT',
+        subject: 'O valor do site é o mesmo na loja?',
       }),
-    ).toMatchObject({ title: '🔔 Um cliente aguarda um atendimento', url: '/', tag: 'pendency-2' });
+    );
+    expect(payload.title).toBe('🤔 Talita tem uma pergunta para você');
+    expect(payload.body).toBe('“O valor do site é o mesmo na loja?” Só você sabe responder.');
+  });
+
+  it('outro CRITICAL_BLOCK: decisão que só o dono pode tomar', () => {
+    const payload = pushPayloadFor(
+      dispatch({ kind: 'CRITICAL_BLOCK', reasonCode: 'SALES_DECISION_REJECTED' }),
+    );
+    expect(payload.title).toBe('⚠️ Talita precisa de você');
+    expect(payload.body).toBe('Tem uma decisão que só você pode tomar. Toque para ver.');
+  });
+
+  it('AI_PROVIDER_BUDGET: IA parada vale em qualquer sequência, sem lembrete', () => {
+    const expected = {
+      title: '⚠️ A IA parou de responder',
+      body: 'O crédito do provedor acabou. Responda os clientes pelo WhatsApp até ele voltar.',
+      url: '/?conversa=conversation-1',
+      tag: 'pendency-1',
+    };
+    expect(
+      pushPayloadFor(dispatch({ kind: 'CRITICAL_BLOCK', reasonCode: 'AI_PROVIDER_BUDGET' })),
+    ).toEqual(expected);
+    expect(
+      pushPayloadFor(
+        dispatch({ kind: 'CRITICAL_BLOCK', reasonCode: 'AI_PROVIDER_BUDGET', sequence: 1 }),
+      ),
+    ).toEqual(expected);
+  });
+
+  it('lembrete de 15 minutos: título próprio e o corpo do aviso na hora', () => {
+    expect(pushPayloadFor(dispatch({ subject: 'Lavagem de carro', sequence: 1 }))).toEqual({
+      title: '⏰ Talita ainda está esperando você',
+      body: 'Já faz 15 minutos. Quer saber o valor de Lavagem de carro. Toque para responder.',
+      url: '/?conversa=conversation-1',
+      tag: 'pendency-1',
+    });
+  });
+
+  it('nome todo em minúsculas ganha maiúscula em cada palavra', () => {
+    expect(pushPayloadFor(dispatch({ contactName: 'bryan' })).title).toBe(
+      '💬 Bryan está esperando você',
+    );
+    expect(pushPayloadFor(dispatch({ contactName: 'bryan silva' })).title).toBe(
+      '💬 Bryan Silva está esperando você',
+    );
+    // Nome já capitalizado no cadastro fica como está.
+    expect(pushPayloadFor(dispatch({ contactName: 'Talita' })).title).toBe(
+      '💬 Talita está esperando você',
+    );
+  });
+
+  it('sem nome do contato, o aviso fala em "Um cliente"', () => {
+    expect(
+      pushPayloadFor(
+        dispatch({ kind: 'HUMAN_REQUEST', contactName: null, conversationId: null, sequence: 1 }),
+      ),
+    ).toEqual({
+      title: '⏰ Um cliente ainda está esperando você',
+      body: 'Já faz 15 minutos. A IA segue atendendo o resto. Toque para assumir a conversa.',
+      url: '/',
+      tag: 'pendency-1',
+    });
+  });
+
+  it('assunto longo é cortado em 60 caracteres com reticências, espaços colapsados', () => {
+    const collapsed = `Lavagem de carro ${'premium '.repeat(20)}`.replace(/\s+/g, ' ').trim();
+    const expectedSubject = `${collapsed.slice(0, 59)}…`;
+    const payload = pushPayloadFor(
+      dispatch({ subject: `  Lavagem\nde   carro ${'premium '.repeat(20)}  ` }),
+    );
+    expect(expectedSubject).toHaveLength(60);
+    expect(payload.body).toBe(`Quer saber o valor de ${expectedSubject}. Toque para responder.`);
   });
 });

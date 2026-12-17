@@ -128,13 +128,15 @@ describeWithDatabase('push subscriptions', () => {
     tenantId: string;
     conversationId: string;
     dedupeKey: string;
-    kind?: 'HUMAN_REQUEST' | 'QUOTE_REQUEST' | 'CRITICAL_BLOCK';
+    kind?: 'HUMAN_REQUEST' | 'QUOTE_REQUEST' | 'CRITICAL_BLOCK' | 'UNANSWERED_QUESTION';
+    requestDetail?: string | null;
+    requestText?: string | null;
   }) {
     const result = await admin.query<{ id: string }>(
       `INSERT INTO actionable_pendencies (
          tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
-         required_permission, reason_code
-       ) VALUES ($1, $2, $3, 'CONVERSATION', $4, $4, 'ASSUMIR_CHAT', $5)
+         required_permission, reason_code, request_detail, request_text
+       ) VALUES ($1, $2, $3, 'CONVERSATION', $4, $4, 'ASSUMIR_CHAT', $5, $6, $7)
        ON CONFLICT (tenant_id, kind, dedupe_key) WHERE status = 'OPEN' DO NOTHING
        RETURNING id`,
       [
@@ -143,6 +145,8 @@ describeWithDatabase('push subscriptions', () => {
         input.dedupeKey,
         input.conversationId,
         (input.kind ?? 'HUMAN_REQUEST') === 'CRITICAL_BLOCK' ? 'KNOWLEDGE_GAP' : 'HUMAN_REQUESTED',
+        input.requestDetail ?? null,
+        input.requestText ?? null,
       ],
     );
     return result.rows[0]?.id;
@@ -175,6 +179,8 @@ describeWithDatabase('push subscriptions', () => {
       'https://push.test/attendee-a',
       'https://push.test/owner-a',
     ]);
+    // Pedido de atendimento humano não tem assunto curto gravado na Pendência.
+    expect(dispatchA!.subject).toBeNull();
     expect(await database.claimPushDispatches({ tenantId: tenantA })).toEqual([]);
 
     // A RLS não deixa o proprietário de A ver a inscrição de B.
@@ -247,5 +253,41 @@ describeWithDatabase('push subscriptions', () => {
         (item) => item.pendencyId === resolved,
       ),
     ).toEqual([]);
+  });
+
+  it('o dispatch traz o assunto curto gravado na Pendência, ou null sem ele', async () => {
+    const quote = await openPendency({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      dedupeKey: 'push-subject-quote',
+      kind: 'QUOTE_REQUEST',
+      requestDetail: 'Lavagem de carro',
+    });
+    const [quoteDispatch] = await database.claimPushDispatches({ tenantId: tenantA });
+    expect(quoteDispatch).toMatchObject({ pendencyId: quote, kind: 'QUOTE_REQUEST' });
+    expect(quoteDispatch!.subject).toBe('Lavagem de carro');
+
+    const bareQuote = await openPendency({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      dedupeKey: 'push-subject-bare-quote',
+      kind: 'QUOTE_REQUEST',
+      requestDetail: null,
+    });
+    const [bareDispatch] = await database.claimPushDispatches({ tenantId: tenantA });
+    expect(bareDispatch).toMatchObject({ pendencyId: bareQuote });
+    expect(bareDispatch!.subject).toBeNull();
+
+    // A pergunta em espera guarda o texto do cliente em `request_text`.
+    const question = await openPendency({
+      tenantId: tenantA,
+      conversationId: conversationA,
+      dedupeKey: 'push-subject-question',
+      kind: 'UNANSWERED_QUESTION',
+      requestText: 'Vocês atendem aos sábados?',
+    });
+    const [questionDispatch] = await database.claimPushDispatches({ tenantId: tenantA });
+    expect(questionDispatch).toMatchObject({ pendencyId: question });
+    expect(questionDispatch!.subject).toBe('Vocês atendem aos sábados?');
   });
 });

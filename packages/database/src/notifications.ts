@@ -62,6 +62,12 @@ export type PushNotificationDispatch = {
   contactName: string | null;
   reasonCode: string | null;
   sequence: 0 | 1;
+  /**
+   * Assunto curto já gravado na Pendência: o resumo do item pedido no
+   * orçamento (`request_detail`) e a pergunta em espera (`request_text`).
+   * Sem fonte para o tipo, `null`.
+   */
+  subject?: string | null;
   recipients: PushRecipient[];
 };
 
@@ -324,8 +330,17 @@ export function createNotificationStore(pool: Pool) {
           kind: ActionablePendencyKind;
           conversation_id: string | null;
           reason_code: string | null;
+          subject: string | null;
         }>(
-          `SELECT p.id, p.tenant_id, p.kind, p.conversation_id, p.reason_code
+          `SELECT p.id, p.tenant_id, p.kind, p.conversation_id, p.reason_code,
+                  CASE
+                    WHEN p.kind = 'QUOTE_REQUEST' THEN p.request_detail
+                    WHEN p.kind = 'UNANSWERED_QUESTION'
+                      OR (p.kind = 'CRITICAL_BLOCK'
+                        AND p.reason_code IN ('KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT'))
+                      THEN p.request_text
+                    ELSE NULL
+                  END AS subject
            FROM actionable_pendencies p
            WHERE p.status = 'OPEN' AND p.next_push_at <= now()
              AND ($1::uuid IS NULL OR p.tenant_id = $1)
@@ -399,6 +414,7 @@ export function createNotificationStore(pool: Pool) {
             contactName,
             reasonCode: pending.reason_code,
             sequence: sequence === 0 ? 0 : 1,
+            subject: pending.subject,
             recipients: recipients.rows,
           },
         ];

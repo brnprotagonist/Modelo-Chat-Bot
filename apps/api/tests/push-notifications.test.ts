@@ -186,11 +186,10 @@ describeWithDatabase('web push notifications', () => {
     });
 
     await waitFor(() =>
-      sends.some((send) => send.payload.title === '🔔 Talita aguarda um orçamento'),
+      sends.some((send) => send.payload.title === '💬 Talita está esperando você'),
     );
-    const immediate = sends.find(
-      (send) => send.payload.title === '🔔 Talita aguarda um orçamento',
-    )!;
+    const immediate = sends.find((send) => send.payload.title === '💬 Talita está esperando você')!;
+    expect(immediate.payload.body).toBe('Quer um orçamento seu. Toque para responder.');
     expect(immediate.payload.url).toBe(`/?conversa=${conversationA}`);
     expect(immediate.payload.tag).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -237,7 +236,8 @@ describeWithDatabase('web push notifications', () => {
     await waitFor(
       () =>
         sends.filter(
-          (send) => send.payload.tag === open && send.payload.title.includes('atendimento'),
+          (send) =>
+            send.payload.tag === open && send.payload.title === '🙋 Talita quer falar com você',
         ).length === 1,
     );
     await pool.query(
@@ -245,10 +245,17 @@ describeWithDatabase('web push notifications', () => {
       [open],
     );
     await waitFor(() => sends.filter((send) => send.payload.tag === open).length === 2);
-    // O lembrete repete o texto e a tag: no aparelho ele substitui o aviso.
+    // O lembrete troca o título, mantém o corpo com o prefixo de 15 minutos e
+    // repete a tag: no aparelho ele substitui o aviso.
     expect(
       sends.filter((send) => send.payload.tag === open).map((send) => send.payload.title),
-    ).toEqual(['🔔 Talita aguarda um atendimento', '🔔 Talita aguarda um atendimento']);
+    ).toEqual(['🙋 Talita quer falar com você', '⏰ Talita ainda está esperando você']);
+    expect(
+      sends.filter((send) => send.payload.tag === open).map((send) => send.payload.body),
+    ).toEqual([
+      'A IA segue atendendo o resto. Toque para assumir a conversa.',
+      'Já faz 15 minutos. A IA segue atendendo o resto. Toque para assumir a conversa.',
+    ]);
     await waitFor(async () => {
       const result = await pool.query<{ is_infinite: boolean }>(
         `SELECT next_push_at = 'infinity'::timestamptz AS is_infinite

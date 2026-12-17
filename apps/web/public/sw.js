@@ -21,8 +21,10 @@ function readPayload(event) {
 self.addEventListener('push', (event) => {
   const payload = readPayload(event);
   const title = typeof payload.title === 'string' && payload.title ? payload.title : 'Pulso';
+  const body = typeof payload.body === 'string' && payload.body ? payload.body : undefined;
   event.waitUntil(
     self.registration.showNotification(title, {
+      body,
       tag: typeof payload.tag === 'string' ? payload.tag : undefined,
       data: { url: typeof payload.url === 'string' && payload.url ? payload.url : '/' },
       icon: '/icon-192.png',
