@@ -502,7 +502,6 @@ export function CriarEmpresaModal({ open, onClose, onCreated }: CriarEmpresaModa
     if (open) return;
     restoreOpenerFocus();
     // Só na transição de aberto para fechado; o opener já foi limpo no handleClose.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // O primeiro campo de cada passo recebe o foco; no sucesso, o "Fechar".
@@ -523,7 +522,6 @@ export function CriarEmpresaModal({ open, onClose, onCreated }: CriarEmpresaModa
     document.addEventListener('keydown', closeOnEscape);
     return () => document.removeEventListener('keydown', closeOnEscape);
     // handleClose lê as refs estáveis; só o `open` liga e desliga a escuta.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   function handlePanelKeyDown(event: KeyboardEvent<HTMLDivElement>) {
