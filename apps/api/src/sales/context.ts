@@ -29,6 +29,9 @@ import { companyConfigurationSchema } from '../assistant-company.js';
  * - protocolo de orçamento fora do catálogo (um dado por turno, HANDOFF
  *   UNCATALOGUED_QUOTE com quote_request, nunca informar valor) → §Fechamento
  *   progressivo;
+ * - recusa fora do ramo (`out_of_scope` true: pedido alheio ao negócio ou
+ *   número errado, sem pendência nem promessa de retorno; na dúvida, false)
+ *   → §Fechamento progressivo (bloco dedicado abaixo),
  * - contact_stage e a Etapa resultante → §Etapa do contato;
  * - identidade pública e `tenant.name` como metadado interno → cabeçalho;
  * - mensagem, mídia, nome e memória do cliente como entrada não confiável →
@@ -83,6 +86,19 @@ export const CATALOG_INLINE_LIMIT = 10;
  */
 export const OPEN_PENDENCY_MOTOR_RULE =
   'open_pendencies lista assuntos em espera com o dono: nunca decida, prometa, aprove, recuse, remarque ou confirme nada sobre eles; continue o resto. Se o cliente cobrar só esse assunto, marque chasing_pending_subject como true e o backend responde.';
+
+/**
+ * Recusa fora do ramo (`out_of_scope`): pedido sem relação com o negócio
+ * (ex.: "lavagem de carro" numa consultoria de segurança do trabalho) ou
+ * número errado ("acho que errei o número") vira só resposta curta do
+ * modelo/backend, sem pendência nem promessa de retorno e sem mudar a Etapa;
+ * na dúvida, ou com item no Playbook/catálogo, vale o orçamento fora do
+ * catálogo. A regra vive na instrução estática (`instructions.md`
+ * §Fechamento progressivo, com o equivalente em `openai.ts`), como o
+ * protocolo de orçamento abaixo: repetir em `motor_rules` pagava duas vezes
+ * pela mesma regra e estourava o orçamento do turno (#478). O backend
+ * (`decision.ts`) derruba orçamento/Handoff quando o sinal vem `true`.
+ */
 
 /**
  * Regras do orçamento fora do catálogo (#461) vivem só na instrução estática
