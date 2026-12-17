@@ -89,9 +89,7 @@ export type PlatformKapsoAccount = {
  * PLATFORM_ADMIN, em GET /api/platform/whatsapp-connection-failures.
  */
 export type PlatformConnectionFailureReason =
-  | 'portfolio_limit'
-  | 'number_registered'
-  | 'restricted_account';
+  'portfolio_limit' | 'number_registered' | 'restricted_account';
 
 export type PlatformConnectionFailure = {
   id: string;

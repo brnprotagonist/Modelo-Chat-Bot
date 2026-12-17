@@ -1,9 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type {
-  PlatformPageKey,
-  PlatformShellProps,
-  PlatformUser,
-} from './platform-types.js';
+import type { PlatformPageKey, PlatformShellProps, PlatformUser } from './platform-types.js';
 import './platform.css';
 
 /**
@@ -30,15 +26,11 @@ function defaultSidebarStorage(): SidebarStorage | null {
 }
 
 /** Lê o estado do menu; qualquer falha mantém o menu aberto. */
-export function readPlatformSidebarState(
-  storage?: SidebarStorage | null,
-): PlatformSidebarState {
+export function readPlatformSidebarState(storage?: SidebarStorage | null): PlatformSidebarState {
   const store = storage ?? defaultSidebarStorage();
   if (!store) return 'expanded';
   try {
-    return store.getItem(PLATFORM_SIDEBAR_STORAGE_KEY) === 'collapsed'
-      ? 'collapsed'
-      : 'expanded';
+    return store.getItem(PLATFORM_SIDEBAR_STORAGE_KEY) === 'collapsed' ? 'collapsed' : 'expanded';
   } catch {
     return 'expanded';
   }
@@ -94,15 +86,7 @@ export const platformNavItems: readonly PlatformNavItem[] = [
 ];
 
 type PlatformShellIconName =
-  | 'building'
-  | 'whatsapp'
-  | 'alert'
-  | 'money'
-  | 'shield'
-  | 'chevL'
-  | 'chevD'
-  | 'user'
-  | 'logout';
+  'building' | 'whatsapp' | 'alert' | 'money' | 'shield' | 'chevL' | 'chevD' | 'user' | 'logout';
 
 /** Traços do mesmo conjunto do desenho, para o esqueleto da administração. */
 const shellIcons: Record<PlatformShellIconName, ReactNode> = {
@@ -286,8 +270,7 @@ export function PlatformShell({
     let next: number;
     if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = items.length - 1;
-    else if (event.key === 'ArrowDown')
-      next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
     else next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
     items[next]?.focus();
   }
@@ -333,13 +316,7 @@ export function PlatformShell({
               width={92}
               height={15}
             />
-            <img
-              className="pa-brand-mark"
-              src="/pulso-mark.svg"
-              alt=""
-              width={30}
-              height={30}
-            />
+            <img className="pa-brand-mark" src="/pulso-mark.svg" alt="" width={30} height={30} />
           </a>
           <button
             type="button"
@@ -399,13 +376,7 @@ export function PlatformShell({
         <div className="pa-main-inner">
           <header className="pa-header">
             <div className="pa-company-heading">
-              <img
-                className="pa-brand-mark"
-                src="/pulso-mark.svg"
-                alt=""
-                width={28}
-                height={28}
-              />
+              <img className="pa-brand-mark" src="/pulso-mark.svg" alt="" width={28} height={28} />
               <strong className="pa-heading-name">Pulso</strong>
               <span className="pa-admin-badge">
                 <ShellIcon name="shield" />
