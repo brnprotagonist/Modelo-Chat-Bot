@@ -151,14 +151,15 @@ describe('PlatformShell', () => {
     expect(markup).toContain('href="#empresas"');
   });
 
-  it('mostra os selos de contagem e o selo vermelho só em Conexões no celular', () => {
+  it('mostra os selos de contagem e, no celular, atenção/falhas/orçamento', () => {
     const markup = shellMarkup();
     expect(markup.match(/pa-nav-count/g)).toHaveLength(4);
     expect(markup).toContain('title="Contas disponíveis"');
     expect(markup).toContain('>!</span>');
-    // Barra lateral: kapso vazia e falhas em tom danger; celular: só falhas.
-    expect(markup.match(/data-tone="danger"/g)).toHaveLength(2);
-    expect(markup.match(/pa-mobile-nav-badge/g)).toHaveLength(1);
+    // Barra lateral: kapso vazia e falhas em danger; no celular os mesmos
+    // tons aparecem em falhas (danger) — kapso fica de fora no celular.
+    expect(markup.match(/data-tone="danger"/g)).toHaveLength(3);
+    expect(markup.match(/pa-mobile-nav-badge/g)).toHaveLength(3);
     expect(markup).toContain('aria-label="Navegação"');
     expect(markup).toContain('>Contas</span>');
     expect(markup).toContain('>Conexões</span>');

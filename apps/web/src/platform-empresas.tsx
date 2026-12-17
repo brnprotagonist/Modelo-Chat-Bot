@@ -166,14 +166,9 @@ export function visibleTenants(
   return visible.sort((a, b) => tenantUrgencyScore(b, tenants) - tenantUrgencyScore(a, tenants));
 }
 
-/** Selo da barra lateral: suspensas ou com WhatsApp a verificar. */
+/** Selo da barra lateral: o mesmo total do cartão "Precisam de atenção". */
 export function sidebarAttentionCount(tenants: readonly PlatformTenant[]): number {
-  return tenants.filter(
-    (tenant) =>
-      tenant.operationalStatus === 'SUSPENDED' ||
-      tenant.whatsappState === 'attention' ||
-      tenant.whatsappState === 'disconnected',
-  ).length;
+  return tenantFilterCounts(tenants).atencao;
 }
 
 const AVATAR_COLORS = ['#6e58a8', '#3f7a6a', '#b5607e', '#4f6fb0', '#9a6a3c', '#5b4794'];
@@ -789,9 +784,9 @@ export function EmpresasContent(props: EmpresasContentProps) {
 
   return (
     <div className="pa-page">
-      <div className="pa-page-head">
+      <div className="pa-page-head pa-head-pull pa-head-pull-tall">
         <div
-          className="pa-page-actions"
+          className="pa-page-actions pa-empresas-tools"
           style={{
             display: 'flex',
             flexWrap: 'wrap',

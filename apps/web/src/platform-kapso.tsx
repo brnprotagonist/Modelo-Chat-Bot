@@ -1038,7 +1038,7 @@ export function KapsoPage({ onBadgeChange }: { onBadgeChange?: (count: number) =
 
   return (
     <div className="pa-page" data-enter>
-      <div className="pa-page-head">
+      <div className="pa-page-head pa-head-pull">
         <div className="pa-page-actions" style={{ marginLeft: 'auto' }}>
           <Button
             variant="primary"

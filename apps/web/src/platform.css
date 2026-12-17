@@ -161,7 +161,23 @@
   min-height: 100dvh;
   display: grid;
   grid-template-columns: var(--pa-sidebar-width) minmax(0, 1fr);
-  background: var(--pa-grain), var(--pa-aurora), linear-gradient(180deg, #f7f6fb, #f3f4f8);
+  /* A faixa da coluna da sidebar pinta a altura toda da página; a sidebar
+     em si segue fixa na viewport (sticky), então as duas camadas coincidem
+     no topo e a coluna não "termina" quando a página passa da viewport. */
+  background:
+    linear-gradient(
+      90deg,
+      rgb(23 33 43 / 6%) calc(var(--pa-sidebar-width) - 1px),
+      transparent calc(var(--pa-sidebar-width) - 1px),
+      transparent var(--pa-sidebar-width)
+    ),
+    linear-gradient(
+      90deg,
+      rgb(255 255 255 / 58%) 0,
+      rgb(255 255 255 / 58%) var(--pa-sidebar-width),
+      transparent var(--pa-sidebar-width)
+    ),
+    var(--pa-grain), var(--pa-aurora), linear-gradient(180deg, #f7f6fb, #f3f4f8);
   color: var(--ui-text);
   font-family: var(--ui-font);
   font-size: var(--ui-text-base);
@@ -374,8 +390,21 @@
 }
 
 .platform-admin .pa-mobile-nav-badge {
+  background: var(--ui-surface-soft);
+  color: var(--ui-muted-strong);
+  box-shadow: inset 0 0 0 1px var(--ui-line-soft);
+}
+
+.platform-admin .pa-mobile-nav-badge[data-tone='danger'] {
   background: var(--ui-danger);
   color: #fff;
+  box-shadow: none;
+}
+
+.platform-admin .pa-mobile-nav-badge[data-tone='warning'] {
+  background: var(--pa-amber-soft);
+  color: var(--pa-amber-ink);
+  box-shadow: none;
 }
 
 .platform-admin .pa-badge-bump {
@@ -694,6 +723,18 @@
   min-width: 0;
 }
 
+/* Cabeçalho próprio da página (botões) puxado para a linha do título do
+   esqueleto: o título ocupa 54px e a margem dele 22px no desktop, então
+   -76px alinha o topo dos botões ao topo do título sem mover o conteúdo. */
+.platform-admin .pa-page-head.pa-head-pull {
+  margin-top: -76px;
+  margin-bottom: 36px;
+}
+
+.platform-admin .pa-page-head.pa-head-pull-tall {
+  margin-bottom: 22px;
+}
+
 .platform-admin .pa-page-title {
   margin: 0;
   font-size: var(--ui-title-1);
@@ -770,8 +811,11 @@
 .platform-admin .pa-search .ui-input {
   padding-left: 36px;
   min-height: 40px;
-  background: var(--ui-surface-soft);
-  box-shadow: none;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow:
+    var(--ui-shadow-sm),
+    inset 0 0 0 1px var(--ui-line);
 }
 
 .platform-admin .pa-search .ui-input:focus {
@@ -1144,9 +1188,11 @@
 .platform-admin .pa-thead,
 .platform-admin .pa-trow {
   display: grid;
+  /* Última coluna fixa: com `auto`, cabeçalho e linhas (grids separados)
+     distribuíam as frações de tamanhos diferentes e as colunas desalinhavam. */
   grid-template-columns:
     minmax(220px, 1.5fr) minmax(130px, 1fr) minmax(150px, 1fr) minmax(130px, 0.9fr)
-    minmax(130px, 0.9fr) auto;
+    minmax(130px, 0.9fr) 184px;
   gap: 16px;
   align-items: center;
   padding: 0 18px;
@@ -1618,13 +1664,9 @@
   translate: 0 -50%;
 }
 
-.platform-admin .pa-budget-prev {
-  display: grid;
-  gap: 8px;
-  padding: 14px;
-  border-radius: 13px;
-  background: var(--ui-surface-tint);
-  box-shadow: inset 0 0 0 1px var(--ui-line-soft);
+/* O cartão do aviso é o `.pa-notice`; esta classe só carrega os tons. */
+.platform-admin .pa-budget-prev .pa-notice-action {
+  flex: none;
 }
 
 .platform-admin .pa-budget-bar {
@@ -1658,19 +1700,31 @@
 
 /* Tons do aviso de orçamento de IA (os mesmos do banner legado). */
 .platform-admin .pa-budget-prev[data-tone='quiet'] {
+  background: #fff;
+  color: var(--ui-text);
+  box-shadow: inset 0 0 0 1px var(--ui-line-soft);
+}
+
+.platform-admin .pa-notice[data-tone='quiet'] .pa-notice-icon {
+  background: var(--ui-surface-soft);
   color: var(--ui-muted-strong);
 }
 
 .platform-admin .pa-budget-prev[data-tone='attention'] {
   background: var(--ui-warning-soft);
-  color: var(--ui-warning-ink);
+  color: var(--ui-text);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-warning) 18%, transparent);
 }
 
 .platform-admin .pa-budget-prev[data-tone='danger'] {
+  background: #fffafa;
+  color: var(--ui-text);
+  box-shadow: inset 0 0 0 1px #f2d3d3;
+}
+
+.platform-admin .pa-notice[data-tone='danger'] .pa-notice-icon {
   background: var(--ui-danger-soft);
   color: var(--ui-danger-ink);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-danger) 18%, transparent);
 }
 
 /* ---------- reserva Kapso ---------- */
@@ -2805,6 +2859,14 @@
     display: block;
   }
 
+  /* Sem sidebar no celular, a faixa da coluna também sai. */
+  .platform-admin .pa-shell,
+  .platform-admin .pa-shell[data-menu='collapsed'],
+  .platform-admin.pa-shell,
+  .platform-admin.pa-shell[data-menu='collapsed'] {
+    background: var(--pa-grain), var(--pa-aurora), linear-gradient(180deg, #f7f6fb, #f3f4f8);
+  }
+
   .platform-admin .pa-sidebar {
     display: none;
   }
@@ -2961,6 +3023,21 @@
     font-size: 23px;
   }
 
+  /* No celular o cabeçalho empilha: título, busca e botões em linhas próprias. */
+  .platform-admin .pa-page-head.pa-head-pull {
+    margin-top: 0;
+    margin-bottom: var(--ui-space-5);
+  }
+
+  .platform-admin .pa-head-pull .pa-page-actions {
+    margin-left: 0 !important;
+  }
+
+  .platform-admin .pa-empresas-tools {
+    width: 100% !important;
+    margin-left: 0 !important;
+  }
+
   /* alvos de toque e campo em 16px (sem zoom no iOS), como no design */
   .platform-admin .ui-button {
     min-height: 44px;
@@ -3019,6 +3096,10 @@
 
   .platform-admin .pa-notice {
     flex-wrap: wrap;
+  }
+
+  .platform-admin .pa-budget-prev .pa-notice-action {
+    margin-left: auto;
   }
 
   .platform-admin .pa-reserve {

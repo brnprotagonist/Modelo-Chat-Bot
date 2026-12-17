@@ -58,19 +58,17 @@ export function platformPageMeta(page: PlatformPageKey): { title: string; subtit
 }
 
 /**
- * Selo de uma página a partir da contagem que ela reporta: empresas com
- * problema em vermelho, reserva Kapso sempre visível (vermelha vazia,
- * âmbar com uma), falhas em vermelho e orçamento com `!` em âmbar.
- * Contagem inválida ou zero (fora a Kapso) não mostra selo.
+ * Selo de uma página a partir da contagem que ela reporta: empresas com o
+ * total que precisa de atenção em selo neutro, reserva Kapso sempre visível
+ * (vermelha vazia, âmbar com uma), falhas em vermelho e orçamento com `!`
+ * em âmbar. Contagem inválida ou zero (fora a Kapso) não mostra selo.
  */
 export function platformNavBadge(page: PlatformPageKey, count: number): PlatformNavBadge | null {
   if (!Number.isFinite(count) || count < 0) return null;
   const total = Math.floor(count);
   switch (page) {
     case 'empresas':
-      return total > 0
-        ? { label: String(total), tone: 'danger', title: 'Empresas que precisam de atenção' }
-        : null;
+      return total > 0 ? { label: String(total), title: 'Empresas que precisam de atenção' } : null;
     case 'kapso':
       return {
         label: String(total),
@@ -286,7 +284,9 @@ export function PlatformPage({
             onBadgeChange={onEmpresasBadge}
             onNavigate={setPage}
             kapsoFreeCount={kapsoFreeCount}
-            budgetNotice={<AiBudgetNotice summary={aiSummary} />}
+            budgetNotice={
+              <AiBudgetNotice summary={aiSummary} onOpenBudget={() => setPage('orcamento')} />
+            }
             reloadKey={reloadKey}
           />
         ) : page === 'kapso' ? (

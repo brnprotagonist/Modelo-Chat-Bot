@@ -48,21 +48,68 @@ export function aiBudgetNotice(summary: PlatformAiBudgetSummary): {
 }
 
 /**
- * Aviso portado do banner legado para o topo da página Empresas: sem leitura
- * nenhuma (summary `null`) não mostra faixa; os tons e os textos são os mesmos,
- * com `role="status"` na atenção e `role="alert"` no perigo.
+ * Cartão de aviso de orçamento no topo da página Empresas, no estilo do
+ * desenho (`.pa-notice`): sem leitura nenhuma (summary `null`) não mostra
+ * faixa; sem orçamento configurado o cartão é âmbar, com título, descrição
+ * e o botão "Ver orçamento" (orçamento é somente leitura). Configurado, o
+ * texto legado fica no mesmo cartão, com a cor do tom: âmbar em warn50,
+ * vermelho em warn80 e neutro dentro do limite. `role="status"` na atenção
+ * e `role="alert"` no perigo, como no banner legado. O botão só aparece
+ * quando quem monta passa `onOpenBudget` (a página Orçamento não o passa).
  */
-export function AiBudgetNotice({ summary }: { summary: PlatformAiBudgetSummary | null }) {
+export function AiBudgetNotice({
+  summary,
+  onOpenBudget,
+}: {
+  summary: PlatformAiBudgetSummary | null;
+  onOpenBudget?: () => void;
+}) {
   if (!summary) return null;
   const notice = aiBudgetNotice(summary);
+  const unconfigured = summary.budgetUsd === null;
+  const tone = unconfigured ? 'attention' : notice.tone;
   return (
-    <p
-      className="pa-budget-prev"
-      data-tone={notice.tone}
+    <div
+      className="pa-notice pa-budget-prev"
+      data-tone={tone}
       role={notice.tone === 'danger' ? 'alert' : notice.tone === 'attention' ? 'status' : undefined}
     >
-      {notice.text}
-    </p>
+      <span className="pa-notice-icon" aria-hidden="true">
+        <svg
+          className="ui-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="2" y="6" width="20" height="12" rx="2" />
+          <circle cx="12" cy="12" r="2.5" />
+        </svg>
+      </span>
+      <div className="pa-notice-copy">
+        {unconfigured ? (
+          <>
+            <strong>Orçamento de IA não configurado</strong>
+            <span>Sem um limite mensal, o gasto com a IA das empresas não tem teto nem aviso.</span>
+          </>
+        ) : (
+          <strong>{notice.text}</strong>
+        )}
+      </div>
+      {onOpenBudget ? (
+        <button
+          type="button"
+          className="ui-button pa-notice-action"
+          data-variant="primary"
+          data-size="sm"
+          onClick={() => onOpenBudget()}
+        >
+          Ver orçamento
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -82,9 +129,12 @@ export async function loadAiBudget(): Promise<PlatformAiBudgetSummary | null> {
   }
 }
 
-/** Selo da navegação: 1 quando o gasto já passou de um dos avisos, senão 0. */
+/** Selo da navegação: 1 sem orçamento configurado ou com gasto em aviso, senão 0. */
 export function aiBudgetBadgeCount(summary: PlatformAiBudgetSummary | null): number {
-  return summary && (summary.level === 'warn50' || summary.level === 'warn80') ? 1 : 0;
+  if (!summary) return 0;
+  return summary.budgetUsd === null || summary.level === 'warn50' || summary.level === 'warn80'
+    ? 1
+    : 0;
 }
 
 /** Título e subtítulo que o esqueleto mostra no cabeçalho desta página. */
