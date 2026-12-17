@@ -25,7 +25,7 @@ const suites = [
     url: new URL('../../../docs/clients/blessing-consultoria/CLIENT-EVALS.json', import.meta.url),
     tenantId: 'b1e55100-0000-4000-8000-000000004650',
     phoneNumberId: 'phone-bateria-blessing-465',
-    scenarios: 22,
+    scenarios: 23,
   },
   {
     name: 'Robinson & Robinson Tapeçaria',
