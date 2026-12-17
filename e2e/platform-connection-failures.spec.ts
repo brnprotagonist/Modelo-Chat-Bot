@@ -174,7 +174,8 @@ test('Verificar chama a rota real de checagem e mantém a empresa em atenção',
     await expect(row).toContainText('Daniel Prado');
 
     const mailto = row.getByRole('link', { name: 'Avisar proprietário' });
-    await expect(mailto).toHaveAttribute('href', /^mailto:daniel-e2e@example\.test\?/);
+    // O e-mail vai codificado no mailto (contrato de platform-falhas.tsx).
+    await expect(mailto).toHaveAttribute('href', /^mailto:daniel-e2e%40example\.test\?subject=/);
 
     const checkResponse = page.waitForResponse(
       (response) =>

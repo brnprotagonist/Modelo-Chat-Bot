@@ -12,7 +12,10 @@ const attentionTenantId = 'd9d9d9d9-d9d9-49d9-89d9-d9d9d9d9d9d2';
 const disconnectedTenantId = 'd9d9d9d9-d9d9-49d9-89d9-d9d9d9d9d9d3';
 const neverTenantId = 'd9d9d9d9-d9d9-49d9-89d9-d9d9d9d9d9d4';
 const allTenantIds = [connectedTenantId, attentionTenantId, disconnectedTenantId, neverTenantId];
-const platformAdminSubject = 'auth-platform-whatsapp-state-admin';
+// Mesmo subject dos demais testes de plataforma: o banco compartilhado só
+// permite um PLATFORM_ADMIN ativo (platform_admins_single_active_idx), então
+// reusar o admin existente evita a segunda linha ativa.
+const platformAdminSubject = 'auth-platform-admin';
 const nonAdminSubject = 'auth-platform-whatsapp-state-non-admin';
 const password = 'platform-whatsapp-state-test';
 
@@ -27,10 +30,19 @@ describeWithDatabase('platform tenants whatsapp state', () => {
     await admin.query(
       `INSERT INTO admin_identities (auth_subject, email, display_name)
        VALUES
-         ($1, 'platform-whatsapp-state@example.test', 'Pulso Platform'),
+         ($1, 'platform@example.test', 'Pulso Platform'),
          ($2, 'platform-whatsapp-state-non-admin@example.test', 'Sem Autoridade')
        ON CONFLICT (auth_subject) DO UPDATE SET email = EXCLUDED.email`,
       [platformAdminSubject, nonAdminSubject],
+    );
+    // Limpa o resto da versão anterior deste arquivo e qualquer outro admin
+    // ativo deixado por outro teste no mesmo banco antes de ativar o nosso.
+    await admin.query(
+      `DELETE FROM platform_admins WHERE auth_subject = 'auth-platform-whatsapp-state-admin'`,
+    );
+    await admin.query(
+      `UPDATE platform_admins SET is_active = false WHERE auth_subject <> $1 AND is_active`,
+      [platformAdminSubject],
     );
     await admin.query(
       `INSERT INTO platform_admins (auth_subject, is_active)

@@ -156,9 +156,14 @@ test('redefine a senha por código na mesma tela e entra com a nova senha', asyn
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha', { exact: true }).fill('segredo-novo-372');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
-
-  await resetPasswordViaApi(request, email, 'segredo-teste');
+  try {
+    // exact: sem ele, o título casa também o "Carregando empresas…" da lista.
+    await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
+  } finally {
+    // A senha do admin precisa voltar mesmo se a asserção falhar: sem isso,
+    // os logins de plataforma dos testes seguintes quebram em cascata.
+    await resetPasswordViaApi(request, email, 'segredo-teste');
+  }
 });
 
 test('a session opened before the reset is refused by the backend afterwards', async ({
