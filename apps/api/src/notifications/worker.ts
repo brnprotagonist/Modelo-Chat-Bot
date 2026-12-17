@@ -71,7 +71,7 @@ export function pushPayloadFor(dispatch: PushNotificationDispatch): PushPayload 
   // O bloqueio é da plataforma inteira e a ação é responder os clientes pelo WhatsApp.
   if (dispatch.reasonCode === 'AI_PROVIDER_BUDGET') {
     return {
-      title: '⚠️ A IA parou de responder',
+      title: 'A IA parou de responder ⚠️',
       body: 'O crédito do provedor acabou. Responda os clientes pelo WhatsApp até ele voltar.',
       url,
       tag,
@@ -83,33 +83,33 @@ export function pushPayloadFor(dispatch: PushNotificationDispatch): PushPayload 
   let title: string;
   let body: string;
   if (dispatch.kind === 'QUOTE_REQUEST') {
-    title = `💬 ${name} está esperando você`;
+    title = `${name} está esperando você 💬`;
     body = subject
       ? `Quer saber o valor de ${subject}. Toque para responder.`
       : 'Quer um orçamento seu. Toque para responder.';
   } else if (dispatch.kind === 'PAYMENT_VERIFICATION') {
-    title = `💸 ${name} mandou um comprovante`;
+    title = `${name} mandou um comprovante 💸`;
     body = 'Confira se o pagamento caiu e confirme no painel.';
   } else if (dispatch.kind === 'HUMAN_REQUEST') {
-    title = `🙋 ${name} quer falar com você`;
+    title = `${name} quer falar com você 🙋`;
     body = 'A IA segue atendendo o resto. Toque para assumir a conversa.';
   } else if (
     dispatch.kind === 'UNANSWERED_QUESTION' ||
     (dispatch.kind === 'CRITICAL_BLOCK' &&
       (dispatch.reasonCode === 'KNOWLEDGE_GAP' || dispatch.reasonCode === 'KNOWLEDGE_CONFLICT'))
   ) {
-    title = `🤔 ${name} tem uma pergunta para você`;
+    title = `${name} tem uma pergunta para você 🤔`;
     body = subject
       ? `“${subject}” Só você sabe responder.`
       : 'A IA precisa da sua resposta para continuar a venda.';
   } else {
-    title = `⚠️ ${name} precisa de você`;
+    title = `${name} precisa de você ⚠️`;
     body = 'Tem uma decisão que só você pode tomar. Toque para ver.';
   }
 
   if (dispatch.sequence === 1) {
     return {
-      title: `⏰ ${name} ainda está esperando você`,
+      title: `${name} ainda está esperando você ⏰`,
       body: `Já faz 15 minutos. ${body}`,
       url,
       tag,

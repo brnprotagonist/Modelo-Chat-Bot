@@ -47,14 +47,14 @@ async function runPush(payload: unknown): Promise<ShownNotification[]> {
 describe('service worker do painel (push)', () => {
   it('passa o corpo do aviso para showNotification, com tag, destino e ícone', async () => {
     const shown = await runPush({
-      title: '💬 Talita está esperando você',
+      title: 'Talita está esperando você 💬',
       body: 'Quer saber o valor de Lavagem de carro. Toque para responder.',
       url: '/?conversa=conv-1',
       tag: 'pend-1',
     });
     expect(shown).toEqual([
       {
-        title: '💬 Talita está esperando você',
+        title: 'Talita está esperando você 💬',
         options: {
           body: 'Quer saber o valor de Lavagem de carro. Toque para responder.',
           tag: 'pend-1',
@@ -68,7 +68,7 @@ describe('service worker do painel (push)', () => {
   });
 
   it('sem corpo no payload, mostra o aviso sem corpo', async () => {
-    const shown = await runPush({ title: '💬 Talita está esperando você', url: '/', tag: 'p-2' });
+    const shown = await runPush({ title: 'Talita está esperando você 💬', url: '/', tag: 'p-2' });
     expect(shown).toHaveLength(1);
     expect(shown[0]!.options.body).toBeUndefined();
     expect(shown[0]!.options.tag).toBe('p-2');

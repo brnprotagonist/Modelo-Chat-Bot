@@ -186,9 +186,9 @@ describeWithDatabase('web push notifications', () => {
     });
 
     await waitFor(() =>
-      sends.some((send) => send.payload.title === '💬 Talita está esperando você'),
+      sends.some((send) => send.payload.title === 'Talita está esperando você 💬'),
     );
-    const immediate = sends.find((send) => send.payload.title === '💬 Talita está esperando você')!;
+    const immediate = sends.find((send) => send.payload.title === 'Talita está esperando você 💬')!;
     expect(immediate.payload.body).toBe('Quer um orçamento seu. Toque para responder.');
     expect(immediate.payload.url).toBe(`/?conversa=${conversationA}`);
     expect(immediate.payload.tag).toMatch(
@@ -237,7 +237,7 @@ describeWithDatabase('web push notifications', () => {
       () =>
         sends.filter(
           (send) =>
-            send.payload.tag === open && send.payload.title === '🙋 Talita quer falar com você',
+            send.payload.tag === open && send.payload.title === 'Talita quer falar com você 🙋',
         ).length === 1,
     );
     await pool.query(
@@ -249,7 +249,7 @@ describeWithDatabase('web push notifications', () => {
     // repete a tag: no aparelho ele substitui o aviso.
     expect(
       sends.filter((send) => send.payload.tag === open).map((send) => send.payload.title),
-    ).toEqual(['🙋 Talita quer falar com você', '⏰ Talita ainda está esperando você']);
+    ).toEqual(['Talita quer falar com você 🙋', 'Talita ainda está esperando você ⏰']);
     expect(
       sends.filter((send) => send.payload.tag === open).map((send) => send.payload.body),
     ).toEqual([

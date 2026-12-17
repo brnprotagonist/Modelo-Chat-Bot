@@ -14,7 +14,7 @@ const config = {
 
 const subscription = { id: 'sub-1', endpoint: 'https://push.test/1', p256dh: 'p', auth: 'a' };
 const payload = {
-  title: '💬 Talita está esperando você',
+  title: 'Talita está esperando você 💬',
   body: 'Quer um orçamento seu. Toque para responder.',
   url: '/?conversa=abc',
   tag: 'pend-1',
@@ -99,7 +99,7 @@ function dispatch(overrides: Partial<PushNotificationDispatch> = {}): PushNotifi
 describe('push payload', () => {
   it('QUOTE_REQUEST com assunto: nome, título e valor do item pedido', () => {
     expect(pushPayloadFor(dispatch({ subject: 'Lavagem de carro' }))).toEqual({
-      title: '💬 Talita está esperando você',
+      title: 'Talita está esperando você 💬',
       body: 'Quer saber o valor de Lavagem de carro. Toque para responder.',
       url: '/?conversa=conversation-1',
       tag: 'pendency-1',
@@ -108,7 +108,7 @@ describe('push payload', () => {
 
   it('QUOTE_REQUEST sem assunto: orçamento genérico', () => {
     expect(pushPayloadFor(dispatch())).toEqual({
-      title: '💬 Talita está esperando você',
+      title: 'Talita está esperando você 💬',
       body: 'Quer um orçamento seu. Toque para responder.',
       url: '/?conversa=conversation-1',
       tag: 'pendency-1',
@@ -119,7 +119,7 @@ describe('push payload', () => {
     const payload = pushPayloadFor(
       dispatch({ kind: 'PAYMENT_VERIFICATION', reasonCode: 'PAYMENT_PROOF_SENT' }),
     );
-    expect(payload.title).toBe('💸 Talita mandou um comprovante');
+    expect(payload.title).toBe('Talita mandou um comprovante 💸');
     expect(payload.body).toBe('Confira se o pagamento caiu e confirme no painel.');
   });
 
@@ -127,7 +127,7 @@ describe('push payload', () => {
     const payload = pushPayloadFor(
       dispatch({ kind: 'HUMAN_REQUEST', reasonCode: 'HUMAN_REQUESTED' }),
     );
-    expect(payload.title).toBe('🙋 Talita quer falar com você');
+    expect(payload.title).toBe('Talita quer falar com você 🙋');
     expect(payload.body).toBe('A IA segue atendendo o resto. Toque para assumir a conversa.');
   });
 
@@ -135,7 +135,7 @@ describe('push payload', () => {
     const payload = pushPayloadFor(
       dispatch({ kind: 'UNANSWERED_QUESTION', subject: 'Vocês atendem aos sábados?' }),
     );
-    expect(payload.title).toBe('🤔 Talita tem uma pergunta para você');
+    expect(payload.title).toBe('Talita tem uma pergunta para você 🤔');
     expect(payload.body).toBe('“Vocês atendem aos sábados?” Só você sabe responder.');
   });
 
@@ -143,7 +143,7 @@ describe('push payload', () => {
     const payload = pushPayloadFor(
       dispatch({ kind: 'CRITICAL_BLOCK', reasonCode: 'KNOWLEDGE_GAP' }),
     );
-    expect(payload.title).toBe('🤔 Talita tem uma pergunta para você');
+    expect(payload.title).toBe('Talita tem uma pergunta para você 🤔');
     expect(payload.body).toBe('A IA precisa da sua resposta para continuar a venda.');
   });
 
@@ -155,7 +155,7 @@ describe('push payload', () => {
         subject: 'O valor do site é o mesmo na loja?',
       }),
     );
-    expect(payload.title).toBe('🤔 Talita tem uma pergunta para você');
+    expect(payload.title).toBe('Talita tem uma pergunta para você 🤔');
     expect(payload.body).toBe('“O valor do site é o mesmo na loja?” Só você sabe responder.');
   });
 
@@ -163,13 +163,13 @@ describe('push payload', () => {
     const payload = pushPayloadFor(
       dispatch({ kind: 'CRITICAL_BLOCK', reasonCode: 'SALES_DECISION_REJECTED' }),
     );
-    expect(payload.title).toBe('⚠️ Talita precisa de você');
+    expect(payload.title).toBe('Talita precisa de você ⚠️');
     expect(payload.body).toBe('Tem uma decisão que só você pode tomar. Toque para ver.');
   });
 
   it('AI_PROVIDER_BUDGET: IA parada vale em qualquer sequência, sem lembrete', () => {
     const expected = {
-      title: '⚠️ A IA parou de responder',
+      title: 'A IA parou de responder ⚠️',
       body: 'O crédito do provedor acabou. Responda os clientes pelo WhatsApp até ele voltar.',
       url: '/?conversa=conversation-1',
       tag: 'pendency-1',
@@ -186,7 +186,7 @@ describe('push payload', () => {
 
   it('lembrete de 15 minutos: título próprio e o corpo do aviso na hora', () => {
     expect(pushPayloadFor(dispatch({ subject: 'Lavagem de carro', sequence: 1 }))).toEqual({
-      title: '⏰ Talita ainda está esperando você',
+      title: 'Talita ainda está esperando você ⏰',
       body: 'Já faz 15 minutos. Quer saber o valor de Lavagem de carro. Toque para responder.',
       url: '/?conversa=conversation-1',
       tag: 'pendency-1',
@@ -195,26 +195,26 @@ describe('push payload', () => {
 
   it('nome todo em minúsculas ganha maiúscula em cada palavra', () => {
     expect(pushPayloadFor(dispatch({ contactName: 'bryan' })).title).toBe(
-      '💬 Bryan está esperando você',
+      'Bryan está esperando você 💬',
     );
     expect(pushPayloadFor(dispatch({ contactName: 'bryan silva' })).title).toBe(
-      '💬 Bryan Silva está esperando você',
+      'Bryan Silva está esperando você 💬',
     );
     // Nome já capitalizado no cadastro fica como está.
     expect(pushPayloadFor(dispatch({ contactName: 'Talita' })).title).toBe(
-      '💬 Talita está esperando você',
+      'Talita está esperando você 💬',
     );
   });
 
   it('partícula do nome todo em minúsculas fica minúscula, salvo a primeira palavra', () => {
     expect(pushPayloadFor(dispatch({ contactName: 'maria da silva' })).title).toBe(
-      '💬 Maria da Silva está esperando você',
+      'Maria da Silva está esperando você 💬',
     );
     expect(pushPayloadFor(dispatch({ contactName: 'maria de souza e silva' })).title).toBe(
-      '💬 Maria de Souza e Silva está esperando você',
+      'Maria de Souza e Silva está esperando você 💬',
     );
     expect(pushPayloadFor(dispatch({ contactName: 'da silva' })).title).toBe(
-      '💬 Da Silva está esperando você',
+      'Da Silva está esperando você 💬',
     );
   });
 
@@ -224,7 +224,7 @@ describe('push payload', () => {
         dispatch({ kind: 'HUMAN_REQUEST', contactName: null, conversationId: null, sequence: 1 }),
       ),
     ).toEqual({
-      title: '⏰ Um cliente ainda está esperando você',
+      title: 'Um cliente ainda está esperando você ⏰',
       body: 'Já faz 15 minutos. A IA segue atendendo o resto. Toque para assumir a conversa.',
       url: '/',
       tag: 'pendency-1',
