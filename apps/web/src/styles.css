@@ -1264,7 +1264,6 @@ select {
   min-height: 42px;
 }
 
-
 @media (max-width: 760px) {
   .support-banner {
     margin: -13px -12px 12px;

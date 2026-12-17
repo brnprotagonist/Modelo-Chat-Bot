@@ -39,10 +39,7 @@ export { billingExemptionView } from './platform-empresas.js';
  */
 
 /** Título e subtítulo de cada página, para o cabeçalho do esqueleto. */
-export const PLATFORM_PAGE_META: Record<
-  PlatformPageKey,
-  { title: string; subtitle: string }
-> = {
+export const PLATFORM_PAGE_META: Record<PlatformPageKey, { title: string; subtitle: string }> = {
   empresas: EMPRESAS_PAGE_META,
   kapso: KAPSO_PAGE_META,
   falhas: FALHAS_PAGE_META,
@@ -170,7 +167,9 @@ export function PlatformPage({
   /** Guarda a contagem de uma página; um selo com problema nunca quebra a tela. */
   const recordBadge = useCallback((target: PlatformPageKey, count: number) => {
     if (!Number.isFinite(count)) return;
-    setBadgeCounts((current) => (current[target] === count ? current : { ...current, [target]: count }));
+    setBadgeCounts((current) =>
+      current[target] === count ? current : { ...current, [target]: count },
+    );
     if (target === 'kapso') setKapsoFreeCount(count);
   }, []);
 
@@ -179,10 +178,7 @@ export function PlatformPage({
     [recordBadge],
   );
   const onKapsoBadge = useCallback((count: number) => recordBadge('kapso', count), [recordBadge]);
-  const onFalhasBadge = useCallback(
-    (count: number) => recordBadge('falhas', count),
-    [recordBadge],
-  );
+  const onFalhasBadge = useCallback((count: number) => recordBadge('falhas', count), [recordBadge]);
   const onOrcamentoBadge = useCallback(
     (count: number) => recordBadge('orcamento', count),
     [recordBadge],
