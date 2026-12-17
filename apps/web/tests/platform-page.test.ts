@@ -53,10 +53,9 @@ describe('billingExemptionView (reexportado do legado)', () => {
 });
 
 describe('platformNavBadge', () => {
-  it('empresas: contagem de atenção em vermelho, zero sem selo', () => {
+  it('empresas: contagem de atenção em selo neutro, zero sem selo', () => {
     expect(platformNavBadge('empresas', 3)).toEqual({
       label: '3',
-      tone: 'danger',
       title: 'Empresas que precisam de atenção',
     });
     expect(platformNavBadge('empresas', 0)).toBeNull();

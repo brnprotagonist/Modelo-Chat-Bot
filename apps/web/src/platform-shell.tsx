@@ -445,8 +445,13 @@ export function PlatformShell({
             >
               <ShellIcon name={item.icon} />
               <span>{item.shortLabel}</span>
-              {item.key === 'falhas' && badge ? (
-                <span className="pa-mobile-nav-badge">{badge.label}</span>
+              {badge && item.key !== 'kapso' ? (
+                <span
+                  className="pa-mobile-nav-badge"
+                  {...(badge.tone ? { 'data-tone': badge.tone } : {})}
+                >
+                  {badge.label}
+                </span>
               ) : null}
             </a>
           );

@@ -213,9 +213,9 @@ describe('busca e ordenação', () => {
 });
 
 describe('selo da barra lateral', () => {
-  it('conta suspensas e WhatsApp a verificar (attention/disconnected)', () => {
-    expect(sidebarAttentionCount(tenants)).toBe(3);
-    expect(sidebarAttentionCount([sooskca])).toBe(0);
+  it('conta o mesmo total do cartão "Precisam de atenção"', () => {
+    expect(sidebarAttentionCount(tenants)).toBe(4);
+    expect(sidebarAttentionCount([sooskca])).toBe(1);
     expect(sidebarAttentionCount([])).toBe(0);
   });
 });

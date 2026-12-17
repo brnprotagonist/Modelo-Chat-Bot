@@ -81,6 +81,23 @@ describe('aiBudgetNotice (portado do banner legado)', () => {
     expect(markup(naoConfigurado)).toContain('Orçamento de IA não configurado');
   });
 
+  it('não configurado: cartão âmbar com descrição e sem botão sem navegação', () => {
+    const html = markup(naoConfigurado);
+    expect(html).toContain('pa-notice pa-budget-prev');
+    expect(html).toContain('data-tone="attention"');
+    expect(html).toContain(
+      'Sem um limite mensal, o gasto com a IA das empresas não tem teto nem aviso.',
+    );
+    expect(html).not.toContain('Ver orçamento');
+  });
+
+  it('com navegação, o cartão mostra "Ver orçamento" para a página de orçamento', () => {
+    const html = renderToStaticMarkup(
+      createElement(AiBudgetNotice, { summary: naoConfigurado, onOpenBudget: () => undefined }),
+    );
+    expect(html).toContain('>Ver orçamento</button>');
+  });
+
   it('não mostra faixa nenhuma antes da primeira leitura', () => {
     expect(markup(null)).toBe('');
   });
@@ -115,7 +132,7 @@ describe('aiBudgetBadgeCount', () => {
     expect(aiBudgetBadgeCount(acimaDe50)).toBe(1);
     expect(aiBudgetBadgeCount(acimaDe80)).toBe(1);
     expect(aiBudgetBadgeCount(dentroDoLimite)).toBe(0);
-    expect(aiBudgetBadgeCount(naoConfigurado)).toBe(0);
+    expect(aiBudgetBadgeCount(naoConfigurado)).toBe(1);
     expect(aiBudgetBadgeCount(null)).toBe(0);
   });
 });
