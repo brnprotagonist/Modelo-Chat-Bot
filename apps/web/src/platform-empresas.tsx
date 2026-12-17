@@ -10,6 +10,7 @@ import { apiFetch } from './api.js';
 import { platformInitials } from './platform-shell.js';
 import type {
   PlatformInvitationDelivery,
+  PlatformPageKey,
   PlatformTenant,
   PlatformWhatsAppState,
 } from './platform-types.js';
@@ -184,7 +185,7 @@ export function tenantAvatarColor(id: string): string {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
-export type EmpresasRadarAction = 'compare' | 'verify' | 'details' | 'filter';
+export type EmpresasRadarAction = 'compare' | 'verify' | 'details' | 'filter' | 'kapso';
 export type EmpresasRadarItem = {
   key: string;
   tone: TenantProblemTone;
@@ -197,12 +198,40 @@ export type EmpresasRadarItem = {
   tenants: PlatformTenant[];
 };
 
-/** Itens do radar "Precisa de você", derivados da lista real de empresas. */
+/**
+ * Itens do radar "Precisa de você", derivados da lista real de empresas.
+ * Com a reserva Kapso sabida (`kapsoFreeCount`), o aviso da reserva entra
+ * no topo quando ela está vazia ou com uma conta só, como no desenho.
+ */
 export function buildRadarItems(
   tenants: readonly PlatformTenant[],
   dismissedKeys: readonly string[] = [],
+  kapsoFreeCount?: number | null,
 ): EmpresasRadarItem[] {
   const items: EmpresasRadarItem[] = [];
+  if (kapsoFreeCount === 0) {
+    items.push({
+      key: 'reserva',
+      tone: 'danger',
+      icon: 'whatsapp',
+      title: 'Reserva Kapso vazia',
+      subtitle: 'Novas empresas não conseguem conectar o WhatsApp.',
+      actionLabel: 'Adicionar conta',
+      action: 'kapso',
+      tenants: [],
+    });
+  } else if (kapsoFreeCount === 1) {
+    items.push({
+      key: 'reserva',
+      tone: 'warning',
+      icon: 'whatsapp',
+      title: 'Reserva Kapso com 1 conta',
+      subtitle: 'A próxima empresa que conectar o WhatsApp usa a última conta.',
+      actionLabel: 'Adicionar conta',
+      action: 'kapso',
+      tenants: [],
+    });
+  }
   const groups = new Map<string, PlatformTenant[]>();
   for (const tenant of tenants) {
     const key = tenant.name.trim().toLowerCase();
@@ -558,6 +587,8 @@ export type EmpresasContentProps = {
   query: string;
   sort: EmpresasSort;
   budgetNotice?: ReactNode;
+  /** Contas livres da reserva Kapso, para o aviso do radar; sem o número, o aviso some. */
+  kapsoFreeCount?: number | null;
   manualInviteUrl?: string;
   supportBusyTenantId?: string | null;
   openMenu?: { tenant: PlatformTenant; top: number; left: number } | null;
@@ -613,13 +644,14 @@ export function EmpresasContent(props: EmpresasContentProps) {
     query,
     sort,
     budgetNotice,
+    kapsoFreeCount,
     manualInviteUrl,
     supportBusyTenantId,
     openMenu,
     dismissedRadarKeys,
   } = props;
   const counts = tenantFilterCounts(tenants);
-  const radar = buildRadarItems(tenants, dismissedRadarKeys ?? []);
+  const radar = buildRadarItems(tenants, dismissedRadarKeys ?? [], kapsoFreeCount);
   const rows = visibleTenants(tenants, filter, query, sort);
 
   function renderRow(tenant: PlatformTenant, index: number) {
@@ -999,6 +1031,10 @@ export type EmpresasPageProps = {
   onRequestSuspend?: (tenant: PlatformTenant) => void;
   onRequestExemption?: (tenant: PlatformTenant) => void;
   onBadgeChange?: (count: number) => void;
+  /** Navegação por estado do esqueleto: o radar manda para Falhas e para Contas Kapso. */
+  onNavigate?: (page: PlatformPageKey) => void;
+  /** Contas livres da reserva Kapso, para o aviso do radar. */
+  kapsoFreeCount?: number | null;
   budgetNotice?: ReactNode;
   reloadKey?: number;
 };
@@ -1018,6 +1054,8 @@ export function EmpresasPage({
   onRequestSuspend,
   onRequestExemption,
   onBadgeChange,
+  onNavigate,
+  kapsoFreeCount,
   budgetNotice,
   reloadKey,
 }: EmpresasPageProps) {
@@ -1241,6 +1279,11 @@ export function EmpresasPage({
   function handleRadarAction(item: EmpresasRadarItem) {
     if (item.action === 'compare') onOpenCompare?.(item.tenants);
     else if (item.action === 'details') onOpenDetails?.(item.tenants[0]);
+    else if (item.action === 'verify') {
+      // "Verificar agora" abre a página de falhas; sem navegação do pai, filtra a atenção.
+      if (onNavigate) onNavigate('falhas');
+      else setFilter('atencao');
+    } else if (item.action === 'kapso') onNavigate?.('kapso');
     else setFilter('atencao');
   }
 
@@ -1261,6 +1304,7 @@ export function EmpresasPage({
         query={query}
         sort={sort}
         budgetNotice={budgetNotice}
+        kapsoFreeCount={kapsoFreeCount}
         manualInviteUrl={manualInviteUrl}
         supportBusyTenantId={supportBusyTenantId}
         openMenu={openMenu}

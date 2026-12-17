@@ -142,18 +142,7 @@ export function ConnectionFailureList({ failures }: { failures: PlatformConnecti
                   {lines.length === 0 ? (
                     <p>Nenhum parâmetro recebido.</p>
                   ) : (
-                    <ul
-                      style={{
-                        margin: '6px 0 0',
-                        padding: 0,
-                        listStyle: 'none',
-                        display: 'grid',
-                        gap: 4,
-                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-                        fontSize: 12.5,
-                        overflowWrap: 'anywhere',
-                      }}
-                    >
+                    <ul className="pa-failure-params">
                       {lines.map((line) => (
                         <li key={line}>{line}</li>
                       ))}

@@ -1119,6 +1119,17 @@
   animation: pa-fade-out 240ms var(--ui-ease) forwards;
 }
 
+.platform-admin .pa-failure-params {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- tabelas: empresas, Kapso, comparar ---------- */
 
 .platform-admin .pa-table {
@@ -1645,6 +1656,23 @@
   color: var(--ui-muted-strong);
 }
 
+/* Tons do aviso de orçamento de IA (os mesmos do banner legado). */
+.platform-admin .pa-budget-prev[data-tone='quiet'] {
+  color: var(--ui-muted-strong);
+}
+
+.platform-admin .pa-budget-prev[data-tone='attention'] {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-warning) 18%, transparent);
+}
+
+.platform-admin .pa-budget-prev[data-tone='danger'] {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-danger) 18%, transparent);
+}
+
 /* ---------- reserva Kapso ---------- */
 
 .platform-admin .pa-reserve {
@@ -1768,6 +1796,10 @@
   background: var(--ui-brand);
   color: #fff;
   box-shadow: 0 6px 14px -8px rgb(91 71 148 / 80%);
+}
+
+.platform-admin .pa-slot-disabled {
+  opacity: 0.45;
 }
 
 .platform-admin .pa-slot-add {
@@ -2959,6 +2991,21 @@
 @media (max-width: 640px) {
   .platform-admin .pa-health {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* O texto ocupa a linha toda e os botões descem inteiros, sem corte. */
+  .platform-admin .pa-issue {
+    flex-wrap: wrap;
+    padding: 13px 14px;
+  }
+
+  .platform-admin .pa-issue-copy {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .platform-admin .pa-issue-copy strong,
+  .platform-admin .pa-issue-copy span {
+    overflow-wrap: anywhere;
   }
 
   .platform-admin .pa-row-acts .pa-acc span {
