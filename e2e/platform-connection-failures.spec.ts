@@ -168,9 +168,7 @@ test('Verificar chama a rota real de checagem e mantém a empresa em atenção',
     await signInPlatform(page);
     await openFailures(page);
 
-    const checkSection = page.locator(
-      'section[aria-label="Empresas que precisam de verificação"]',
-    );
+    const checkSection = page.locator('section[aria-label="Empresas que precisam de verificação"]');
     const row = checkSection.locator('.pa-issue').filter({ hasText: seededCompanyName });
     await expect(row).toContainText('Número cadastrado · verificar conexão');
     await expect(row).toContainText('Daniel Prado');
