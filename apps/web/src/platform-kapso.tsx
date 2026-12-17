@@ -428,6 +428,8 @@ export function AddKapsoAccountModal({
     setError('');
     const outcome = await onCreate(label, apiKey);
     setSubmitting(false);
+    // A chave digitada sai do campo em qualquer resposta: sucesso ou erro dela.
+    setApiKey('');
     if (!outcome.ok) {
       setError(outcome.error);
       return;
