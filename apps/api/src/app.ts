@@ -64,7 +64,7 @@ import { startOperationalAlertsWorker } from './alerts/worker.js';
 import { createConnectionMonitor, createKapsoHealthProbe } from './alerts/connection-monitor.js';
 import { registerAlertRoutes } from './alerts/routes.js';
 import { registerWhatsAppHealthRoutes } from './whatsapp-health-routes.js';
-import { createConnectionCheckRegistry } from './whatsapp-health.js';
+import { createConnectionCheckRegistry, readWhatsAppConnection } from './whatsapp-health.js';
 import { registerOnboardingRoutes } from './onboarding/routes.js';
 import { registerSetupAssistantRoutes } from './setup-assistant-routes.js';
 import { registerBillingRoutes } from './billing/routes.js';
@@ -1107,6 +1107,32 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const tenant = await database.getPlatformTenant(user.id, tenantId);
     if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
     return tenant;
+  });
+
+  const platformTenantIdSchema = z.object({ tenantId: z.string().uuid() }).strict();
+
+  app.post('/api/platform/tenants/:tenantId/whatsapp/check', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformTenantIdSchema.safeParse(request.params);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_tenant_id' });
+    const tenant = await database.getPlatformTenant(user.id, parsed.data.tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    try {
+      await connectionMonitor?.probeForTenant(parsed.data.tenantId);
+    } catch {
+      // A falha da sonda já se reflete no estado lido abaixo; nunca 5xx.
+    }
+    const connection = await readWhatsAppConnection(
+      database,
+      connectionCheckRegistry,
+      parsed.data.tenantId,
+    );
+    return {
+      whatsappState: connection.state,
+      whatsappConnected: connection.state === 'connected' || connection.state === 'attention',
+      checkedAt: connection.checkedAt,
+    };
   });
 
   async function platformInvitationManager(authSubject: string, invitationId: string) {
