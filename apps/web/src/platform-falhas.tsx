@@ -234,7 +234,7 @@ export function buildOwnerMailto(tenant: PlatformTenant): string | null {
   if (!email) return null;
   const subject = encodeURIComponent(ownerNoticeSubject(tenant));
   const body = encodeURIComponent(ownerNoticeBody(tenant));
-  return `mailto:${email}?subject=${subject}&body=${body}`;
+  return `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
 }
 
 /** Nome do proprietário como o desenho mostra na linha. */

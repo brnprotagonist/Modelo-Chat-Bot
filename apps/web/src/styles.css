@@ -1174,6 +1174,38 @@ select {
   color: var(--muted-strong);
 }
 
+/* Legado platform-*: só MyAccountStandalone (my-account.tsx, Minha conta do admin da plataforma em app.tsx) usa estas classes; as páginas novas usam pa-* sob .platform-admin. */
+.platform-page {
+  min-height: 100vh;
+  background: var(--page-bg);
+}
+
+.platform-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px clamp(18px, 4vw, 42px);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.platform-header > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.platform-header > div:first-child > span {
+  color: var(--muted);
+}
+
+.platform-content {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding: clamp(24px, 5vw, 54px) clamp(16px, 4vw, 36px) 56px;
+}
+
 .profile-menu {
   position: relative;
 }
@@ -1279,8 +1311,17 @@ select {
     min-height: 44px;
   }
 
+  .platform-header {
+    align-items: flex-start;
+    padding: 14px 16px;
+  }
+
   .profile-menu-identity {
     display: none;
+  }
+
+  .platform-content {
+    padding: 24px 12px 36px;
   }
 }
 

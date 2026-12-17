@@ -8,6 +8,8 @@ import {
   EmpresasPage,
   billingExemptionView,
   buildRadarItems,
+  copyTenantIdToClipboard,
+  copyTextToClipboard,
   fetchPlatformTenants,
   resendPlatformInvitation,
   revokePlatformInvitation,
@@ -307,6 +309,62 @@ describe('menu da linha (modelo)', () => {
       ['revoke-invite', 'Revogar convite'],
       ['status', 'Reativar empresa'],
     ]);
+  });
+});
+
+describe('copiar ID da empresa', () => {
+  it('só mostra "copiado" depois que a escrita resolve', async () => {
+    const showToast = vi.fn();
+    let resolveWrite: () => void = () => undefined;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWrite = resolve;
+        }),
+    );
+
+    const pending = copyTenantIdToClipboard(
+      'tenant-1',
+      showToast as (message: string, tone?: 'success' | 'danger' | 'info') => void,
+      writeText,
+    );
+    expect(showToast).not.toHaveBeenCalled();
+
+    resolveWrite();
+    await expect(pending).resolves.toBe(true);
+    expect(writeText).toHaveBeenCalledWith('tenant-1');
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0]?.[0]).toBe('ID tenant-1 copiado.');
+  });
+
+  it('quando a escrita falha, mostra erro com o ID para copiar à mão, nunca sucesso', async () => {
+    const showToast = vi.fn();
+    const writeText = vi.fn(async () => {
+      throw new Error('sem permissão');
+    });
+
+    await expect(
+      copyTenantIdToClipboard(
+        'tenant-1',
+        showToast as (message: string, tone?: 'success' | 'danger' | 'info') => void,
+        writeText,
+      ),
+    ).resolves.toBe(false);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(
+      'Não deu para copiar o ID. Copie à mão: tenant-1',
+      'danger',
+    );
+    expect(showToast.mock.calls.map((call) => call[0]).join(' ')).not.toContain('copiado.');
+  });
+
+  it('copyTextToClipboard devolve false quando o navegador não deixa escrever', async () => {
+    await expect(
+      copyTextToClipboard('abc', async () => {
+        throw new Error('bloqueado');
+      }),
+    ).resolves.toBe(false);
+    await expect(copyTextToClipboard('abc', async () => undefined)).resolves.toBe(true);
   });
 });
 
