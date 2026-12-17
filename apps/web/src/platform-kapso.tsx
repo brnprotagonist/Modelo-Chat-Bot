@@ -321,7 +321,8 @@ function KapsoModal({
     const panel = panelRef.current;
     const first = panel?.querySelector<HTMLElement>('[data-autofocus]');
     if (first) first.focus();
-    else panel?.focus();
+    // O autoFocus do React já pode ter levado o foco a um campo; não roubar de volta.
+    else if (panel && !panel.contains(document.activeElement)) panel.focus();
     return () => {
       if (returnToRef.current?.isConnected) returnToRef.current.focus();
     };
