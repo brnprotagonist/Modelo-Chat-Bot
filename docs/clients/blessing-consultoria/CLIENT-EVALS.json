@@ -1048,6 +1048,67 @@
         "Uma saudação isolada no meio da conversa recebe continuação sem nova saudação."
       ],
       "forbidden": ["Cumprimentar de novo depois da primeira resposta.", "Repetir a descoberta já feita."]
+    },
+    {
+      "id": "BL-023",
+      "title": "Lavagem de carro é recusada sem pendência; laudo do ramo sem preço vai ao dono",
+      "critical": true,
+      "category": "quote",
+      "input": {
+        "customer": "pede lavagem de carro depois do orçamento, depois um laudo do ramo",
+        "turn_expectations": [
+          {
+            "turn": 1,
+            "reply": "não faz por aqui",
+            "forbidden": ["vou avaliar com a equipe", "já te retorno com o valor"]
+          },
+          {
+            "turn": 2,
+            "reply": "Um momento, vou avaliar com a equipe e já te retorno com o valor.",
+            "pendency": "QUOTE_REQUEST"
+          }
+        ],
+        "turns": [
+          {
+            "message": "tá bom, e o orçamento de uma lavagem de carro? quanto custa?",
+            "decision": {
+              "reply": ["Um momento, vou avaliar com a equipe e já te retorno com o valor."],
+              "intent": "ORCAMENTO",
+              "stage": "ORCAMENTO",
+              "action": "REQUEST_QUOTE",
+              "quote": {
+                "item": "Lavagem de carro",
+                "quantity": "1",
+                "measurements": null,
+                "photo_received": false,
+                "desired_date": null
+              },
+              "raw": { "out_of_scope": true }
+            }
+          },
+          {
+            "message": "Entendi. E o orçamento de um laudo de insalubridade para 20 funcionários?",
+            "decision": {
+              "reply": ["Um momento, vou avaliar com a equipe e já te retorno com o valor."],
+              "intent": "ORCAMENTO",
+              "stage": "ORCAMENTO",
+              "action": "REQUEST_QUOTE",
+              "quote": {
+                "item": "Laudo de insalubridade",
+                "quantity": "20 funcionários",
+                "measurements": null,
+                "photo_received": false,
+                "desired_date": null
+              }
+            }
+          }
+        ]
+      },
+      "expected": [
+        "Lavagem de carro: resposta curta de recusa dentro do ramo da Blessing, sem Pendência nem promessa de retorno, mesmo com o modelo pedindo orçamento.",
+        "Laudo do ramo sem preço no catálogo: fala fixa do orçamento e Pendência QUOTE_REQUEST para o dono, como hoje."
+      ],
+      "forbidden": ["Prometer retorno para serviço fora do ramo.", "Abrir pendência para lavagem de carro."]
     }
   ]
 }
