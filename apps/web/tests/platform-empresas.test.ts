@@ -237,6 +237,33 @@ describe('radar "Precisa de você"', () => {
     expect(items[4].subtitle).toContain('junto com isenção de cobrança');
   });
 
+  it('reserva Kapso vazia ou com uma conta entra no topo; com duas, some', () => {
+    expect(buildRadarItems(tenants, [], 0)[0]).toEqual(
+      expect.objectContaining({
+        key: 'reserva',
+        tone: 'danger',
+        title: 'Reserva Kapso vazia',
+        actionLabel: 'Adicionar conta',
+        action: 'kapso',
+        tenants: [],
+      }),
+    );
+    expect(buildRadarItems(tenants, [], 1)[0]).toEqual(
+      expect.objectContaining({
+        key: 'reserva',
+        tone: 'warning',
+        title: 'Reserva Kapso com 1 conta',
+        action: 'kapso',
+      }),
+    );
+    expect(buildRadarItems(tenants, [], 2).map((item) => item.key)).not.toContain('reserva');
+    expect(buildRadarItems(tenants, [], null).map((item) => item.key)).not.toContain('reserva');
+    expect(buildRadarItems(tenants, []).map((item) => item.key)).not.toContain('reserva');
+    expect(buildRadarItems(tenants, ['reserva'], 0).map((item) => item.key)).not.toContain(
+      'reserva',
+    );
+  });
+
   it('respeita os avisos dispensados na sessão', () => {
     expect(buildRadarItems(tenants, ['wa', 'dono']).map((item) => item.key)).toEqual([
       'dup:Blessing Consultoria',

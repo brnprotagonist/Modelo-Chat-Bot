@@ -612,8 +612,7 @@ export function KapsoReserveSummary({
               return (
                 <span
                   key={account.id}
-                  className="pa-slot"
-                  style={{ opacity: 0.45 }}
+                  className="pa-slot pa-slot-disabled"
                   title={`${account.label} · desativada`}
                 >
                   <Icon name="close" />

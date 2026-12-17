@@ -243,6 +243,21 @@ describe('platform.css (Administração)', () => {
     expect(css).toContain('.pa-mobile-navigation');
   });
 
+  it('traz os tons do aviso de orçamento e as classes de Falhas/Kapso', () => {
+    expect(css).toContain(".pa-budget-prev[data-tone='quiet']");
+    expect(css).toContain(".pa-budget-prev[data-tone='attention']");
+    expect(css).toContain(".pa-budget-prev[data-tone='danger']");
+    expect(css).toContain('.pa-failure-params');
+    expect(css).toContain('.pa-slot-disabled');
+  });
+
+  it('quebra a linha do radar em ≤640px para nenhum botão ficar cortado', () => {
+    const narrow = css.slice(css.indexOf('@media (max-width: 640px)'));
+    expect(narrow).toContain('.pa-issue');
+    expect(narrow).toContain('flex-wrap: wrap');
+    expect(css.indexOf('@media (max-width: 640px)')).toBeGreaterThan(-1);
+  });
+
   it('não declara tokens em :root nem importa nada', () => {
     expect(css).not.toContain(':root');
     expect(css).not.toContain('@import');
