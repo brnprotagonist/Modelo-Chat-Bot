@@ -37,15 +37,19 @@ export type NotificationChannels = {
 
 const PUSH_SUBJECT_MAX_LENGTH = 60;
 
+const NAME_PARTICLES = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+
 function pushContactName(contactName: string | null): string {
   const trimmed = contactName?.trim() ?? '';
   if (!trimmed) return 'Um cliente';
   // Nome vindo do cadastro do WhatsApp costuma vir todo em minúsculas.
   if (trimmed === trimmed.toLowerCase()) {
-    return trimmed.replace(
-      /(^|\s)(\S)/gu,
-      (_match, separator: string, letter: string) => separator + letter.toUpperCase(),
-    );
+    let wordIndex = -1;
+    return trimmed.replace(/(^|\s)(\S[^\s]*)/gu, (_match, separator: string, word: string) => {
+      wordIndex += 1;
+      if (wordIndex > 0 && NAME_PARTICLES.has(word.toLowerCase())) return separator + word;
+      return separator + word.charAt(0).toUpperCase() + word.slice(1);
+    });
   }
   return trimmed;
 }
