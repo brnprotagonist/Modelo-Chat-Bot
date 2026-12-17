@@ -206,6 +206,18 @@ describe('push payload', () => {
     );
   });
 
+  it('partícula do nome todo em minúsculas fica minúscula, salvo a primeira palavra', () => {
+    expect(pushPayloadFor(dispatch({ contactName: 'maria da silva' })).title).toBe(
+      '💬 Maria da Silva está esperando você',
+    );
+    expect(pushPayloadFor(dispatch({ contactName: 'maria de souza e silva' })).title).toBe(
+      '💬 Maria de Souza e Silva está esperando você',
+    );
+    expect(pushPayloadFor(dispatch({ contactName: 'da silva' })).title).toBe(
+      '💬 Da Silva está esperando você',
+    );
+  });
+
   it('sem nome do contato, o aviso fala em "Um cliente"', () => {
     expect(
       pushPayloadFor(
