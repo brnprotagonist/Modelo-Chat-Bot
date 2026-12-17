@@ -3,7 +3,12 @@ import { apiFetch } from './api.js';
 import { CriarEmpresaModal } from './platform-empresa-criar.js';
 import { EmpresaModais, type EmpresaModaisState } from './platform-empresa-modais.js';
 import { EMPRESAS_PAGE_META, EmpresasPage, fetchPlatformTenants } from './platform-empresas.js';
-import { FALHAS_PAGE_META, FalhasPage } from './platform-falhas.js';
+import {
+  FALHAS_PAGE_META,
+  FalhasPage,
+  badgeCountForFalhas,
+  tenantsNeedingCheck,
+} from './platform-falhas.js';
 import {
   KAPSO_ACCOUNTS_PATH,
   KAPSO_PAGE_META,
@@ -14,6 +19,7 @@ import {
   AiBudgetNotice,
   ORCAMENTO_PAGE_META,
   OrcamentoPage,
+  aiBudgetBadgeCount,
   loadAiBudget,
 } from './platform-orcamento.js';
 import { PlatformShell } from './platform-shell.js';
@@ -95,6 +101,32 @@ export async function loadKapsoFreeCount(): Promise<number | null> {
   }
 }
 
+/**
+ * Contagem de Conexões com falha para o selo desde a abertura: empresas a
+ * verificar mais registros de falha. Qualquer falha devolve `null` (sem selo)
+ * e nunca derruba a página aberta.
+ */
+export async function loadFalhasBadgeCount(): Promise<number | null> {
+  try {
+    const [response, tenants] = await Promise.all([
+      apiFetch('/api/platform/whatsapp-connection-failures'),
+      fetchPlatformTenants(),
+    ]);
+    if (!response.ok) return null;
+    const body = (await response.json()) as { failures?: unknown };
+    if (!Array.isArray(body.failures)) return null;
+    return badgeCountForFalhas(tenantsNeedingCheck(tenants).length, body.failures.length);
+  } catch {
+    return null;
+  }
+}
+
+/** Contagem do selo de Orçamento de IA; sem leitura do orçamento, `null`. */
+export async function loadOrcamentoBadgeCount(): Promise<number | null> {
+  const summary = await loadAiBudget();
+  return summary ? aiBudgetBadgeCount(summary) : null;
+}
+
 /** Texto sob "Plataforma no ar" na barra lateral; sem empresas, nada a dizer. */
 export function platformStatusText(tenants: readonly PlatformTenant[]): string | undefined {
   if (tenants.length === 0) return undefined;
@@ -152,6 +184,25 @@ export function PlatformPage({
       if (!active || count === null) return;
       setKapsoFreeCount(count);
       setBadgeCounts((current) => ({ ...current, kapso: count }));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Selos de Falhas e Orçamento também nascem na abertura, sem esperar a
+  // visita à página; erro de contagem só esconde o selo, nunca quebra a tela.
+  useEffect(() => {
+    let active = true;
+    void loadFalhasBadgeCount().then((count) => {
+      if (active && count !== null) {
+        setBadgeCounts((current) => ({ ...current, falhas: count }));
+      }
+    });
+    void loadOrcamentoBadgeCount().then((count) => {
+      if (active && count !== null) {
+        setBadgeCounts((current) => ({ ...current, orcamento: count }));
+      }
     });
     return () => {
       active = false;

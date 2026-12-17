@@ -5,7 +5,9 @@ import {
   PLATFORM_PAGE_META,
   PlatformPage,
   billingExemptionView,
+  loadFalhasBadgeCount,
   loadKapsoFreeCount,
+  loadOrcamentoBadgeCount,
   platformNavBadge,
   platformPageMeta,
   platformStatusText,
@@ -138,6 +140,92 @@ describe('loadKapsoFreeCount', () => {
 
     stubFetch({ ok: true, json: async () => ({}) });
     await expect(loadKapsoFreeCount()).resolves.toBeNull();
+  });
+});
+
+describe('loadFalhasBadgeCount', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function stubRoutes(routes: Record<string, { ok: boolean; json?: () => Promise<unknown> }>) {
+    const fetchMock = vi.fn(async (url: string) => {
+      const route = Object.entries(routes).find(([path]) => String(url).includes(path));
+      return { ok: route?.[1].ok ?? false, json: route?.[1].json ?? (async () => ({})) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('window', {
+      sessionStorage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() },
+      dispatchEvent: vi.fn(() => true),
+    });
+    return fetchMock;
+  }
+
+  it('soma empresas a verificar e registros de falha já na abertura', async () => {
+    stubRoutes({
+      '/api/platform/whatsapp-connection-failures': {
+        ok: true,
+        json: async () => ({ failures: [{ id: 'f1' }, { id: 'f2' }] }),
+      },
+      '/api/platform/tenants': {
+        ok: true,
+        json: async () => [
+          makeTenant({ whatsappState: 'attention' }),
+          makeTenant({ id: '22222222-2222-4222-8222-222222222222', whatsappState: 'disconnected' }),
+          makeTenant({ id: '33333333-3333-4333-8333-333333333333', whatsappState: 'connected' }),
+          makeTenant({ id: '44444444-4444-4444-8444-444444444444', whatsappState: 'never' }),
+        ],
+      },
+    });
+    await expect(loadFalhasBadgeCount()).resolves.toBe(4);
+  });
+
+  it('falha em qualquer leitura vira null, sem derrubar a página', async () => {
+    stubRoutes({
+      '/api/platform/whatsapp-connection-failures': { ok: false },
+      '/api/platform/tenants': { ok: true, json: async () => [] },
+    });
+    await expect(loadFalhasBadgeCount()).resolves.toBeNull();
+
+    stubRoutes({
+      '/api/platform/whatsapp-connection-failures': {
+        ok: true,
+        json: async () => ({ failures: 'quebrado' }),
+      },
+      '/api/platform/tenants': { ok: true, json: async () => [] },
+    });
+    await expect(loadFalhasBadgeCount()).resolves.toBeNull();
+  });
+});
+
+describe('loadOrcamentoBadgeCount', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function stubBudget(summary: unknown, ok = true) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok, json: async () => summary })),
+    );
+    vi.stubGlobal('window', {
+      sessionStorage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() },
+      dispatchEvent: vi.fn(() => true),
+    });
+  }
+
+  it('nível de aviso conta 1 e nível ok conta 0 na abertura', async () => {
+    stubBudget({ budgetUsd: 10, spentUsd: 8.2, percent: 82, level: 'warn80' });
+    await expect(loadOrcamentoBadgeCount()).resolves.toBe(1);
+    stubBudget({ budgetUsd: 10, spentUsd: 1, percent: 10, level: 'ok' });
+    await expect(loadOrcamentoBadgeCount()).resolves.toBe(0);
+  });
+
+  it('falha na leitura do orçamento vira null, sem selo e sem quebra', async () => {
+    stubBudget(null, false);
+    await expect(loadOrcamentoBadgeCount()).resolves.toBeNull();
   });
 });
 
