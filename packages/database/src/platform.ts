@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { whatsappConnectedSql } from './kapso-connection.js';
+import {
+  whatsappConnectedSql,
+  whatsappConnectionStateSql,
+  whatsappLiveSql,
+  type WhatsAppConnectionState,
+} from './kapso-connection.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
 export type PlatformTenantSummary = {
@@ -12,6 +17,8 @@ export type PlatformTenantSummary = {
   billingExempt: boolean;
   billingExemptChangedAt: Date | null;
   whatsappConnected: boolean;
+  /** Estado fino do canal WhatsApp; `never` quando não há integração viva. */
+  whatsappState: WhatsAppConnectionState;
   owner: { email: string; displayName: string | null } | null;
   pendingOwnerInvite: {
     id: string;
@@ -31,6 +38,7 @@ type PlatformTenantRow = {
   billing_exempt: boolean;
   billing_exempt_changed_at: Date | null;
   whatsapp_connected: boolean;
+  whatsapp_state: WhatsAppConnectionState;
   owner_email: string | null;
   owner_display_name: string | null;
   invite_id: string | null;
@@ -61,6 +69,7 @@ function mapTenant(row: PlatformTenantRow): PlatformTenantSummary {
     billingExempt: row.billing_exempt,
     billingExemptChangedAt: row.billing_exempt_changed_at,
     whatsappConnected: row.whatsapp_connected,
+    whatsappState: row.whatsapp_state,
     owner: row.owner_email ? { email: row.owner_email, displayName: row.owner_display_name } : null,
     pendingOwnerInvite:
       row.invite_id && row.invite_email && row.invite_expires_at && row.invite_delivery_status
@@ -88,6 +97,15 @@ const platformTenantProjection = `
     WHERE whatsapp_integrations.tenant_id = tenants.id
       AND ${whatsappConnectedSql('whatsapp_integrations')}
   ) AS whatsapp_connected,
+  COALESCE((
+    SELECT ${whatsappConnectionStateSql('whatsapp_integrations')}
+    FROM whatsapp_integrations
+    WHERE whatsapp_integrations.tenant_id = tenants.id
+      AND ${whatsappLiveSql('whatsapp_integrations')}
+    ORDER BY whatsapp_integrations.connected_at DESC NULLS LAST,
+             whatsapp_integrations.phone_number_id
+    LIMIT 1
+  ), 'never') AS whatsapp_state,
   owner.email AS owner_email,
   owner.display_name AS owner_display_name,
   owner_invite.id AS invite_id,
