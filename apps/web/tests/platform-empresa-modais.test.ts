@@ -263,7 +263,7 @@ describe('convite pendente no Detalhes (D5)', () => {
     );
     expect(props.onChanged).toHaveBeenCalledTimes(1);
 
-    const writeText = vi.fn(async (_text: string) => undefined);
+    const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     const withLink = contentTree(
       { kind: 'details', tenant: blessingSuspended },
@@ -413,7 +413,7 @@ describe('isenção de cobrança (D11)', () => {
 
 describe('Entrar como suporte', () => {
   it('mostra o aviso do desenho e chama onEnterSupport só com o ID, como o legado', async () => {
-    const onEnterSupport = vi.fn(async (_tenantId: string) => undefined);
+    const onEnterSupport = vi.fn(async () => undefined);
     const { tree } = contentTree({ kind: 'enter', tenant: complete }, { onEnterSupport });
     const markup = renderToStaticMarkup(tree);
     expect(markup).toContain('Entrar como suporte');
