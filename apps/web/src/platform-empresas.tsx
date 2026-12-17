@@ -414,7 +414,12 @@ const empresasIcons: Record<EmpresasIconName, ReactNode> = {
       <circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none" />
     </>
   ),
-  copy: <path d="M8 8h13v13H8zM16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0 2 2v3" transform="scale(0.92)" />,
+  copy: (
+    <>
+      <rect x="8" y="8" width="13" height="13" rx="2" />
+      <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0 2 2v3" />
+    </>
+  ),
   eye: (
     <>
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
@@ -815,10 +820,10 @@ export function EmpresasContent(props: EmpresasContentProps) {
           <span className="pa-state-icon" aria-hidden="true">
             <EmpresasIcon name="alert" />
           </span>
-          <h2 className="pa-state-title">Não foi possível carregar as empresas.</h2>
-          <p className="pa-state-description">
-            {props.errorMessage ?? 'Tente de novo em instantes.'}
-          </p>
+          <h2 className="pa-state-title">
+            {props.errorMessage || 'Não foi possível carregar as empresas.'}
+          </h2>
+          <p className="pa-state-description">Verifique sua conexão e tente de novo.</p>
           <div className="pa-state-actions">
             <button
               type="button"
