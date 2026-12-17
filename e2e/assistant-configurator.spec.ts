@@ -75,7 +75,9 @@ test('studio resumes the saved assistant and keeps editors behind accessible pan
   await company.click();
   const dialog = page.getByRole('dialog', { name: 'Dados da empresa' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Fechar painel' })).toBeFocused();
+  // Aberto por clique (ponteiro), o foco vai para o próprio painel, sem anel
+  // em nenhum controle; pelo teclado, iria para o primeiro controle.
+  await expect(dialog).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(company).toBeFocused();
@@ -84,11 +86,7 @@ test('studio resumes the saved assistant and keeps editors behind accessible pan
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   await page.getByRole('button', { name: 'Editar rascunho', exact: true }).click();
-  await expect(
-    page
-      .getByRole('dialog', { name: 'Mais ajustes' })
-      .getByRole('button', { name: 'Fechar painel' }),
-  ).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Mais ajustes' })).toBeFocused();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Etapa 1: Conversar' }).click();
   await chat
