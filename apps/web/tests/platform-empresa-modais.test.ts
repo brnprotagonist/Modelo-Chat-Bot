@@ -1,0 +1,507 @@
+import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  EmpresaModais,
+  EmpresaModaisContent,
+  type EmpresaModaisContentProps,
+  type EmpresaModaisState,
+} from '../src/platform-empresa-modais';
+import type { PlatformTenant } from '../src/platform-types';
+
+function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    slug: 'empresa-exemplo',
+    name: 'Empresa Exemplo',
+    operationalStatus: 'ACTIVE',
+    billingExempt: false,
+    billingExemptChangedAt: null,
+    whatsappConnected: true,
+    whatsappState: 'connected',
+    owner: { email: 'dono@empresa.com.br', displayName: 'Dona Exemplo' },
+    pendingOwnerInvite: null,
+    activePlaybookVersion: 'v2',
+    ...overrides,
+  };
+}
+
+/** Empresa completa: prontidão de 100% nas quatro checagens. */
+const complete = makeTenant();
+/** Ativa e isenta, WhatsApp a verificar e sem informações publicadas: 63%. */
+const blessingActive = makeTenant({
+  id: '22222222-2222-4222-8222-222222222222',
+  slug: 'blessing-consultoria',
+  name: 'Blessing Consultoria',
+  billingExempt: true,
+  billingExemptChangedAt: '2026-12-01T12:00:00.000Z',
+  whatsappState: 'attention',
+  owner: { email: 'blessing@empresa.com.br', displayName: 'Blessing Consultoria' },
+  activePlaybookVersion: null,
+});
+/** Suspensa, sem proprietário e com convite pendente enviado. */
+const blessingSuspended = makeTenant({
+  id: '33333333-3333-4333-8333-333333333333',
+  slug: 'blessing-consultoria-2',
+  name: 'Blessing Consultoria',
+  operationalStatus: 'SUSPENDED',
+  whatsappConnected: false,
+  whatsappState: 'never',
+  owner: null,
+  pendingOwnerInvite: {
+    id: '44444444-4444-4444-8444-444444444444',
+    email: 'convite@empresa.com.br',
+    expiresAt: '2026-12-20T12:00:00.000Z',
+    deliveryStatus: 'SENT',
+  },
+  activePlaybookVersion: null,
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** `apiFetch` lê `window.sessionStorage` (api.ts:20-22): o nó pede o stub. */
+function stubFetch(response: { ok: boolean; json?: () => Promise<unknown> }) {
+  const fetchMock = vi.fn(async () => ({
+    ok: response.ok,
+    status: response.ok ? 200 : 500,
+    json: response.json ?? (async () => ({})),
+  }));
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('window', {
+    sessionStorage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() },
+    dispatchEvent: vi.fn(() => true),
+  });
+  return fetchMock;
+}
+
+/** Espera as cadeias de microtarefas dos handlers assíncronos terminarem. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
+/* ---------- travessia da árvore (componente sem hooks, como no legado) ---------- */
+
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map((child) => textOf(child)).join('');
+  if (!isValidElement(node)) return '';
+  const children = (node.props as { children?: ReactNode }).children;
+  const list = Array.isArray(children) ? children : [children];
+  return list.map((child) => textOf(child)).join('');
+}
+
+function collectByType(node: ReactNode, type: string): ReactElement<Record<string, unknown>>[] {
+  if (Array.isArray(node)) return node.flatMap((child) => collectByType(child, type));
+  if (!isValidElement(node)) return [];
+  const element = node as ReactElement<Record<string, unknown>>;
+  const children = (element.props as { children?: ReactNode }).children;
+  const list = Array.isArray(children) ? children : [children];
+  const own = element.type === type ? [element] : [];
+  return [...own, ...list.flatMap((child) => collectByType(child, type))];
+}
+
+type Clickable = { text: string; onClick: (event: unknown) => void };
+
+function collectButtons(node: ReactNode): Clickable[] {
+  return collectByType(node, 'button').map((element) => ({
+    text: textOf(element),
+    onClick: element.props.onClick as (event: unknown) => void,
+  }));
+}
+
+function fakeClickEvent() {
+  return { stopPropagation: vi.fn(), preventDefault: vi.fn() };
+}
+
+function findButton(buttons: Clickable[], label: string): Clickable {
+  const found = buttons.find((button) => button.text.includes(label));
+  if (!found) throw new Error(`botão não encontrado: ${label}`);
+  return found;
+}
+
+/* ---------- props e árvore do conteúdo ---------- */
+
+function contentProps(
+  overrides: Partial<EmpresaModaisContentProps> = {},
+): EmpresaModaisContentProps {
+  return {
+    state: null,
+    busy: null,
+    toast: null,
+    manualInviteUrl: '',
+    onClose: vi.fn(),
+    onChanged: vi.fn(),
+    onEnterSupport: vi.fn(async () => undefined),
+    onNavigate: vi.fn(),
+    onShowToast: vi.fn(),
+    onDismissToast: vi.fn(),
+    onSetBusy: vi.fn(),
+    onSetManualInviteUrl: vi.fn(),
+    ...overrides,
+  };
+}
+
+function contentTree(
+  state: EmpresaModaisState,
+  overrides: Partial<EmpresaModaisContentProps> = {},
+) {
+  const props = contentProps({ state, ...overrides });
+  return { props, tree: EmpresaModaisContent(props) };
+}
+
+describe('Detalhes da empresa', () => {
+  it('mostra anel de prontidão, as cinco checagens, a zona de perigo e o rodapé', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: complete });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Detalhes da empresa');
+    expect(markup).toContain('Tudo o que o suporte precisa saber antes de entrar.');
+    expect(markup).toContain('data-size="lg"');
+    expect(markup).toContain('empresa-exemplo');
+    expect(markup).toContain('>Ativa</span>');
+    expect(markup).toContain('100%');
+    expect(markup).toContain('Pronta para a IA atender');
+    expect(markup).toContain('Status, proprietário, WhatsApp e informações publicadas.');
+    for (const label of [
+      'Status',
+      'Proprietário',
+      'WhatsApp',
+      'Informações da empresa',
+      'Cobrança',
+    ]) {
+      expect(markup, label).toContain(label);
+    }
+    expect(markup).toContain('Conectado');
+    expect(markup).toContain('Publicadas · v2');
+    expect(markup).toContain('Cobrança normal');
+    expect(markup).toContain('Suspender empresa');
+    expect(markup).toContain('A empresa perde o acesso até você reativar.');
+    expect(markup).toContain('Isentar de cobrança');
+    expect(markup).toContain('Acessar painel');
+  });
+
+  it('empresa a verificar e isenta: 63%, textos longos e selo de isenção', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: blessingActive });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('63%');
+    expect(markup).toContain('Quase pronta');
+    expect(markup).toContain('Número cadastrado · verificar conexão');
+    expect(markup).toContain('Não publicadas');
+    expect(markup).toContain('Teste grátis sem prazo · isenta');
+    expect(markup).toContain('Isenta de cobrança');
+  });
+
+  it('suspender, isentar e acessar painel navegam para os modais certos', () => {
+    const { props, tree } = contentTree({ kind: 'details', tenant: complete });
+    const buttons = collectButtons(tree);
+    findButton(buttons, 'Suspender').onClick(fakeClickEvent());
+    findButton(buttons, 'Isentar de cobrança').onClick(fakeClickEvent());
+    findButton(buttons, 'Acessar painel').onClick(fakeClickEvent());
+    expect(props.onNavigate).toHaveBeenCalledWith({ kind: 'suspend', tenant: complete });
+    expect(props.onNavigate).toHaveBeenCalledWith({ kind: 'exemption', tenant: complete });
+    expect(props.onNavigate).toHaveBeenCalledWith({ kind: 'enter', tenant: complete });
+  });
+
+  it('nome repetido aparece com Comparar quando a lista completa está ligada', () => {
+    const { props, tree } = contentTree(
+      { kind: 'details', tenant: blessingActive },
+      { tenants: [blessingActive, blessingSuspended] },
+    );
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Existe outra empresa com o mesmo nome');
+    expect(markup).toContain('blessing-consultoria-2 · suspensa');
+    findButton(collectButtons(tree), 'Comparar').onClick(fakeClickEvent());
+    expect(props.onNavigate).toHaveBeenCalledWith({
+      kind: 'compare',
+      tenants: [blessingActive, blessingSuspended],
+    });
+
+    const lonely = contentTree({ kind: 'details', tenant: blessingActive });
+    expect(renderToStaticMarkup(lonely.tree)).not.toContain('Existe outra empresa');
+  });
+});
+
+describe('convite pendente no Detalhes (D5)', () => {
+  it('mostra e-mail, validade e envio, sem mostrar o bloco quando não há convite', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: blessingSuspended });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Convite do proprietário');
+    expect(markup).toContain('convite@empresa.com.br');
+    expect(markup).toContain('Válido até 20/12/2026');
+    expect(markup).toContain('Enviado');
+    expect(markup).toContain('Renovar convite');
+    expect(markup).toContain('Revogar convite');
+    expect(markup).toContain('Reativar empresa');
+    expect(markup).toContain('A empresa volta a usar a Pulso.');
+
+    const clean = contentTree({ kind: 'details', tenant: complete });
+    const cleanMarkup = renderToStaticMarkup(clean.tree);
+    expect(cleanMarkup).not.toContain('Convite do proprietário');
+    expect(cleanMarkup).not.toContain('Renovar convite');
+  });
+
+  it('renovar com entrega manual mostra o link para copiar, como no legado', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: async () => ({
+        delivery: { mode: 'manual', url: 'https://pulso.example/convite/manual' },
+      }),
+    });
+    const { props, tree } = contentTree({ kind: 'details', tenant: blessingSuspended });
+    findButton(collectButtons(tree), 'Renovar convite').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/platform/invitations/44444444-4444-4444-8444-444444444444/resend',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(props.onSetManualInviteUrl).toHaveBeenCalledWith('https://pulso.example/convite/manual');
+    expect(props.onShowToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Novo link gerado. O link anterior não é mais válido.' }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+
+    const writeText = vi.fn(async (_text: string) => undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const withLink = contentTree(
+      { kind: 'details', tenant: blessingSuspended },
+      { manualInviteUrl: 'https://pulso.example/convite/manual' },
+    );
+    const markup = renderToStaticMarkup(withLink.tree);
+    expect(markup).toContain('Link do convite');
+    expect(markup).toContain('https://pulso.example/convite/manual');
+    findButton(collectButtons(withLink.tree), 'Copiar link').onClick(fakeClickEvent());
+    await flush();
+    expect(writeText).toHaveBeenCalledWith('https://pulso.example/convite/manual');
+  });
+
+  it('revogar apaga o convite, fecha o modal e o toast não oferece desfazer', async () => {
+    const fetchMock = stubFetch({ ok: true });
+    const { props, tree } = contentTree({ kind: 'details', tenant: blessingSuspended });
+    findButton(collectButtons(tree), 'Revogar convite').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/platform/invitations/44444444-4444-4444-8444-444444444444',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    const toast = (props.onShowToast as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0];
+    expect(toast.message).toBe('Convite revogado.');
+    expect(toast.actionLabel).toBeUndefined();
+    expect(toast.onAction).toBeUndefined();
+  });
+});
+
+describe('confirmar suspender (D11)', () => {
+  it('pede confirmação com o texto do desenho e o confirmar chama a API real', async () => {
+    const fetchMock = stubFetch({ ok: true });
+    const { props, tree } = contentTree({ kind: 'suspend', tenant: complete });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain(`Suspender ${complete.name}?`);
+    expect(markup).toContain(
+      'A empresa perde o acesso à Pulso até você reativar. Você pode reativar a qualquer momento.',
+    );
+    expect(markup).toContain('data-autofocus');
+
+    findButton(collectButtons(tree), 'Suspender empresa').onClick(fakeClickEvent());
+    await flush();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${complete.id}/suspend`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+
+    const toast = (props.onShowToast as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0];
+    expect(toast.message).toBe(`${complete.name} foi suspensa.`);
+    expect(toast.actionLabel).toBe('Desfazer');
+
+    fetchMock.mockClear();
+    toast.onAction();
+    await flush();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${complete.id}/reactivate`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+});
+
+describe('reativar no Detalhes', () => {
+  it('é imediato, chama a API real e o toast não oferece desfazer', async () => {
+    const fetchMock = stubFetch({ ok: true });
+    const { props, tree } = contentTree({ kind: 'details', tenant: blessingSuspended });
+    findButton(collectButtons(tree), 'Reativar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${blessingSuspended.id}/reactivate`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+    const toast = (props.onShowToast as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0];
+    expect(toast).toMatchObject({
+      message: `${blessingSuspended.name} foi reativada.`,
+      tone: 'success',
+    });
+    expect(toast.actionLabel).toBeUndefined();
+    expect(toast.onAction).toBeUndefined();
+  });
+});
+
+describe('isenção de cobrança (D11)', () => {
+  it('isentar confirma com o texto do legado e desfazer remove pela API real', async () => {
+    const fetchMock = stubFetch({ ok: true });
+    const { props, tree } = contentTree({ kind: 'exemption', tenant: complete });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Isentar de cobrança?');
+    expect(markup).toContain(
+      `${complete.name} fica com teste grátis sem prazo: a IA continua respondendo mesmo sem assinatura.`,
+    );
+
+    findButton(collectButtons(tree), 'Isentar de cobrança').onClick(fakeClickEvent());
+    await flush();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${complete.id}/billing-exemption`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ exempt: true }) }),
+    );
+    const toast = (props.onShowToast as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0];
+    expect(toast.message).toBe(`${complete.name} está isenta de cobrança.`);
+    expect(toast.actionLabel).toBe('Desfazer');
+
+    fetchMock.mockClear();
+    toast.onAction();
+    await flush();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${complete.id}/billing-exemption`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ exempt: false }) }),
+    );
+  });
+
+  it('remover vale na hora: sem "próximo ciclo" e com o texto do legado', async () => {
+    const fetchMock = stubFetch({ ok: true });
+    const { props, tree } = contentTree({ kind: 'exemption', tenant: blessingActive });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Remover a isenção?');
+    expect(markup).toContain(
+      `${blessingActive.name} volta a depender do teste grátis e da assinatura para a IA responder.`,
+    );
+    expect(markup).not.toContain('próximo ciclo');
+
+    findButton(collectButtons(tree), 'Remover isenção').onClick(fakeClickEvent());
+    await flush();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${blessingActive.id}/billing-exemption`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ exempt: false }) }),
+    );
+    const toast = (props.onShowToast as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0];
+    expect(toast.message).toBe(`${blessingActive.name} não está mais isenta de cobrança.`);
+    // O inverso existe (isentar de novo), então há Desfazer chamando a API real.
+    expect(toast.actionLabel).toBe('Desfazer');
+
+    fetchMock.mockClear();
+    toast.onAction();
+    await flush();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${blessingActive.id}/billing-exemption`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ exempt: true }) }),
+    );
+  });
+});
+
+describe('Entrar como suporte', () => {
+  it('mostra o aviso do desenho e chama onEnterSupport só com o ID, como o legado', async () => {
+    const onEnterSupport = vi.fn(async (_tenantId: string) => undefined);
+    const { tree } = contentTree({ kind: 'enter', tenant: complete }, { onEnterSupport });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Entrar como suporte');
+    expect(markup).toContain(complete.name);
+    expect(markup).toContain(
+      `Você vai abrir o painel da ${complete.name} como suporte. O que fizer lá vale para a empresa.`,
+    );
+    expect(markup).not.toContain('Você entra para consultar');
+
+    findButton(collectButtons(tree), 'Abrir painel').onClick(fakeClickEvent());
+    await flush();
+    expect(onEnterSupport).toHaveBeenCalledTimes(1);
+    expect(onEnterSupport).toHaveBeenCalledWith(complete.id);
+    expect(typeof onEnterSupport.mock.calls[0][0]).toBe('string');
+  });
+
+  it('empresa suspensa ganha a checagem de consulta, sem perder o botão', () => {
+    const { tree } = contentTree({ kind: 'enter', tenant: blessingSuspended });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Empresa suspensa');
+    expect(markup).toContain('Você entra para consultar. A empresa continua sem acesso.');
+    expect(markup).toContain('Abrir painel');
+  });
+});
+
+describe('Comparar empresas com o mesmo nome', () => {
+  it('lado a lado com diferenças em negrito e atalho para a suspensa sem dono', () => {
+    const { props, tree } = contentTree({
+      kind: 'compare',
+      tenants: [blessingActive, blessingSuspended],
+    });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Empresas com o mesmo nome');
+    expect(markup).toContain('Blessing Consultoria');
+    expect(markup).toContain('Lado a lado, para você decidir se são a mesma empresa.');
+    expect(markup).toContain('blessing-consultoria');
+    expect(markup).toContain('blessing-consultoria-2');
+    for (const label of ['Status', 'Proprietário', 'WhatsApp', 'Informações', 'Cobrança']) {
+      expect(markup, label).toContain(label);
+    }
+    expect(markup).toContain('Ativa');
+    expect(markup).toContain('Suspensa');
+    expect(markup).toContain('Sem proprietário');
+    expect(markup).toContain('Verificar conexão');
+    expect(markup).toContain('Não configurado');
+    expect(markup).toContain('Teste grátis sem prazo · isenta');
+    expect(markup).toContain('Em negrito, o que é diferente entre elas.');
+    expect(markup).toContain('pa-compare-diff');
+    expect(markup).toContain('data-size="xl"');
+
+    findButton(collectButtons(tree), 'Abrir a suspensa').onClick(fakeClickEvent());
+    expect(props.onNavigate).toHaveBeenCalledWith({ kind: 'details', tenant: blessingSuspended });
+
+    findButton(collectButtons(tree), 'Fechar').onClick(fakeClickEvent());
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('controlador EmpresaModais', () => {
+  const baseProps = {
+    onClose: vi.fn(),
+    onChanged: vi.fn(),
+    onEnterSupport: vi.fn(async () => undefined),
+  };
+
+  it('sem estado não renderiza camada', () => {
+    const markup = renderToStaticMarkup(
+      createElement(EmpresaModais, { ...baseProps, state: null }),
+    );
+    expect(markup).not.toContain('pa-modal');
+  });
+
+  it('cada estado abre o modal certo com o título do desenho', () => {
+    const cases: { state: EmpresaModaisState; title: string }[] = [
+      { state: { kind: 'details', tenant: complete }, title: 'Detalhes da empresa' },
+      { state: { kind: 'suspend', tenant: complete }, title: `Suspender ${complete.name}?` },
+      { state: { kind: 'exemption', tenant: blessingActive }, title: 'Remover a isenção?' },
+      { state: { kind: 'enter', tenant: complete }, title: 'Entrar como suporte' },
+      {
+        state: { kind: 'compare', tenants: [blessingActive, blessingSuspended] },
+        title: 'Empresas com o mesmo nome',
+      },
+    ];
+    for (const { state, title } of cases) {
+      const markup = renderToStaticMarkup(createElement(EmpresaModais, { ...baseProps, state }));
+      expect(markup, title).toContain(title);
+      expect(markup, title).toContain('role="dialog"');
+      expect(markup, title).toContain('aria-label="Fechar"');
+    }
+  });
+});
