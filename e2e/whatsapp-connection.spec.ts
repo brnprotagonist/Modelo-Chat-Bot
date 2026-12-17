@@ -32,7 +32,7 @@ async function signInPlatform(page: Page) {
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 }
 
 type ChannelOptions = {
@@ -363,10 +363,14 @@ test.describe('administração da plataforma', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
     );
     await signInPlatform(page);
-    await page.getByRole('button', { name: 'Contas Kapso' }).click();
+    await page
+      .getByRole('navigation', { name: 'Páginas' })
+      .getByRole('link', { name: /Contas Kapso/ })
+      .first()
+      .click();
 
-    const list = page.getByRole('region', { name: 'Alertas' });
-    const item = list.getByRole('listitem').filter({ hasText: 'WhatsApp desconectado' });
+    const list = page.getByRole('region', { name: 'Alertas', exact: true });
+    const item = list.locator('.pa-issue').filter({ hasText: 'WhatsApp desconectado' });
     await expect(item).toContainText('Empresa: Empresa Dois');
     await expect(item.getByTestId('platform-alert-reason')).toContainText(reason.title);
     await expect(item).toContainText('Criado em 22/11/2026');

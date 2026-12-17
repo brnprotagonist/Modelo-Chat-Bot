@@ -1,17 +1,45 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
 const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
 const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
+const shotsDir =
+  'C:/Users/Bryan/Projetos/Modelo-Chat-Bot/.orchestrator/20261217-admin-novo/t10-shots';
 
-async function signInPlatform(page: import('@playwright/test').Page) {
+async function signInPlatform(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Pulso' })).toBeVisible();
+}
+
+/** Navega pela barra lateral (desktop) ou pela barra inferior (390 px). */
+async function openPlatformPage(page: Page, label: string, mobileLabel?: string) {
+  const desktop = page
+    .getByRole('navigation', { name: 'Páginas' })
+    .getByRole('link', { name: new RegExp(label) })
+    .first();
+  if (await desktop.isVisible().catch(() => false)) {
+    await desktop.click();
+    return;
+  }
+  await page
+    .locator('.pa-mobile-navigation a')
+    .filter({ hasText: mobileLabel ?? label })
+    .first()
+    .click();
+}
+
+function tenantRow(page: Page, name: string) {
+  return page.locator('.pa-trow').filter({ hasText: name });
+}
+
+async function openRowMenu(page: Page, name: string) {
+  await page.getByRole('button', { name: `Mais ações para ${name}` }).click();
 }
 
 async function capturedInviteUrl(request: APIRequestContext, email: string) {
@@ -38,12 +66,44 @@ async function verificationCode(request: APIRequestContext, email: string) {
   return body.code!;
 }
 
+/** Fluxo novo de criação: passo da empresa, passo do proprietário, envio. */
+async function createCompanyViaModal(
+  page: Page,
+  companyName: string,
+  ownerName: string,
+  ownerEmail: string,
+) {
+  await page.getByRole('button', { name: 'Criar empresa' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Criar empresa' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Nome da empresa').fill(companyName);
+  await dialog.getByRole('button', { name: 'Continuar' }).click();
+  await expect(dialog).toContainText('Passo 2 de 2 · O proprietário');
+  await dialog.getByLabel('Nome do proprietário').fill(ownerName);
+  await dialog.getByLabel('E-mail').fill(ownerEmail);
+  await dialog.getByRole('button', { name: 'Criar empresa' }).click();
+  return dialog;
+}
+
 test('platform admin enters one tenant in audited support mode', async ({ page }) => {
   await signInPlatform(page);
-  await expect(page.getByText('Robinson & Robinson Tapeçaria')).toBeVisible();
-  await expect(page.getByText('Outro Tenant')).toBeVisible();
+  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toBeVisible();
+  await expect(tenantRow(page, 'Outro Tenant')).toBeVisible();
 
-  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
+  await page
+    .getByRole('row', { name: 'Robinson & Robinson Tapeçaria, ativa. Abrir detalhes' })
+    .click();
+  const details = page.getByRole('dialog', { name: 'Detalhes da empresa' });
+  await expect(details).toContainText('Daniel Prado');
+  await expect(details).toContainText('Status, proprietário, WhatsApp e informações publicadas.');
+
+  await details.getByRole('button', { name: 'Acessar painel' }).click();
+  const enter = page.getByRole('dialog', { name: 'Entrar como suporte' });
+  await expect(enter).toContainText(
+    'Você vai abrir o painel da Robinson & Robinson Tapeçaria como suporte.',
+  );
+  await enter.getByRole('button', { name: 'Abrir painel' }).click();
+
   await expect(page.getByText(/Admin Pulso.*Robinson & Robinson Tapeçaria/)).toBeVisible();
   await expect(
     page.locator('.support-banner').getByText('Admin Pulso', { exact: true }),
@@ -56,7 +116,7 @@ test('platform admin enters one tenant in audited support mode', async ({ page }
   await expect(page.getByText('Contato Outro Tenant')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Sair do modo suporte' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 });
 
 test('the profile menu signs out so another account can sign in', async ({ page }) => {
@@ -81,6 +141,26 @@ test('the profile menu signs out so another account can sign in', async ({ page 
   await page.getByRole('menuitem', { name: 'Sair da conta' }).click();
   await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible();
   await signInPlatform(page);
+});
+
+test('o menu do perfil da administração abre Minha conta e Sair da conta', async ({ page }) => {
+  await signInPlatform(page);
+
+  await page.getByRole('button', { name: 'Menu do perfil' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Minha conta' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Sair da conta' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Menu do perfil' }).click();
+  await page.getByRole('menuitem', { name: 'Minha conta' }).click();
+  await expect(page.getByRole('heading', { name: 'Minha conta' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Voltar ao painel' }).click();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Menu do perfil' }).click();
+  await page.getByRole('menuitem', { name: 'Sair da conta' }).click();
+  await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible();
 });
 
 test('the profile menu stays visible and usable on narrower screens', async ({ page }) => {
@@ -115,7 +195,7 @@ test('founder switches to their own company with OWNER access and returns to pla
   ).toBeVisible();
   await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
   await page.getByRole('button', { name: 'Voltar à administração' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 });
 
 test('Meu Assistente explains permission denial instead of appearing blank in support mode', async ({
@@ -134,10 +214,27 @@ test('platform admin suspends a tenant and the owner sees the suspended state un
   page,
 }) => {
   await signInPlatform(page);
-  await page
-    .getByRole('button', { name: 'Suspender empresa Robinson & Robinson Tapeçaria' })
-    .click();
-  await expect(page.getByText('Robinson & Robinson Tapeçaria foi suspensa.')).toBeVisible();
+
+  async function suspendRobinson() {
+    await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
+    await page.getByRole('menuitem', { name: 'Suspender empresa' }).click();
+    const dialog = page.getByRole('dialog', {
+      name: 'Suspender Robinson & Robinson Tapeçaria?',
+    });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('A empresa perde o acesso à Pulso até você reativar.');
+    await dialog.getByRole('button', { name: 'Suspender empresa', exact: true }).click();
+    await expect(page.getByText('Robinson & Robinson Tapeçaria foi suspensa.')).toBeVisible();
+  }
+
+  await suspendRobinson();
+
+  // Desfazer do aviso reativa na hora, pela mesma rota de reativação.
+  await page.getByRole('button', { name: 'Desfazer' }).click();
+  await expect(page.getByText('Robinson & Robinson Tapeçaria foi reativada.')).toBeVisible();
+  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText('Ativa');
+
+  await suspendRobinson();
 
   await page.context().clearCookies();
   await page.goto('/');
@@ -151,10 +248,10 @@ test('platform admin suspends a tenant and the owner sees the suspended state un
 
   await page.context().clearCookies();
   await signInPlatform(page);
-  await page
-    .getByRole('button', { name: 'Reativar empresa Robinson & Robinson Tapeçaria' })
-    .click();
+  await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
+  await page.getByRole('menuitem', { name: 'Reativar empresa' }).click();
   await expect(page.getByText('Robinson & Robinson Tapeçaria foi reativada.')).toBeVisible();
+  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText('Ativa');
 });
 
 test('platform admin creates a tenant and the invited owner activates access', async ({
@@ -164,12 +261,10 @@ test('platform admin creates a tenant and the invited owner activates access', a
   const ownerEmail = 'owner-invite-e2e@example.test';
   await signInPlatform(page);
 
-  await page.getByRole('button', { name: 'Criar empresa' }).click();
-  await page.getByLabel('Nome da empresa').fill('Cliente Novo E2E');
-  await page.getByLabel('Nome do proprietário').fill('Maria Silva');
-  await page.getByLabel('E-mail do proprietário').fill(ownerEmail);
-  await page.getByRole('button', { name: 'Criar empresa e gerar convite' }).click();
-  await expect(page.getByText('Empresa criada e convite do proprietário enviado.')).toBeVisible();
+  const dialog = await createCompanyViaModal(page, 'Cliente Novo E2E', 'Maria Silva', ownerEmail);
+  await expect(dialog.getByText('Empresa criada e convite do proprietário enviado.')).toBeVisible();
+  await dialog.locator('.pa-modal-foot').getByRole('button', { name: 'Fechar' }).click();
+  await expect(tenantRow(page, 'Cliente Novo E2E')).toBeVisible();
 
   const inviteUrl = await capturedInviteUrl(request, ownerEmail);
   await page.goto(inviteUrl);
@@ -184,6 +279,109 @@ test('platform admin creates a tenant and the invited owner activates access', a
   await page.getByRole('button', { name: 'Confirmar' }).click();
 
   await expect(page.getByRole('heading', { name: 'Cliente Novo E2E' })).toBeVisible();
+});
+
+test('criação com link manual mostra o link do convite para copiar', async ({ page }) => {
+  await signInPlatform(page);
+
+  await page.route('**/api/platform/tenants', async (route) => {
+    if (route.request().method() === 'POST') {
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          tenant: {
+            id: '99999999-9999-4999-8999-999999999999',
+            slug: 'empresa-manual-e2e',
+            name: 'Empresa Manual E2E',
+            operationalStatus: 'ACTIVE',
+          },
+          ownerInvite: { id: 'invite-manual-e2e' },
+          delivery: { mode: 'manual', url: 'http://localhost:5173/convite/manual-e2e' },
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  const dialog = await createCompanyViaModal(
+    page,
+    'Empresa Manual E2E',
+    'Otávio Manual',
+    'manual-e2e@example.test',
+  );
+  await expect(
+    dialog.getByText('Empresa criada. Copie o link abaixo e envie ao proprietário.'),
+  ).toBeVisible();
+  await expect(dialog.locator('code')).toHaveText('http://localhost:5173/convite/manual-e2e');
+  await dialog.getByRole('button', { name: 'Copiar' }).click();
+  await dialog.locator('.pa-modal-foot').getByRole('button', { name: 'Fechar' }).click();
+});
+
+test('renovar e revogar o convite pendente do proprietário', async ({ page }) => {
+  await signInPlatform(page);
+
+  const dialog = await createCompanyViaModal(
+    page,
+    'Empresa Convite E2E',
+    'Paulo Convite',
+    'convite-renovar-e2e@example.test',
+  );
+  await expect(dialog.getByText('Empresa criada e convite do proprietário enviado.')).toBeVisible();
+  await dialog.locator('.pa-modal-foot').getByRole('button', { name: 'Fechar' }).click();
+  await expect(tenantRow(page, 'Empresa Convite E2E')).toContainText('Convite pendente');
+
+  await openRowMenu(page, 'Empresa Convite E2E');
+  await page.getByRole('menuitem', { name: 'Renovar convite' }).click();
+  await expect(page.getByText('Convite reenviado.')).toBeVisible();
+
+  await page.getByRole('row', { name: 'Empresa Convite E2E, ativa. Abrir detalhes' }).click();
+  const details = page.getByRole('dialog', { name: 'Detalhes da empresa' });
+  await expect(details).toContainText('Convite do proprietário');
+  await details.getByRole('button', { name: 'Revogar convite' }).click();
+  await expect(page.getByText('Convite revogado.')).toBeVisible();
+  await expect(tenantRow(page, 'Empresa Convite E2E')).not.toContainText('Convite pendente');
+});
+
+test('busca por nome e ID, filtros e ordenação da lista de empresas', async ({ page }) => {
+  await signInPlatform(page);
+  const search = page.getByPlaceholder('Empresa, proprietário ou ID');
+
+  await search.fill('Outro Tenant');
+  await expect(tenantRow(page, 'Outro Tenant')).toBeVisible();
+  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toHaveCount(0);
+
+  await search.fill('e2e-robinson');
+  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toBeVisible();
+  await expect(tenantRow(page, 'Outro Tenant')).toHaveCount(0);
+
+  await search.fill('nada-aqui-xyz');
+  await expect(page.getByText('Nenhuma empresa com esse filtro')).toBeVisible();
+  await expect(page.getByText('Nada encontrado para “nada-aqui-xyz”.')).toBeVisible();
+  await page.getByRole('button', { name: 'Limpar filtros' }).click();
+  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toBeVisible();
+
+  await page
+    .getByRole('group', { name: 'Filtrar' })
+    .getByRole('button', { name: /Suspensas/ })
+    .click();
+  await expect(page.getByText('Nenhuma empresa com esse filtro')).toBeVisible();
+  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Limpar filtros' }).click();
+  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toBeVisible();
+
+  await page.getByLabel('Ordenar').selectOption('nome');
+  await expect
+    .poll(async () =>
+      page.locator('.pa-trow').evaluateAll((rows) => {
+        const texts = rows.map((row) => row.textContent ?? '');
+        const outro = texts.findIndex((text) => text.includes('Outro Tenant'));
+        const robinson = texts.findIndex((text) => text.includes('Robinson & Robinson'));
+        return outro >= 0 && robinson >= 0 && outro < robinson;
+      }),
+    )
+    .toBe(true);
 });
 
 test('failed support session validation keeps platform context and restores controls', async ({
@@ -204,10 +402,10 @@ test('failed support session validation keeps platform context and restores cont
   failNextMe = true;
   await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
 
-  await expect(page.getByRole('alert')).toContainText(
-    'Não foi possível acessar o painel desta empresa. Tente novamente.',
-  );
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(
+    page.getByText('Não foi possível acessar o painel desta empresa. Tente novamente.'),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Acessar painel.*Robinson/ })).toBeEnabled();
   await expect(page.getByRole('button', { name: /Acessar painel.*Outro Tenant/ })).toBeEnabled();
   expect(
@@ -255,18 +453,17 @@ test('platform admin grants and removes an unlimited free trial for a company', 
 }) => {
   await signInPlatform(page);
 
-  await page
-    .getByRole('button', {
-      name: 'Isentar de cobrança empresa Robinson & Robinson Tapeçaria',
-    })
-    .click();
+  await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
+  await page.getByRole('menuitem', { name: 'Isentar de cobrança' }).click();
   const enableDialog = page.getByRole('dialog', { name: 'Isentar de cobrança?' });
   await expect(enableDialog).toBeVisible();
   await enableDialog.getByRole('button', { name: 'Isentar de cobrança', exact: true }).click();
   await expect(
     page.getByText('Robinson & Robinson Tapeçaria está isenta de cobrança.'),
   ).toBeVisible();
-  await expect(page.getByText('Isenção de cobrança', { exact: true })).toBeVisible();
+  await expect(
+    tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
+  ).toBeVisible();
 
   await page.context().clearCookies();
   await page.goto('/');
@@ -283,25 +480,31 @@ test('platform admin grants and removes an unlimited free trial for a company', 
 
   await page.context().clearCookies();
   await signInPlatform(page);
-  await page
-    .getByRole('button', {
-      name: 'Remover isenção empresa Robinson & Robinson Tapeçaria',
-    })
-    .click();
+  await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
+  await page.getByRole('menuitem', { name: 'Remover isenção' }).click();
   const removeDialog = page.getByRole('dialog', { name: 'Remover a isenção?' });
   await expect(removeDialog).toBeVisible();
   await removeDialog.getByRole('button', { name: 'Remover isenção', exact: true }).click();
   await expect(
     page.getByText('Robinson & Robinson Tapeçaria não está mais isenta de cobrança.'),
   ).toBeVisible();
-  await expect(page.getByText('Isenção de cobrança', { exact: true })).toHaveCount(0);
+  await expect(
+    tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
+  ).toHaveCount(0);
 });
 
-test('platform admin sees the monthly AI budget warning on the home screen', async ({ page }) => {
+test('platform admin sees the monthly AI budget warning and the read-only budget page', async ({
+  page,
+}) => {
   await signInPlatform(page);
-  await expect(page.locator('.platform-ai-budget')).toContainText(
-    'Orçamento de IA não configurado',
-  );
+  await expect(page.locator('.pa-budget-prev')).toContainText('Orçamento de IA não configurado');
+
+  await openPlatformPage(page, 'Orçamento de IA', 'Orçamento');
+  await expect(page.getByRole('heading', { name: 'Orçamento de IA', level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Orçamento de IA não configurado' }),
+  ).toBeVisible();
+  await openPlatformPage(page, 'Empresas');
 
   await page.route('**/api/platform/ai-budget', (route) =>
     route.fulfill({
@@ -312,10 +515,20 @@ test('platform admin sees the monthly AI budget warning on the home screen', asy
   );
   await page.reload();
 
-  await expect(page.locator('.platform-ai-budget')).toContainText(
+  await expect(page.locator('.pa-budget-prev')).toContainText(
     'Gasto de IA passou de 80% do orçamento do mês (US$ 8,20 de US$ 10,00)',
   );
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
+
+  await openPlatformPage(page, 'Orçamento de IA', 'Orçamento');
+  await expect(page.getByText('Limite mensal')).toBeVisible();
+  await expect(page.getByText('US$ 10,00', { exact: true })).toBeVisible();
+  await expect(page.getByText('Gasto no mês')).toBeVisible();
+  await expect(page.getByText('US$ 8,20', { exact: true })).toBeVisible();
+  await expect(page.getByText('82% do limite')).toBeVisible();
+  await expect(page.getByText('Acima de 80%')).toBeVisible();
+  // Página somente leitura: nenhum botão de edição ou salvamento.
+  await expect(page.getByRole('button', { name: /Alterar|Configurar|Salvar/ })).toHaveCount(0);
 });
 
 test('expired platform session cannot be restored by delayed support validation', async ({
@@ -358,11 +571,13 @@ test('expired platform session cannot be restored by delayed support validation'
     await route.continue();
   });
 
-  await page.getByRole('button', { name: 'Criar empresa' }).click();
-  await page.getByLabel('Nome da empresa').fill('Expiração E2E');
-  await page.getByLabel('Nome do proprietário').fill('Teste Expiração');
-  await page.getByLabel('E-mail do proprietário').fill('expired-session-e2e@example.test');
-  await page.getByRole('button', { name: 'Criar empresa e gerar convite' }).click();
+  await page.getByRole('button', { name: 'Criar empresa' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Criar empresa' });
+  await dialog.getByLabel('Nome da empresa').fill('Expiração E2E');
+  await dialog.getByRole('button', { name: 'Continuar' }).click();
+  await dialog.getByLabel('Nome do proprietário').fill('Teste Expiração');
+  await dialog.getByLabel('E-mail').fill('expired-session-e2e@example.test');
+  await dialog.getByRole('button', { name: 'Criar empresa' }).click();
 
   await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
   releaseSupportMe();
@@ -373,4 +588,35 @@ test('expired platform session cannot be restored by delayed support validation'
   expect(
     await page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')),
   ).toBeNull();
+});
+
+test('captura as quatro páginas em 1440 e 390 px sem rolagem horizontal', async ({ page }) => {
+  test.setTimeout(120_000);
+  mkdirSync(shotsDir, { recursive: true });
+  await signInPlatform(page);
+
+  const pages: Array<{ key: string; label: string; mobileLabel: string }> = [
+    { key: 'empresas', label: 'Empresas', mobileLabel: 'Empresas' },
+    { key: 'kapso', label: 'Contas Kapso', mobileLabel: 'Contas' },
+    { key: 'falhas', label: 'Conexões com falha', mobileLabel: 'Conexões' },
+    { key: 'orcamento', label: 'Orçamento de IA', mobileLabel: 'Orçamento' },
+  ];
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const { key, label, mobileLabel } of pages) {
+      await openPlatformPage(page, label, mobileLabel);
+      await expect(page.getByRole('heading', { name: label, level: 1, exact: true })).toBeVisible();
+      await page.waitForTimeout(500);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow, `${label} em ${width}px sem rolagem horizontal`).toBeLessThanOrEqual(1);
+      await page.screenshot({
+        path: `${shotsDir}/platform-${key}-${width}.png`,
+        fullPage: true,
+        animations: 'disabled',
+      });
+    }
+  }
 });

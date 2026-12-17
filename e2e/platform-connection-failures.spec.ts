@@ -11,17 +11,28 @@ const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
 
 let pool: Pool;
 
+async function restoreSeededWhatsApp(pagePool: Pool) {
+  await pagePool.query(
+    `UPDATE whatsapp_integrations SET health_status = NULL, health_checked_at = NULL,
+       health_reason_code = NULL, health_source_event = NULL
+     WHERE tenant_id = $1`,
+    [seededTenantId],
+  );
+}
+
 test.beforeAll(async () => {
   pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
   await pool.query(`DELETE FROM whatsapp_connection_failures WHERE tenant_id = $1`, [
     seededTenantId,
   ]);
+  await restoreSeededWhatsApp(pool);
 });
 
 test.afterAll(async () => {
   await pool.query(`DELETE FROM whatsapp_connection_failures WHERE tenant_id = $1`, [
     seededTenantId,
   ]);
+  await restoreSeededWhatsApp(pool);
   await pool.end();
 });
 
@@ -38,11 +49,19 @@ async function signInPlatform(page: Page) {
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 }
 
 async function openFailures(page: Page) {
-  await page.getByRole('button', { name: 'Conexões com falha' }).click();
+  const desktop = page
+    .getByRole('navigation', { name: 'Páginas' })
+    .getByRole('link', { name: /Conexões com falha/ })
+    .first();
+  if (await desktop.isVisible().catch(() => false)) {
+    await desktop.click();
+  } else {
+    await page.locator('.pa-mobile-navigation a').filter({ hasText: 'Conexões' }).first().click();
+  }
   await expect(page.getByRole('heading', { name: 'Conexões com falha' })).toBeVisible();
 }
 
@@ -114,7 +133,8 @@ test('a falha registrada aparece para o PLATFORM_ADMIN com empresa, data, motivo
   await signInPlatform(page);
   await openFailures(page);
 
-  const rows = page.locator('.platform-failure-item').filter({ hasText: seededCompanyName });
+  const section = page.locator('section').filter({ hasText: 'Registros de falha de conexão' });
+  const rows = section.locator('.pa-issue').filter({ hasText: seededCompanyName });
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('Número ligado a outra API ou provedor');
   await expect(rows.nth(1)).toContainText('Limite de portfólios na Meta');
@@ -135,16 +155,71 @@ test('a falha registrada aparece para o PLATFORM_ADMIN com empresa, data, motivo
   await expectNoHorizontalOverflow(page);
 });
 
+test('Verificar chama a rota real de checagem e mantém a empresa em atenção', async ({ page }) => {
+  // Sem conta Kapso vinculada, a sonda do servidor não sai para a Kapso: a
+  // rota real devolve o estado atual (atenção) com a data da última checagem.
+  await pool.query(
+    `UPDATE whatsapp_integrations
+     SET health_status = 'attention', health_checked_at = now() - interval '2 hours'
+     WHERE tenant_id = $1`,
+    [seededTenantId],
+  );
+  try {
+    await signInPlatform(page);
+    await openFailures(page);
+
+    const checkSection = page.locator(
+      'section[aria-label="Empresas que precisam de verificação"]',
+    );
+    const row = checkSection.locator('.pa-issue').filter({ hasText: seededCompanyName });
+    await expect(row).toContainText('Número cadastrado · verificar conexão');
+    await expect(row).toContainText('Daniel Prado');
+
+    const mailto = row.getByRole('link', { name: 'Avisar proprietário' });
+    await expect(mailto).toHaveAttribute('href', /^mailto:daniel-e2e@example\.test\?/);
+
+    const checkResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes(`/api/platform/tenants/${seededTenantId}/whatsapp/check`) &&
+        response.request().method() === 'POST' &&
+        response.status() === 200,
+    );
+    await row.getByRole('button', { name: 'Verificar' }).click();
+    const response = await checkResponse;
+    const body = (await response.json()) as {
+      whatsappState: string;
+      whatsappConnected: boolean;
+      checkedAt: string | null;
+    };
+    expect(body.whatsappState).toBe('attention');
+    expect(body.whatsappConnected).toBe(true);
+    expect(body.checkedAt).not.toBeNull();
+
+    await expect(
+      page.getByText(`A conexão de ${seededCompanyName} ainda precisa de verificação.`),
+    ).toBeVisible();
+    await expect(row).toContainText(/verificado em \d{2}\/\d{2}\/\d{4}/);
+  } finally {
+    await restoreSeededWhatsApp(pool);
+  }
+});
+
 test('a empresa não vê "Conexões com falha" e a API recusa a lista', async ({ page }) => {
   await signInOwner(page);
 
-  await expect(page.getByRole('button', { name: 'Conexões com falha' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Conexões com falha/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Conexões com falha' })).toHaveCount(0);
   await expect(page.getByText('Conexões com falha')).toHaveCount(0);
 
   const denied = await page.request.get(`${apiUrl}/api/platform/whatsapp-connection-failures`);
   expect(denied.status()).toBe(403);
   expect(await denied.json()).toEqual({ error: 'platform_admin_required' });
+
+  const deniedCheck = await page.request.post(
+    `${apiUrl}/api/platform/tenants/${seededTenantId}/whatsapp/check`,
+  );
+  expect(deniedCheck.status()).toBe(403);
+  expect(await deniedCheck.json()).toEqual({ error: 'platform_admin_required' });
 });
 
 test('estado vazio e erro com "Tentar de novo"', async ({ page }) => {
@@ -179,29 +254,26 @@ test('estado vazio e erro com "Tentar de novo"', async ({ page }) => {
   await expectNoHorizontalOverflow(page);
 });
 
-test('a lista vira cartões em 390 px e tabela em 1440 px, sem rolagem horizontal', async ({
-  page,
-}) => {
+test('a lista fica legível em 390 px e em 1440 px, sem rolagem horizontal', async ({ page }) => {
   await mockFailures(page);
   await signInPlatform(page);
   await openFailures(page);
 
-  const items = page.locator('.platform-failure-item');
+  const section = page.locator('section').filter({ hasText: 'Registros de falha de conexão' });
+  const items = section.locator('.pa-issue');
   await expect(items).toHaveCount(2);
-  await page.locator('.platform-failure-item summary').first().click();
-  await expect(page.locator('.platform-failure-item details').first()).toHaveAttribute('open', '');
+  await items.first().locator('summary').click();
+  await expect(items.first().locator('details')).toHaveAttribute('open', '');
 
   await page.setViewportSize({ width: 390, height: 900 });
   await expect(page.getByRole('heading', { name: 'Conexões com falha' })).toBeVisible();
   await expect(items.first()).toContainText('Empresa Exemplo');
   await expect(items.first()).toContainText('Limite de portfólios na Meta');
   await expect(items.nth(1)).toContainText('Não informado');
-  await expect(items.first().locator('td').first()).toHaveCSS('display', 'block');
   await expectNoHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(items.first()).toContainText('Empresa Exemplo');
-  await expect(items.first().locator('td').first()).toHaveCSS('display', 'table-cell');
   await expect(items.first().getByText('Ver parâmetros')).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });

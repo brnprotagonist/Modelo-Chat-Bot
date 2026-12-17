@@ -119,9 +119,11 @@ test('troca nome e senha no painel, encerra a outra sessão e entra com a senha 
 
 test('a administração também abre Minha conta pelo menu do perfil', async ({ page }) => {
   await signIn(page, 'platform-e2e@example.test');
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 
-  await openMyAccount(page);
+  await page.getByRole('button', { name: 'Menu do perfil' }).click();
+  await page.getByRole('menuitem', { name: 'Minha conta' }).click();
+  await expect(page.getByRole('heading', { name: 'Minha conta' })).toBeVisible();
   await expect(page.locator('.profile-menu-identity strong')).toHaveText('Admin Pulso');
   await changeName(page, 'Admin Pulso Novo');
   await expect(page.locator('.profile-menu-identity strong')).toHaveText('Admin Pulso Novo');
@@ -140,5 +142,5 @@ test('a administração também abre Minha conta pelo menu do perfil', async ({ 
   expect(restoredName.ok()).toBeTruthy();
 
   await page.getByRole('button', { name: 'Voltar ao painel' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 });

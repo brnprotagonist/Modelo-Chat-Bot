@@ -122,7 +122,20 @@ async function signInPlatform(page: Page) {
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
+}
+
+/** Abre Contas Kapso pela barra lateral (desktop) ou inferior (celular). */
+async function openKapsoPage(page: Page) {
+  const desktop = page
+    .getByRole('navigation', { name: 'Páginas' })
+    .getByRole('link', { name: /Contas Kapso/ })
+    .first();
+  if (await desktop.isVisible().catch(() => false)) {
+    await desktop.click();
+    return;
+  }
+  await page.locator('.pa-mobile-navigation a').filter({ hasText: 'Contas' }).first().click();
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -182,8 +195,11 @@ test('no banner without alerts, and a platform session never asks for tenant ale
   await page.unrouteAll({ behavior: 'wait' });
   const platformRequests = await mockAlerts(page, { tenant: tenantAlerts });
   await signInPlatform(page);
-  await page.getByRole('button', { name: 'Contas Kapso' }).click();
-  await expect(page.getByRole('heading', { name: 'Alertas' })).toBeVisible();
+  await openKapsoPage(page);
+  await expect(page.getByRole('heading', { name: 'Contas Kapso' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Alertas', exact: true })).toContainText(
+    'Nenhum alerta aberto.',
+  );
   await expect(page.getByTestId('alert-banners')).toHaveCount(0);
   await expect(page.getByText('Reconectar')).toHaveCount(0);
   expect(platformRequests.tenant).toBe(0);
@@ -279,12 +295,12 @@ test('platform admin sees the platform alerts with kind, month and created date'
 }) => {
   await mockAlerts(page, { platform: platformAlerts });
   await signInPlatform(page);
-  await page.getByRole('button', { name: 'Contas Kapso' }).click();
+  await openKapsoPage(page);
 
-  const list = page.getByRole('region', { name: 'Alertas' });
-  await expect(list.getByRole('listitem')).toHaveCount(3);
+  const list = page.getByRole('region', { name: 'Alertas', exact: true });
+  await expect(list.locator('.pa-issue')).toHaveCount(3);
 
-  const account = list.getByRole('listitem').filter({ hasText: 'Conta com 1.600 mensagens' });
+  const account = list.locator('.pa-issue').filter({ hasText: 'Conta com 1.600 mensagens' });
   await expect(account).toContainText('A conta Conta Dois chegou a 1.600 mensagens neste mês.');
   await expect(account).toContainText('Mês 11/2026 · Criado em 12/11/2026');
   await expect(account.getByTestId('platform-alert-origin')).toHaveText(
@@ -293,24 +309,35 @@ test('platform admin sees the platform alerts with kind, month and created date'
   await expect(list).not.toContainText('98888');
   await expect(account).not.toContainText('+55');
 
-  const reserveLow = list.getByRole('listitem').filter({ hasText: 'Reserva com 1 conta' });
+  const reserveLow = list.locator('.pa-issue').filter({ hasText: 'Reserva com 1 conta' });
   await expect(reserveLow).toContainText('A reserva tem apenas 1 conta disponível.');
   await expect(reserveLow).toContainText('Mês 11/2026 · Criado em 13/11/2026');
   await expect(reserveLow.getByTestId('platform-alert-origin')).toHaveCount(0);
 
-  const reserveEmpty = list.getByRole('listitem').filter({ hasText: 'Reserva vazia' });
+  const reserveEmpty = list.locator('.pa-issue').filter({ hasText: 'Reserva vazia' });
   await expect(reserveEmpty).toContainText('A reserva de contas está vazia.');
   await expect(reserveEmpty).toContainText('Mês 12/2026 · Criado em 02/12/2026');
+
+  // Linha do tempo da reserva separa os alertas de reserva por mês.
+  const timeline = page.getByRole('region', { name: 'Histórico de alertas' });
+  await expect(timeline).toContainText('2 alertas da reserva');
+  await expect(timeline).toContainText('12/2026');
+  await expect(timeline).toContainText('Reserva vazia');
+  await expect(timeline).toContainText('11/2026');
+  await expect(timeline).toContainText('Reserva com 1 conta');
 });
 
 test('platform admin without alerts reads that none is open', async ({ page }) => {
   await mockAlerts(page, { platform: [] });
   await signInPlatform(page);
-  await page.getByRole('button', { name: 'Contas Kapso' }).click();
+  await openKapsoPage(page);
 
-  const list = page.getByRole('region', { name: 'Alertas' });
+  const list = page.getByRole('region', { name: 'Alertas', exact: true });
   await expect(list).toContainText('Nenhum alerta aberto.');
-  await expect(list.getByRole('listitem')).toHaveCount(0);
+  await expect(list.locator('.pa-issue')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Histórico de alertas' })).toContainText(
+    'Nenhum alerta da reserva.',
+  );
 });
 
 test('a tenant owner never sees or requests the platform alerts', async ({ page }) => {
@@ -318,7 +345,7 @@ test('a tenant owner never sees or requests the platform alerts', async ({ page 
   await signInOwner(page);
   await expect.poll(() => requests.tenant).toBeGreaterThan(0);
 
-  await expect(page.getByRole('region', { name: 'Alertas' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Alertas', exact: true })).toHaveCount(0);
   await expect(page.getByText('Reserva vazia')).toHaveCount(0);
   expect(requests.platform).toBe(0);
 });
@@ -350,12 +377,13 @@ test.describe('mobile', () => {
   }) => {
     await mockAlerts(page, { platform: platformAlerts });
     await signInPlatform(page);
-    await page.getByRole('button', { name: 'Contas Kapso' }).click();
+    await openKapsoPage(page);
 
-    const list = page.getByRole('region', { name: 'Alertas' });
-    await expect(list.getByRole('listitem')).toHaveCount(3);
-    const tabs = page.getByRole('navigation', { name: 'Áreas da administração' });
-    for (const tab of await tabs.getByRole('button').all()) await tab.click({ trial: true });
+    const list = page.getByRole('region', { name: 'Alertas', exact: true });
+    await expect(list.locator('.pa-issue')).toHaveCount(3);
+    const tabs = page.locator('.pa-mobile-navigation a');
+    await expect(tabs).toHaveCount(4);
+    for (const tab of await tabs.all()) await expect(tab).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
 });
