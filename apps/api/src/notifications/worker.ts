@@ -1,5 +1,4 @@
 import type {
-  ActionablePendencyKind,
   createDatabase,
   NotificationDispatch,
   PushNotificationDispatch,
@@ -21,6 +20,7 @@ export type NotificationExternalAdapter = {
 
 export type PushPayload = {
   title: string;
+  body: string;
   url: string;
   tag: string;
 };
@@ -35,54 +35,83 @@ export type NotificationChannels = {
   push?: PushExternalAdapter | null;
 };
 
-/** Assunto do aviso no celular, sempre derivado do tipo da Pendência. */
-export function pushSubjectFor(kind: ActionablePendencyKind, reasonCode: string | null): string {
-  switch (kind) {
-    case 'QUOTE_REQUEST':
-      return 'um orçamento';
-    case 'PAYMENT_VERIFICATION':
-      return 'um comprovante';
-    case 'HUMAN_REQUEST':
-      return 'um atendimento';
-    case 'UNANSWERED_QUESTION':
-      return 'uma resposta';
-    case 'CRITICAL_BLOCK':
-      if (reasonCode === 'AI_PROVIDER_BUDGET') return 'uma IA sem crédito';
-      return reasonCode === 'KNOWLEDGE_GAP' || reasonCode === 'KNOWLEDGE_CONFLICT'
-        ? 'uma resposta'
-        : 'uma condição';
-    default:
-      return 'uma condição';
+const PUSH_SUBJECT_MAX_LENGTH = 60;
+
+function pushContactName(contactName: string | null): string {
+  const trimmed = contactName?.trim() ?? '';
+  if (!trimmed) return 'Um cliente';
+  // Nome vindo do cadastro do WhatsApp costuma vir todo em minúsculas.
+  if (trimmed === trimmed.toLowerCase()) {
+    return trimmed.replace(
+      /(^|\s)(\S)/gu,
+      (_match, separator: string, letter: string) => separator + letter.toUpperCase(),
+    );
   }
+  return trimmed;
 }
 
-/**
- * Aviso de orçamento do provedor esgotado. Vale para todas as empresas ao mesmo
- * tempo: a chave é da plataforma, então o dono precisa agir pelo WhatsApp.
- */
-export const AI_PROVIDER_BUDGET_NOTICE =
-  'A IA está sem crédito no provedor e parou de responder. Responda os clientes pelo WhatsApp até o crédito voltar.';
+function pushSubjectText(subject: string | null | undefined): string | null {
+  const collapsed = subject?.replace(/\s+/g, ' ').trim() ?? '';
+  if (!collapsed) return null;
+  return collapsed.length > PUSH_SUBJECT_MAX_LENGTH
+    ? `${collapsed.slice(0, PUSH_SUBJECT_MAX_LENGTH - 1)}…`
+    : collapsed;
+}
 
 export function pushPayloadFor(dispatch: PushNotificationDispatch): PushPayload {
   const url = dispatch.conversationId
     ? `/?conversa=${encodeURIComponent(dispatch.conversationId)}`
     : '/';
-  // O aviso padrão diz que um cliente espera; aqui o bloqueio é da plataforma
-  // inteira e a ação é responder os clientes pelo WhatsApp.
+  // O lembrete substitui o aviso anterior no aparelho, não vira uma pilha.
+  const tag = dispatch.pendencyId;
+  // O bloqueio é da plataforma inteira e a ação é responder os clientes pelo WhatsApp.
   if (dispatch.reasonCode === 'AI_PROVIDER_BUDGET') {
     return {
-      title: `🔔 ${AI_PROVIDER_BUDGET_NOTICE}`,
+      title: '⚠️ A IA parou de responder',
+      body: 'O crédito do provedor acabou. Responda os clientes pelo WhatsApp até ele voltar.',
       url,
-      tag: dispatch.pendencyId,
+      tag,
     };
   }
-  const client = dispatch.contactName?.trim() || 'Um cliente';
-  return {
-    title: `🔔 ${client} aguarda ${pushSubjectFor(dispatch.kind, dispatch.reasonCode)}`,
-    url,
-    // O lembrete substitui o aviso anterior no aparelho, não vira uma pilha.
-    tag: dispatch.pendencyId,
-  };
+
+  const name = pushContactName(dispatch.contactName);
+  const subject = pushSubjectText(dispatch.subject);
+  let title: string;
+  let body: string;
+  if (dispatch.kind === 'QUOTE_REQUEST') {
+    title = `💬 ${name} está esperando você`;
+    body = subject
+      ? `Quer saber o valor de ${subject}. Toque para responder.`
+      : 'Quer um orçamento seu. Toque para responder.';
+  } else if (dispatch.kind === 'PAYMENT_VERIFICATION') {
+    title = `💸 ${name} mandou um comprovante`;
+    body = 'Confira se o pagamento caiu e confirme no painel.';
+  } else if (dispatch.kind === 'HUMAN_REQUEST') {
+    title = `🙋 ${name} quer falar com você`;
+    body = 'A IA segue atendendo o resto. Toque para assumir a conversa.';
+  } else if (
+    dispatch.kind === 'UNANSWERED_QUESTION' ||
+    (dispatch.kind === 'CRITICAL_BLOCK' &&
+      (dispatch.reasonCode === 'KNOWLEDGE_GAP' || dispatch.reasonCode === 'KNOWLEDGE_CONFLICT'))
+  ) {
+    title = `🤔 ${name} tem uma pergunta para você`;
+    body = subject
+      ? `“${subject}” Só você sabe responder.`
+      : 'A IA precisa da sua resposta para continuar a venda.';
+  } else {
+    title = `⚠️ ${name} precisa de você`;
+    body = 'Tem uma decisão que só você pode tomar. Toque para ver.';
+  }
+
+  if (dispatch.sequence === 1) {
+    return {
+      title: `⏰ ${name} ainda está esperando você`,
+      body: `Já faz 15 minutos. ${body}`,
+      url,
+      tag,
+    };
+  }
+  return { title, body, url, tag };
 }
 
 export function startNotificationWorker(database: Database, channels: NotificationChannels) {

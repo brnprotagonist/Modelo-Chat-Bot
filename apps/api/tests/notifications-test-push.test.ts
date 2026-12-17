@@ -184,7 +184,8 @@ describeWithDatabase('test push (#516)', () => {
     // O outro integrante da mesma empresa não recebeu o teste de ninguém.
     expect(sends.some((send) => send.recipient.endpoint === endpointPartner)).toBe(false);
     expect(sends[0]!.payload).toEqual({
-      title: '🔔 Pulso: o aviso chegou',
+      title: '🎉 Avisos ligados!',
+      body: 'É assim que você vai saber quando um cliente estiver esperando você.',
       url: '/#notificacoes',
       tag: 'pulso-teste',
     });
