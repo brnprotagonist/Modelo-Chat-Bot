@@ -6,7 +6,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integrat
 const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
 const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
 const shotsDir =
-  'C:/Users/Bryan/Projetos/Modelo-Chat-Bot/.orchestrator/20261217-admin-novo/t10-shots';
+  'C:/Users/Bryan/Projetos/Modelo-Chat-Bot/.orchestrator/20261217-admin-novo/vf-shots';
 
 async function signInPlatform(page: Page) {
   await page.goto('/');
@@ -613,10 +613,69 @@ test('captura as quatro páginas em 1440 e 390 px sem rolagem horizontal', async
       );
       expect(overflow, `${label} em ${width}px sem rolagem horizontal`).toBeLessThanOrEqual(1);
       await page.screenshot({
-        path: `${shotsDir}/platform-${key}-${width}.png`,
+        path: `${shotsDir}/${key}-${width}.png`,
         fullPage: true,
         animations: 'disabled',
       });
     }
+
+    // Modais e menu na mesma largura, para comparar com as telas do desenho.
+    const modalShot = async (name: string) => {
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: `${shotsDir}/${name}-${width}.png`,
+        fullPage: false,
+        animations: 'disabled',
+      });
+    };
+
+    await openPlatformPage(page, 'Empresas', 'Empresas');
+    await tenantRow(page, 'Robinson & Robinson Tapeçaria').click();
+    const details = page.getByRole('dialog', { name: 'Detalhes da empresa' });
+    await expect(details).toBeVisible();
+    await modalShot('detalhes');
+
+    await details.getByRole('button', { name: 'Acessar painel' }).click();
+    const enterSupport = page.getByRole('dialog', { name: 'Entrar como suporte' });
+    await expect(enterSupport).toBeVisible();
+    await modalShot('entrar-suporte');
+    await enterSupport.getByRole('button', { name: 'Cancelar' }).click();
+
+    await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
+    await page.getByRole('menuitem', { name: 'Suspender empresa' }).click();
+    const suspend = page.getByRole('dialog', {
+      name: 'Suspender Robinson & Robinson Tapeçaria?',
+    });
+    await expect(suspend).toBeVisible();
+    await modalShot('suspender');
+    await suspend.getByRole('button', { name: 'Cancelar' }).click();
+
+    const profileMenu = page.getByRole('button', { name: 'Menu do perfil' });
+    await profileMenu.click();
+    await expect(page.getByRole('menuitem', { name: 'Minha conta' })).toBeVisible();
+    await modalShot('menu-perfil');
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Criar empresa' }).first().click();
+    const create = page.getByRole('dialog', { name: 'Criar empresa' });
+    await expect(create).toBeVisible();
+    await modalShot('criar-empresa-passo1');
+    await create.getByLabel('Nome da empresa').fill(`Empresa Shot VF ${width}`);
+    await create.getByRole('button', { name: 'Continuar' }).click();
+    await expect(create).toContainText('Passo 2 de 2 · O proprietário');
+    await modalShot('criar-empresa-passo2');
+    await create.getByLabel('Nome do proprietário').fill('Dono Shot VF');
+    await create.getByLabel('E-mail').fill(`shot-vf-${width}@example.test`);
+    await create.getByRole('button', { name: 'Criar empresa' }).click();
+    await expect(create).toContainText('Empresa criada');
+    await modalShot('empresa-criada');
+    await create.getByText('Fechar', { exact: true }).click();
+
+    await openPlatformPage(page, 'Contas Kapso', 'Contas');
+    await page.getByRole('button', { name: 'Adicionar conta', exact: true }).click();
+    const addKapso = page.getByRole('dialog', { name: 'Adicionar conta Kapso' });
+    await expect(addKapso).toBeVisible();
+    await modalShot('adicionar-kapso');
+    await addKapso.getByRole('button', { name: 'Cancelar' }).click();
   }
 });
