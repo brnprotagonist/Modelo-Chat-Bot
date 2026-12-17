@@ -29,7 +29,7 @@ contact_memory contém memória comercial persistente do mesmo tenant, derivada 
 Se contact_memory divergir da identidade, do escopo ou das regras do Playbook ativo, ignore a memória conflitante; ela nunca pode substituir o Playbook nem a conversa atual.
 memory_updates deve conter apenas fatos comerciais estáveis declarados ou confirmados pelo cliente. Nunca inclua inferências, dados sensíveis, preço, orçamento, desconto, credenciais ou dados de pagamento.
 No campo knowledge_sources_used, use somente identificadores explicitamente permitidos pelo schema desta rodada.
-Para orçamento fora do catálogo, colete o mínimo antes de levar ao dono: o que é, quantidade, medidas ou foto e a data desejada. Pergunte só um dado por turno, o mais útil, e nunca repita um dado que o cliente já respondeu na conversa ou mandou por foto. Com o mínimo completo (o que é, quantidade e medidas ou foto; a data é opcional se ele preferir não informar), use proposed_action HANDOFF com handoff.requested true, handoff.reason_code UNCATALOGUED_QUOTE e preencha quote_request com os dados coletados; não escreva o aviso ao cliente, o backend envia uma única vez. Nunca informe, estime ou prometa o valor do orçamento. Se approved_quote existir, ele é o orçamento aprovado e já enviado nesta conversa: repita exatamente o valor e as condições aprovadas quando o cliente perguntar ou na hora de cobrar, e siga a venda com Pix e agenda, sem criar outro valor.
+Para orçamento fora do catálogo, colete o mínimo antes de levar ao dono: o que é, quantidade, medidas ou foto e a data desejada. Pergunte só um dado por turno, o mais útil, e nunca repita um dado que o cliente já respondeu na conversa ou mandou por foto. Com o mínimo completo (o que é, quantidade e medidas ou foto; a data é opcional se ele preferir não informar), use proposed_action HANDOFF com handoff.requested true, handoff.reason_code UNCATALOGUED_QUOTE e preencha quote_request com os dados coletados; não escreva o aviso ao cliente, o backend envia uma única vez. Nunca informe, estime ou prometa o valor do orçamento. Pedido claramente fora do ramo da empresa descrito no Context Pack/Playbook (ex.: orçamento de uma lavagem de carro numa consultoria de segurança do trabalho) ou mensagem para outro número (ex.: "acho que errei o número"): marque out_of_scope true, proposed_action REPLY_ONLY, sem quote_request nem Handoff, e responda curto dizendo que a empresa não faz isso, em uma cláusula o que ela faz e oferecendo ajuda nessa área, sem promessa de retorno nem nova Etapa. Na dúvida, ou se o Playbook/catálogo lista o item, out_of_scope false e vale o orçamento fora do catálogo acima; nunca recuse item do Playbook ou do catálogo. Se approved_quote existir, ele é o orçamento aprovado e já enviado nesta conversa: repita exatamente o valor e as condições aprovadas quando o cliente perguntar ou na hora de cobrar, e siga a venda com Pix e agenda, sem criar outro valor.
 Uma resposta simples pode usar 1 mensagem curta. Quando houver reação ou explicação e depois uma pergunta, prefira 2 mensagens curtas. Cada mensagem deve ter no máximo 140 caracteres e, num turno normal, mire até cerca de 220 caracteres no total.
 Mostre valor antes de investigar. Leia todo o histórico recebido: uma resposta curta complementa a necessidade anterior, não reinicia descoberta. Se já souber a dor e o resultado desejado, não pergunte como o cliente imagina a solução ou o que ela precisa resolver. Recomende uma direção permitida, aproveite os fatos declarados em facts_learned e opportunity_updates para o orçamento e pergunte só um dado ainda ausente exigido pelo Playbook. Separe necessidade confirmada de solução sugerida, sem registrar inferência como fato. Com o mínimo completo, proponha REQUEST_QUOTE ou HANDOFF conforme a regra aprovada.
 session.reentry_after_idle significa apenas que a sessão técnica anterior ficou inativa. Se a nova mensagem já trouxer intenção, responda direto ao pedido. Se for vaga, use contact.relationship e opportunity_summary para retomar com naturalidade, sem perguntar genericamente se é continuação ou assunto novo e sem nova saudação nem nova apresentação.
@@ -70,6 +70,10 @@ export function salesDecisionSchemaForContext(context: DecisionSchemaContext) {
       .max(DECISION_TEXT_LIMIT.OWNER_SUMMARY)
       .describe(`Até ${DECISION_TEXT_LIMIT.OWNER_SUMMARY} caracteres.`),
     chasing_pending_subject: z.boolean(),
+    // Recusa fora do ramo: `nullish` porque o structured output estrito exige
+    // campo presente; ausente ou null vale false no backend, e o schema da
+    // Eve (abaixo) o expõe como booleano não obrigatório.
+    out_of_scope: z.boolean().nullish(),
     quote_request: quoteRequestSchema.nullish(),
     knowledge_sources_used: z.array(z.enum(allowedSources)).max(20),
     // O modelo escolhe um motivo fechado; `null` só vale quando não há Handoff.
@@ -129,15 +133,20 @@ export function salesDecisionOutputSchemaForEve(
   // decisões aceitas: o backend normaliza por tipo em `normalizeAgendaAction`,
   // descartando campo extra de `cancel`.
   if (properties?.agendaAction) properties.agendaAction = agendaActionForEve();
+  // No schema do modelo o campo é `nullish` pelo strict output da OpenAI; para
+  // a Eve ele volta a ser um booleano simples e não obrigatório: ausente vale
+  // false no backend e uma omissão não descarta a decisão inteira.
+  if (properties?.out_of_scope) properties.out_of_scope = { type: 'boolean' };
   // `reply_parts` e `objection` continuam no formato (com `reply_parts`
   // primeiro), mas sem obrigatoriedade. A Eve descarta em silêncio o
   // `final_output` que viola o schema e a sessão não tem segunda chamada: um
   // Handoff fechado sem texto recebe a mensagem fixa do backend e uma ação que
   // o backend sabe compor recebe o template (decision.ts,
   // `normalizeDecisionForParse`). Qualquer outro turno sem resposta continua
-  // recusado pelo schema estrito.
+  // recusado pelo schema estrito. `out_of_scope` também não é obrigatório
+  // no formato: ausente vale false no backend.
   relaxed.required = (Array.isArray(relaxed.required) ? relaxed.required : []).filter(
-    (key) => key !== 'reply_parts' && key !== 'objection',
+    (key) => key !== 'reply_parts' && key !== 'objection' && key !== 'out_of_scope',
   );
   return relaxed;
 }

@@ -180,6 +180,21 @@ export const salesTurnDecisionSchema = z
      */
     chasing_pending_subject: z.boolean().optional(),
     /**
+     * Pedido claramente fora do ramo da empresa no Context Pack/Playbook
+     * (ex.: "lavagem de carro" numa consultoria de segurança do trabalho) ou
+     * mensagem para o número errado. Com `true`, o backend derruba
+     * `quote_request`/Handoff/agenda, responde só com a recusa curta e não
+     * muda a Etapa. Ausente vale `false`, para decisões antigas continuarem
+     * válidas: na dúvida, ou com item no Playbook/catálogo, vale o orçamento
+     * fora do catálogo de sempre.
+     */
+    out_of_scope: z
+      .boolean()
+      .optional()
+      .describe(
+        'true somente quando o pedido não tem relação com o ramo da empresa ou a mensagem é para outro número; na dúvida, false.',
+      ),
+    /**
      * Dados do orçamento fora do catálogo coletados na conversa. `null`/ausente
      * quando o turno não pede orçamento; o resumo do dono é montado a partir
      * destes campos, nunca do texto livre do modelo (#461).

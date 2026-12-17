@@ -607,3 +607,9 @@ A decisão do turno carrega `chasing_pending_subject`: `true` quando o cliente c
 
 A mensagem de espera sai no máximo uma vez por conversa a cada 30 minutos; dentro da janela o turno não envia nada e a cobrança fica só no histórico do cliente. O silêncio da IA depende apenas de uma pessoa no controle da conversa: 15 minutos depois de uma mensagem ou ação humana (painel ou app do WhatsApp) e o **Assumir conversa** explícito, que dura até **Devolver para a IA**.
 
+### 15.2 Pedido fora do ramo e número errado — DECIDIDA em 17/12/2026
+
+Pedido claramente sem relação com o ramo da empresa descrito no Context Pack/Playbook (ex.: "lavagem de carro" numa consultoria de segurança do trabalho) ou mensagem para outro número ("acho que errei o número") não é orçamento nem Handoff. A decisão do turno carrega `out_of_scope: true` (opcional; ausente vale `false`, para decisões antigas continuarem válidas) e o backend impõe o resto: derruba `quote_request`, Handoff e ação de agenda, responde só com a recusa curta — que a empresa não faz o pedido, em uma cláusula o que ela faz e oferecendo ajuda nessa área — e não muda a Etapa (nunca vira _Sem interesse_ por este turno). Fala vazia ou com promessa de retorno ("vou avaliar com a equipe e já te retorno") é trocada pela recusa curta do backend; a recusa boa do modelo é mantida.
+
+Conservadorismo: na dúvida, ou quando o Playbook/catálogo lista o item, `out_of_scope` fica `false` e segue o comportamento atual — serviço do ramo sem preço publicado continua `UNCATALOGUED_QUOTE` com `QUOTE_REQUEST`. Fora do ramo nunca é motivo fechado de Handoff e nunca abre Pendência.
+
