@@ -1,0 +1,177 @@
+import type { ReactNode } from 'react';
+
+/**
+ * Contrato compartilhado da Administração da Pulso (desenho novo).
+ *
+ * Espelha, campo a campo, o que as rotas `/api/platform/*` devolvem hoje:
+ * GET tenants (`packages/database/src/platform.ts`), contas Kapso
+ * (`kapso/routes.ts`), falhas de conexão (`onboarding/routes.ts`), alertas
+ * (`alerts/routes.ts`) e orçamento de IA (`app.ts` + `ai-budget.ts`). Datas
+ * chegam como string ISO, porque os objetos `Date` do banco passam pelo JSON.
+ * As páginas legadas (`platform.tsx` e irmãos) ainda declaram os próprios
+ * tipos; as tarefas seguintes das quatro páginas passam a importar daqui.
+ */
+
+/** Página atual da administração; a navegação é por estado, sem hash novo. */
+export type PlatformPageKey = 'empresas' | 'kapso' | 'falhas' | 'orcamento';
+
+/**
+ * Estado fino do canal WhatsApp da empresa, como `whatsappState` sai em
+ * GET /api/platform/tenants: `never` quando não há integração viva.
+ */
+export type PlatformWhatsAppState = 'connected' | 'attention' | 'disconnected' | 'never';
+
+/** Empresa em GET /api/platform/tenants (e nas respostas de suspender, reativar e isenção). */
+export type PlatformTenant = {
+  id: string;
+  slug: string;
+  name: string;
+  operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  /** Isenção de cobrança: teste grátis sem prazo. */
+  billingExempt: boolean;
+  billingExemptChangedAt: string | null;
+  whatsappConnected: boolean;
+  whatsappState: PlatformWhatsAppState;
+  owner: { email: string; displayName: string | null } | null;
+  pendingOwnerInvite: {
+    id: string;
+    email: string;
+    expiresAt: string;
+    deliveryStatus: 'PENDING' | 'SENT' | 'FAILED';
+  } | null;
+  activePlaybookVersion: string | null;
+  /** Só na leitura de uma empresa (`getPlatformTenant`); a lista omite o campo. */
+  ownedByActor?: boolean;
+};
+
+/** Entrega do convite do proprietário na criação da empresa. */
+export type PlatformInvitationDelivery = { mode: 'email' } | { mode: 'manual'; url: string };
+
+/** Resposta de POST /api/platform/tenants. */
+export type PlatformTenantCreated = {
+  tenant: {
+    id: string;
+    slug: string;
+    name: string;
+    operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  };
+  ownerInvite: {
+    id: string;
+    tenantId: string;
+    email: string;
+    inviteeName: string;
+    role: 'OWNER';
+    permissions: string[];
+    status: 'PENDING';
+    deliveryStatus: 'PENDING';
+    expiresAt: string;
+  };
+  delivery: PlatformInvitationDelivery;
+};
+
+/** Conta da reserva Kapso em GET /api/platform/kapso-accounts. */
+export type PlatformKapsoAccountStatus = 'available' | 'in_use' | 'disabled';
+
+export type PlatformKapsoAccount = {
+  id: string;
+  label: string;
+  status: PlatformKapsoAccountStatus;
+  apiKeyLast4: string;
+  tenantId: string | null;
+  tenantName: string | null;
+  phoneNumberId: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * Falha de conexão do WhatsApp registrada pela empresa e lida só pelo
+ * PLATFORM_ADMIN, em GET /api/platform/whatsapp-connection-failures.
+ */
+export type PlatformConnectionFailureReason =
+  | 'portfolio_limit'
+  | 'number_registered'
+  | 'restricted_account';
+
+export type PlatformConnectionFailure = {
+  id: string;
+  tenantId: string;
+  companyName: string;
+  createdAt: string;
+  reason: PlatformConnectionFailureReason | null;
+  params: Record<string, string>;
+};
+
+export type PlatformConnectionFailuresResponse = {
+  failures: PlatformConnectionFailure[];
+};
+
+/** Motivo da queda do canal, com título e passo em português claro. */
+export type PlatformWhatsAppConnectionReason = { code: string; title: string; step: string };
+
+/** Alerta operacional aberto, em GET /api/platform/alerts. */
+export type PlatformAlertKind =
+  | 'connection_down'
+  | 'connection_attention'
+  | 'number_message_limit'
+  | 'account_message_limit'
+  | 'account_message_limit_reached'
+  | 'reserve_low'
+  | 'reserve_empty'
+  | 'ai_paused';
+
+export type PlatformAlert = {
+  id: string;
+  kind: PlatformAlertKind;
+  period: string;
+  message: string;
+  actionUrl: string | null;
+  createdAt: string;
+  reason: PlatformWhatsAppConnectionReason | null;
+  tenantName: string | null;
+  /** Só os 4 últimos dígitos; o número completo nunca chega ao painel. */
+  phoneLast4: string | null;
+  kapsoAccountLabel: string | null;
+};
+
+export type PlatformAlertsResponse = { alerts: PlatformAlert[] };
+
+/** Resumo do orçamento mensal de IA, em GET /api/platform/ai-budget. */
+export type PlatformAiBudgetLevel = 'ok' | 'warn50' | 'warn80';
+
+export type PlatformAiBudgetSummary = {
+  /** `null` quando nenhum orçamento mensal está configurado. */
+  budgetUsd: number | null;
+  spentUsd: number;
+  /** `null` quando não há orçamento configurado. */
+  percent: number | null;
+  level: PlatformAiBudgetLevel;
+};
+
+/** Pessoa logada no cabeçalho da administração. */
+export type PlatformUser = { name: string | null; email: string };
+
+/** Selo de contagem de um item da navegação lateral. */
+export type PlatformNavBadge = {
+  /** Texto do selo, como `3` ou `!`. */
+  label: string;
+  tone?: 'danger' | 'warning';
+  title?: string;
+};
+
+/** Props do esqueleto da administração (`platform-shell.tsx`). */
+export type PlatformShellProps = {
+  page: PlatformPageKey;
+  onNavigate: (page: PlatformPageKey) => void;
+  /** Selos por página; a chave ausente ou `null` esconde o selo. */
+  badges?: Partial<Record<PlatformPageKey, PlatformNavBadge | null>>;
+  user: PlatformUser;
+  onOpenMyAccount: () => void;
+  onSignOut: () => void | Promise<void>;
+  title: string;
+  subtitle?: string;
+  actions?: ReactNode;
+  /** Texto sob "Plataforma no ar" no rodapé da barra lateral, ex.: "3 de 5 empresas ativas". */
+  statusText?: string;
+  children: ReactNode;
+};
