@@ -20,9 +20,13 @@ import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import {
   catalogPriceAnswerForInbound,
   checkCommercialValues,
+  customerCountDiffers,
   currentCustomerTurnText,
   hasCommercialValue,
+  quantityFromText,
+  sameQuoteItem,
   sentQuoteRepeatReply,
+  usableApprovedQuote,
   withoutApprovedQuoteConditions,
   type CommercialValueCheck,
 } from './price-authorization.js';
@@ -95,6 +99,9 @@ function legacyContactStage(commercialStage: string): ContactStage | null {
  * `Comprou`: esse estado só nasce da confirmação autorizada de pagamento.
  */
 export function contactStageForDecision(decision: SalesTurnDecision): ContactStage | null {
+  // Fora do ramo ou número errado não move a Etapa: o cliente só recebe a
+  // recusa curta, sem pendência e sem virar "Sem interesse" por engano.
+  if (decision.out_of_scope === true) return null;
   return decision.contact_stage ?? legacyContactStage(decision.commercial_stage);
 }
 
@@ -715,6 +722,257 @@ function withoutRepeatedGreeting(replyParts: readonly string[], context: Context
     .map((part) => stripLeadingGreeting(part, keepIntroduction).trim())
     .filter(Boolean);
   return cleaned.length > 0 ? cleaned : [CONTINUATION_WITHOUT_GREETING_REPLY];
+}
+
+/** Corta um texto de cliente em uma linha e no limite, sem reticências. */
+function shortCustomerLine(value: string, maxChars: number): string {
+  const cleaned = value.replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  const cut = cleaned.slice(0, maxChars);
+  const boundary = cut.lastIndexOf(' ');
+  return (boundary > 0 ? cut.slice(0, boundary) : cut).trim();
+}
+
+/**
+ * Ramo curto da empresa para a recusa fora do escopo: a primeira frase do
+ * `businessSummary` do Context Pack, sem preço nem a repetição do nome.
+ * Sem resumo utilizável, `null` e a recusa fica só com o nome da empresa.
+ */
+function businessBranchForDecline(context: ContextPack): string | null {
+  const summary = context.company_configuration?.businessSummary?.trim();
+  if (!summary) return null;
+  let sentence = (summary.replace(/\s+/g, ' ').trim().split(/\.\s+/)[0] ?? '')
+    .replace(/\.$/, '')
+    .trim();
+  if (!sentence || /r\$|%/i.test(sentence)) return null;
+  const name = context.tenant.name.trim();
+  if (name) {
+    const namedStart = new RegExp(
+      `^(?:a|o)\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`,
+      'i',
+    );
+    const startsWithName =
+      sentence.toLowerCase().startsWith(name.toLowerCase()) || namedStart.test(sentence);
+    if (startsWithName) {
+      sentence = sentence
+        .replace(namedStart, '')
+        .replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'), '')
+        .replace(/^[\s:,—-]+/, '')
+        .replace(/^(?:é|e|trabalha|atua)\b\s*/i, '')
+        .replace(/^(?:uma?\s+)?(?:empresa\s+)?(?:de|em|com|na|no)\s+/i, '')
+        .trim();
+    }
+  }
+  sentence = sentence.replace(/^empresa\s+de\s+/i, '').trim();
+  if (!sentence) return null;
+  // "Consultoria..." vira "consultoria...", mas sigla ("EPI...") fica intacta.
+  return /^[A-ZÀ-Þ]{2}/u.test(sentence)
+    ? sentence
+    : sentence.charAt(0).toLowerCase() + sentence.slice(1);
+}
+
+/**
+ * Recusa curta do turno fora do escopo quando o modelo não devolveu uma fala
+ * utilizável (vazia ou com promessa de retorno): diz que a empresa não faz o
+ * pedido, em uma cláusula o que ela faz e oferece ajuda nessa área. Sem
+ * saudação, para não brigar com a guarda de saudação repetida.
+ */
+export function outOfScopeDeclineReplyParts(context: ContextPack): string[] {
+  const offer = 'Posso te ajudar com algo nessa área?';
+  const name = shortCustomerLine(context.tenant.name ?? '', 60);
+  const branch = businessBranchForDecline(context);
+  let decline: string;
+  if (name && branch) {
+    const prefix = `Esse serviço a gente não faz por aqui. A ${name} trabalha com `;
+    const budget = 140 - prefix.length - 1;
+    const shortBranch = budget >= 10 ? shortCustomerLine(branch, budget) : '';
+    decline = shortBranch ? `${prefix}${shortBranch}.` : `Esse serviço a ${name} não faz.`;
+  } else if (name) {
+    decline = `Esse serviço a ${name} não faz.`;
+  } else {
+    decline = 'Esse serviço a gente não faz por aqui.';
+  }
+  const joined = `${decline} ${offer}`;
+  return joined.length <= 140 ? [joined] : [decline, offer];
+}
+
+const SCOPE_STOP_WORDS = new Set([
+  'a',
+  'o',
+  'as',
+  'os',
+  'de',
+  'da',
+  'do',
+  'das',
+  'dos',
+  'e',
+  'em',
+  'na',
+  'no',
+  'nas',
+  'nos',
+  'para',
+  'com',
+  'por',
+  'um',
+  'uma',
+]);
+
+function normalizeScopeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function scopeTokens(value: string): Set<string> {
+  return new Set(
+    normalizeScopeText(value)
+      .split(' ')
+      .filter((word) => word.length >= 3 && !SCOPE_STOP_WORDS.has(word)),
+  );
+}
+
+/** Casa por frase contida ou por todas as palavras do nome mais curto, sem acento/caixa. */
+function scopeTextMatches(text: string, name: string): boolean {
+  const haystack = normalizeScopeText(text);
+  const needle = normalizeScopeText(name);
+  if (haystack.length < 4 || needle.length < 4) return false;
+  if (` ${haystack} `.includes(` ${needle} `) || ` ${needle} `.includes(` ${haystack} `)) {
+    return true;
+  }
+  const hayTokens = scopeTokens(text);
+  const needleTokens = scopeTokens(name);
+  if (hayTokens.size === 0 || needleTokens.size === 0) return false;
+  return (
+    [...needleTokens].every((token) => hayTokens.has(token)) ||
+    [...hayTokens].every((token) => needleTokens.has(token))
+  );
+}
+
+function playbookServiceNames(runtimeContent: string): string[] {
+  const names: string[] = [];
+  let inServices = false;
+  for (const rawLine of runtimeContent.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const heading = /^#{1,6}\s+(.+)$/.exec(line)?.[1]?.trim();
+    if (heading) {
+      names.push(heading);
+      inServices = /(servic|ofert|produt)/.test(normalizeScopeText(heading));
+      continue;
+    }
+    const item = /^(?:[-*•]|\d+[.)])\s+(.+)$/.exec(line)?.[1]?.trim().replace(/\*\*/g, '');
+    if (item) {
+      names.push(item);
+      continue;
+    }
+    if (inServices) names.push(line.replace(/\*\*/g, ''));
+  }
+  return names;
+}
+
+function playbookScopeMatches(texts: readonly string[], context: ContextPack): boolean {
+  const runtime = context.playbook.runtime_content ?? '';
+  if (!runtime.trim()) return false;
+  const normalizedPlaybook = normalizeScopeText(runtime);
+  const playbookTokens = scopeTokens(runtime);
+  const names = playbookServiceNames(runtime);
+  for (const text of texts) {
+    const normalized = normalizeScopeText(text);
+    if (normalized.length < 4) continue;
+    if (` ${normalizedPlaybook} `.includes(` ${normalized} `)) return true;
+    const tokens = scopeTokens(text);
+    if (tokens.size > 0 && [...tokens].every((token) => playbookTokens.has(token))) return true;
+    if (names.some((name) => scopeTextMatches(text, name))) return true;
+  }
+  return false;
+}
+
+/** Mesmo escopo do orçamento já enviado/aprovado, pela régua de `sentQuoteRepeatReply`. */
+function sentQuoteScopeMatches(
+  quoteItem: string | null | undefined,
+  context: ContextPack,
+): boolean {
+  const quote = usableApprovedQuote(context);
+  if (!quote) return false;
+  const customerText = currentCustomerTurnText(context);
+  if (customerCountDiffers(customerText, quantityFromText(quote.quantity))) return false;
+  if (quote.item && quoteItem && sameQuoteItem(quoteItem, quote.item)) return true;
+  if (quote.item && scopeTextMatches(customerText, quote.item)) return true;
+  if (quote.item && quoteItem && scopeTextMatches(quoteItem, quote.item)) return true;
+  return false;
+}
+
+type OutOfScopeIgnoredReason =
+  'non_quote_handoff' | 'sent_quote_scope' | 'catalog_or_playbook_match';
+
+/**
+ * A marca do modelo não suprime sozinha um pedido legítimo: Handoff por motivo
+ * que não é orçamento, escopo já orçado/enviado ou item do catálogo/Playbook
+ * publicado voltam ao caminho normal; o resto segue para a recusa.
+ */
+function outOfScopeIgnoredReason(
+  input: {
+    handoffRequested?: unknown;
+    handoffReasonCode?: unknown;
+    proposedAction?: unknown;
+    quoteItem?: unknown;
+  },
+  context: ContextPack,
+): OutOfScopeIgnoredReason | null {
+  const reasonCode =
+    typeof input.handoffReasonCode === 'string' ? input.handoffReasonCode.trim() : '';
+  const activeHandoff = input.handoffRequested === true || input.proposedAction === 'HANDOFF';
+  if (activeHandoff && reasonCode && reasonCode !== 'UNCATALOGUED_QUOTE') {
+    return 'non_quote_handoff';
+  }
+  const quoteItem = typeof input.quoteItem === 'string' ? input.quoteItem : null;
+  if (sentQuoteScopeMatches(quoteItem, context)) return 'sent_quote_scope';
+  const texts = [quoteItem ?? '', currentCustomerTurnText(context)].filter(Boolean);
+  const catalogNames = [
+    ...(context.approved_catalog ?? []).map((entry) => entry.name),
+    ...(context.agenda?.services ?? []).map((service) => service.name),
+  ];
+  if (catalogNames.some((name) => texts.some((text) => scopeTextMatches(text, name)))) {
+    return 'catalog_or_playbook_match';
+  }
+  if (playbookScopeMatches(texts, context)) return 'catalog_or_playbook_match';
+  return null;
+}
+
+/** Turno fora do escopo: só resposta, sem pendência, sem mudar a Etapa. */
+function withOutOfScopeDecline(
+  decision: SalesTurnDecision,
+  context: ContextPack,
+): SalesTurnDecision {
+  const replyText = decision.reply_parts.join(' ').trim();
+  const normalized = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const normalizedKey = normalized.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const greetingOnly =
+    decision.reply_parts.length > 0 &&
+    decision.reply_parts.every((part) => !stripLeadingGreeting(part).trim());
+  const needsDeclineFallback =
+    !replyText ||
+    waitingPromisePattern.test(normalized) ||
+    normalizedKey === 'pode continuar to te ouvindo' ||
+    greetingOnly;
+  const currentStage = AI_CONTACT_STAGES.find((stage) => stage === context.contact.stage);
+  return {
+    ...decision,
+    reply_parts: needsDeclineFallback ? outOfScopeDeclineReplyParts(context) : decision.reply_parts,
+    proposed_action: 'REPLY_ONLY',
+    chasing_pending_subject: false,
+    handoff: { requested: false, reason: null, reason_code: null },
+    quote_request: null,
+    agendaAction: undefined,
+    missing_required_fields: [],
+    ...(currentStage ? { contact_stage: currentStage } : { contact_stage: undefined }),
+  };
 }
 
 /** Troca a resposta pela espera fixa e impede nova Pendência neste turno. */
@@ -1429,6 +1687,11 @@ function normalizeDecisionShape(record: Record<string, unknown>): void {
   ) {
     delete record.chasing_pending_subject;
   }
+  // Fora do escopo só vale como booleano: qualquer outro tipo é ausência do
+  // sinal (false), para o turno seguir o caminho de sempre.
+  if (record.out_of_scope !== undefined && typeof record.out_of_scope !== 'boolean') {
+    delete record.out_of_scope;
+  }
   normalizeContactStage(record);
   normalizeHandoff(record);
   normalizeQuoteRequest(record);
@@ -1521,6 +1784,34 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   // Formato que o schema da Eve não restringe: listas, `handoff` e
   // `quote_request` são ajustados antes de decidir se falta resposta.
   normalizeDecisionShape(decision);
+  // Fora do escopo o backend nunca abre pendência: orçamento, Handoff e
+  // agenda saem antes dos preenchimentos abaixo, para nenhum deles ressuscitar
+  // a fala fixa de orçamento nem um template de reserva.
+  if (decision.out_of_scope === true) {
+    const handoff = isDecisionRecord(decision.handoff) ? decision.handoff : {};
+    const quoteRequest = isDecisionRecord(decision.quote_request) ? decision.quote_request : {};
+    const ignoredReason = outOfScopeIgnoredReason(
+      {
+        handoffRequested: handoff.requested,
+        handoffReasonCode: handoff.reason_code,
+        proposedAction: decision.proposed_action,
+        quoteItem: quoteRequest.item,
+      },
+      context,
+    );
+    if (ignoredReason) {
+      decision.out_of_scope = false;
+      console.warn(
+        JSON.stringify({ event: 'sales_decision_out_of_scope_ignored', reason: ignoredReason }),
+      );
+    } else {
+      decision.proposed_action = 'REPLY_ONLY';
+      decision.handoff = { requested: false, reason: null, reason_code: null };
+      delete decision.quote_request;
+      delete decision.agendaAction;
+      decision.chasing_pending_subject = false;
+    }
+  }
   // Handoff fechado sem `reply_parts`: fala fixa do motivo. A leitura é do
   // valor bruto: um texto solto de Handoff fechado não vira resposta.
   const fixedHandoffReply = needsFixedHandoffReply(decision);
@@ -1533,7 +1824,9 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   // genérico. Qualquer outra decisão sem resposta continua recusada pelo
   // schema estrito, sem texto inventado aqui. Nenhuma chamada extra ao modelo.
   if (!fixedHandoffReply && !hasUsableReplyParts(decision.reply_parts)) {
-    if (!fillAgendaReply(decision, context)) fillQuoteReply(decision);
+    if (decision.out_of_scope === true) {
+      decision.reply_parts = outOfScopeDeclineReplyParts(context);
+    } else if (!fillAgendaReply(decision, context)) fillQuoteReply(decision);
   }
   if (Object.hasOwn(decision, 'agendaAction')) {
     decision.agendaAction = normalizeAgendaAction(decision.agendaAction);
@@ -1621,6 +1914,32 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // resposta que era só saudação vira uma continuação neutra. Na primeira
   // resposta da conversa, a saudação continua valendo.
   decision = { ...decision, reply_parts: withoutRepeatedGreeting(decision.reply_parts, context) };
+  // Pedido fora do ramo da empresa ou número errado: nenhuma pendência nasce
+  // deste turno e a Etapa não muda. A recusa boa do modelo fica; fala vazia
+  // ou com promessa de retorno ("vou avaliar com a equipe e já te retorno")
+  // vira a recusa curta do backend. Vale antes da repetição do orçamento
+  // enviado, para um pedido alheio nunca repetir o valor de outro escopo; o
+  // mesmo escopo já orçado volta ao caminho normal e à repetição abaixo.
+  if (decision.out_of_scope === true) {
+    const ignoredReason = outOfScopeIgnoredReason(
+      {
+        handoffRequested: decision.handoff.requested,
+        handoffReasonCode: decision.handoff.reason_code,
+        proposedAction: decision.proposed_action,
+        quoteItem: decision.quote_request?.item,
+      },
+      context,
+    );
+    if (ignoredReason) {
+      decision = { ...decision, out_of_scope: false };
+      console.warn(
+        JSON.stringify({ event: 'sales_decision_out_of_scope_ignored', reason: ignoredReason }),
+      );
+    } else {
+      decision = withOutOfScopeDecline(decision, context);
+      console.warn(JSON.stringify({ event: 'sales_decision_out_of_scope' }));
+    }
+  }
   // O modelo pode pedir um novo orçamento para o mesmo escopo que já foi
   // orçado, enviado e continua válido (jornada real de 11/12/2026, Blessing).
   // O backend repete o valor do dono e o turno não abre pedido nem Pendência:

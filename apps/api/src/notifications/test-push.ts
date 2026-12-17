@@ -6,7 +6,8 @@ import type { PushPayload } from './worker.js';
  * de empilhar avisos na tela de bloqueio.
  */
 export const TEST_PUSH_PAYLOAD: PushPayload = {
-  title: '🔔 Pulso: o aviso chegou',
+  title: 'Avisos ligados! 🎉',
+  body: 'É assim que você vai saber quando um cliente estiver esperando você.',
   url: '/#notificacoes',
   tag: 'pulso-teste',
 };
