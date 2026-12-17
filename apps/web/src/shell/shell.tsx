@@ -11,6 +11,7 @@ import { FirstSteps, firstStepsIncomplete, getLoadedFirstStepsProgress } from '.
 import { notificationsHash } from '../notifications-client.js';
 import { panelHref } from '../panel-base.js';
 import { ProfileMenu } from '../profile-menu.js';
+import { cycleFocus, focusableItems, inputModality } from '../ui/popup.js';
 import { tourReplayEvent } from '../tour.js';
 import {
   ATTENDANCE_SUBITEMS,
@@ -376,7 +377,12 @@ export function MobileNavigation({
 
   useEffect(() => {
     if (!moreOpen) return;
-    sheetRef.current?.querySelector<HTMLElement>('.mobile-more-item')?.focus();
+    // Teclado entra pelo primeiro item (com anel); toque abre sem anel.
+    if (inputModality() === 'keyboard') {
+      sheetRef.current?.querySelector<HTMLElement>('.mobile-more-item')?.focus();
+    } else {
+      sheetRef.current?.focus();
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -385,18 +391,16 @@ export function MobileNavigation({
         return;
       }
       if (event.key !== 'Tab') return;
-      const items = sheetRef.current?.querySelectorAll<HTMLElement>('a, button');
-      if (!items?.length) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      const inside = sheetRef.current?.contains(document.activeElement) ?? false;
-      if (event.shiftKey && (!inside || document.activeElement === first)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (!inside || document.activeElement === last)) {
-        event.preventDefault();
-        first.focus();
-      }
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+      const items = focusableItems(sheet);
+      // Aberta por toque, a folha fica com o foco (tabindex -1) e não está na
+      // lista do ciclo: `cycleFocus` entra pela borda certa (Shift+Tab cai no
+      // último item) em vez de deixar o foco sair da folha.
+      const next = cycleFocus(items, document.activeElement as HTMLElement | null, event.shiftKey);
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -484,6 +488,7 @@ export function MobileNavigation({
             className="mobile-more"
             id={sheetLabelId}
             role="dialog"
+            tabIndex={-1}
             aria-label="Mais opções"
             aria-modal="true"
             onClick={(event) => event.stopPropagation()}

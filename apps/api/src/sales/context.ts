@@ -44,7 +44,9 @@ export const MOTOR_RULES = {
   capabilityAnswer:
     'Pergunta se a empresa consegue algo: responda sim, não ou depende, com um exemplo curto.',
   reentry:
-    'reentry_after_idle marca somente uma nova sessão técnica, não um assunto novo: com mensagem vaga, retome pelo relationship (CLIENT, KNOWN_CONTACT) sem forçar uma escolha.',
+    'reentry_after_idle marca somente uma nova sessão técnica, não um assunto novo: com mensagem vaga, retome pelo relationship (CLIENT, KNOWN_CONTACT) sem forçar uma escolha e sem nova saudação nem nova apresentação.',
+  conversationContinued:
+    'A conversa já começou: não cumprimente nem se apresente de novo e não repita o que já foi dito ou oferecido nesta conversa, salvo se o cliente pedir para repetir.',
   playbookChanged:
     'Playbook atual substitui identidade, escopo e próxima ação; não retome automaticamente venda incompatível com ele.',
   contactMemory:
@@ -58,10 +60,15 @@ export const MOTOR_RULES = {
 } as const;
 
 /**
- * Quantas mensagens recentes entram no Context Pack (#478). O corte fica aqui,
- * no único dono do pacote, para o turno não crescer com histórico longo.
+ * Quantas mensagens recentes entram no Context Pack. O corte fica aqui, no
+ * único dono do pacote, para o turno não crescer com histórico longo. Doze é
+ * o que a leitura do banco já entrega (`loadSalesContextData`, LIMIT 12):
+ * cortar em oito jogava fora dois turnos que o banco já tinha lido, e a
+ * saudação inicial saía da janela depois de quatro trocas, fazendo o modelo
+ * repetir o que já tinha dito. Quem já conversou continua sinalizado pela
+ * regra `conversationContinued` mesmo quando a saudação sai da janela.
  */
-export const RECENT_MESSAGE_LIMIT = 8;
+export const RECENT_MESSAGE_LIMIT = 12;
 
 /**
  * Acima deste tamanho, o catálogo entra só com os itens citados na conversa
@@ -285,6 +292,7 @@ function catalogForTurn<T extends { name: string }>(
 /** Regras que dependem do estado e dos dados deste turno (#478). */
 function motorRulesForTurn(input: {
   contactMemory: readonly { key: string; value: string }[];
+  conversationContinued: boolean;
   reentryAfterIdle: boolean;
   playbookChanged: boolean;
   hasEntryRoute: boolean;
@@ -298,6 +306,7 @@ function motorRulesForTurn(input: {
     MOTOR_RULES.sensitiveAction,
     MOTOR_RULES.knowledgeStatus,
     MOTOR_RULES.capabilityAnswer,
+    ...(input.conversationContinued ? [MOTOR_RULES.conversationContinued] : []),
     ...(input.reentryAfterIdle ? [MOTOR_RULES.reentry] : []),
     ...(input.playbookChanged ? [MOTOR_RULES.playbookChanged] : []),
     ...(input.contactMemory.length ? [MOTOR_RULES.contactMemory] : []),
@@ -349,8 +358,18 @@ export function buildContextPack(input: {
   const filteredMessages = freshFirstContact
     ? input.recentMessages.filter((message) => message.sentAt >= input.firstContactSince!)
     : input.recentMessages;
-  // Últimas 8 mensagens: o corte é do Context Pack, não da consulta do banco.
+  // Últimas mensagens: o corte é do Context Pack, não da consulta do banco.
   const recentMessages = filteredMessages.slice(-RECENT_MESSAGE_LIMIT);
+  // A conversa já começou quando a empresa (IA, painel ou app do dono, todas
+  // OUTBOUND) já respondeu neste recorte, ou quando o contato já tem relação
+  // anterior. O sinal vale antes do corte da janela: mesmo que a saudação
+  // inicial tenha saído das últimas mensagens, o modelo recebe a regra de
+  // não cumprimentar nem repetir. Numa simulação de primeiro contato, só as
+  // mensagens do recorte novo contam.
+  const conversationContinued =
+    filteredMessages.some((message) => message.direction === 'OUTBOUND') ||
+    (!freshFirstContact &&
+      (input.contact.relationship === 'KNOWN_CONTACT' || input.contact.relationship === 'CLIENT'));
   const customerText = currentCustomerTurn(recentMessages)
     .flatMap((message) => [
       message.body ?? '',
@@ -430,6 +449,7 @@ export function buildContextPack(input: {
     },
     motor_rules: motorRulesForTurn({
       contactMemory,
+      conversationContinued,
       reentryAfterIdle: session.reentry_after_idle,
       playbookChanged: session.playbook_changed_since_opportunity_started,
       hasEntryRoute: entryRoute != null,

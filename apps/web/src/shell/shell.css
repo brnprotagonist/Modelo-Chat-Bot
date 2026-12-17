@@ -647,6 +647,7 @@
 
 .app-header .profile-menu-popover {
   min-width: 240px;
+  max-width: calc(100dvw - 24px);
   padding: 6px;
   border: 0;
   border-radius: var(--ui-radius);
@@ -745,6 +746,21 @@
 .mobile-more a:focus-visible,
 .mobile-more button:focus-visible {
   outline: 2px solid var(--ui-focus);
+}
+
+.app-sidebar a:focus:not(:focus-visible),
+.app-sidebar button:focus:not(:focus-visible),
+.mobile-navigation a:focus:not(:focus-visible),
+.mobile-navigation button:focus:not(:focus-visible),
+.mobile-more a:focus:not(:focus-visible),
+.mobile-more button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* A folha recebe o foco ao abrir por toque: sem anel ao redor dela. */
+.mobile-more:focus,
+.mobile-more:focus-visible {
+  outline: none;
 }
 
 /* O conteúdo mede o espaço real: menu aberto ou recolhido. */

@@ -19,6 +19,13 @@
   min-height: 44px;
 }
 
+/* Dentro do pop-up, o botão é medido durante a animação de entrada (translação
+ * fracionária da folha), e a caixa medida pode cair um fio abaixo dos 44px
+ * nominais; 45px mantém o alvo de toque em pelo menos 44px medidos. */
+.assistant-form button {
+  min-height: 45px;
+}
+
 .assistant-status {
   display: inline-flex;
   align-items: center;

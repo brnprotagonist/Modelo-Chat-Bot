@@ -31,6 +31,12 @@ const batteryTurnSchema = z
       .optional(),
     /** Turno de preparo: roda e é conferido, mas fica fora das métricas da bateria. */
     setup: z.boolean().optional(),
+    /**
+     * Pausa antes deste turno, em minutos: o runner recua as mensagens
+     * anteriores nesse intervalo para o turno exercitar a retomada depois de
+     * inatividade (`reentry_after_idle`) com a conversa inteira preservada.
+     */
+    pause_minutes: z.number().int().positive().optional(),
     /** O dono aprova e envia pelo painel o orçamento pendente antes desta mensagem. */
     owner_quote: z
       .object({
@@ -552,7 +558,7 @@ export const runtimeEvalProbeGroups = {
  * os grupos de probe do Vitest, por isso o mapeamento vazio.
  */
 const batteryScenarioIds = [
-  ...Array.from({ length: 21 }, (_, index) => `BL-${String(index + 1).padStart(3, '0')}`),
+  ...Array.from({ length: 22 }, (_, index) => `BL-${String(index + 1).padStart(3, '0')}`),
   ...Array.from({ length: 15 }, (_, index) => `TP-${String(index + 1).padStart(3, '0')}`),
 ];
 

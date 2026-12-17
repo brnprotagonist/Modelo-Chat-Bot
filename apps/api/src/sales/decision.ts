@@ -633,13 +633,88 @@ function lastInboundMessage(context: ContextPack): ContextPack['recent_messages'
  * linha de Handoff da IA para o assunto em espera) vem antes do agradecimento.
  * Pergunta em aberto e primeiro contato continuam sem reconhecimento.
  */
-function answeredBeforeThisTurn(context: ContextPack): boolean {
+export function answeredBeforeThisTurn(context: ContextPack): boolean {
   const inbound = lastInboundMessage(context);
   const index = inbound ? context.recent_messages.lastIndexOf(inbound) : -1;
   if (index <= 0) return false;
   return context.recent_messages
     .slice(0, index)
     .some((message) => message.direction === 'OUTBOUND');
+}
+
+/** Continuação neutra quando a resposta do modelo era só a saudação repetida. */
+export const CONTINUATION_WITHOUT_GREETING_REPLY = 'Pode continuar, tô te ouvindo.';
+
+/**
+ * Só cláusula de saudação isolada sai: palavra de cumprimento, "seja
+ * bem-vindo(a) …" até o fecho `.!?` ou até a primeira vírgula (o conteúdo
+ * depois dela fica), ou "tudo bem" com fecho `.!?` ou no fim. "Tudo bem
+ * se …" não é fechamento e fica intacto.
+ */
+const leadingGreetingPattern =
+  /^\s*(?:(?:oi+|ol[aá]|alô|alo|bom\s+dia|boa\s+tarde|boa\s+noite|e\s+a[ií]|opa)(?!\p{L})[!?,.]*|seja\s+bem[-\s]?vind[oa](?!\p{L})(?:[^.!?,\n]*?(?:[.!?]+|,(?=\s|$))|(?:\s+de\s+(?:volta|novo)(?!\p{L}))?(?=\s*$))|tudo\s+bem(?!\p{L})(?:[.!?]+|(?=\s*$)))\s*/iu;
+/**
+ * Autoapresentação pura: uma frase sem vírgula, terminada em `.!?` ou no fim
+ * da bolha. Com vírgula, a frase carrega outra cláusula ("…, posso seguir?")
+ * e fica inteira.
+ */
+const leadingIntroductionPattern =
+  /^\s*(?:(?:prazer|muito\s+prazer)(?!\p{L})[!.?,]*\s*)?(?:eu\s+)?(?:sou|aqui\s+[ée]|me\s+chamo)(?!\p{L})[^.,!?\n]*?\b(?:assistente|atendente|vendedor|consultor|virtual)(?!\p{L})[^.,!?\n]*?(?:[.!?]+|(?=\s*$))\s*/iu;
+
+/** Cliente perguntando quem fala, se é robô/bot ou o nome da empresa. */
+const identityQuestionPattern =
+  /\bquem\s+(?:fala|e|eh|esta|atende|chama)\b|\bcom\s+quem\s+(?:eu\s+)?(?:falo|fala|estou\s+falando)\b|\bquem\s+e\s+(?:voce|vc)\b|\b(?:voce\s+)?e\s+(?:um\s+|uma\s+)?(?:robo|bot|maquina|humano|pessoa|assistente\s+virtual|inteligencia\s+artificial)\b|\bqual\s+(?:e\s+)?seu\s+nome\b|\bseu\s+nome\b|\bcomo\s+(?:voce\s+se\s+chama|e\s+(?:o\s+)?(?:seu\s+)?nome)\b|\b(?:qual|que)\s+(?:e\s+)?(?:o\s+)?nome\s+(?:da|dessa|desta)\s+empresa\b|\bnome\s+(?:da|dessa|desta)\s+empresa\b|\b(?:qual|que)\s+empresa\b|\bde\s+qual\s+empresa\b/u;
+
+function customerAsksIdentity(context: ContextPack): boolean {
+  const turn = currentCustomerTurnText(context)
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase();
+  return identityQuestionPattern.test(turn);
+}
+
+/**
+ * Tira a saudação isolada e, quando ela não responde a quem fala, a
+ * autoapresentação pura do começo de uma bolha no meio da conversa ("Oi!
+ * Tudo bem? Sobre o sofá…", "Seja bem-vindo! …"). O resto da bolha fica: só
+ * a abertura repetida sai. Segmento com valor comercial nunca sai.
+ */
+function stripLeadingGreeting(text: string, keepIntroduction = false): string {
+  let rest = text.trim();
+  let stripped = false;
+  for (;;) {
+    const greeting = leadingGreetingPattern.exec(rest);
+    if (greeting && !hasCommercialValue(greeting[0])) {
+      rest = rest.slice(greeting[0].length).trim();
+      stripped = true;
+      continue;
+    }
+    if (keepIntroduction) break;
+    const introduction = leadingIntroductionPattern.exec(rest);
+    if (introduction && !hasCommercialValue(introduction[0])) {
+      rest = rest.slice(introduction[0].length).trim();
+      stripped = true;
+      continue;
+    }
+    break;
+  }
+  return stripped ? rest.replace(/^./, (char) => char.toUpperCase()) : text;
+}
+
+/**
+ * Depois da primeira resposta, a IA nunca cumprimenta nem se apresenta de
+ * novo (observação do dono em conversas reais). Vale para qualquer turno no
+ * meio da conversa — depois de trocas, de uma pausa, de uma pendência em
+ * espera ou de uma resposta do dono — porque `answeredBeforeThisTurn` só
+ * olha se a empresa já respondeu antes da última mensagem do cliente.
+ */
+function withoutRepeatedGreeting(replyParts: readonly string[], context: ContextPack): string[] {
+  if (!answeredBeforeThisTurn(context)) return [...replyParts];
+  const keepIntroduction = customerAsksIdentity(context);
+  const cleaned = replyParts
+    .map((part) => stripLeadingGreeting(part, keepIntroduction).trim())
+    .filter(Boolean);
+  return cleaned.length > 0 ? cleaned : [CONTINUATION_WITHOUT_GREETING_REPLY];
 }
 
 /** Troca a resposta pela espera fixa e impede nova Pendência neste turno. */
@@ -1541,6 +1616,11 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     ...parsed.data,
     owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
   });
+  // No meio da conversa a abertura não se repete: a saudação e a
+  // autoapresentação saem da primeira bolha (o resto da resposta fica) e uma
+  // resposta que era só saudação vira uma continuação neutra. Na primeira
+  // resposta da conversa, a saudação continua valendo.
+  decision = { ...decision, reply_parts: withoutRepeatedGreeting(decision.reply_parts, context) };
   // O modelo pode pedir um novo orçamento para o mesmo escopo que já foi
   // orçado, enviado e continua válido (jornada real de 11/12/2026, Blessing).
   // O backend repete o valor do dono e o turno não abre pedido nem Pendência:

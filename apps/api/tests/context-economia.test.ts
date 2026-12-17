@@ -98,7 +98,7 @@ describe('economia do Context Pack (#478)', () => {
     const context = buildContextPack(baseInput({ recentMessages: messages }));
 
     expect(context.recent_messages).toHaveLength(RECENT_MESSAGE_LIMIT);
-    expect(context.recent_messages[0]?.body).toBe('mensagem 5');
+    expect(context.recent_messages[0]?.body).toBe('mensagem 1');
     expect(context.recent_messages.at(-1)?.body).toBe('mensagem 12');
   });
 
