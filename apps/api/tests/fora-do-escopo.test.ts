@@ -148,8 +148,8 @@ describe('out_of_scope derruba orçamento, Handoff e promessa de retorno', () =>
         reply_parts: ['Já deixei seu pedido com o responsável, ele te responde por aqui em breve.'],
         handoff: {
           requested: true,
-          reason: 'Cliente pediu uma pessoa',
-          reason_code: 'CUSTOMER_ASKED_PERSON',
+          reason: 'Orçamento fora do catálogo',
+          reason_code: 'UNCATALOGUED_QUOTE',
         },
         quote_request: null,
       }),
@@ -160,6 +160,18 @@ describe('out_of_scope derruba orçamento, Handoff e promessa de retorno', () =>
     expect(accepted.handoff.requested).toBe(false);
     expect(accepted.reply_parts.join(' ')).toContain('não faz por aqui');
     expect(accepted.reply_parts.join(' ')).not.toContain('responsável');
+  });
+
+  it('resposta só com saudação fora do ramo recebe a recusa, não a continuação', () => {
+    const accepted = validateSalesDecision(
+      decision({ out_of_scope: true, reply_parts: ['Oi! Tudo bem?'] }),
+      blessingContext(CAR_WASH),
+    );
+
+    const reply = accepted.reply_parts.join(' ');
+    expect(reply).toContain('não faz por aqui');
+    expect(reply).not.toContain('Pode continuar');
+    expect(reply).not.toMatch(/\boi\b|tudo bem/i);
   });
 
   it('resposta vazia fora do ramo recebe a recusa curta do backend', () => {
@@ -224,6 +236,108 @@ describe('out_of_scope derruba orçamento, Handoff e promessa de retorno', () =>
     expect(reply).toContain('Blessing Consultoria');
     expect(reply).toContain('não faz');
     expect(reply).not.toContain('vou avaliar com a equipe');
+  });
+});
+
+/** Contexto com o orçamento de EPI já aprovado/enviado nesta conversa. */
+function withSentEpiQuote(context: ContextPack): ContextPack {
+  return {
+    ...context,
+    quote_state: { status: 'SENT' },
+    approved_quote: {
+      amountCents: 20000,
+      conditions: null,
+      expiresAt: new Date(Date.UTC(2027, 0, 1)).toISOString(),
+      item: 'Levantamento de EPI',
+      quantity: null,
+    },
+  } as unknown as ContextPack;
+}
+
+describe('out_of_scope errado não suprime pedido legítimo', () => {
+  it('item do catálogo marcado out_of_scope mantém REQUEST_QUOTE', () => {
+    const accepted = validateSalesDecision(
+      decision({
+        out_of_scope: true,
+        reply_parts: ['Um momento, vou avaliar com a equipe e já te retorno com o valor.'],
+        quote_request: {
+          item: 'Levantamento de EPI',
+          quantity: '10 pessoas',
+          measurements: null,
+          photo_received: false,
+          desired_date: null,
+        },
+      }),
+      blessingContext('E quanto fica o levantamento de EPI para 10 pessoas?'),
+    );
+
+    expect(accepted.out_of_scope).toBe(false);
+    expect(accepted.proposed_action).toBe('REQUEST_QUOTE');
+    expect(accepted.handoff).toEqual(
+      expect.objectContaining({ requested: true, reason_code: 'UNCATALOGUED_QUOTE' }),
+    );
+    expect(accepted.quote_request?.item).toBe('Levantamento de EPI');
+    expect(accepted.reply_parts.join(' ')).not.toContain('não faz por aqui');
+  });
+
+  it('CUSTOMER_ASKED_PERSON marcado out_of_scope mantém o Handoff', () => {
+    const accepted = validateSalesDecision(
+      decision({
+        out_of_scope: true,
+        proposed_action: 'HANDOFF',
+        reply_parts: ['Já deixei seu pedido com o responsável, ele te responde por aqui em breve.'],
+        handoff: {
+          requested: true,
+          reason: 'Cliente pediu uma pessoa',
+          reason_code: 'CUSTOMER_ASKED_PERSON',
+        },
+        quote_request: null,
+      }),
+      blessingContext('posso falar com uma pessoa sobre o levantamento de EPI?'),
+    );
+
+    expect(accepted.out_of_scope).toBe(false);
+    expect(accepted.proposed_action).toBe('HANDOFF');
+    expect(accepted.handoff).toEqual(
+      expect.objectContaining({ requested: true, reason_code: 'CUSTOMER_ASKED_PERSON' }),
+    );
+    expect(accepted.reply_parts.join(' ')).toContain('responsável');
+    expect(accepted.reply_parts.join(' ')).not.toContain('não faz por aqui');
+  });
+
+  it('pedido do mesmo escopo do orçamento enviado repete o valor, sem recusa', () => {
+    const accepted = validateSalesDecision(
+      decision({
+        out_of_scope: true,
+        quote_request: {
+          item: 'Levantamento de EPI',
+          quantity: null,
+          measurements: null,
+          photo_received: false,
+          desired_date: null,
+        },
+      }),
+      withSentEpiQuote(blessingContext('e o orçamento do levantamento de EPI, quanto fica?')),
+    );
+
+    const reply = accepted.reply_parts.join(' ');
+    expect(reply).toMatch(/R\$\s*200,00/);
+    expect(reply).not.toContain('não faz por aqui');
+    expect(accepted.quote_request ?? null).toBeNull();
+    expect(accepted.handoff.requested).toBe(false);
+  });
+
+  it('pedido sem relação com o orçamento enviado continua recusado, sem repetir o valor', () => {
+    const accepted = validateSalesDecision(
+      decision({ out_of_scope: true }),
+      withSentEpiQuote(blessingContext(CAR_WASH)),
+    );
+
+    const reply = accepted.reply_parts.join(' ');
+    expect(reply).toContain('não faz por aqui');
+    expect(reply).not.toMatch(/R\$\s*200,00/);
+    expect(reply).not.toContain('200');
+    expect(accepted.proposed_action).toBe('REPLY_ONLY');
   });
 });
 
