@@ -11,7 +11,7 @@ export default defineConfig({
         test: {
           name: 'api',
           root: './apps/api',
-          include: ['tests/**/*.test.ts'],
+          include: ['tests/**/*.test.{ts,tsx}'],
           fileParallelism: false,
           setupFiles: ['./tests/setup-database.ts'],
           hookTimeout,
@@ -22,7 +22,7 @@ export default defineConfig({
         test: {
           name: 'database',
           root: './packages/database',
-          include: ['tests/**/*.test.ts'],
+          include: ['tests/**/*.test.{ts,tsx}'],
           hookTimeout,
           testTimeout,
         },
@@ -31,7 +31,7 @@ export default defineConfig({
         test: {
           name: 'web',
           root: './apps/web',
-          include: ['tests/**/*.test.ts'],
+          include: ['tests/**/*.test.{ts,tsx}'],
           hookTimeout,
           testTimeout,
         },
@@ -40,7 +40,7 @@ export default defineConfig({
         test: {
           name: 'eve-agent',
           root: './apps/eve-agent',
-          include: ['tests/**/*.test.ts'],
+          include: ['tests/**/*.test.{ts,tsx}'],
           hookTimeout,
           testTimeout,
         },
