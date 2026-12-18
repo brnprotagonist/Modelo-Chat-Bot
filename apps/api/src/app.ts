@@ -4,7 +4,7 @@ import { buildAiBudgetSummary } from './ai-budget.js';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { createDatabase, type DatabasePoolOptions } from '@pulso/database';
+import { createDatabase, normalizeOwnerWhatsapp, type DatabasePoolOptions } from '@pulso/database';
 import { getAuthenticatedIdentity, proxyNeonAuth } from './auth/neon.js';
 import { createAccessGuard } from './auth/access-guard.js';
 import { createTurnstileVerifier, turnstileSecretFromEnv } from './auth/turnstile.js';
@@ -987,8 +987,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       name: z.string().trim().min(2).max(160),
       ownerName: z.string().trim().min(2).max(160),
       ownerEmail: z.string().trim().email().max(320),
+      segment: z.string().nullable().optional(),
+      ownerWhatsapp: z.string().nullable().optional(),
+      billingChoice: z.enum(['trial', 'normal', 'exempt']).optional(),
     })
     .strict();
+  /** `undefined` sinaliza segmento inválido (mais de 60 caracteres aparados). */
+  function parsePlatformSegment(value: string | null | undefined): string | null | undefined {
+    if (value == null) return null;
+    const segment = value.trim();
+    if (segment.length > 60) return undefined;
+    return segment === '' ? null : segment;
+  }
   const invitationTokenSchema = z.object({ token: z.string().min(20).max(512) }).strict();
 
   app.post('/api/invitations/inspect', async (request, reply) => {
@@ -1043,9 +1053,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!user) return;
     const parsed = platformTenantCreateSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_platform_tenant' });
+    const segment = parsePlatformSegment(parsed.data.segment);
+    if (segment === undefined) return reply.code(400).send({ error: 'invalid_platform_tenant' });
+    let ownerWhatsapp: string | null = null;
+    if (parsed.data.ownerWhatsapp != null && parsed.data.ownerWhatsapp.trim() !== '') {
+      ownerWhatsapp = normalizeOwnerWhatsapp(parsed.data.ownerWhatsapp);
+      if (!ownerWhatsapp) return reply.code(400).send({ error: 'invalid_platform_tenant' });
+    }
     const created = await invitationService.createPlatformTenant({
       authSubject: user.id,
-      ...parsed.data,
+      name: parsed.data.name,
+      ownerName: parsed.data.ownerName,
+      ownerEmail: parsed.data.ownerEmail,
+      segment,
+      ownerWhatsapp,
+      billingChoice: parsed.data.billingChoice ?? 'normal',
     });
     return reply.code(201).send(created);
   });
@@ -1102,6 +1124,24 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_billing_exemption' });
     const tenantId = (request.params as { tenantId: string }).tenantId;
     if (!(await database.setTenantBillingExemption(user.id, tenantId, parsed.data.exempt))) {
+      return reply.code(404).send({ error: 'tenant_not_found' });
+    }
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    return tenant;
+  });
+
+  const platformSegmentSchema = z.object({ segment: z.string().nullable() }).strict();
+
+  app.post('/api/platform/tenants/:tenantId/segment', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformSegmentSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_segment' });
+    const segment = parsePlatformSegment(parsed.data.segment);
+    if (segment === undefined) return reply.code(400).send({ error: 'invalid_segment' });
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    if (!(await database.setTenantSegment(user.id, tenantId, segment))) {
       return reply.code(404).send({ error: 'tenant_not_found' });
     }
     const tenant = await database.getPlatformTenant(user.id, tenantId);

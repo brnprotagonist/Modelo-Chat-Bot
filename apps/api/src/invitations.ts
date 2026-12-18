@@ -1,6 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { createDatabase } from '@pulso/database';
-import type { InvitationManager, InvitationRole } from '@pulso/database';
+import type {
+  InvitationManager,
+  InvitationRole,
+  PlatformTenantBillingChoice,
+} from '@pulso/database';
 import { teamInvitationText } from './access-emails/templates.js';
 
 export type InvitationEmailMessage = {
@@ -76,6 +80,9 @@ export function createInvitationService(input: {
       name: string;
       ownerName: string;
       ownerEmail: string;
+      segment?: string | null;
+      ownerWhatsapp?: string | null;
+      billingChoice?: PlatformTenantBillingChoice;
     }) {
       const { token, sha256 } = createInvitationToken();
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -87,6 +94,9 @@ export function createInvitationService(input: {
           ownerEmail: args.ownerEmail,
           tokenSha256: sha256,
           expiresAt,
+          segment: args.segment ?? null,
+          ownerWhatsapp: args.ownerWhatsapp ?? null,
+          billingChoice: args.billingChoice ?? 'normal',
         },
       );
       if (!created) throw new Error('platform_admin_required');

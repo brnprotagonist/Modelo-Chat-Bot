@@ -14,11 +14,17 @@ import {
   type SubscriptionState,
 } from './billing.js';
 
+export type PlatformTenantBillingChoice = 'trial' | 'normal' | 'exempt';
+
 export type PlatformTenantSummary = {
   id: string;
   slug: string;
   name: string;
   operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  /** Segmento livre da empresa, só informativo; `null` quando não informado. */
+  segment: string | null;
+  /** WhatsApp do dono para contato manual; a Pulso nunca envia mensagem para ele. */
+  ownerWhatsapp: string | null;
   /** Isenção de cobrança: teste grátis sem prazo. */
   billingExempt: boolean;
   billingExemptChangedAt: Date | null;
@@ -43,6 +49,8 @@ type PlatformTenantRow = {
   slug: string;
   name: string;
   operational_status: 'ACTIVE' | 'SUSPENDED';
+  segment: string | null;
+  owner_whatsapp: string | null;
   billing_exempt: boolean;
   billing_exempt_changed_at: Date | null;
   trial_eligible: boolean;
@@ -63,6 +71,59 @@ type PlatformTenantRow = {
   owned_by_actor?: boolean;
 };
 
+/**
+ * Normaliza o WhatsApp do dono para `+<dígitos>` ou devolve `null` quando o
+ * número não é válido. Aceita `+` internacional (7–15 dígitos, primeiro
+ * diferente de zero) ou brasileiro sem `+` (DDD + número de 10/11 dígitos,
+ * DDD 11–99 e 9 como terceiro dígito nos de 11; ou 12/13 dígitos com o `55`
+ * na frente, com as mesmas regras do número nacional). Espaços, pontos,
+ * traços e parênteses são ignorados.
+ */
+export function normalizeOwnerWhatsapp(input: string | null | undefined): string | null {
+  if (typeof input !== 'string') return null;
+  const cleaned = input.replace(/[\s.()-]/g, '');
+  if (!cleaned) return null;
+  if (cleaned.startsWith('+')) {
+    const digits = cleaned.slice(1);
+    if (
+      !/^\d+$/.test(digits) ||
+      digits.length < 7 ||
+      digits.length > 15 ||
+      digits.startsWith('0')
+    ) {
+      return null;
+    }
+    return `+${digits}`;
+  }
+  if (!/^\d+$/.test(cleaned)) return null;
+  let national: string | null = null;
+  if (cleaned.length === 10 || cleaned.length === 11) {
+    national = cleaned;
+  } else if ((cleaned.length === 12 || cleaned.length === 13) && cleaned.startsWith('55')) {
+    national = cleaned.slice(2);
+  }
+  if (!national) return null;
+  const ddd = Number(national.slice(0, 2));
+  if (ddd < 11 || ddd > 99) return null;
+  if (national.length === 11 && national[2] !== '9') return null;
+  return `+55${national}`;
+}
+
+/** Segmento aparado, com vazio virando `null`; mais de 60 caracteres é erro. */
+function normalizeTenantSegment(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const segment = value.trim();
+  if (segment.length > 60) throw new Error('invalid_tenant_segment');
+  return segment === '' ? null : segment;
+}
+
+function normalizeTenantOwnerWhatsapp(value: string | null | undefined): string | null {
+  if (value == null || value.trim() === '') return null;
+  const normalized = normalizeOwnerWhatsapp(value);
+  if (!normalized) throw new Error('invalid_owner_whatsapp');
+  return normalized;
+}
+
 function slugBase(name: string) {
   return (
     name
@@ -80,6 +141,8 @@ function mapTenant(row: PlatformTenantRow, now: Date = new Date()): PlatformTena
     slug: row.slug,
     name: row.name,
     operationalStatus: row.operational_status,
+    segment: row.segment,
+    ownerWhatsapp: row.owner_whatsapp,
     billingExempt: row.billing_exempt,
     billingExemptChangedAt: row.billing_exempt_changed_at,
     billing: deriveBillingState(
@@ -116,6 +179,8 @@ const platformTenantProjection = `
   tenants.slug,
   tenants.name,
   tenants.operational_status,
+  tenants.segment,
+  tenants.owner_whatsapp,
   tenants.billing_exempt,
   tenants.billing_exempt_changed_at,
   (tenants.trial_eligible OR tenants.created_by_auth_subject IS NOT NULL) AS trial_eligible,
@@ -196,8 +261,15 @@ export function createPlatformStore(pool: Pool) {
         ownerEmail: string;
         tokenSha256: string;
         expiresAt: Date;
+        segment?: string | null;
+        ownerWhatsapp?: string | null;
+        billingChoice?: PlatformTenantBillingChoice;
       },
     ) {
+      const billingChoice = input.billingChoice ?? 'normal';
+      const segment = normalizeTenantSegment(input.segment);
+      const ownerWhatsapp = normalizeTenantOwnerWhatsapp(input.ownerWhatsapp);
+      const exempt = billingChoice === 'exempt';
       return transactions.asPulsoOperator(authSubject, async (client) => {
         const allowed = await client.query<{ allowed: boolean }>(
           `SELECT app_is_platform_admin() AS allowed`,
@@ -213,10 +285,30 @@ export function createPlatformStore(pool: Pool) {
         }
         const tenantId = randomUUID();
         await client.query(
-          `INSERT INTO tenants (id, slug, name, operational_status)
-           VALUES ($1, $2, $3, 'ACTIVE')`,
-          [tenantId, slug, input.name],
+          `INSERT INTO tenants (
+             id, slug, name, operational_status, segment, owner_whatsapp,
+             trial_eligible, billing_exempt, billing_exempt_changed_at, billing_exempt_changed_by
+           ) VALUES ($1, $2, $3, 'ACTIVE', $4, $5, $6, $7, $8, $9)`,
+          [
+            tenantId,
+            slug,
+            input.name,
+            segment,
+            ownerWhatsapp,
+            billingChoice === 'trial',
+            exempt,
+            exempt ? new Date() : null,
+            exempt ? authSubject : null,
+          ],
         );
+        if (exempt) {
+          await client.query(
+            `INSERT INTO audit_events (
+               tenant_id, actor_auth_subject, action, target_type, target_id
+             ) VALUES ($1, $2, 'tenant.billing_exemption.enabled', 'TENANT', $1)`,
+            [tenantId, authSubject],
+          );
+        }
         const invitation = await client.query<{
           id: string;
           email: string;
@@ -239,8 +331,15 @@ export function createPlatformStore(pool: Pool) {
           ],
         );
         const ownerInvite = invitation.rows[0]!;
+        const created = await client.query<PlatformTenantRow>(
+          `SELECT ${platformTenantProjection}
+           FROM tenants
+           ${platformTenantJoins}
+           WHERE tenants.id = $1`,
+          [tenantId],
+        );
         return {
-          tenant: { id: tenantId, slug, name: input.name, operationalStatus: 'ACTIVE' as const },
+          tenant: mapTenant(created.rows[0]!),
           ownerInvite: {
             id: ownerInvite.id,
             tenantId,
@@ -360,6 +459,29 @@ export function createPlatformStore(pool: Pool) {
             exempt ? 'tenant.billing_exemption.enabled' : 'tenant.billing_exemption.disabled',
           ],
         );
+        return true;
+      });
+    },
+
+    /** Segmento é só informativo: atualizar ou limpar (`null`) não audita. */
+    async setTenantSegment(
+      authSubject: string,
+      tenantId: string,
+      segment: string | null,
+    ): Promise<boolean> {
+      const normalized = normalizeTenantSegment(segment);
+      return transactions.asPulsoOperator(authSubject, async (client) => {
+        const updated = await client.query(
+          `UPDATE tenants
+           SET segment = $2
+           WHERE id = $1 AND segment IS DISTINCT FROM $2
+           RETURNING segment`,
+          [tenantId, normalized],
+        );
+        if (updated.rowCount === 0) {
+          const existing = await client.query(`SELECT 1 FROM tenants WHERE id = $1`, [tenantId]);
+          return existing.rowCount === 1;
+        }
         return true;
       });
     },
