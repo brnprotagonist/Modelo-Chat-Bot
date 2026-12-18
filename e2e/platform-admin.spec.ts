@@ -492,7 +492,7 @@ test('support entry is exclusive while tenant validation is pending', async ({ p
     .not.toBeNull();
 });
 
-test('platform admin grants and removes an unlimited free trial for a company', async ({
+test('platform admin exempts a company and removing the exemption opens the 5-day grace', async ({
   page,
 }) => {
   await signInPlatform(page);
@@ -510,6 +510,9 @@ test('platform admin grants and removes an unlimited free trial for a company', 
     await expect(
       tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
     ).toBeVisible();
+    await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText(
+      'Isenta de cobrança',
+    );
 
     await page.context().clearCookies();
     await page.goto('/');
@@ -519,9 +522,8 @@ test('platform admin grants and removes an unlimited free trial for a company', 
     await expect(page.locator('.app-header')).toBeVisible();
     await page.goto('/#perfil/assinatura');
     const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
-    await expect(panel.getByTestId('trial-status')).toContainText('Teste grátis sem prazo');
-    await expect(panel.getByTestId('trial-status')).not.toContainText('Teste grátis até');
-    await expect(panel.getByTestId('trial-status')).not.toContainText('Seu teste grátis acabou');
+    await expect(panel.getByTestId('trial-status')).toContainText('Isenta de cobrança');
+    await expect(panel.getByTestId('trial-status')).not.toContainText('Teste grátis');
     await expect(panel.getByRole('button', { name: /^Assinar/ })).toHaveCount(0);
 
     await page.context().clearCookies();
@@ -530,6 +532,9 @@ test('platform admin grants and removes an unlimited free trial for a company', 
     await page.getByRole('menuitem', { name: 'Remover isenção', exact: true }).click();
     const removeDialog = page.getByRole('dialog', { name: 'Remover a isenção?', exact: true });
     await expect(removeDialog).toBeVisible();
+    await expect(removeDialog).toContainText(
+      'Robinson & Robinson Tapeçaria volta a ter cobrança normal. A empresa ganha 5 dias de tolerância para assinar antes de a IA pausar.',
+    );
     await removeDialog.getByRole('button', { name: 'Remover isenção', exact: true }).click();
     await expect(
       page.getByText('Robinson & Robinson Tapeçaria não está mais isenta de cobrança.'),
@@ -537,6 +542,20 @@ test('platform admin grants and removes an unlimited free trial for a company', 
     await expect(
       tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
     ).toHaveCount(0);
+    await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText(
+      'Pagamento pendente',
+    );
+
+    // Na tolerância dos 5 dias a empresa continua usando o painel normalmente.
+    await page.context().clearCookies();
+    await page.goto('/');
+    await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('.app-header')).toBeVisible();
   } finally {
     // Isenção esquecida muda o comportamento dos testes de assinatura
     // seguintes: desliga no banco mesmo se uma asserção falhar no meio.
@@ -544,10 +563,144 @@ test('platform admin grants and removes an unlimited free trial for a company', 
       await pool.query(
         `UPDATE tenants
          SET billing_exempt = false, billing_exempt_changed_at = NULL,
-             billing_exempt_changed_by = NULL
+             billing_exempt_changed_by = NULL, billing_exempt_grace_ends_at = NULL
          WHERE id = $1`,
         [robinsonTenantId],
       );
+    } finally {
+      await pool.end();
+    }
+  }
+});
+
+test('a coluna Cobrança mostra o estado real e a atenção inclui a cobrança atrasada', async ({
+  page,
+}) => {
+  const billingTenants = [
+    {
+      id: '60606060-6060-4060-8060-6060606060b1',
+      slug: 'cobranca-teste-e2e',
+      name: 'Empresa Cobrança Teste E2E',
+    },
+    {
+      id: '60606060-6060-4060-8060-6060606060b2',
+      slug: 'cobranca-pendente-e2e',
+      name: 'Empresa Cobrança Pendente E2E',
+    },
+    {
+      id: '60606060-6060-4060-8060-6060606060b3',
+      slug: 'cobranca-pausada-e2e',
+      name: 'Empresa Cobrança Pausada E2E',
+    },
+  ];
+  const billingIds = billingTenants.map((tenant) => tenant.id);
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+
+  async function cleanupBillingTenants() {
+    await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = ANY($1::uuid[])`, [
+      billingIds,
+    ]);
+    await pool.query(`DELETE FROM whatsapp_integrations WHERE tenant_id = ANY($1::uuid[])`, [
+      billingIds,
+    ]);
+    await pool.query(`DELETE FROM active_playbooks WHERE tenant_id = ANY($1::uuid[])`, [
+      billingIds,
+    ]);
+    await pool.query(`DELETE FROM playbook_versions WHERE tenant_id = ANY($1::uuid[])`, [
+      billingIds,
+    ]);
+    await pool.query(`DELETE FROM memberships WHERE tenant_id = ANY($1::uuid[])`, [billingIds]);
+    await pool.query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [billingIds]);
+  }
+
+  try {
+    await cleanupBillingTenants();
+    await pool.query(
+      `INSERT INTO admin_identities (auth_subject, email, display_name)
+       VALUES ('auth-cobranca-e2e', 'cobranca-e2e@example.test', 'Dona Cobrança E2E')
+       ON CONFLICT (auth_subject) DO NOTHING`,
+    );
+    // Empresas sem nenhum outro problema: só a cobrança decide a atenção.
+    for (const tenant of billingTenants) {
+      await pool.query(
+        `INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name`,
+        [tenant.id, tenant.slug, tenant.name],
+      );
+      await pool.query(
+        `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+         VALUES ($1, 'auth-cobranca-e2e', 'OWNER', true)
+         ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
+        [tenant.id],
+      );
+      await pool.query(
+        `INSERT INTO whatsapp_integrations (tenant_id, phone_number_id)
+         VALUES ($1, $2) ON CONFLICT (phone_number_id) DO NOTHING`,
+        [tenant.id, `phone-${tenant.slug}`],
+      );
+      const playbook = await pool.query<{ id: string }>(
+        `INSERT INTO playbook_versions (tenant_id, version, content_markdown, content_sha256, source_refs, published_by)
+         VALUES ($1, 'v-cobranca-e2e', '# Playbook E2E', $2, '["catalogo-aprovado"]'::jsonb, 'pulso-e2e')
+         ON CONFLICT (tenant_id, version) DO NOTHING RETURNING id`,
+        [tenant.id, `hash-${tenant.slug}`],
+      );
+      const playbookId =
+        playbook.rows[0]?.id ??
+        (
+          await pool.query<{ id: string }>(
+            `SELECT id FROM playbook_versions WHERE tenant_id = $1 AND version = 'v-cobranca-e2e'`,
+            [tenant.id],
+          )
+        ).rows[0]!.id;
+      await pool.query(
+        `INSERT INTO active_playbooks (tenant_id, playbook_version_id) VALUES ($1, $2)
+         ON CONFLICT (tenant_id) DO UPDATE SET playbook_version_id = EXCLUDED.playbook_version_id`,
+        [tenant.id, playbookId],
+      );
+    }
+    // Teste grátis começado há 2 dias: faltam 5.
+    await pool.query(
+      `UPDATE tenants SET trial_eligible = true, trial_started_at = now() - interval '2 days'
+       WHERE id = $1`,
+      [billingTenants[0].id],
+    );
+    // Período vencido há 2 dias, ainda na tolerância: pagamento pendente.
+    await pool.query(
+      `INSERT INTO billing_subscriptions (tenant_id, method, status, plan_id, amount_cents, provider_identifier, current_period_end)
+       VALUES ($1, 'pix', 'pending', 'plano-mensal', 19900, 'cobranca-e2e-pendente', now() - interval '2 days')`,
+      [billingTenants[1].id],
+    );
+    // Assinatura pausada pelo atraso além da tolerância.
+    await pool.query(
+      `INSERT INTO billing_subscriptions (tenant_id, method, status, plan_id, amount_cents, provider_identifier, current_period_end)
+       VALUES ($1, 'pix', 'paused', 'plano-mensal', 19900, 'cobranca-e2e-pausada', now() - interval '10 days')`,
+      [billingTenants[2].id],
+    );
+
+    await signInPlatform(page);
+    await expect(tenantRow(page, billingTenants[0].name)).toContainText(
+      /Teste grátis · faltam \d+ dias/,
+    );
+    await expect(tenantRow(page, billingTenants[1].name)).toContainText('Pagamento pendente');
+    await expect(tenantRow(page, billingTenants[2].name)).toContainText('IA pausada por atraso');
+    await expect(
+      tenantRow(page, billingTenants[1].name).locator('.ui-badge[data-tone="warning"]'),
+    ).toContainText('Pagamento pendente');
+    await expect(
+      tenantRow(page, billingTenants[2].name).locator('.ui-badge[data-tone="danger"]'),
+    ).toContainText('IA pausada por atraso');
+
+    await page
+      .getByRole('group', { name: 'Filtrar', exact: true })
+      .getByRole('button', { name: /^Precisam de atenção/ })
+      .click();
+    await expect(tenantRow(page, billingTenants[1].name)).toBeVisible();
+    await expect(tenantRow(page, billingTenants[2].name)).toBeVisible();
+    await expect(tenantRow(page, billingTenants[0].name)).toHaveCount(0);
+  } finally {
+    try {
+      await cleanupBillingTenants();
+      await pool.query(`DELETE FROM admin_identities WHERE auth_subject = 'auth-cobranca-e2e'`);
     } finally {
       await pool.end();
     }
