@@ -18,8 +18,8 @@ async function signIn(page: Page) {
 }
 
 async function openConfigurator(page: Page) {
-  await page.getByRole('link', { name: 'Assistente' }).click();
-  const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
+  const chat = page.getByRole('region', { name: 'Configuradora do assistente', exact: true });
   await expect(chat.getByLabel('Mensagem para a configuradora')).toBeVisible();
   return chat;
 }
@@ -81,28 +81,28 @@ test.describe('estudar o site da empresa', () => {
 
     await expect(chat).toContainText('Vi no site que');
     await expect(chat).toContainText('É isso mesmo?');
-    await expect(chat.getByRole('region', { name: 'Conteúdo lido do site' })).toContainText(
-      'Vindo do site',
-    );
-    await expect(chat.getByRole('region', { name: 'Conteúdo lido do site' })).toContainText(
-      'Confirme este preço',
-    );
-    await expect(chat.getByRole('region', { name: 'Conteúdo lido do site' })).toContainText(
-      'R$ 150 por sessão de avaliação',
-    );
+    await expect(
+      chat.getByRole('region', { name: 'Conteúdo lido do site', exact: true }),
+    ).toContainText('Vindo do site');
+    await expect(
+      chat.getByRole('region', { name: 'Conteúdo lido do site', exact: true }),
+    ).toContainText('Confirme este preço');
+    await expect(
+      chat.getByRole('region', { name: 'Conteúdo lido do site', exact: true }),
+    ).toContainText('R$ 150 por sessão de avaliação');
 
-    await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+    await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
     await page.getByRole('button', { name: 'Ver ficha', exact: true }).click();
-    const summary = page.getByRole('region', { name: 'Resumo da configuração' });
+    const summary = page.getByRole('region', { name: 'Resumo da configuração', exact: true });
     await expect(summary).toContainText('Vindo do site');
     await expect(summary).toContainText('Confirme este preço');
     await expect(summary).toContainText('R$ 150 por sessão de avaliação');
     await page.keyboard.press('Escape');
 
     // O rascunho salva sozinho e não carrega preço do site no catálogo.
-    await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText(
-      /Salv|Alterações/,
-    );
+    await expect(
+      page.getByRole('status', { name: 'Estado do rascunho', exact: true }),
+    ).toContainText(/Salv|Alterações/);
     await expect
       .poll(async () => {
         const settings = await (
@@ -169,7 +169,7 @@ test.describe('estudar o site da empresa', () => {
     // No celular o Meu Assistente fica na própria barra inferior; "Mais" só
     // reúne Perfil, notificações, tour e sair.
     await page.getByRole('link', { name: 'Assistente', exact: true }).click();
-    const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+    const chat = page.getByRole('region', { name: 'Configuradora do assistente', exact: true });
     await expect(chat.getByLabel('Mensagem para a configuradora')).toBeVisible();
     await expect(chat.getByLabel('Site da empresa', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(

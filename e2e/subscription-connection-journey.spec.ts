@@ -67,15 +67,17 @@ function step(page: Page, key: string) {
 }
 
 async function confirmSignupEmail(page: Page, email: string) {
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   const response = await page.request.get(
     `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
   );
   const body = (await response.json()) as { code: string | null };
   if (!body.code) throw new Error(`signup code missing for ${email}`);
   await page.getByLabel('Código').fill(body.code);
-  await page.getByRole('button', { name: 'Confirmar' }).click();
-  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Criar empresa', exact: true })).toBeVisible();
 }
 
 async function goHome(page: Page) {
@@ -123,16 +125,16 @@ async function signUpAndCreateCompany(page: Page, label: string) {
   const email = uniqueEmail(label);
   const companyName = `Jornada ${label} ${Date.now()} ${sequence}`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta', exact: true })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Jornada');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill(password);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
   await confirmSignupEmail(page, email);
   await page.getByLabel('Nome da empresa').fill(companyName);
-  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).click();
   await expect(page.locator('.app-shell')).toBeVisible();
   await goHome(page);
   await expect(firstSteps(page)).toBeVisible();
@@ -148,9 +150,11 @@ async function signUpAndCreateCompany(page: Page, label: string) {
 
 async function saveDraft(page: Page, assistantName: string) {
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Mais ajustes' });
-  await expect(panel.getByRole('button', { name: 'Publicar perfil no WhatsApp' })).toHaveCount(0);
-  const form = panel.getByRole('form', { name: 'Rascunho do assistente' });
+  const panel = page.getByRole('dialog', { name: 'Mais ajustes', exact: true });
+  await expect(
+    panel.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }),
+  ).toHaveCount(0);
+  const form = panel.getByRole('form', { name: 'Rascunho do assistente', exact: true });
   await form.getByLabel('Nome do assistente').fill(assistantName);
   await form
     .getByLabel('Objetivo do assistente')
@@ -158,14 +162,14 @@ async function saveDraft(page: Page, assistantName: string) {
   await form
     .getByLabel('Orientações de atendimento (opcional)')
     .fill('Faça uma pergunta por vez e nunca invente preço ou prazo.');
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(form.getByRole('status')).toContainText('Rascunho salvo');
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await page.getByRole('button', { name: 'Fechar painel', exact: true }).click();
 }
 
 async function testAssistant(page: Page) {
-  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
-  const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
+  await page.getByRole('button', { name: 'Etapa 2: Testar', exact: true }).click();
+  const simulator = page.getByRole('region', { name: 'Prévia ao vivo', exact: true });
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
   for (const question of ['Oi! Como vocês atendem?', 'Qual o prazo?', 'Como pago?']) {
     await input.fill(question);
@@ -177,19 +181,21 @@ async function testAssistant(page: Page) {
 
 async function publishAssistant(page: Page) {
   await completeMandatoryAssistantQuestions(page);
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Revisar e publicar' });
-  const publication = panel.getByRole('region', { name: 'Publicação do perfil' });
+  const panel = page.getByRole('dialog', { name: 'Revisar e publicar', exact: true });
+  const publication = panel.getByRole('region', { name: 'Publicação do perfil', exact: true });
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  await panel.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await panel.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?', exact: true })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   // Tutorial contínuo: publicar leva direto ao próximo passo, sem procurar.
   await expect(page).toHaveURL(/#perfil\/(whatsapp|assinatura)/);
-  await expect(page.getByRole('dialog', { name: 'Revisar e publicar' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Revisar e publicar', exact: true })).toHaveCount(
+    0,
+  );
 }
 
 async function configureAssistant(page: Page) {
@@ -263,7 +269,7 @@ async function mockBilling(page: Page): Promise<BillingStub> {
 }
 
 async function fillSubscribeCustomer(page: Page) {
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await expect(panel).toBeVisible();
   await panel.getByLabel('Nome', { exact: true }).fill('Dona Jornada');
   await panel.getByLabel('E-mail', { exact: true }).fill('dona@jornada.example.test');
@@ -328,13 +334,13 @@ async function runHappyPath(page: Page, label: string) {
   await expectProfileSection(page, 'Assinatura', 'Assinatura');
   // Com o teste grátis em curso, o checkout fica atrás da ação secundária.
   await page
-    .getByRole('region', { name: 'Assinatura' })
-    .getByRole('button', { name: 'Assinar agora' })
+    .getByRole('region', { name: 'Assinatura', exact: true })
+    .getByRole('button', { name: 'Assinar agora', exact: true })
     .click();
   const panel = await fillSubscribeCustomer(page);
   await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
   await page.waitForURL(checkoutUrl);
-  await expect(page.getByRole('heading', { name: 'Checkout' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Checkout', exact: true })).toBeVisible();
   expect(billing.checkoutRequests).toBe(1);
 
   billing.markPaid();
@@ -356,26 +362,26 @@ async function runHappyPath(page: Page, label: string) {
   // Sem número, o botão é "Conectar o WhatsApp". O número entra no banco só
   // depois do clique: um recarregamento do painel no meio do caminho trocaria
   // o rótulo para "Reconectar" antes de o teste clicar.
-  await page.getByRole('button', { name: 'Conectar o WhatsApp' }).click();
+  await page.getByRole('button', { name: 'Conectar o WhatsApp', exact: true }).click();
   await insertConnection(tenantId);
   await page
-    .getByRole('dialog', { name: 'Antes de conectar' })
-    .getByRole('button', { name: 'Conectar agora' })
+    .getByRole('dialog', { name: 'Antes de conectar', exact: true })
+    .getByRole('button', { name: 'Conectar agora', exact: true })
     .click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=success$/);
-  await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Conectado ✓', exact: true })).toBeVisible();
   await expectNoVendorName(page);
-  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
   // Tutorial contínuo: "Continuar" leva direto ao próximo passo, Ligar a IA.
   await expect(page).toHaveURL(/\/ligar-ia$/);
-  await expect(page.getByRole('heading', { name: 'Ligar a IA' })).toBeVisible();
-  await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA' }).click();
+  await expect(page.getByRole('heading', { name: 'Ligar a IA', exact: true })).toBeVisible();
+  await page.locator('.ai-step').getByRole('button', { name: 'Ligar a IA', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Ligar a IA agora?' })
-    .getByRole('button', { name: 'Ligar a IA' })
+    .getByRole('dialog', { name: 'Ligar a IA agora?', exact: true })
+    .getByRole('button', { name: 'Ligar a IA', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: 'IA ligada' })).toBeVisible();
-  await page.getByRole('link', { name: 'Ver conversas' }).click();
+  await expect(page.getByRole('heading', { name: 'IA ligada', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Ver conversas', exact: true }).click();
   await expect(page).toHaveURL(/\/#conversas$/);
   await expect(page.locator('.app-shell')).toBeVisible();
   await goHome(page);
@@ -423,8 +429,8 @@ test('pending payment keeps the pending state and never opens the connection', a
   await page.goto('/#perfil/assinatura');
   // Com o teste grátis em curso, o checkout fica atrás da ação secundária.
   await page
-    .getByRole('region', { name: 'Assinatura' })
-    .getByRole('button', { name: 'Assinar agora' })
+    .getByRole('region', { name: 'Assinatura', exact: true })
+    .getByRole('button', { name: 'Assinar agora', exact: true })
     .click();
   const panel = await fillSubscribeCustomer(page);
   await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
@@ -432,12 +438,14 @@ test('pending payment keeps the pending state and never opens the connection', a
   expect(billing.checkoutRequests).toBe(1);
 
   await page.goto('/#perfil/assinatura');
-  await expect(page.getByRole('button', { name: 'Conectar WhatsApp' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Conectar WhatsApp', exact: true })).toHaveCount(0);
   await expect(panel.getByText('Pagamento pendente')).toBeVisible();
   await expect(
     panel.getByText('O pagamento não foi concluído. Tente de novo abaixo.'),
   ).toBeVisible();
-  await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toHaveCount(0);
+  await expect(
+    panel.getByRole('img', { name: 'QR code do Pix da assinatura', exact: true }),
+  ).toHaveCount(0);
 
   billing.markPaid();
   await page.reload();
@@ -463,10 +471,10 @@ test('an empty reserve asks the owner to wait instead of opening the connection'
       body: JSON.stringify({ error: 'reserve_empty' }),
     });
   });
-  await page.getByRole('button', { name: 'Conectar o WhatsApp' }).click();
+  await page.getByRole('button', { name: 'Conectar o WhatsApp', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Antes de conectar' })
-    .getByRole('button', { name: 'Conectar agora' })
+    .getByRole('dialog', { name: 'Antes de conectar', exact: true })
+    .getByRole('button', { name: 'Conectar agora', exact: true })
     .click();
   await expect(
     page.getByText('Estamos preparando sua conexão, avisaremos em breve.'),
@@ -497,22 +505,24 @@ test('a cancelled connection offers a retry that calls the connect route again',
       }),
     });
   });
-  await page.getByRole('button', { name: 'Conectar o WhatsApp' }).click();
-  const beforeDialog = page.getByRole('dialog', { name: 'Antes de conectar' });
+  await page.getByRole('button', { name: 'Conectar o WhatsApp', exact: true }).click();
+  const beforeDialog = page.getByRole('dialog', { name: 'Antes de conectar', exact: true });
   await expect(beforeDialog).toBeVisible();
-  await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
+  await beforeDialog.getByRole('button', { name: 'Conectar agora', exact: true }).click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=failure$/);
-  await expect(page.getByRole('heading', { name: 'A conexão não terminou' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'A conexão não terminou', exact: true }),
+  ).toBeVisible();
   await expectNoVendorName(page);
   expect(connectionCalls).toBe(1);
 
   await insertConnection(tenantId);
-  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(beforeDialog).toBeVisible();
-  await beforeDialog.getByRole('button', { name: 'Conectar agora' }).click();
+  await beforeDialog.getByRole('button', { name: 'Conectar agora', exact: true }).click();
   await expect(page).toHaveURL(/\/conectar\/retorno\?status=success$/);
   expect(connectionCalls).toBe(2);
-  await expect(page.getByRole('heading', { name: 'Conectado ✓' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Conectado ✓', exact: true })).toBeVisible();
 });
 
 test('a fallen connection shows the owner banner that opens Perfil da empresa > WhatsApp', async ({
@@ -548,16 +558,18 @@ test('a fallen connection shows the owner banner that opens Perfil da empresa > 
 
   const banner = page.locator('[data-alert-kind="connection_down"]');
   await expect(banner).toContainText(connectionDownMessage);
-  const reconnect = banner.getByRole('link', { name: 'Reconectar' });
+  const reconnect = banner.getByRole('link', { name: 'Reconectar', exact: true });
   await expect(reconnect).toHaveAttribute('href', 'http://localhost:5173/conectar');
 
   await reconnect.click();
   await expect(page).toHaveURL('http://localhost:5173/conectar');
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'WhatsApp', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
   );
-  await expect(page.getByRole('heading', { name: 'Conexão do WhatsApp' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Conexão do WhatsApp', exact: true }),
+  ).toBeVisible();
   await expectNoVendorName(page);
 });

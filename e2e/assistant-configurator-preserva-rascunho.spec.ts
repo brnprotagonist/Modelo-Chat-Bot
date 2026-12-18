@@ -21,23 +21,25 @@ let companyName = '';
 async function createSignupCompany(page: Page) {
   const email = `assistente-preserva-${Date.now()}@example.test`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill('Dona Preserva');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill(password);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   const codeResponse = await page.request.get(
     `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
   );
   const { code } = (await codeResponse.json()) as { code: string | null };
   if (!code) throw new Error(`signup code missing for ${email}`);
   await page.getByLabel('Código').fill(code);
-  await page.getByRole('button', { name: 'Confirmar' }).click();
-  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Criar empresa', exact: true })).toBeVisible();
   companyName = `Empresa Preserva ${Date.now()}`;
   await page.getByLabel('Nome da empresa').fill(companyName);
-  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).click();
   await expect(page.locator('.app-shell')).toBeVisible();
 }
 
@@ -116,7 +118,7 @@ test('configuradora parte do perfil publicado e preserva o rascunho ao responder
 
   await page.reload();
   await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
-  const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+  const chat = page.getByRole('region', { name: 'Configuradora do assistente', exact: true });
   await expect(chat.getByLabel('Mensagem para a configuradora')).toBeVisible();
   await expect(chat).toContainText('Vamos revisar o assistente Joy');
   await expect(chat).not.toContainText('Vamos configurar sua empresa');
@@ -175,11 +177,11 @@ test('configuradora parte do perfil publicado e preserva o rascunho ao responder
     .locator('.assistant-toolbar')
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
-  const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
+  const review = page.getByRole('dialog', { name: 'Revisar e publicar', exact: true });
   await review.getByLabel(/Conferi o rascunho salvo/).check();
   await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?', exact: true })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   expect((await published).status()).toBe(200);

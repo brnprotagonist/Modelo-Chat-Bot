@@ -85,21 +85,23 @@ async function signIn(page: Page, email: string, password: string) {
 
 async function signUp(page: Page, companyName: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill(FRESH.name);
   await page.getByLabel('E-mail').fill(FRESH.email);
   await page.getByLabel('Senha').fill(FRESH.password);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   const response = await page.request.get(
     `${AUTH_URL}/__e2e/email-otp?email=${encodeURIComponent(FRESH.email)}`,
   );
   const body = (await response.json()) as { code: string | null };
   if (!body.code) throw new Error(`código de cadastro ausente para ${FRESH.email}`);
   await page.getByLabel('Código').fill(body.code);
-  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await page.getByLabel('Nome da empresa').fill(companyName);
-  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).click();
   await expect(page.locator('.app-shell')).toBeVisible();
 }
 
@@ -271,13 +273,13 @@ test.beforeAll(async ({ browser }) => {
   const invitee = `larguras-convite-${STAMP}@example.test`;
   await signIn(invitePage, SEED.email, SEED.password);
   await invitePage
-    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('navigation', { name: 'Navegação principal', exact: true })
     .getByRole('link', { name: 'Perfil da empresa', exact: true })
     .click();
   await invitePage.getByRole('tab', { name: 'Equipe', exact: true }).click();
   const form = invitePage.locator('form.team-invite-form');
   await form.getByLabel('E-mail do integrante').fill(invitee);
-  await form.getByRole('button', { name: 'Gerar convite' }).click();
+  await form.getByRole('button', { name: 'Gerar convite', exact: true }).click();
   await expect(invitePage.locator('.pending-invite').filter({ hasText: invitee })).toBeVisible();
   const response = await invite.request.get(`${API_URL}/__e2e/invites`);
   const invitations = (await response.json()) as Array<{ to: string; url: string }>;
@@ -332,23 +334,31 @@ test.describe('telas de acesso', () => {
       await page.setViewportSize({ width, height: width < 1000 ? 820 : 1000 });
 
       await page.goto('/');
-      await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Que bom te ver de novo', exact: true }),
+      ).toBeVisible();
       await capture(page, { name: 'acesso-login', kind: 'acesso' }, width, false, true);
 
-      await page.getByRole('button', { name: 'Esqueci a senha' }).click();
-      await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toBeVisible();
+      await page.getByRole('button', { name: 'Esqueci a senha', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Redefinir senha', exact: true }),
+      ).toBeVisible();
       await capture(page, { name: 'acesso-redefinir', kind: 'acesso' }, width, false, true);
 
       await page.goto('/');
-      await page.getByRole('button', { name: 'Criar conta' }).click();
-      await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
+      await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Crie sua conta', exact: true }),
+      ).toBeVisible();
       await capture(page, { name: 'acesso-cadastro', kind: 'acesso' }, width, false, true);
 
       await page.getByLabel('Seu nome').fill(FRESH.name);
       await page.getByLabel('E-mail').fill(`codigo-${width}-${STAMP}@example.test`);
       await page.getByLabel('Senha').fill(FRESH.password);
-      await page.getByRole('button', { name: 'Criar conta' }).click();
-      await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+      await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+      await expect(
+        page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+      ).toBeVisible();
       await capture(page, { name: 'acesso-codigo', kind: 'acesso' }, width, false, true);
 
       const invite = await browser.newContext();

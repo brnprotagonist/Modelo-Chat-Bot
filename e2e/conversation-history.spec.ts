@@ -207,7 +207,7 @@ test('history pages preserve reading, revalidate privacy and support mobile navi
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(viewport).toBeVisible();
   for (const button of await page
-    .getByRole('navigation', { name: 'Navegação do histórico' })
+    .getByRole('navigation', { name: 'Navegação do histórico', exact: true })
     .getByRole('button')
     .all())
     expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);

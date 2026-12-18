@@ -140,7 +140,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
@@ -150,7 +150,7 @@ async function openSettings(page: Page) {
 }
 
 async function fillSubscribeForm(page: Page) {
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await panel.getByLabel('Nome', { exact: true }).fill('Daniel Prado');
   await panel.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
   return panel;
@@ -168,12 +168,14 @@ test('owner sees the subscription state in Portuguese', async ({ page }) => {
   await signIn(page);
   await openSettings(page);
 
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await expect(panel).toBeVisible();
   await expect(panel).toContainText('Assinatura ativa');
   await expect(panel).toContainText('R$ 197,00');
   await expect(panel).toContainText('15/12/2026');
-  await expect(panel.getByRole('button', { name: 'Gerenciar pagamento' })).toBeVisible();
+  await expect(
+    panel.getByRole('button', { name: 'Gerenciar pagamento', exact: true }),
+  ).toBeVisible();
 });
 
 test('a member never sees the subscription section', async ({ page }) => {
@@ -191,7 +193,7 @@ test('a member never sees the subscription section', async ({ page }) => {
     await signIn(page, 'e2e-team-member@example.test');
     await openSettings(page);
 
-    await expect(page.getByRole('region', { name: 'Assinatura' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Assinatura', exact: true })).toHaveCount(0);
     await expect(page.getByText('Pagamento pendente', { exact: false })).toHaveCount(0);
   } finally {
     if (previous.rowCount) {
@@ -219,7 +221,7 @@ test('Assinar abre o Checkout da Stripe na mesma aba, sem rotas antigas', async 
   await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
 
   await page.waitForURL(checkoutUrl);
-  await expect(page.getByRole('heading', { name: 'Checkout' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Checkout', exact: true })).toBeVisible();
   expect(page.context().pages()).toHaveLength(1);
   expect(state.checkoutRequests).toEqual([
     { name: 'Daniel Prado', email: 'daniel-e2e@example.test' },
@@ -232,12 +234,12 @@ test('Gerenciar pagamento abre o Portal da Stripe na mesma aba', async ({ page }
   await mockHostedPage(page, portalUrl, 'Portal');
   await signIn(page);
   await openSettings(page);
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
 
-  await panel.getByRole('button', { name: 'Gerenciar pagamento' }).click();
+  await panel.getByRole('button', { name: 'Gerenciar pagamento', exact: true }).click();
 
   await page.waitForURL(portalUrl);
-  await expect(page.getByRole('heading', { name: 'Portal' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Portal', exact: true })).toBeVisible();
   expect(page.context().pages()).toHaveLength(1);
   expect(state.portalRequests).toBe(1);
   expect(state.legacyRequests).toEqual([]);
@@ -272,7 +274,7 @@ test('retorno ?checkout=success mostra a confirmação e recarrega a assinatura'
   await signIn(page);
   await page.goto('/#perfil/assinatura?checkout=success');
 
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await expect(panel.getByText(/Pagamento recebido pela Stripe/)).toBeVisible();
   await expect(panel.getByText(/assinatura ativa quando o pagamento confirmar/)).toBeVisible();
   // A leitura recém-feita mostra o estado que o webhook ainda vai virar.
@@ -284,7 +286,7 @@ test('retorno ?checkout=cancelled mostra o estado normal, sem alarme', async ({ 
   await signIn(page);
   await page.goto('/#perfil/assinatura?checkout=cancelled');
 
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await expect(panel).toContainText('Assinatura ativa');
   await expect(panel.locator('.subscription-error')).toHaveCount(0);
   await expect(panel.getByText(/Pagamento recebido pela Stripe/)).toHaveCount(0);
@@ -296,11 +298,11 @@ test('cancel asks for confirmation and keeps the plan active until the paid mont
   const state = await mockBilling(page, { subscription: activeSubscription });
   await signIn(page);
   await openSettings(page);
-  const panel = page.getByRole('region', { name: 'Assinatura' });
-  const cancel = panel.getByRole('button', { name: 'Cancelar assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
+  const cancel = panel.getByRole('button', { name: 'Cancelar assinatura', exact: true });
 
   await cancel.click();
-  const cancelDialog = page.getByRole('dialog', { name: 'Cancelar a assinatura?' });
+  const cancelDialog = page.getByRole('dialog', { name: 'Cancelar a assinatura?', exact: true });
   await expect(cancelDialog).toContainText('O plano continua ativo até 15/12/2026');
   await cancelDialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
   await expect(cancelDialog).toHaveCount(0);
@@ -309,7 +311,7 @@ test('cancel asks for confirmation and keeps the plan active until the paid mont
 
   await cancel.click();
   await page
-    .getByRole('dialog', { name: 'Cancelar a assinatura?' })
+    .getByRole('dialog', { name: 'Cancelar a assinatura?', exact: true })
     .getByRole('button', { name: 'Cancelar assinatura', exact: true })
     .click();
   await expect(panel.getByText('Assinatura ativa até 15/12/2026.')).toBeVisible();
@@ -413,7 +415,7 @@ test.describe('teste grátis com a cobrança ligada', () => {
     await signIn(page, 'daniel@example.test');
     await openSettings(page);
 
-    const panel = page.getByRole('region', { name: 'Assinatura' });
+    const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
     const endsAt = new Date(startedAt.getTime() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString(
       'pt-BR',
     );
@@ -423,10 +425,12 @@ test.describe('teste grátis com a cobrança ligada', () => {
     await expect(panel.getByLabel('Nome', { exact: true })).toHaveCount(0);
 
     // Assinar continua possível, como ação secundária — sem QR de Pix.
-    await panel.getByRole('button', { name: 'Assinar agora' }).click();
-    await expect(panel.getByRole('button', { name: 'Agora não' })).toBeVisible();
+    await panel.getByRole('button', { name: 'Assinar agora', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Agora não', exact: true })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Assinar', exact: true })).toBeVisible();
-    await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toHaveCount(0);
+    await expect(
+      panel.getByRole('img', { name: 'QR code do Pix da assinatura', exact: true }),
+    ).toHaveCount(0);
     await expect(panel.getByLabel('Código copia e cola')).toHaveCount(0);
   });
 
@@ -437,7 +441,7 @@ test.describe('teste grátis com a cobrança ligada', () => {
     await signIn(page, 'daniel@example.test');
     await openSettings(page);
 
-    const panel = page.getByRole('region', { name: 'Assinatura' });
+    const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
     await expect(panel.getByTestId('trial-status')).toContainText(
       'Seu teste grátis acabou. A IA está pausada.',
     );
@@ -447,7 +451,7 @@ test.describe('teste grátis com a cobrança ligada', () => {
     await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
 
     await page.waitForURL(checkoutUrl);
-    await expect(page.getByRole('heading', { name: 'Checkout' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Checkout', exact: true })).toBeVisible();
     expect(state.checkoutRequests).toHaveLength(1);
     expect(state.legacyRequests).toEqual([]);
   });
@@ -480,12 +484,14 @@ test.describe('mobile 390px', () => {
     await openSettings(page);
     const panel = await fillSubscribeForm(page);
     await expectNoHorizontalOverflow(page);
-    await expect(panel.getByRole('img', { name: 'QR code do Pix da assinatura' })).toHaveCount(0);
+    await expect(
+      panel.getByRole('img', { name: 'QR code do Pix da assinatura', exact: true }),
+    ).toHaveCount(0);
 
     await panel.getByRole('button', { name: 'Assinar', exact: true }).click();
 
     await page.waitForURL(checkoutUrl);
-    await expect(page.getByRole('heading', { name: 'Checkout' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Checkout', exact: true })).toBeVisible();
     expect(state.checkoutRequests).toEqual([
       { name: 'Daniel Prado', email: 'daniel-e2e@example.test' },
     ]);

@@ -7,7 +7,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the disposable PostgreSQL an
 async function signIn(page: Page) {
   // A Pendência do seed abre o aviso de cliente esperando; esta spec olha as telas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Resolver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
   });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
@@ -29,7 +29,7 @@ async function openTab(page: Page, name: string) {
 /** As configurações da agenda moram nas sub-abas Horários e Serviços com horário. */
 async function openSubtab(page: Page, name: string) {
   const tab = page
-    .getByRole('tablist', { name: 'Integrações' })
+    .getByRole('tablist', { name: 'Integrações', exact: true })
     .getByRole('tab', { name, exact: true });
   await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
@@ -196,7 +196,7 @@ test('Pagamento tem um único botão primário e um único caminho para cadastra
   const empty = panel.getByTestId('ui-empty-state');
   await expect(empty).toBeVisible();
   await expect(empty.getByRole('button')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Cadastrar chave' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Cadastrar chave', exact: true })).toHaveCount(0);
 });
 
 test('Produtos e serviços vazio só mostra leitura e leva ao Meu Assistente', async ({ page }) => {
@@ -225,7 +225,7 @@ test('Produtos e serviços vazio só mostra leitura e leva ao Meu Assistente', a
   await expect(
     panel.getByRole('button', { name: /Adicionar|Editar|Remover|Publicar/ }),
   ).toHaveCount(0);
-  await panel.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+  await panel.getByRole('link', { name: 'Abrir Meu Assistente', exact: true }).click();
   await expect(page).toHaveURL(/#assistente$/);
 });
 
@@ -261,7 +261,7 @@ test('Produtos e serviços mostra só o publicado, sem item de rascunho', async 
   await openTab(page, 'Produtos e serviços');
 
   const panel = profilePanel(page);
-  const list = panel.getByRole('list', { name: 'Serviços do catálogo' });
+  const list = panel.getByRole('list', { name: 'Serviços do catálogo', exact: true });
   await expect(list.getByRole('listitem').filter({ hasText: 'Serviço publicado' })).toContainText(
     '150,00',
   );
@@ -323,7 +323,7 @@ test('"Conectado" aparece uma vez e o controle fica à esquerda em 390 px', asyn
   await openProfile(page);
   await openTab(page, 'WhatsApp');
 
-  const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
+  const tab = page.getByRole('region', { name: 'Conexão do WhatsApp', exact: true });
   await expect(tab.getByText('Conectado', { exact: true })).toHaveCount(1);
 
   const button = tab.getByRole('button', { name: 'Reconectar', exact: true });
@@ -340,7 +340,7 @@ test('a versão publicada usa a data única do painel, sem segundos', async ({ p
   await openProfile(page);
   await openTab(page, 'Meu Assistente');
 
-  const published = page.getByRole('region', { name: 'Versão publicada' });
+  const published = page.getByRole('region', { name: 'Versão publicada', exact: true });
   await expect(published).toContainText(/Versão publicada em \d{2}\/\d{2} às \d{2}:\d{2} por /);
   await expect(published).not.toContainText(/\d{2}:\d{2}:\d{2}/);
   await expect(published).not.toContainText(/\d{2}\/\d{2}\/\d{4},/);

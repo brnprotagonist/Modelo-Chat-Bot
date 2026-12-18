@@ -31,25 +31,27 @@ async function expectCode(request: APIRequestContext, email: string) {
 
 async function openSignup(page: Page, email: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta', exact: true })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Verificação');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill(password);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
 }
 
 async function confirmCode(page: Page, code: string) {
   await page.getByLabel('Código').fill(code);
-  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
 }
 
 async function confirmSignup(page: Page, request: APIRequestContext, email: string) {
   const { code } = await expectCode(request, email);
   await confirmCode(page, code!);
-  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Criar empresa', exact: true })).toBeVisible();
 }
 
 test('o código certo cria a empresa logo em seguida sem 403', async ({ page, request }) => {
@@ -60,7 +62,7 @@ test('o código certo cria a empresa logo em seguida sem 403', async ({ page, re
   await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
   const companyName = `Empresa Código ${Date.now()}`;
   await page.getByLabel('Nome da empresa').fill(companyName);
-  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).click();
   // #389 aposentou a página de setup: a empresa nova entra direto no painel,
   // no primeiro passo pendente dos Primeiros passos (o Meu Assistente).
   await expect(page.getByRole('heading', { name: companyName })).toBeVisible();
@@ -73,7 +75,9 @@ test('o código errado avisa e deixa digitar o certo', async ({ page, request })
 
   await confirmCode(page, '000000');
   await expect(page.getByRole('alert')).toHaveText('Código incorreto ou expirado');
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
 
   await confirmSignup(page, request, email);
 });
@@ -107,14 +111,16 @@ test('recarregar retoma a etapa real sem enviar outro código', async ({ page, r
   const before = await expectCode(request, email);
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reenviar código', exact: true })).toBeEnabled();
   expect((await readSignupCode(request, email)).sends).toBe(before.sends);
 
   await confirmSignup(page, request, email);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Criar empresa', exact: true })).toBeVisible();
   await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
 });
 
@@ -124,12 +130,14 @@ test('trocar de e-mail na etapa do código volta ao formulário e o recarregar m
   const email = uniqueEmail('troca-codigo');
   await openSignup(page, email);
 
-  await page.getByRole('button', { name: 'Usar outro e-mail' }).click();
-  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
+  await page.getByRole('button', { name: 'Usar outro e-mail', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta', exact: true })).toBeVisible();
   await expect(page.getByLabel('E-mail')).toHaveValue('');
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Que bom te ver de novo', exact: true }),
+  ).toBeVisible();
 });
 
 test('trocar de e-mail na etapa da empresa encerra a sessão', async ({ page, request }) => {
@@ -137,23 +145,27 @@ test('trocar de e-mail na etapa da empresa encerra a sessão', async ({ page, re
   await openSignup(page, email);
   await confirmSignup(page, request, email);
 
-  await page.getByRole('button', { name: 'Usar outro e-mail' }).click();
-  await expect(page.getByRole('heading', { name: 'Crie sua conta' })).toBeVisible();
+  await page.getByRole('button', { name: 'Usar outro e-mail', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Crie sua conta', exact: true })).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Que bom te ver de novo', exact: true }),
+  ).toBeVisible();
 });
 
 test('cadastro com e-mail existente cai na mesma tela do cadastro novo', async ({ page }) => {
   const email = 'daniel-e2e@example.test';
   await page.goto('/');
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill('Já Tenho Conta');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill(password);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
   await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
   await expect(page.getByText('Já existe uma conta com este e-mail')).toHaveCount(0);
@@ -172,14 +184,14 @@ test('o 6º cadastro em uma hora mostra a espera em minutos', async ({ page, req
   }
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill('Limite Cadastro');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill(password);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
   await expect(page.getByRole('alert')).toHaveText(
     /Muitas tentativas\. Tente de novo em \d+ minutos?\./,
   );
-  await expect(page.getByRole('button', { name: 'Criar conta' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Criar conta', exact: true })).toBeEnabled();
 });

@@ -104,12 +104,12 @@ test('com a cobrança desligada a assinatura não oferece um Assinar ativo', asy
   await signIn(page);
 
   await page.goto('/#perfil/assinatura');
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await expect(panel).toContainText('Seu teste grátis acabou. A IA está pausada.');
   await expect(panel).toContainText('Pagamento em breve · cobrança indisponível.');
 
   const assinar = panel.getByRole('button', { name: 'Assinar', exact: true });
   await expect(assinar).toBeDisabled();
   await expect(assinar).toHaveAttribute('data-variant', 'soft');
-  await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Gerar Pix', exact: true })).toHaveCount(0);
 });

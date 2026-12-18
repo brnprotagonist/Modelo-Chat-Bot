@@ -12,7 +12,7 @@ async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
@@ -23,13 +23,13 @@ async function openIntegrations(page: Page) {
     'aria-selected',
     'true',
   );
-  return page.getByRole('region', { name: 'Google Agenda' });
+  return page.getByRole('region', { name: 'Google Agenda', exact: true });
 }
 
 /** As configurações da agenda moram nas sub-abas Horários e Serviços com horário. */
 async function openSubtab(page: Page, name: string) {
   const tab = page
-    .getByRole('tablist', { name: 'Integrações' })
+    .getByRole('tablist', { name: 'Integrações', exact: true })
     .getByRole('tab', { name, exact: true });
   await tab.click();
   await expect(tab).toHaveAttribute('aria-selected', 'true');
@@ -218,7 +218,7 @@ test('conecta e desconecta o Google Agenda pela aba Integrações', async ({ pag
   await expect(card).toContainText('Conectado');
   await expect(card.getByTestId('google-agenda-guidance')).toHaveCount(0);
   await expect(
-    card.getByRole('link', { name: 'myaccount.google.com/permissions' }),
+    card.getByRole('link', { name: 'myaccount.google.com/permissions', exact: true }),
   ).toHaveAttribute('href', 'https://myaccount.google.com/permissions');
 
   const connected = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -241,7 +241,7 @@ test('conecta e desconecta o Google Agenda pela aba Integrações', async ({ pag
   }
 
   await card.getByRole('button', { name: 'Desconectar', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Desconectar o Google Agenda?' });
+  const dialog = page.getByRole('dialog', { name: 'Desconectar o Google Agenda?', exact: true });
   await dialog.getByRole('button', { name: 'Desconectar', exact: true }).click();
   await expect(card.getByText('Google Agenda desconectado.')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Conectar', exact: true })).toBeVisible();
@@ -272,7 +272,7 @@ test('a volta do Google com state inválido mostra o aviso e mantém a conexão 
     `${apiOrigin}/api/integrations/google-calendar/callback?code=e2e-google-code&state=invalido`,
   );
   await page.waitForURL(/google=error/);
-  const card = page.getByRole('region', { name: 'Google Agenda' });
+  const card = page.getByRole('region', { name: 'Google Agenda', exact: true });
   await expect(
     card.getByText('Não foi possível conectar o Google Agenda. Tente de novo.'),
   ).toBeVisible();
@@ -288,7 +288,9 @@ test('só o proprietário vê o controle da integração', async ({ page }) => {
     await openIntegrations(page);
     await expect(page.getByText('Somente o proprietário gerencia as integrações.')).toBeVisible();
     await expect(
-      page.getByRole('region', { name: 'Google Agenda' }).getByRole('button', { name: 'Conectar' }),
+      page
+        .getByRole('region', { name: 'Google Agenda', exact: true })
+        .getByRole('button', { name: 'Conectar', exact: true }),
     ).toHaveCount(0);
   });
 });
@@ -300,12 +302,14 @@ test('sem o Google conectado, a configuração da agenda não aparece', async ({
   await expect(page.getByRole('region', { name: 'Agenda', exact: true })).toHaveCount(0);
   await expect(page.getByText('Horário de funcionamento')).toHaveCount(0);
   await expect(page.getByText('Prazo para o Pix')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Salvar agenda' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Salvar agenda', exact: true })).toHaveCount(0);
   // As sub-abas existem, mas Horários e Serviços só apontam para o Google.
   await openSubtab(page, 'Horários');
   // A dica de Serviços tem o mesmo texto; mira só o painel aberto.
   await expect(
-    page.getByRole('tabpanel', { name: 'Horários' }).getByText(/Conecte o Google Agenda na aba/),
+    page
+      .getByRole('tabpanel', { name: 'Horários', exact: true })
+      .getByText(/Conecte o Google Agenda na aba/),
   ).toBeVisible();
   await expect(page.getByText('Horário de funcionamento')).toHaveCount(0);
 });
@@ -316,13 +320,15 @@ test('explica o aviso do Google antes de conectar', async ({ page }) => {
 
   const guidance = card.getByTestId('google-agenda-guidance');
   await expect(guidance).toBeVisible();
-  await expect(guidance.getByRole('heading', { name: 'Antes de conectar' })).toBeVisible();
+  await expect(
+    guidance.getByRole('heading', { name: 'Antes de conectar', exact: true }),
+  ).toBeVisible();
   await expect(guidance).toContainText('O Google não verificou este app');
   await expect(guidance).toContainText('Avançado');
   await expect(guidance).toContainText('Acessar Pulso (não seguro)');
   await expect(guidance).toContainText('Não pede acesso a e-mails, Drive ou contatos.');
   await expect(
-    guidance.getByRole('link', { name: 'myaccount.google.com/permissions' }),
+    guidance.getByRole('link', { name: 'myaccount.google.com/permissions', exact: true }),
   ).toHaveAttribute('href', 'https://myaccount.google.com/permissions');
 
   // O aviso termina antes do botão: quem conecta lê o caminho primeiro.
@@ -354,24 +360,27 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
     .getByTestId('agenda-service')
     .filter({ hasText: 'Reforma de sofá e2e agenda' });
   await service
-    .getByRole('checkbox', { name: 'Precisa de horário para Reforma de sofá e2e agenda' })
+    .getByRole('checkbox', {
+      name: 'Precisa de horário para Reforma de sofá e2e agenda',
+      exact: true,
+    })
     .check();
   await service.getByLabel('Duração (min)').fill('45');
   await service.getByLabel('Clientes por horário').fill('3');
 
   await openSubtab(page, 'Horários');
   const monday = agenda.getByTestId('agenda-day-1');
-  await monday.getByRole('checkbox', { name: 'Segunda aberto' }).check();
+  await monday.getByRole('checkbox', { name: 'Segunda aberto', exact: true }).check();
   await monday.getByLabel('Segunda abre às').fill('08:00');
   await monday.getByLabel('Segunda fecha às').fill('18:00');
-  await monday.getByRole('button', { name: 'Adicionar intervalo' }).click();
+  await monday.getByRole('button', { name: 'Adicionar intervalo', exact: true }).click();
   await monday.getByLabel('Segunda intervalo 1 início').fill('12:00');
   await monday.getByLabel('Segunda intervalo 1 fim').fill('13:00');
 
   await openSubtab(page, 'Serviços com horário');
   await agenda.getByLabel('Prazo', { exact: true }).selectOption('60');
 
-  await agenda.getByRole('button', { name: 'Salvar agenda' }).click();
+  await agenda.getByRole('button', { name: 'Salvar agenda', exact: true }).click();
   await expect(agenda.getByText('Agenda salva.')).toBeVisible();
 
   await page.goto('/#perfil/integracoes');
@@ -379,7 +388,9 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Agenda', exact: true })).toBeVisible();
   const reloaded = page.getByRole('region', { name: 'Agenda', exact: true });
   const reloadedMonday = reloaded.getByTestId('agenda-day-1');
-  await expect(reloadedMonday.getByRole('checkbox', { name: 'Segunda aberto' })).toBeChecked();
+  await expect(
+    reloadedMonday.getByRole('checkbox', { name: 'Segunda aberto', exact: true }),
+  ).toBeChecked();
   await expect(reloadedMonday.getByLabel('Segunda abre às')).toHaveValue('08:00');
   await expect(reloadedMonday.getByLabel('Segunda fecha às')).toHaveValue('18:00');
   await expect(reloadedMonday.getByLabel('Segunda intervalo 1 início')).toHaveValue('12:00');
@@ -392,6 +403,7 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
   await expect(
     reloadedService.getByRole('checkbox', {
       name: 'Precisa de horário para Reforma de sofá e2e agenda',
+      exact: true,
     }),
   ).toBeChecked();
   await expect(reloadedService.getByLabel('Duração (min)')).toHaveValue('45');
@@ -410,20 +422,23 @@ test('valor inválido mostra o erro no campo e não salva', async ({ page }) => 
     .getByTestId('agenda-service')
     .filter({ hasText: 'Reforma de sofá e2e agenda' });
   await service
-    .getByRole('checkbox', { name: 'Precisa de horário para Reforma de sofá e2e agenda' })
+    .getByRole('checkbox', {
+      name: 'Precisa de horário para Reforma de sofá e2e agenda',
+      exact: true,
+    })
     .check();
   await service.getByLabel('Duração (min)').fill('0');
 
   await openSubtab(page, 'Horários');
   const monday = agenda.getByTestId('agenda-day-1');
-  await monday.getByRole('checkbox', { name: 'Segunda aberto' }).check();
+  await monday.getByRole('checkbox', { name: 'Segunda aberto', exact: true }).check();
   await monday.getByLabel('Segunda abre às').fill('08:00');
   await monday.getByLabel('Segunda fecha às').fill('18:00');
-  await monday.getByRole('button', { name: 'Adicionar intervalo' }).click();
+  await monday.getByRole('button', { name: 'Adicionar intervalo', exact: true }).click();
   await monday.getByLabel('Segunda intervalo 1 início').fill('07:00');
   await monday.getByLabel('Segunda intervalo 1 fim').fill('08:00');
 
-  await agenda.getByRole('button', { name: 'Salvar agenda' }).click();
+  await agenda.getByRole('button', { name: 'Salvar agenda', exact: true }).click();
   await expect(monday.getByText('O intervalo deve ficar dentro do funcionamento.')).toBeVisible();
   await openSubtab(page, 'Serviços com horário');
   await expect(service.getByText('A duração deve ser entre 5 e 720 minutos.')).toBeVisible();
@@ -453,12 +468,15 @@ test('a agenda cabe em 390 e 1440 px', async ({ page }) => {
     .filter({ hasText: 'Reforma de sofá e2e agenda' });
   await expect(service).toBeVisible();
   await service
-    .getByRole('checkbox', { name: 'Precisa de horário para Reforma de sofá e2e agenda' })
+    .getByRole('checkbox', {
+      name: 'Precisa de horário para Reforma de sofá e2e agenda',
+      exact: true,
+    })
     .check();
   await openSubtab(page, 'Horários');
   const monday = agenda.getByTestId('agenda-day-1');
-  await monday.getByRole('checkbox', { name: 'Segunda aberto' }).check();
-  await monday.getByRole('button', { name: 'Adicionar intervalo' }).click();
+  await monday.getByRole('checkbox', { name: 'Segunda aberto', exact: true }).check();
+  await monday.getByRole('button', { name: 'Adicionar intervalo', exact: true }).click();
 
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width < 1000 ? 3200 : 2200 });

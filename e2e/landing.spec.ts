@@ -152,11 +152,11 @@ for (const width of WIDTHS) {
     const { errors } = await open(page);
     await expectNoHorizontalOverflow(page, `${width}px`);
     // Quem já tem conta entra pelo topo em qualquer largura, sem passar pelo Testar grátis.
-    const login = page.locator('.nav-cta').getByRole('link', { name: 'Entrar' });
+    const login = page.locator('.nav-cta').getByRole('link', { name: 'Entrar', exact: true });
     await expect(login).toBeVisible();
     await expect(login).toHaveAttribute('href', PANEL);
     await expect(
-      page.locator('.nav-cta').getByRole('link', { name: 'Testar grátis' }),
+      page.locator('.nav-cta').getByRole('link', { name: 'Testar grátis', exact: true }),
     ).toBeVisible();
     const burger = await page.locator('#burger').boundingBox();
     if (burger)

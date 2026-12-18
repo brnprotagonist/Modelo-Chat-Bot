@@ -8,7 +8,7 @@ async function signIn(page: Page, email: string, password = 'segredo-teste') {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
 }
 
 /**
@@ -55,13 +55,19 @@ test('ativa as notificações no celular e mostra o botão de teste', async ({ p
   );
 
   await signIn(page, 'daniel-e2e@example.test');
-  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: /^Conta de / }).click();
-  await page.getByRole('menuitem', { name: 'Ativar notificações' }).click();
-  await expect(page.getByRole('heading', { name: 'Ativar notificações' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Ativar notificações', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Ativar notificações', exact: true }),
+  ).toBeVisible();
   await expect(page.getByText('Neste aparelho')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Enviar notificação de teste' })).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Enviar notificação de teste', exact: true }),
+  ).toBeHidden();
 
   await page.setViewportSize({ width: 1280, height: 900 });
   expect(
@@ -93,9 +99,13 @@ test('ativa as notificações no celular e mostra o botão de teste', async ({ p
     (response) =>
       response.url().includes('/api/push/subscriptions') && response.request().method() === 'POST',
   );
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   expect((await subscribed).status()).toBe(200);
   await expect(page.getByText('Notificações ativadas neste aparelho.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Desativar neste aparelho' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Enviar notificação de teste' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Desativar neste aparelho', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enviar notificação de teste', exact: true }),
+  ).toBeVisible();
 });

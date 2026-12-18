@@ -24,7 +24,7 @@ const emptyActionCenter = {
 async function signIn(page: Page, hash = '/') {
   // A Pendência do seed abre o aviso de cliente esperando; esta spec olha as telas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Resolver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
   });
   await page.goto(hash);
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
@@ -39,7 +39,7 @@ async function openPendencies(page: Page) {
     await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   }
   await tab.click();
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
@@ -136,7 +136,9 @@ test('o estado vazio mostra um ícone de verdade no lugar de um ponto', async ({
     'true',
   );
 
-  const empty = page.getByRole('region', { name: 'Assinatura' }).getByTestId('ui-empty-state');
+  const empty = page
+    .getByRole('region', { name: 'Assinatura', exact: true })
+    .getByTestId('ui-empty-state');
   await expect(empty).toContainText('A assinatura ainda não está disponível nesta conta.');
   await expect(empty.locator('.ui-state-icon svg')).toHaveCount(1);
   await expect(empty.locator('.ui-state-icon')).not.toHaveText('·');
@@ -217,7 +219,7 @@ test('o erro das Pendências usa o bloco padrão do painel e recupera no clique'
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page, '/#pendencias');
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
@@ -228,7 +230,7 @@ test('o erro das Pendências usa o bloco padrão do painel e recupera no clique'
   await expect(page.locator('.today-inline-error')).toHaveCount(0);
 
   fail = false;
-  await error.getByRole('button', { name: 'Tentar de novo' }).click();
+  await error.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(page.getByTestId('today-queue-item').first()).toBeVisible();
   await expect(page.getByTestId('ui-error-state')).toHaveCount(0);
   await page.unroute('**/api/action-center');
@@ -238,7 +240,7 @@ test('o tempo decorrido usa um único formato em toda a lista', async ({ page })
   await mockActionCenter(page, { quoteCreatedMinutesAgo: [0, 45, 125] });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page, '/#pendencias');
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
@@ -247,17 +249,19 @@ test('o tempo decorrido usa um único formato em toda a lista', async ({ page })
   // O agrupamento por idade põe os mais antigos primeiro; o formato é o mesmo
   // em todos: "agora", "45 min" e "2 h 5 min".
   await expect(times).toHaveText([/^2 h \d+ min$/, '45 min', 'agora']);
-  await expect(page.getByRole('region', { name: 'Pendências' })).not.toContainText(/\d+h\d{2}/);
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).not.toContainText(
+    /\d+h\d{2}/,
+  );
   await page.unroute('**/api/action-center');
 });
 
 test('o simulador explica o rascunho salvo uma vez só', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
-  await page.getByRole('link', { name: 'Assistente' }).click();
-  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
+  await page.getByRole('button', { name: 'Etapa 2: Testar', exact: true }).click();
   const simulator = page.locator('.assistant-simulator');
-  await expect(simulator.getByRole('heading', { name: 'Teste com IA' })).toBeVisible();
+  await expect(simulator.getByRole('heading', { name: 'Teste com IA', exact: true })).toBeVisible();
 
   // O design trocou o aviso de consumo pela legenda única que diz qual versão
   // o teste usa. Só um texto pode explicar o rascunho salvo.
@@ -272,8 +276,12 @@ test('a dica do CRM no celular fala das abas, não de deslizar', async ({ page }
   await signIn(page);
   await openCrm(page);
 
-  await expect(page.getByRole('region', { name: 'Quadro de contatos por Etapa' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Etapas do funil' })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Quadro de contatos por Etapa', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Etapas do funil', exact: true }),
+  ).toBeVisible();
   await expect(page.locator('.crm-board-note')).toContainText(
     'Só Confirmar pagamento leva um contato para Comprou',
   );

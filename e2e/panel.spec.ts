@@ -40,9 +40,12 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.goto('/#hoje');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
 }
 
 test('Hoje keeps the approved desktop composition and keyboard navigation', async ({ page }) => {
@@ -50,7 +53,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   await signIn(page);
 
   const navigation = page
-    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('navigation', { name: 'Navegação principal', exact: true })
     .getByRole('link');
   await expect(navigation).toHaveText([
     'Hoje',
@@ -74,12 +77,11 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   await expect(page.locator('[data-metric="conversao"]')).toContainText('Comprou ÷ conversas');
   await expect(page.locator('[data-metric="tempo"]')).toContainText('Tempo de resposta');
   await expect(page.locator('[data-metric="pendencias"]')).toContainText('Pendências abertas');
-  await expect(page.getByLabel('Período').getByRole('button', { name: 'Hoje' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(
+    page.getByLabel('Período').getByRole('button', { name: 'Hoje', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
 
-  const queue = page.getByRole('region', { name: 'O que precisa de você agora' });
+  const queue = page.getByRole('region', { name: 'O que precisa de você agora', exact: true });
   await expect(queue.getByTestId('today-queue-item')).toHaveCount(4);
   await expect(queue).toContainText('Orçamento aguardando valor');
   await expect(queue).toContainText('Pagamento para confirmar');
@@ -87,7 +89,7 @@ test('Hoje keeps the approved desktop composition and keyboard navigation', asyn
   await expect(page.getByLabel('Valor recebido')).toHaveCount(0);
 
   await page
-    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('navigation', { name: 'Navegação principal', exact: true })
     .getByRole('link', { name: 'Atendimento', exact: true })
     .click();
   const list = page.getByLabel('Lista de conversas');
@@ -131,7 +133,7 @@ for (const width of [320, 360, 390, 430]) {
     await expect(page.getByLabel('Lista de conversas')).toHaveCount(0);
 
     const navItems = page
-      .getByRole('navigation', { name: 'Navegação mobile' })
+      .getByRole('navigation', { name: 'Navegação mobile', exact: true })
       .locator('.mobile-nav-item');
     for (const item of await navItems.all()) {
       const box = await item.boundingBox();
@@ -158,7 +160,7 @@ test('mobile pending item opens the target conversation directly', async ({ page
 
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
-  const back = page.getByRole('button', { name: 'Voltar para lista' });
+  const back = page.getByRole('button', { name: 'Voltar para lista', exact: true });
   await expect(back).toBeVisible();
   const box = await back.boundingBox();
   expect(box).not.toBeNull();
@@ -168,7 +170,7 @@ test('mobile pending item opens the target conversation directly', async ({ page
 test('commercial context presents AI facts as a readable summary', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
-  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
 
   await page
     .getByLabel('Lista de conversas')
@@ -200,8 +202,8 @@ test('mobile conversation list uses touch-sized controls', async ({ page }) => {
   await signIn(page);
 
   await page
-    .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('link', { name: 'Atendimento' })
+    .getByRole('navigation', { name: 'Navegação mobile', exact: true })
+    .getByRole('link', { name: 'Atendimento', exact: true })
     .click();
 
   const search = page.getByLabel('Buscar conversas');
@@ -220,9 +222,12 @@ test('mobile conversation list uses touch-sized controls', async ({ page }) => {
   const contactName = (await first.locator('strong').innerText()).trim();
   await first.click();
   await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
-  await page.getByRole('button', { name: 'Ver contato' }).click();
+  await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toContainText(contactName);
-  await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
+  await page
+    .getByRole('button', { name: 'Recolher painel de detalhes ( ] )', exact: true })
+    .first()
+    .click();
   await expect(page.getByLabel('Conversa aberta')).toContainText(contactName);
 
   const hasHorizontalOverflow = await page.evaluate(
@@ -271,8 +276,8 @@ test('opening a conversation starts at the latest message and refresh does not h
   try {
     await signIn(page);
     await page
-      .getByRole('navigation', { name: 'Navegação mobile' })
-      .getByRole('link', { name: 'Atendimento' })
+      .getByRole('navigation', { name: 'Navegação mobile', exact: true })
+      .getByRole('link', { name: 'Atendimento', exact: true })
       .click();
     await page.getByLabel('Lista de conversas').locator('.conversation-card').first().click();
 
@@ -331,7 +336,7 @@ test('company settings icon stays actionable by touch at 320px', async ({ page }
   const settings = await profileEntry(page);
   await expectTouchTarget(settings);
   await settings.click();
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
   await expectNoGlobalOverflow(page);
 });
 
@@ -339,8 +344,8 @@ test('CRM contacts stay actionable by touch at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
 
-  const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile' });
-  await mobileNavigation.getByRole('link', { name: 'CRM' }).click();
+  const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile', exact: true });
+  await mobileNavigation.getByRole('link', { name: 'CRM', exact: true }).click();
   await page.getByRole('button', { name: 'Contatos', exact: true }).click();
 
   const search = page.getByLabel('Buscar contatos');
@@ -378,7 +383,7 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
 
-  const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile' });
+  const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile', exact: true });
   await expect(mobileNavigation).toBeVisible();
   await expect(mobileNavigation.locator('.mobile-nav-item')).toHaveText([
     'Hoje',
@@ -388,8 +393,8 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
     'Mais',
   ]);
 
-  await mobileNavigation.getByRole('button', { name: 'Mais' }).click();
-  const more = page.getByRole('dialog', { name: 'Mais opções' });
+  await mobileNavigation.getByRole('button', { name: 'Mais', exact: true }).click();
+  const more = page.getByRole('dialog', { name: 'Mais opções', exact: true });
   await expect(more).toBeVisible();
   await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
   await expect(more.getByRole('link')).toHaveText([
@@ -397,18 +402,18 @@ test('mobile keeps full navigation and conversation/context parity at 320px', as
     'Integrações',
     'Ativar notificações',
   ]);
-  await more.getByRole('button', { name: 'Fechar' }).click();
+  await more.getByRole('button', { name: 'Fechar', exact: true }).click();
 
-  await mobileNavigation.getByRole('link', { name: 'Atendimento' }).click();
+  await mobileNavigation.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByLabel('Lista de conversas')).toBeVisible();
   await page.getByLabel('Lista de conversas').locator('.conversation-card').first().click();
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ver contato' })).toBeVisible();
-  await page.getByRole('button', { name: 'Ver contato' }).click();
+  await expect(page.getByRole('button', { name: 'Ver contato', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first(),
+    page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )', exact: true }).first(),
   ).toBeVisible();
 
   const hasHorizontalOverflow = await page.evaluate(
@@ -422,19 +427,22 @@ for (const width of [320, 360, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     await signIn(page);
 
-    const mobileNavigation = page.getByRole('navigation', { name: 'Navegação mobile' });
+    const mobileNavigation = page.getByRole('navigation', {
+      name: 'Navegação mobile',
+      exact: true,
+    });
     for (const item of await mobileNavigation.locator('.mobile-nav-item').all()) {
       await expectTouchTarget(item);
     }
 
-    await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toBeVisible();
     await expectNoGlobalOverflow(page);
 
-    await mobileNavigation.getByRole('link', { name: 'Atendimento' }).click();
+    await mobileNavigation.getByRole('link', { name: 'Atendimento', exact: true }).click();
     await expect(page.getByLabel('Lista de conversas')).toBeVisible();
     await expectNoGlobalOverflow(page);
 
-    await mobileNavigation.getByRole('link', { name: 'CRM' }).click();
+    await mobileNavigation.getByRole('link', { name: 'CRM', exact: true }).click();
     await expect(page.locator('.crm')).toBeVisible();
     await page.getByRole('button', { name: 'Contatos', exact: true }).click();
     await expect(page.getByLabel('Buscar contatos')).toBeVisible();
@@ -449,7 +457,9 @@ for (const width of [320, 360, 390, 430]) {
     const settings = await profileEntry(page);
     await expectTouchTarget(settings);
     await settings.click();
-    await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Perfil da empresa', exact: true }),
+    ).toBeVisible();
     await expectNoGlobalOverflow(page);
   });
 }
@@ -484,7 +494,10 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
     await fetched;
     await conversationLoaded;
     // The conversation is ready, but the initial pending request is deliberately still held.
-    await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'true');
+    await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   } finally {
     release();
   }
@@ -492,7 +505,10 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
   await expect(queueItems).toHaveCount(4);
   const quoteItem = queueItems.filter({ hasText: 'Orçamento aguardando valor' });
   await expect(quoteItem).toContainText('Cliente Funil Orçamento');
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
   await page.unroute('**/api/action-center');
 
   await page.route('**/api/action-center', async (route) => {
@@ -518,7 +534,7 @@ test('an API error keeps the Today composition stable', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 812 });
   await signIn(page);
   await expect(page.getByRole('alert')).toContainText('Não foi possível carregar as pendências');
-  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tentar de novo', exact: true })).toBeVisible();
   await expect(page.getByTestId('today-queue-item')).toHaveCount(0);
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -529,7 +545,7 @@ test('an API error keeps the Today composition stable', async ({ page }) => {
 test('late conversation detail cannot overwrite a newer selection', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
-  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
 
   const conversations = (await page.evaluate(async (baseUrl) => {
     const response = await fetch(baseUrl + '/api/conversations', {
@@ -599,7 +615,9 @@ test('protected 401 clears loaded panel state and returns to login', async ({ pa
   });
 
   await refreshVisiblePanel(page);
-  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible({
+  await expect(
+    page.getByRole('heading', { name: 'Que bom te ver de novo', exact: true }),
+  ).toBeVisible({
     timeout: 7_000,
   });
   await expect(page.getByRole('alert')).toContainText('Sua sessão expirou. Entre novamente.');
@@ -672,20 +690,24 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
   });
   await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await refreshVisiblePanel(page);
-  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible({
+  await expect(
+    page.getByRole('heading', { name: 'Que bom te ver de novo', exact: true }),
+  ).toBeVisible({
     timeout: 7_000,
   });
   await page.unroute('**/api/action-center');
 
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 
   releaseOldCrm();
   await page.waitForTimeout(400);
 
   await expect(page.locator('.app-header')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: 'Que bom te ver de novo', exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByText('Sua sessão expirou. Entre novamente.')).toHaveCount(0);
 });

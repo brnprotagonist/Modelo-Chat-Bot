@@ -10,7 +10,7 @@ async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
@@ -34,12 +34,12 @@ async function resetGoogleCalendar() {
 /** O cartão da integração como o dono vê no celular, sem passar pelo computador. */
 async function openIntegrationsFromMore(page: Page) {
   await page.getByRole('button', { name: 'Mais', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: 'Mais opções' });
+  const sheet = page.getByRole('dialog', { name: 'Mais opções', exact: true });
   await expect(sheet).toBeVisible();
   await sheet.getByRole('link', { name: 'Integrações', exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/#perfil\/integracoes$/);
-  const card = page.getByRole('region', { name: 'Google Agenda' });
+  const card = page.getByRole('region', { name: 'Google Agenda', exact: true });
   await expect(card).toBeVisible();
   return card;
 }
@@ -65,7 +65,9 @@ test.afterEach(async () => {
 test('Integrações abre pela folha Mais e pelo menu da conta em 390 px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await expect(page.getByRole('navigation', { name: 'Navegação mobile' })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Navegação mobile', exact: true }),
+  ).toBeVisible();
 
   const card = await openIntegrationsFromMore(page);
   await expect(card.getByText('Google Agenda não conectado')).toBeVisible();
@@ -110,7 +112,7 @@ test('conecta e desconecta o Google Agenda pelo celular', async ({ page }) => {
   await expectNoHorizontalOverflow(page);
 
   await card.getByRole('button', { name: 'Desconectar', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Desconectar o Google Agenda?' });
+  const dialog = page.getByRole('dialog', { name: 'Desconectar o Google Agenda?', exact: true });
   await dialog.getByRole('button', { name: 'Desconectar', exact: true }).click();
   await expect(card.getByText('Google Agenda desconectado.')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Conectar', exact: true })).toBeVisible();

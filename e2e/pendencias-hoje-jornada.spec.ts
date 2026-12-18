@@ -54,7 +54,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page, hash = '/') {
   // Uma Pendência de humano abre o aviso de cliente esperando: fecha para ver as telas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Resolver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
   });
   await page.goto(hash);
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
@@ -87,7 +87,10 @@ async function actionCenterCount(page: Page): Promise<number> {
 test('Hoje abre no dia e o número de conversas é o da API do mesmo período', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page, '/#hoje');
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
   await expect(
     page.getByLabel('Período').getByRole('button', { name: 'Hoje', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
@@ -115,7 +118,10 @@ test('a resposta da IA de 44 s aparece em segundos e não inventa resposta human
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page, '/#hoje');
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
 
   await expect(metric(page, 'conversas')).toHaveText('1');
   await expect(metric(page, 'tempo')).toContainText('44 s');
@@ -131,7 +137,10 @@ test('pendência mostra motivo em português e todos os contadores batem', async
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page, '/#hoje');
-    await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+      'aria-busy',
+      'false',
+    );
 
     const count = await actionCenterCount(page);
     expect(count).toBeGreaterThan(0);
@@ -153,7 +162,7 @@ test('pendência mostra motivo em português e todos os contadores batem', async
     await expect(page.getByTestId('pendencies-tab-count')).toHaveText(String(count));
 
     await page.getByRole('button', { name: 'Pendências', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
       'aria-busy',
       'false',
     );

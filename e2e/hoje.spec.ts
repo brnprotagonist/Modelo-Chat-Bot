@@ -38,11 +38,14 @@ async function signIn(page: Page) {
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toBeVisible();
 }
 
 async function todayLoaded(page: Page) {
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
 }
 
 function metric(page: Page, key: string): Locator {
@@ -100,17 +103,20 @@ test('o filtro de período troca os números sem sair da tela', async ({ page })
   const monthResponse = page.waitForResponse(
     (response) => response.url().includes('/api/today?period=30') && response.status() === 200,
   );
-  await page.getByRole('button', { name: '30 dias' }).click();
+  await page.getByRole('button', { name: '30 dias', exact: true }).click();
   const summary = (await (await monthResponse).json()) as { conversations: number; sales: number };
-  await expect(page.getByRole('button', { name: '30 dias' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '30 dias', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await expect(value(page, 'conversas')).toHaveText(String(summary.conversations));
   await expect(value(page, 'vendas')).toHaveText(String(summary.sales));
 
-  await page.getByRole('button', { name: 'Hoje' }).click();
-  await expect(page.getByRole('button', { name: 'Hoje' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Hoje', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(value(page, 'conversas')).toHaveText('3');
 });
 
@@ -127,7 +133,10 @@ test('cada item abre a conversa que o card aponta', async ({ page }) => {
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
 
   await page.goto('/#hoje');
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
   await page
     .getByTestId('today-queue-item')
     .filter({ hasText: 'Pagamento para confirmar' })
@@ -180,7 +189,7 @@ test('a fila abre a conversa no celular a 390 px', async ({ page }) => {
     .getByRole('button', { name: /Definir valor/ })
     .click();
 
-  const chat = page.getByRole('region', { name: 'Conversa aberta' });
+  const chat = page.getByRole('region', { name: 'Conversa aberta', exact: true });
   await expect(chat).toBeVisible();
   await expect(chat).toContainText('Cliente Funil Orçamento');
   await expect(page.getByLabel('Lista de conversas')).toBeHidden();
@@ -231,10 +240,10 @@ test('erro nas métricas mostra "Tentar de novo" e recupera no clique', async ({
   await signIn(page);
   await todayLoaded(page);
   await expect(page.getByText('Não foi possível carregar as métricas')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tentar de novo', exact: true })).toBeVisible();
 
   fail = false;
-  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(value(page, 'conversas')).toHaveText('3');
   await page.unroute('**/api/today?*');
 });
@@ -269,7 +278,9 @@ test('vazio que ensina quando o tenant ainda não tem conversa', async ({ page }
 
   await expect(page.getByText('Ainda sem conversas')).toBeVisible();
   await expect(page.getByText('Quando a IA responder ao primeiro cliente')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Abrir conversas' }).first()).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Abrir conversas', exact: true }).first(),
+  ).toBeVisible();
   await page.unroute('**/api/today?*');
   await page.unroute('**/api/action-center');
 });

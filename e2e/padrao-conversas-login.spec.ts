@@ -95,7 +95,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page) {
   // A Pendência do seed abre o aviso de cliente esperando; esta spec testa as telas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Resolver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
   });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
@@ -117,7 +117,9 @@ function contactCard(page: Page, name: string) {
 
 async function openConversation(page: Page, name: string) {
   await contactCard(page, name).click();
-  await expect(page.getByRole('region', { name: 'Conversa aberta' })).toContainText(name);
+  await expect(page.getByRole('region', { name: 'Conversa aberta', exact: true })).toContainText(
+    name,
+  );
 }
 
 test('figurinha, foto e documento aparecem pelo nome, nunca pelo tipo cru', async ({ page }) => {
@@ -133,7 +135,7 @@ test('figurinha, foto e documento aparecem pelo nome, nunca pelo tipo cru', asyn
     await expect(contactCard(page, seeded.name).locator('.conv-preview')).toHaveText('Documento');
     await openConversation(page, seeded.name);
 
-    const chat = page.getByRole('region', { name: 'Conversa aberta' });
+    const chat = page.getByRole('region', { name: 'Conversa aberta', exact: true });
     await expect(chat.locator('.conv-message-kind')).toHaveText(['Figurinha', 'Foto', 'Documento']);
     await expect(page.locator('.conversations-screen')).not.toContainText('Mensagem sticker');
   } finally {
@@ -163,7 +165,7 @@ test('abre o mesmo contato no CRM, com o aviso de quem está atendendo e sem "Pr
     await expect(details).not.toContainText('Próximo passo');
     await expect(details).toContainText('Próxima ação');
 
-    await details.getByRole('button', { name: 'Abrir no CRM' }).click();
+    await details.getByRole('button', { name: 'Abrir no CRM', exact: true }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: seeded.name })).toBeVisible();
@@ -197,8 +199,8 @@ test('a falha da lista de conversas aparece uma vez só', async ({ page }) => {
     });
 
     const tabs = page.locator('.attendance-tabs');
-    await tabs.getByRole('button', { name: 'Pendências' }).click();
-    await tabs.getByRole('button', { name: 'Conversas' }).click();
+    await tabs.getByRole('button', { name: 'Pendências', exact: true }).click();
+    await tabs.getByRole('button', { name: 'Conversas', exact: true }).click();
 
     const error = page.getByText('Não foi possível atualizar os dados. Tente novamente.');
     await expect(error).toHaveCount(1);
@@ -213,9 +215,9 @@ test('a falha da lista de conversas aparece uma vez só', async ({ page }) => {
 test('os links do login têm a mesma cor e o mesmo sublinhado', async ({ page }) => {
   await page.goto('/');
   const links = [
-    page.getByRole('button', { name: 'Esqueci a senha' }),
-    page.getByRole('button', { name: 'Criar conta' }),
-    page.getByRole('link', { name: 'Política de privacidade' }),
+    page.getByRole('button', { name: 'Esqueci a senha', exact: true }),
+    page.getByRole('button', { name: 'Criar conta', exact: true }),
+    page.getByRole('link', { name: 'Política de privacidade', exact: true }),
   ];
   const styles = await Promise.all(
     links.map((link) =>

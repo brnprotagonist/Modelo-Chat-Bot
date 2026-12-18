@@ -10,18 +10,18 @@ async function signIn(page: Page, email: string, password = 'segredo-teste') {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
 }
 
 async function openMyAccount(page: Page) {
   await page.getByRole('button', { name: /^Conta de / }).click();
-  await page.getByRole('menuitem', { name: 'Minha conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Minha conta' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Minha conta', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Minha conta', exact: true })).toBeVisible();
 }
 
 async function changeName(page: Page, name: string) {
   await page.getByLabel('Nome', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'Salvar nome' }).click();
+  await page.getByRole('button', { name: 'Salvar nome', exact: true }).click();
   await expect(page.getByText('Nome atualizado.')).toBeVisible();
 }
 
@@ -42,17 +42,19 @@ test('troca nome e senha no painel, encerra a outra sessão e entra com a senha 
   browser,
 }) => {
   await signIn(page, 'daniel-e2e@example.test');
-  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+  ).toBeVisible();
 
   const other = await browser.newContext();
   const otherPage = await other.newPage();
   await signIn(otherPage, 'daniel-e2e@example.test');
   await expect(
-    otherPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
+    otherPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
   ).toBeVisible();
 
   await openMyAccount(page);
-  await expect(page.getByRole('link', { name: 'Perfil da empresa' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Perfil da empresa', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -81,22 +83,22 @@ test('troca nome e senha no painel, encerra a outra sessão e entra com a senha 
   await expect(page.locator('.profile-menu-identity strong')).toHaveText('Daniel Prado Renomeado');
 
   await fillPasswordForm(page, 'senha-atual-errada', 'senha-nova-375');
-  await page.getByRole('button', { name: 'Alterar senha' }).click();
+  await page.getByRole('button', { name: 'Alterar senha', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Senha atual incorreta.');
 
   await fillPasswordForm(page, 'segredo-teste', 'senha-nova-375');
-  await page.getByRole('button', { name: 'Alterar senha' }).click();
+  await page.getByRole('button', { name: 'Alterar senha', exact: true }).click();
   await expect(page.getByText('Senha alterada. As outras sessões foram encerradas.')).toBeVisible();
 
   // A outra sessão morre no backend, não só na tela desta janela.
   expect((await otherPage.request.get(`${apiUrl}/api/me`)).status()).toBe(401);
   await otherPage.reload();
-  await expect(otherPage.getByRole('button', { name: 'Entrar' })).toBeVisible();
+  await expect(otherPage.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
   await otherPage.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await otherPage.getByLabel('Senha', { exact: true }).fill('senha-nova-375');
-  await otherPage.getByRole('button', { name: 'Entrar' }).click();
+  await otherPage.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(
-    otherPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
+    otherPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
   ).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -121,15 +123,15 @@ test('a administração também abre Minha conta pelo menu do perfil', async ({ 
   await signIn(page, 'platform-e2e@example.test');
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Menu do perfil' }).click();
-  await page.getByRole('menuitem', { name: 'Minha conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Minha conta' })).toBeVisible();
+  await page.getByRole('button', { name: 'Menu do perfil', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Minha conta', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Minha conta', exact: true })).toBeVisible();
   await expect(page.locator('.profile-menu-identity strong')).toHaveText('Admin Pulso');
   await changeName(page, 'Admin Pulso Novo');
   await expect(page.locator('.profile-menu-identity strong')).toHaveText('Admin Pulso Novo');
 
   await fillPasswordForm(page, 'segredo-teste', 'senha-admin-375');
-  await page.getByRole('button', { name: 'Alterar senha' }).click();
+  await page.getByRole('button', { name: 'Alterar senha', exact: true }).click();
   await expect(page.getByText('Senha alterada. As outras sessões foram encerradas.')).toBeVisible();
 
   const restoredPassword = await accountRequest(page, 'change-password', {
@@ -141,6 +143,6 @@ test('a administração também abre Minha conta pelo menu do perfil', async ({ 
   const restoredName = await accountRequest(page, 'update-user', { name: 'Admin Pulso' });
   expect(restoredName.ok()).toBeTruthy();
 
-  await page.getByRole('button', { name: 'Voltar ao painel' }).click();
+  await page.getByRole('button', { name: 'Voltar ao painel', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 });

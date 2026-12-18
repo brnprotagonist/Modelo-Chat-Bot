@@ -23,7 +23,7 @@ async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
@@ -31,7 +31,7 @@ async function signInPlatform(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 }
 
@@ -198,14 +198,14 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
     await openProfile(page);
     await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
 
-    const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
+    const tab = page.getByRole('region', { name: 'Conexão do WhatsApp', exact: true });
     await expect(tab.getByTestId('ui-badge')).toHaveText('Atenção');
     await expect(tab).toContainText('+55 13 99999-0352');
     await expect(tab.getByTestId('whatsapp-checked-at')).toContainText(/verificado há \d+ min/);
     const problem = tab.getByTestId('whatsapp-connection-reason');
     await expect(problem).toContainText(reason.title);
     await expect(problem).toContainText(reason.step);
-    await expect(tab.getByRole('button', { name: 'Reconectar' })).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Reconectar', exact: true })).toBeVisible();
   });
 
   test('número conectado sem cartão mostra a nota certa e nenhuma Atenção', async ({ page }) => {
@@ -215,7 +215,7 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
 
     await openProfile(page);
     await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
-    const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
+    const tab = page.getByRole('region', { name: 'Conexão do WhatsApp', exact: true });
     await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
     await expect(tab).toContainText('Responder clientes não tem custo na Meta.');
     await expect(tab).toContainText(
@@ -224,7 +224,7 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
     await expect(tab).not.toContainText('limite gratuito');
     await expect(tab).not.toContainText('Atenção');
     await expect(tab.getByTestId('whatsapp-connection-reason')).toHaveCount(0);
-    await expect(tab.getByRole('button', { name: 'Reconectar' })).toHaveAttribute(
+    await expect(tab.getByRole('button', { name: 'Reconectar', exact: true })).toHaveAttribute(
       'data-variant',
       'default',
     );
@@ -239,7 +239,7 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
     const notice = page.getByTestId('meta-tasks-notice');
     await expect(notice).toHaveAttribute('data-collapsed', 'true');
     await expect(notice).toContainText('Você não precisa fazer nenhuma para a Pulso funcionar.');
-    const why = notice.getByRole('button', { name: 'Por quê?' });
+    const why = notice.getByRole('button', { name: 'Por quê?', exact: true });
     await expect(why).toHaveAttribute('aria-expanded', 'false');
     await why.focus();
     await page.keyboard.press('Enter');
@@ -254,7 +254,9 @@ test.describe('Perfil da empresa, aba WhatsApp', () => {
     await signIn(page);
     await openProfile(page);
     await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Conexão do WhatsApp' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Conexão do WhatsApp', exact: true }),
+    ).toBeVisible();
     await expect(page.getByTestId('meta-tasks-notice')).toHaveCount(0);
   });
 });
@@ -290,7 +292,7 @@ test.describe('banners de conexão', () => {
     const down = page.locator('[data-alert-kind="connection_down"]');
     await expect(down).toContainText(reason.title);
     await expect(down).toContainText(reason.step);
-    await expect(down.getByRole('link', { name: 'Reconectar' })).toHaveAttribute(
+    await expect(down.getByRole('link', { name: 'Reconectar', exact: true })).toHaveAttribute(
       'href',
       '#perfil/whatsapp',
     );
@@ -326,7 +328,7 @@ test.describe('celular 390', () => {
     await expect(footer(page)).toContainText('Desconectado');
     const down = page.locator('[data-alert-kind="connection_down"]');
     await expect(down).toBeVisible();
-    await expect(down.getByRole('link', { name: 'Reconectar' })).toBeVisible();
+    await expect(down.getByRole('link', { name: 'Reconectar', exact: true })).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
@@ -364,7 +366,7 @@ test.describe('administração da plataforma', () => {
     );
     await signInPlatform(page);
     await page
-      .getByRole('navigation', { name: 'Páginas' })
+      .getByRole('navigation', { name: 'Páginas', exact: true })
       .getByRole('link', { name: /Contas Kapso/ })
       .first()
       .click();

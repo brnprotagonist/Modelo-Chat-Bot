@@ -69,7 +69,7 @@ test('avisa no acesso quem está esperando, fecha e volta pela faixa', async ({ 
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
     const item = popup.getByTestId('waiting-customer-item');
     await expect(item).toContainText(waiting.name);
@@ -81,7 +81,7 @@ test('avisa no acesso quem está esperando, fecha e volta pela faixa', async ({ 
       animations: 'disabled',
     });
 
-    await popup.getByRole('button', { name: 'Resolver depois' }).click();
+    await popup.getByRole('button', { name: 'Resolver depois', exact: true }).click();
     await expect(popup).toBeHidden();
     const banner = page.getByTestId('human-attention-banner');
     await expect(banner).toContainText(`${waiting.name} está esperando você`);
@@ -90,12 +90,14 @@ test('avisa no acesso quem está esperando, fecha e volta pela faixa', async ({ 
     await page.getByRole('button', { name: 'Conversas', exact: true }).click();
     await expect(banner).toBeVisible();
 
-    await banner.getByRole('button', { name: 'Atender agora' }).click();
+    await banner.getByRole('button', { name: 'Atender agora', exact: true }).click();
     await expect(popup).toBeVisible();
-    await item.getByRole('button', { name: 'Ver conversa' }).click();
+    await item.getByRole('button', { name: 'Ver conversa', exact: true }).click();
     await expect(popup).toBeHidden();
     await expect(page).toHaveURL(/#conversas/);
-    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toContainText(waiting.name);
+    await expect(page.getByRole('region', { name: 'Conversa aberta', exact: true })).toContainText(
+      waiting.name,
+    );
   } finally {
     await cleanup(pool, waiting);
     await pool.end();
@@ -109,7 +111,7 @@ test('mostra a espera longa em duração de relógio no aviso', async ({ page })
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
     await expect(popup).toContainText(waiting.name);
     await expect(popup).toContainText('há 2 h 30 min');
@@ -126,18 +128,20 @@ test('abre a conversa de quem está esperando direto do aviso, no celular', asyn
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
     await expectNoOverflow(page);
     await page.screenshot({
       path: 'docs/engineering/evidence/clientes-esperando-390.png',
       animations: 'disabled',
     });
-    await popup.getByRole('button', { name: 'Ver conversa' }).click();
+    await popup.getByRole('button', { name: 'Ver conversa', exact: true }).click();
 
     await expect(popup).toBeHidden();
     await expect(page).toHaveURL(/#conversas/);
-    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toContainText(waiting.name);
+    await expect(page.getByRole('region', { name: 'Conversa aberta', exact: true })).toContainText(
+      waiting.name,
+    );
     await expect(page.getByTestId('human-attention-banner')).toBeVisible();
     await expectNoOverflow(page);
   } finally {

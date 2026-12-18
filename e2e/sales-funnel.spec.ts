@@ -41,7 +41,7 @@ test('o card Aguardando orçamento envia o valor e move o contato para Orçament
   await expect(card).toBeVisible({ timeout: 10_000 });
   // O card mostra a ação; o formulário do valor abre no pop-up, como no design.
   await card.getByRole('button', { name: 'Enviar orçamento', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: 'Enviar orçamento' });
+  const sheet = page.getByRole('dialog', { name: 'Enviar orçamento', exact: true });
   const form = sheet.locator('form.crm-quote-card');
   await expect(form).toBeVisible({ timeout: 10_000 });
   await expect(form.getByText('Aguardando orçamento', { exact: true })).toBeVisible();

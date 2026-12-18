@@ -125,7 +125,7 @@ test.describe('painel em largura total', () => {
       expect(Math.abs(main!.x + main!.width - width)).toBeLessThanOrEqual(1);
       expect(Math.abs(content!.x + content!.width - width)).toBeLessThanOrEqual(24);
 
-      const nav = page.getByRole('navigation', { name: 'Navegação principal' });
+      const nav = page.getByRole('navigation', { name: 'Navegação principal', exact: true });
       await expect(nav.getByRole('link')).toHaveText([
         'Hoje',
         'Atendimento',
@@ -198,7 +198,7 @@ test('teclado e leitor de tela navegam com rótulo, aria-current e foco visível
   await page.setViewportSize({ width: 1440, height: 900 });
   await openPanel(page);
 
-  const nav = page.getByRole('navigation', { name: 'Navegação principal' });
+  const nav = page.getByRole('navigation', { name: 'Navegação principal', exact: true });
   const crm = nav.getByRole('link', { name: 'CRM', exact: true });
   await crm.focus();
   await expect(crm).toBeFocused();
@@ -225,7 +225,7 @@ test.describe('celular', () => {
       await page.setViewportSize({ width, height: 760 });
       await openPanel(page, { mobile: true });
 
-      const bar = page.getByRole('navigation', { name: 'Navegação mobile' });
+      const bar = page.getByRole('navigation', { name: 'Navegação mobile', exact: true });
       await expect(bar).toBeVisible();
       await expect(bar.locator('.mobile-nav-item')).toHaveText([
         'Hoje',
@@ -255,7 +255,7 @@ test.describe('celular', () => {
       await expect(page).toHaveURL(/#assistente$/);
       await expectNoGlobalOverflow(page);
 
-      const more = page.getByRole('dialog', { name: 'Mais opções' });
+      const more = page.getByRole('dialog', { name: 'Mais opções', exact: true });
       await bar.getByRole('button', { name: 'Mais', exact: true }).click();
       await expect(more).toBeVisible();
       await more.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
@@ -274,9 +274,9 @@ test.describe('celular', () => {
     await page.setViewportSize({ width: 390, height: 760 });
     await openPanel(page, { mobile: true });
 
-    const bar = page.getByRole('navigation', { name: 'Navegação mobile' });
+    const bar = page.getByRole('navigation', { name: 'Navegação mobile', exact: true });
     const moreButton = bar.getByRole('button', { name: 'Mais', exact: true });
-    const sheet = page.getByRole('dialog', { name: 'Mais opções' });
+    const sheet = page.getByRole('dialog', { name: 'Mais opções', exact: true });
     const firstItem = sheet.getByRole('link', { name: 'Perfil da empresa', exact: true });
 
     await moreButton.focus();
@@ -312,6 +312,6 @@ test.describe('celular', () => {
     expect(box!.height).toBeLessThanOrEqual(80);
     await expect(header).toContainText('Empresa de teste');
     await page.getByRole('button', { name: /Conta de / }).click();
-    await expect(page.getByRole('menuitem', { name: 'Sair da conta' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Sair da conta', exact: true })).toBeVisible();
   });
 });

@@ -28,4 +28,24 @@ export default tseslint.config(
       'react-hooks/exhaustive-deps': 'warn',
     },
   },
+  {
+    files: ['e2e/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.property.name='getByRole'] > ObjectExpression:not(:has(> Property[key.name='exact'])) > Property[key.name='name'][value.type='Literal']:not([value.regex])",
+          message:
+            'Use exact: true (ou uma regex ancorada ^…$) no name do getByRole: sem isso o Playwright casa por substring.',
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name='getByRole'] > ObjectExpression:not(:has(> Property[key.name='exact'])) > Property[key.name='name'][value.type='TemplateLiteral']",
+          message:
+            'Use exact: true (ou uma regex ancorada ^…$) no name do getByRole: sem isso o Playwright casa por substring.',
+        },
+      ],
+    },
+  },
 );

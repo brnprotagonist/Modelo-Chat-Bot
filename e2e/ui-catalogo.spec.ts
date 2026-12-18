@@ -65,7 +65,7 @@ test('o catálogo em #ui mostra todos os componentes e não rola na horizontal',
   const catalog = page.getByTestId('ui-catalog');
   await expect(catalog).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: 'Catálogo de componentes', level: 1 }),
+    page.getByRole('heading', { name: 'Catálogo de componentes', exact: true, level: 1 }),
   ).toBeVisible();
 
   // Componentes base.
@@ -80,15 +80,15 @@ test('o catálogo em #ui mostra todos os componentes e não rola na horizontal',
   await expect(catalog.getByTestId('ui-field')).toHaveCount(4);
   await expect(catalog.getByTestId('ui-badge')).toHaveCount(7);
   await expect(catalog.getByTestId('ui-tabs')).toBeVisible();
-  await expect(catalog.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(catalog.getByRole('button', { name: 'Tentar de novo', exact: true })).toBeVisible();
 
   // Erro honesto e vazio que ensina.
   await expect(catalog.getByTestId('ui-error-state')).toContainText('não carregou');
   await expect(catalog.getByText('Nenhuma pendência aberta')).toBeVisible();
 
   // Abas trocam o painel.
-  await catalog.getByRole('tab', { name: 'Teste' }).click();
-  await expect(catalog.getByRole('tab', { name: 'Teste' })).toHaveAttribute(
+  await catalog.getByRole('tab', { name: 'Teste', exact: true }).click();
+  await expect(catalog.getByRole('tab', { name: 'Teste', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
   );

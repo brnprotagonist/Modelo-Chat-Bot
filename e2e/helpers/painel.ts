@@ -7,15 +7,15 @@ import { expect, type Locator, type Page } from '@playwright/test';
  */
 export async function profileEntry(page: Page): Promise<Locator> {
   const sidebar = page
-    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('navigation', { name: 'Navegação principal', exact: true })
     .getByRole('link', { name: 'Perfil da empresa', exact: true });
   if (await sidebar.isVisible()) return sidebar;
 
   await page
-    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('navigation', { name: 'Navegação mobile', exact: true })
     .getByRole('button', { name: 'Mais', exact: true })
     .click();
-  const sheet = page.getByRole('dialog', { name: 'Mais opções' });
+  const sheet = page.getByRole('dialog', { name: 'Mais opções', exact: true });
   await expect(sheet).toBeVisible();
   return sheet.getByRole('link', { name: 'Perfil da empresa', exact: true });
 }

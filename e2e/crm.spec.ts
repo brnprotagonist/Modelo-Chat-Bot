@@ -285,8 +285,12 @@ test('o card do cliente abre em pop-up e salva o nome do contato', async ({ page
     await expect(card).toContainText('Cliente editado no card');
 
     // O botão com o nome também abre o card, e Esc fecha sem salvar.
-    await card.getByRole('button', { name: 'Abrir card de Cliente editado no card' }).click();
-    await expect(page.getByRole('dialog', { name: 'Cliente editado no card' })).toBeVisible();
+    await card
+      .getByRole('button', { name: 'Abrir card de Cliente editado no card', exact: true })
+      .click();
+    await expect(
+      page.getByRole('dialog', { name: 'Cliente editado no card', exact: true }),
+    ).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   } finally {
@@ -314,7 +318,7 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
   expect(columnBox).not.toBeNull();
   expect(Math.abs(columnBox!.width - boardBox!.width)).toBeLessThan(20);
 
-  const tabs = page.getByRole('navigation', { name: 'Etapas do funil' });
+  const tabs = page.getByRole('navigation', { name: 'Etapas do funil', exact: true });
   await expect(tabs.getByRole('tab')).toHaveCount(8);
 
   await expectFlatColumn(page);

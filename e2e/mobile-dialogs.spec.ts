@@ -138,7 +138,7 @@ test('folha Clientes esperando: largura total em 360/390/430, sem anel ao toque,
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
     await expect(popup).toContainText('0 de 1 resolvido');
 
@@ -154,7 +154,9 @@ test('folha Clientes esperando: largura total em 360/390/430, sem anel ao toque,
     // Cabeçalho compacto em 390: fechar alinhado à linha do título.
     await page.setViewportSize({ width: 390, height: 844 });
     const titleBox = await popup.locator('h2').boundingBox();
-    const closeBox = await popup.getByRole('button', { name: 'Fechar painel' }).boundingBox();
+    const closeBox = await popup
+      .getByRole('button', { name: 'Fechar painel', exact: true })
+      .boundingBox();
     expect(titleBox).not.toBeNull();
     expect(closeBox).not.toBeNull();
     expect(closeBox!.y).toBeLessThanOrEqual(titleBox!.y + titleBox!.height);
@@ -183,7 +185,7 @@ test('folha Mais do shell ocupa a largura toda em 390 e abre sem anel ao toque',
   await signIn(page);
 
   await page.getByRole('button', { name: 'Mais', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: 'Mais opções' });
+  const sheet = page.getByRole('dialog', { name: 'Mais opções', exact: true });
   await expect(sheet).toBeVisible();
   await expectFullWidthSheet(sheet, 390);
   await expectNoHorizontalOverflow(page);
@@ -192,7 +194,7 @@ test('folha Mais do shell ocupa a largura toda em 390 e abre sem anel ao toque',
   await page.keyboard.press('Tab');
   await expectFocusedOutline(page);
 
-  await sheet.getByRole('button', { name: 'Fechar' }).click();
+  await sheet.getByRole('button', { name: 'Fechar', exact: true }).click();
   await expect(sheet).toBeHidden();
 });
 
@@ -220,14 +222,14 @@ test('confirmação de desconectar fica dentro da tela em 390, com margens iguai
     await signIn(page);
 
     await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'Mais opções' });
+    const sheet = page.getByRole('dialog', { name: 'Mais opções', exact: true });
     await sheet.getByRole('link', { name: 'Integrações', exact: true }).click();
     await expect(sheet).toBeHidden();
-    const card = page.getByRole('region', { name: 'Google Agenda' });
+    const card = page.getByRole('region', { name: 'Google Agenda', exact: true });
     await expect(card).toBeVisible();
 
     await card.getByRole('button', { name: 'Desconectar', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Desconectar o Google Agenda?' });
+    const dialog = page.getByRole('dialog', { name: 'Desconectar o Google Agenda?', exact: true });
     await expect(dialog).toBeVisible();
     const box = await dialog.boundingBox();
     expect(box).not.toBeNull();
@@ -274,7 +276,9 @@ test('passo a passo de notificações cabe em 390 px e abre sem anel no balão',
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.goto('/#notificacoes');
-  await expect(page.getByRole('heading', { name: 'Ativar notificações' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Ativar notificações', exact: true }),
+  ).toBeVisible();
 
   await page.evaluate((ua) => {
     Object.defineProperty(window.navigator, 'userAgent', { configurable: true, value: ua });
@@ -282,7 +286,7 @@ test('passo a passo de notificações cabe em 390 px e abre sem anel no balão',
     Object.defineProperty(window.navigator, 'share', { configurable: true, value: undefined });
   }, IPHONE_UA);
 
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   const guide = page.getByTestId('notif-guide');
   await expect(guide).toBeVisible();
   const balloon = guide.locator('.notif-guide-balloon');
