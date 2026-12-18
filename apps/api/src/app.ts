@@ -1,6 +1,5 @@
 import { backupHealth } from './ops/backup-health.js';
 import { registerAiUsageRoutes } from './ai-usage-routes.js';
-import { buildAiBudgetSummary } from './ai-budget.js';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -172,8 +171,6 @@ export type BuildAppOptions = {
   supportWhatsAppUrl?: string | null;
   billingConfig?: BillingConfig;
   billingEnabled?: boolean;
-  /** Orçamento mensal de IA em dólares; `null`/ausente desliga o alerta. */
-  aiMonthlyBudgetUsd?: number | null;
   stripeClient?: StripeBillingClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
   releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
@@ -1081,17 +1078,61 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listPlatformTenants(user.id);
   });
 
-  app.get('/api/platform/ai-budget', async (request, reply) => {
+  app.get('/api/platform/ai-budgets', async (request, reply) => {
     const user = await requirePlatformAdmin(request, reply);
     if (!user) return;
-    const spentMicroUsd = await database.getPlatformAiMonthlySpendMicroUsd(user.id);
-    if (spentMicroUsd === null) {
+    const budgets = await database.listPlatformAiBudgets(user.id);
+    if (!budgets) {
       return reply.code(403).send({ error: 'platform_admin_required' });
     }
-    return buildAiBudgetSummary({
-      budgetUsd: options.aiMonthlyBudgetUsd ?? null,
-      spentMicroUsd,
-    });
+    return budgets;
+  });
+
+  const platformAiCapSchema = z
+    .object({
+      capMicroUsd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
+      revision: z.number().int().min(0).max(2_147_483_646),
+    })
+    .strict();
+
+  app.post('/api/platform/tenants/:tenantId/ai-cap', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformAiCapSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_ai_cap' });
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId)) {
+      return reply.code(404).send({ error: 'tenant_not_found' });
+    }
+    const result = await database.setPlatformTenantAiCap(user.id, tenantId, parsed.data);
+    if (result === null) {
+      return reply.code(403).send({ error: 'platform_admin_required' });
+    }
+    if (result.status === 'invalid') return reply.code(400).send({ error: 'invalid_ai_cap' });
+    if (result.status === 'conflict') return reply.code(409).send({ error: 'ai_cap_conflict' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'tenant_not_found' });
+    return {
+      tenantId: result.tenantId,
+      capMicroUsd: result.capMicroUsd,
+      capRevision: result.capRevision,
+    };
+  });
+
+  const platformAiDefaultCapSchema = z
+    .object({ capMicroUsd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) })
+    .strict();
+
+  app.post('/api/platform/ai-default-cap', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformAiDefaultCapSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_ai_cap' });
+    const result = await database.setPlatformDefaultAiCap(user.id, parsed.data.capMicroUsd);
+    if (result === null) {
+      return reply.code(403).send({ error: 'platform_admin_required' });
+    }
+    if (result.status === 'invalid') return reply.code(400).send({ error: 'invalid_ai_cap' });
+    return { defaultCapMicroUsd: result.defaultCapMicroUsd };
   });
 
   async function setPlatformTenantStatus(

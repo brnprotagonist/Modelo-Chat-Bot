@@ -49,6 +49,8 @@ export type PlatformTenantSummary = {
   } | null;
   activePlaybookVersion: string | null;
   ownedByActor?: boolean;
+  /** Teto de IA da empresa no mês (Brasília); `capMicroUsd: null` é sem teto. */
+  ai: { spentMicroUsd: number; capMicroUsd: number | null; capRevision: number };
 };
 
 type PlatformTenantRow = {
@@ -76,6 +78,9 @@ type PlatformTenantRow = {
   invite_delivery_status: 'PENDING' | 'SENT' | 'FAILED' | null;
   active_playbook_version: string | null;
   owned_by_actor?: boolean;
+  ai_spent_micro_usd: string;
+  ai_cap_micro_usd: string | null;
+  ai_cap_revision: number;
 };
 
 /**
@@ -142,6 +147,12 @@ function slugBase(name: string) {
   );
 }
 
+function toSafeMicroUsd(value: string | null): number | null {
+  if (value === null) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
 function mapTenant(row: PlatformTenantRow, now: Date = new Date()): PlatformTenantSummary {
   return {
     id: row.id,
@@ -178,6 +189,11 @@ function mapTenant(row: PlatformTenantRow, now: Date = new Date()): PlatformTena
         : null,
     activePlaybookVersion: row.active_playbook_version,
     ...(row.owned_by_actor ? { ownedByActor: true } : {}),
+    ai: {
+      spentMicroUsd: toSafeMicroUsd(row.ai_spent_micro_usd) ?? 0,
+      capMicroUsd: toSafeMicroUsd(row.ai_cap_micro_usd),
+      capRevision: row.ai_cap_revision,
+    },
   };
 }
 
@@ -216,7 +232,19 @@ const platformTenantProjection = `
   owner_invite.email AS invite_email,
   owner_invite.expires_at AS invite_expires_at,
   owner_invite.delivery_status AS invite_delivery_status,
-  playbook.version AS active_playbook_version`;
+  playbook.version AS active_playbook_version,
+  COALESCE((
+    SELECT sum(ai_calls.cost_micro_usd)::text FROM ai_usage_calls ai_calls
+    WHERE ai_calls.tenant_id = tenants.id
+      AND ai_calls.period_start =
+        date_trunc('month', transaction_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date
+      AND ai_calls.status <> 'CANCELLED'
+  ), '0') AS ai_spent_micro_usd,
+  CASE WHEN ai_policy.tenant_id IS NULL THEN (
+    SELECT platform_settings.value_micro_usd::text FROM platform_settings
+    WHERE platform_settings.key = 'ai_default_cap_micro_usd'
+  ) ELSE ai_policy.monthly_cap_micro_usd::text END AS ai_cap_micro_usd,
+  COALESCE(ai_policy.revision, 0) AS ai_cap_revision`;
 
 const platformTenantJoins = `
   LEFT JOIN billing_subscriptions subscription ON subscription.tenant_id = tenants.id
@@ -246,7 +274,8 @@ const platformTenantJoins = `
      AND playbook_versions.id = active_playbooks.playbook_version_id
     WHERE active_playbooks.tenant_id = tenants.id
     LIMIT 1
-  ) AS playbook ON true`;
+  ) AS playbook ON true
+  LEFT JOIN ai_usage_policies ai_policy ON ai_policy.tenant_id = tenants.id`;
 
 export function createPlatformStore(pool: Pool) {
   const transactions = createTenantTransaction(pool);
