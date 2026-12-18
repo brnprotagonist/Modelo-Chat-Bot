@@ -175,9 +175,8 @@ test('Verificar chama a rota real de checagem e mantém a empresa em atenção',
     await expect(row).toContainText('Número cadastrado · verificar conexão');
     await expect(row).toContainText('Daniel Prado');
 
-    const mailto = row.getByRole('link', { name: 'Avisar proprietário', exact: true });
-    // O e-mail vai codificado no mailto (contrato de platform-falhas.tsx).
-    await expect(mailto).toHaveAttribute('href', /^mailto:daniel-e2e%40example\.test\?subject=/);
+    const notify = row.getByRole('button', { name: 'Avisar proprietário', exact: true });
+    await expect(notify).toBeEnabled();
 
     const checkResponse = page.waitForResponse(
       (response) =>
@@ -200,6 +199,67 @@ test('Verificar chama a rota real de checagem e mantém a empresa em atenção',
       page.getByText(`A conexão de ${seededCompanyName} ainda precisa de verificação.`),
     ).toBeVisible();
     await expect(row).toContainText(/verificado em \d{2}\/\d{2}\/\d{4}/);
+  } finally {
+    await restoreSeededWhatsApp(pool);
+  }
+});
+
+test('Avisar proprietário envia o e-mail pela Pulso e o aviso aparece no detalhe', async ({
+  page,
+}) => {
+  const editedNotice = 'Aviso editado pelo suporte E2E: reconecte o WhatsApp da empresa.';
+  await pool.query(
+    `UPDATE whatsapp_integrations
+     SET health_status = 'attention', health_checked_at = now() - interval '2 hours'
+     WHERE tenant_id = $1`,
+    [seededTenantId],
+  );
+  try {
+    await signInPlatform(page);
+    await openFailures(page);
+
+    const checkSection = page.locator('section[aria-label="Empresas que precisam de verificação"]');
+    const row = checkSection.locator('.pa-issue').filter({ hasText: seededCompanyName });
+    await row.getByRole('button', { name: 'Avisar proprietário', exact: true }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Avisar proprietário', exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Daniel Prado');
+    await expect(dialog).toContainText(seededCompanyName);
+    const message = dialog.getByLabel('Mensagem', { exact: true });
+    await expect(message).toHaveValue(/precisa ser verificada/);
+    await message.fill(editedNotice);
+
+    await dialog.getByRole('button', { name: 'Enviar aviso', exact: true }).click();
+    await expect(
+      page.getByText('Aviso enviado. Daniel Prado recebe o aviso por e-mail.'),
+    ).toBeVisible();
+    await expect(dialog).toBeHidden();
+
+    const noticesResponse = await page.request.get(`${apiUrl}/__e2e/owner-notices`);
+    expect(noticesResponse.ok()).toBeTruthy();
+    const captured = (await noticesResponse.json()) as Array<{
+      to: string;
+      replyTo: string;
+      subject: string;
+      text: string;
+    }>;
+    const notice = [...captured].reverse().find((item) => item.text === editedNotice);
+    expect(notice).toBeDefined();
+    expect(notice?.to).toBe('daniel-e2e@example.test');
+    expect(notice?.replyTo).toBe('platform-e2e@example.test');
+    expect(notice?.subject).toBe(`Aviso da Pulso sobre a ${seededCompanyName}`);
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
+    await page
+      .getByRole('row', { name: `${seededCompanyName}, ativa. Abrir detalhes`, exact: true })
+      .click();
+    const details = page.getByRole('dialog', { name: 'Detalhes da empresa', exact: true });
+    await expect(details).toBeVisible();
+    await expect(details).toContainText('Últimos avisos ao proprietário');
+    await expect(details).toContainText(editedNotice);
+    await expect(details.locator('time')).toHaveText(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
   } finally {
     await restoreSeededWhatsApp(pool);
   }

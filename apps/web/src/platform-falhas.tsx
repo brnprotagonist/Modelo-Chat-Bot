@@ -576,7 +576,6 @@ export function OwnerNoticeModal({ tenant, onClose, onSent }: OwnerNoticeModalPr
       document.removeEventListener('keydown', closeOnEscape);
       restoreOpenerFocus();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na abertura; as refs guardam o estado atual sem religar a escuta
   }, []);
 
   function handlePanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
