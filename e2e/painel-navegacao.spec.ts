@@ -311,7 +311,7 @@ test.describe('celular', () => {
     const box = await header.boundingBox();
     expect(box!.height).toBeLessThanOrEqual(80);
     await expect(header).toContainText('Empresa de teste');
-    await page.getByRole('button', { name: /Conta de / }).click();
+    await page.getByRole('button', { name: /^Conta de / }).click();
     await expect(page.getByRole('menuitem', { name: 'Sair da conta', exact: true })).toBeVisible();
   });
 });

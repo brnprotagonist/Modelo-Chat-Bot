@@ -36,26 +36,26 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   await settings.getByRole('button', { name: 'Salvar configuração', exact: true }).click();
   expect((await saved).status()).toBe(200);
   await page.getByRole('button', { name: 'Contatos', exact: true }).click();
-  await page.getByRole('button', { name: /Novo contato/ }).click();
+  await page.getByRole('button', { name: /^＋ Novo contato$/ }).click();
   await page
     .getByRole('region', { name: 'Contatos', exact: true })
     .getByLabel('Nome', { exact: true })
     .fill('Cliente CRM');
   await page.getByLabel('Telefone', { exact: true }).fill('5511999998831');
   await page.getByRole('button', { name: 'Criar contato', exact: true }).click();
-  await page.getByRole('button', { name: /Cliente CRM/ }).click();
+  await page.getByRole('button', { name: /^Cliente CRM/ }).click();
   await page.getByLabel('Nome do contato').fill('Cliente CRM atualizado');
   await expect(page.getByLabel('Nome do contato')).toHaveValue('Cliente CRM atualizado');
   await page.getByRole('checkbox', { name: 'Prioritário CRM', exact: true }).check();
   await page.getByRole('button', { name: 'Salvar contato', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Cliente CRM atualizado/ })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await page.getByRole('button', { name: 'Contatos', exact: true }).click();
   await page.getByLabel('Buscar contatos').fill('+55 (11) 99999-8831');
-  await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Cliente CRM atualizado/ })).toBeVisible();
   await page.getByLabel('Buscar contatos').fill('Prioritário CRM');
-  await page.getByRole('button', { name: /Cliente CRM atualizado/ }).click();
+  await page.getByRole('button', { name: /^Cliente CRM atualizado/ }).click();
   await expect(page.getByRole('checkbox', { name: 'Prioritário CRM', exact: true })).toBeChecked();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toBeVisible();
@@ -91,7 +91,7 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
     await expect(card).toBeVisible();
 
     // O quadro não tem Oportunidade, Ganho, Perdido, funil próprio nem arrastar.
-    await expect(page.getByRole('button', { name: /Mover cartão/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Mover cartão/ })).toHaveCount(0);
     await expect(page.getByText('Gerenciar cartão')).toHaveCount(0);
     await expect(page.getByText(/^(Ganho|Perdido)$/)).toHaveCount(0);
     await expect(page.getByText(/oportunidade/i)).toHaveCount(0);

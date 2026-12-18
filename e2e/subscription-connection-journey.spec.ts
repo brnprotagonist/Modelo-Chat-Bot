@@ -185,7 +185,7 @@ async function publishAssistant(page: Page) {
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Revisar e publicar', exact: true });
   const publication = panel.getByRole('region', { name: 'Publicação do perfil', exact: true });
-  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await publication.getByRole('checkbox', { name: /^Conferi o rascunho salvo/ }).check();
   await panel.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?', exact: true })

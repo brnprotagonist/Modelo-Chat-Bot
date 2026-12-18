@@ -129,7 +129,7 @@ async function signInPlatform(page: Page) {
 async function openKapsoPage(page: Page) {
   const desktop = page
     .getByRole('navigation', { name: 'Páginas', exact: true })
-    .getByRole('link', { name: /Contas Kapso/ })
+    .getByRole('link', { name: /^Contas Kapso/ })
     .first();
   if (await desktop.isVisible().catch(() => false)) {
     await desktop.click();

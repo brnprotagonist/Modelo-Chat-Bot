@@ -23,7 +23,7 @@ test('a política abre sem login e traz o contato e o Uso Limitado do Google', a
   ).toBeVisible();
   await expect(page.getByText('contato@dashblock.fun').first()).toBeVisible();
   await expect(page.getByText(/incluindo os requisitos de Uso Limitado/)).toBeVisible();
-  await expect(page.getByRole('link', { name: /Política de Dados do Usuário/ })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: /^Política de Dados do Usuário/ })).toHaveAttribute(
     'href',
     'https://developers.google.com/terms/api-services-user-data-policy',
   );

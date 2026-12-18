@@ -348,7 +348,7 @@ test('Daniel opens a conversation and sees only the message history', async ({
   await expect(page.getByRole('button', { name: 'Assumir conversa', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Responder como humano')).toHaveCount(0);
   await expect(chat.getByRole('textbox')).toHaveCount(0);
-  await expect(chat.getByRole('button', { name: /Enviar|Responder/ })).toHaveCount(0);
+  await expect(chat.getByRole('button', { name: /^(Enviar|Responder)/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toContainText('IA atendendo');

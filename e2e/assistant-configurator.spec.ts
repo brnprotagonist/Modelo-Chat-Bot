@@ -359,14 +359,14 @@ test('mobile panels respect reduced motion and preserve the two-view workspace',
   ).toBe('none');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+  await page.getByRole('button', { name: /^Adicionar serviço$/ }).click();
   await expect(page.getByRole('dialog', { name: 'Adicionar serviço', exact: true })).toBeVisible();
   await page
     .getByLabel('Conte o serviço como você falaria')
     .fill('Rascunho de serviço preservado ao fechar');
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+  await page.getByRole('button', { name: /^Adicionar serviço$/ }).click();
   await expect(page.getByLabel('Conte o serviço como você falaria')).toHaveValue(
     'Rascunho de serviço preservado ao fechar',
   );
@@ -614,7 +614,7 @@ test('reset discards pending price proposals while preserving the published cata
   await resetConfirm.getByRole('button', { name: 'Apagar conversa', exact: true }).click();
   expect((await reset).status()).toBe(200);
   await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+  await page.getByRole('button', { name: /^Adicionar serviço$/ }).click();
   await expect(
     page.getByRole('button', { name: 'Preparar propostas para revisão', exact: true }),
   ).toHaveCount(0);

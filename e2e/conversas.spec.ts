@@ -264,7 +264,7 @@ test('shows the state, never a send box and never assumir in the chat', async ({
     await expect(chat.getByRole('textbox')).toHaveCount(0);
     await expect(chat.locator('textarea')).toHaveCount(0);
     // O painel nunca assume a conversa; devolver para a IA fica dentro do detalhe (#A4).
-    await expect(chat.getByRole('button', { name: /assumir/i })).toHaveCount(0);
+    await expect(chat.getByRole('button', { name: /^Assumir/ })).toHaveCount(0);
     await expect(
       chat.getByRole('button', { name: 'Devolver para a IA', exact: true }),
     ).toBeVisible();

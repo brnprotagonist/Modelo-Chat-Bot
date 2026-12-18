@@ -223,7 +223,7 @@ test('Produtos e serviços vazio só mostra leitura e leva ao Meu Assistente', a
     'Para adicionar ou mudar produtos e serviços, use o Meu Assistente.',
   );
   await expect(
-    panel.getByRole('button', { name: /Adicionar|Editar|Remover|Publicar/ }),
+    panel.getByRole('button', { name: /^(Adicionar|Editar|Remover|Publicar)/ }),
   ).toHaveCount(0);
   await panel.getByRole('link', { name: 'Abrir Meu Assistente', exact: true }).click();
   await expect(page).toHaveURL(/#assistente$/);
@@ -268,7 +268,7 @@ test('Produtos e serviços mostra só o publicado, sem item de rascunho', async 
   await expect(panel).not.toContainText('Serviço só no rascunho');
   await expect(panel).not.toContainText('Serviço avulso antigo');
   await expect(
-    panel.getByRole('button', { name: /Adicionar|Editar|Remover|Publicar/ }),
+    panel.getByRole('button', { name: /^(Adicionar|Editar|Remover|Publicar)/ }),
   ).toHaveCount(0);
 });
 

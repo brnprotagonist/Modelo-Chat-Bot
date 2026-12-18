@@ -89,7 +89,7 @@ test('o reenvio espera 60 s com contagem e depois envia outro código', async ({
   const email = uniqueEmail('reenvio');
   await openSignup(page, email);
 
-  const resend = page.getByRole('button', { name: /Reenviar código em \d+ s/ });
+  const resend = page.getByRole('button', { name: /^Reenviar código em \d+ s$/ });
   await expect(resend).toBeVisible();
   await expect(resend).toBeDisabled();
   expect((await expectCode(request, email)).sends).toBe(1);
@@ -99,7 +99,7 @@ test('o reenvio espera 60 s com contagem e depois envia outro código', async ({
   await expect(idleResend).toBeEnabled();
   await idleResend.click();
 
-  await expect(page.getByRole('button', { name: /Reenviar código em \d+ s/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Reenviar código em \d+ s$/ })).toBeDisabled();
   expect((await expectCode(request, email)).sends).toBe(2);
 
   await confirmSignup(page, request, email);

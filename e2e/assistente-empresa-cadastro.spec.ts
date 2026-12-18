@@ -132,7 +132,7 @@ test('empresa do cadastro salva a configuração e publica o assistente pelo pai
     .click();
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Revisar e publicar', exact: true });
-  await review.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await review.getByRole('checkbox', { name: /^Conferi o rascunho salvo/ }).check();
   const published = page.waitForResponse(`${api}/api/settings/assistant/publish`);
   await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   await page

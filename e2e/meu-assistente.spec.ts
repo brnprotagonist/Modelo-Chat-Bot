@@ -82,7 +82,7 @@ test('owner edits suggestions and persists only a draft across a new session', a
   await expect(form.getByRole('status')).toContainText('Rascunho salvo');
   const after = await (await page.request.get('http://localhost:3001/api/settings')).json();
   expect(after.playbook).toEqual(before.playbook);
-  await expect(form.getByRole('button', { name: /publicar/i })).toHaveCount(0);
+  await expect(form.getByRole('button', { name: /^.*publicar.*$/i })).toHaveCount(0);
 
   await page.context().clearCookies();
   await signIn(page);
@@ -250,7 +250,7 @@ test('support mode does not gain an assistant editor', async ({ page }) => {
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
+  await page.getByRole('button', { name: /^Acessar painel.*Robinson/ }).click();
   const denied = page.waitForResponse((response) => response.url() === endpoint);
   await settings(page);
   expect((await denied).status()).toBe(403);
@@ -407,14 +407,14 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
   await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
-    await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+    await page.getByRole('button', { name: /^Adicionar serviço$/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Adicionar serviço', exact: true });
     const expectedName = `Depilação a laser ${width}`;
     await expect(dialog).toBeVisible();
     await expect(
       dialog.getByRole('button', { name: 'Interpretar sem IA', exact: true }),
     ).toHaveCount(0);
-    await expect(dialog.getByRole('heading', { name: /Catálogo/ })).toHaveCount(0);
+    await expect(dialog.getByRole('heading', { name: /^Catálogo/ })).toHaveCount(0);
     await dialog
       .getByLabel('Conte o serviço como você falaria')
       .fill(`Agora faço depilação a laser por R$ 150 — ${width}`);
@@ -428,7 +428,7 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue(expectedName);
     await expect(dialog.getByText('A IA está lendo o seu texto…')).toHaveCount(0);
     await dialog
-      .getByRole('textbox', { name: /O que está incluído/ })
+      .getByRole('textbox', { name: /^O que está incluído/ })
       .fill(`Sessão de 40 minutos ${width}`);
     await dialog.getByRole('button', { name: 'Salvar serviço', exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -536,7 +536,7 @@ test('the add-service error state offers Tentar de novo without saving', async (
     });
   });
   await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+  await page.getByRole('button', { name: /^Adicionar serviço$/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Adicionar serviço', exact: true });
   await dialog.getByLabel('Conte o serviço como você falaria').fill('Faço sobrancelha por R$ 70');
   await dialog.getByRole('button', { name: 'Preencher com a IA', exact: true }).click();
@@ -574,7 +574,7 @@ test('owner publishes profile instructions and restores approved history in desk
   const publication = page.getByRole('region', { name: 'Publicação do perfil', exact: true });
   const review = page.getByRole('dialog', { name: 'Revisar e publicar', exact: true });
   await expect(publication).toBeVisible();
-  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await publication.getByRole('checkbox', { name: /^Conferi o rascunho salvo/ }).check();
   await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   const publishConfirm = page.getByRole('dialog', {
     name: 'Publicar esta configuração no WhatsApp agora?',
@@ -601,7 +601,7 @@ test('owner publishes profile instructions and restores approved history in desk
   expect(unsent.publishedProfile.assistantName).toBe(firstName);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
-  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await publication.getByRole('checkbox', { name: /^Conferi o rascunho salvo/ }).check();
   await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   const cancelledPublish = page.getByRole('dialog', {
     name: 'Publicar esta configuração no WhatsApp agora?',
@@ -622,7 +622,7 @@ test('owner publishes profile instructions and restores approved history in desk
   await publication.getByText('Histórico e restauração', { exact: true }).click();
   await publication.getByLabel('Recuperar versão anterior').selectOption(String(firstVersion));
   await publication
-    .getByRole('checkbox', { name: /Confirmo restaurar a versão selecionada/ })
+    .getByRole('checkbox', { name: /^Confirmo restaurar a versão selecionada/ })
     .check();
   await publication.getByRole('button', { name: 'Restaurar versão aprovada', exact: true }).click();
   await expect(publication).toContainText('restaurada com histórico preservado.');
@@ -654,7 +654,7 @@ test('published area lists the new active version and the saved draft', async ({
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
 
   const publication = page.getByRole('region', { name: 'Publicação do perfil', exact: true });
-  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await publication.getByRole('checkbox', { name: /^Conferi o rascunho salvo/ }).check();
   const publishResponse = page.waitForResponse(
     (response) => response.url() === `${endpoint}/publish`,
   );

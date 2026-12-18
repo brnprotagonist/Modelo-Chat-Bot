@@ -321,7 +321,7 @@ test('cada pendência abre a conversa e o card que o item aponta', async ({ page
 
   await page
     .locator('[data-testid="today-queue-item"][data-kind="quote"]')
-    .getByRole('button', { name: /Ver conversa/ })
+    .getByRole('button', { name: /^Ver conversa/ })
     .click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
   await expect(page).toHaveURL(/#conversas$/);
@@ -330,7 +330,7 @@ test('cada pendência abre a conversa e o card que o item aponta', async ({ page
   await page
     .locator('[data-testid="today-queue-item"][data-kind="payment"]')
     .filter({ hasText: 'Cliente Funil Compra' })
-    .getByRole('button', { name: /Ver conversa/ })
+    .getByRole('button', { name: /^Ver conversa/ })
     .click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Compra');
 });
@@ -350,7 +350,7 @@ test('a Hoje não marca Pendências e a fila continua abrindo o card certo', asy
   await page
     .getByTestId('today-queue-item')
     .filter({ hasText: 'Orçamento aguardando valor' })
-    .getByRole('button', { name: /Definir valor/ })
+    .getByRole('button', { name: /^Definir valor/ })
     .click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
 });
@@ -476,7 +476,7 @@ test('IA sem crédito no provedor aparece com o motivo e a ação do dono', asyn
   await expect(page.getByText('AI_PROVIDER_BUDGET')).toHaveCount(0);
   // O bloqueio da própria IA não cala a conversa, mas o dono encerra o alerta
   // e pede a resposta da IA pela própria linha, sem sair da lista.
-  await item.getByRole('button', { name: /Devolver para a IA/ }).click();
+  await item.getByRole('button', { name: /^Devolver para a IA/ }).click();
   await expect.poll(() => returned).toEqual(['POST']);
   await expect(page).toHaveURL(/#pendencias$/);
   // A IA foi chamada para responder: nenhuma explicação de janela fechada.
@@ -521,7 +521,7 @@ test('devolver sem resposta explica a janela de 24 horas do WhatsApp', async ({ 
 
   // Fora da janela a IA não é chamada: o painel explica em vez de prometer
   // resposta, e continua sem caixa de envio livre.
-  await item.getByRole('button', { name: /Devolver para a IA/ }).click();
+  await item.getByRole('button', { name: /^Devolver para a IA/ }).click();
   const notice = page.getByRole('status').filter({
     hasText: 'A última mensagem do cliente tem mais de 24 horas.',
   });

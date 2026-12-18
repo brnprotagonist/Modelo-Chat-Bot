@@ -92,7 +92,7 @@ async function publishDraftWithService(page: Page, name: string) {
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
   const publication = page.getByRole('region', { name: 'Publicação do perfil', exact: true });
   await expect(publication).toBeVisible();
-  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
+  await publication.getByRole('checkbox', { name: /^Conferi o rascunho salvo/ }).check();
   await page
     .getByRole('dialog', { name: 'Revisar e publicar', exact: true })
     .getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true })
@@ -125,7 +125,7 @@ test('serviço criado com horário marcado aparece em Integrações com 60 min e
     const name = `Aula com horário ${run} ${width}`;
 
     await openAssistantPublishStep(page);
-    await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+    await page.getByRole('button', { name: /^Adicionar serviço$/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Adicionar serviço', exact: true });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Nome do serviço').fill(name);

@@ -167,7 +167,7 @@ test('"Confirmar pagamento" tem o mesmo botão no CRM e em Pendências', async (
   const pendencyButton = page
     .getByTestId('today-queue-item')
     .filter({ hasText: 'Pagamento para confirmar' })
-    .getByRole('button', { name: /Confirmar pagamento/ });
+    .getByRole('button', { name: /^Confirmar pagamento/ });
   await expect(pendencyButton).toBeVisible();
   const pendencyLook = await pendencyButton.evaluate((element) => ({
     variant: element.getAttribute('data-variant'),

@@ -20,7 +20,7 @@ async function openAssistant(page: Page) {
 }
 
 async function addService(page: Page, service: { name: string; price: string; chargedBy: string }) {
-  await page.getByRole('button', { name: /Adicionar serviço/ }).click();
+  await page.getByRole('button', { name: /^Adicionar serviço$/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Adicionar serviço', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Nome do serviço').fill(service.name);

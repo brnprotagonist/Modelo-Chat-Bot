@@ -146,7 +146,7 @@ test('OWNER troca o número: a aba e o rodapé mostram Nenhum número conectado'
   await expect(dialog.getByRole('button', { name: 'Cancelar', exact: true })).toBeVisible();
 
   await dialog.getByRole('button', { name: 'Desconectar número', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: /Aguarde/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Aguarde…$/ })).toBeVisible();
 
   // O painel recarrega depois da troca: aba e rodapé leem o mesmo perfil.
   await expect(tab).toContainText('Nenhum número conectado');

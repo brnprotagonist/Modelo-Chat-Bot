@@ -55,7 +55,7 @@ async function signInPlatform(page: Page) {
 async function openFailures(page: Page) {
   const desktop = page
     .getByRole('navigation', { name: 'Páginas', exact: true })
-    .getByRole('link', { name: /Conexões com falha/ })
+    .getByRole('link', { name: /^Conexões com falha/ })
     .first();
   if (await desktop.isVisible().catch(() => false)) {
     await desktop.click();
@@ -208,7 +208,7 @@ test('Verificar chama a rota real de checagem e mantém a empresa em atenção',
 test('a empresa não vê "Conexões com falha" e a API recusa a lista', async ({ page }) => {
   await signInOwner(page);
 
-  await expect(page.getByRole('link', { name: /Conexões com falha/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Conexões com falha/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Conexões com falha', exact: true })).toHaveCount(
     0,
   );

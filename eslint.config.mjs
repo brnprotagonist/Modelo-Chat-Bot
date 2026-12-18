@@ -45,6 +45,11 @@ export default tseslint.config(
           message:
             'Use exact: true (ou uma regex ancorada ^…$) no name do getByRole: sem isso o Playwright casa por substring.',
         },
+        {
+          selector:
+            "CallExpression[callee.property.name='getByRole'] > ObjectExpression > Property[key.name='name'][value.type='Literal'][value.regex]:not([value.regex.pattern=/^\\^/])",
+          message: 'Ancore a regex do name do getByRole com ^ (e $ quando o nome é completo).',
+        },
       ],
     },
   },
