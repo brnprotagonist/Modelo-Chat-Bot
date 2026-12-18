@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
  * Espelha, campo a campo, o que as rotas `/api/platform/*` devolvem hoje:
  * GET tenants (`packages/database/src/platform.ts`), contas Kapso
  * (`kapso/routes.ts`), falhas de conexão (`onboarding/routes.ts`), alertas
- * (`alerts/routes.ts`) e orçamento de IA (`app.ts` + `ai-budget.ts`). Datas
+ * (`alerts/routes.ts`) e orçamento de IA por empresa (`app.ts`). Datas
  * chegam como string ISO, porque os objetos `Date` do banco passam pelo JSON.
  * As páginas legadas (`platform.tsx` e irmãos) ainda declaram os próprios
  * tipos; as tarefas seguintes das quatro páginas passam a importar daqui.
@@ -60,6 +60,15 @@ export type PlatformTenant = {
   activePlaybookVersion: string | null;
   /** Só na leitura de uma empresa (`getPlatformTenant`); a lista omite o campo. */
   ownedByActor?: boolean;
+  /** Gasto e teto de IA da empresa neste mês (horário de Brasília); `capMicroUsd: null` é sem teto. */
+  ai: PlatformTenantAi;
+};
+
+/** Gasto e teto de IA de uma empresa no mês, em micro-US$ (US$ 1 = 1 000 000). */
+export type PlatformTenantAi = {
+  spentMicroUsd: number;
+  capMicroUsd: number | null;
+  capRevision: number;
 };
 
 /** Entrega do convite do proprietário na criação da empresa. */
@@ -170,16 +179,36 @@ export type PlatformAlert = {
 
 export type PlatformAlertsResponse = { alerts: PlatformAlert[] };
 
-/** Resumo do orçamento mensal de IA, em GET /api/platform/ai-budget. */
-export type PlatformAiBudgetLevel = 'ok' | 'warn50' | 'warn80';
-
-export type PlatformAiBudgetSummary = {
-  /** `null` quando nenhum orçamento mensal está configurado. */
-  budgetUsd: number | null;
-  spentUsd: number;
-  /** `null` quando não há orçamento configurado. */
+/** Linha do gasto de IA de uma empresa no mês, em GET /api/platform/ai-budgets. */
+export type PlatformAiBudgetTenant = {
+  tenantId: string;
+  name: string;
+  spentMicroUsd: number;
+  /** `null` é sem teto; a empresa sem policy aparece com o teto padrão vigente. */
+  capMicroUsd: number | null;
+  capRevision: number;
+  /** Percentual do teto já gasto; `null` sem teto. */
   percent: number | null;
-  level: PlatformAiBudgetLevel;
+};
+
+/** Orçamento de IA por empresa, em GET /api/platform/ai-budgets (percentual decrescente, sem teto no fim). */
+export type PlatformAiBudgets = {
+  month: string;
+  totalSpentMicroUsd: number;
+  defaultCapMicroUsd: number;
+  tenants: PlatformAiBudgetTenant[];
+};
+
+/** Resposta de POST /api/platform/tenants/:tenantId/ai-cap. */
+export type PlatformAiCapUpdated = {
+  tenantId: string;
+  capMicroUsd: number | null;
+  capRevision: number;
+};
+
+/** Resposta de POST /api/platform/ai-default-cap. */
+export type PlatformAiDefaultCapUpdated = {
+  defaultCapMicroUsd: number;
 };
 
 /** Pessoa logada no cabeçalho da administração. */

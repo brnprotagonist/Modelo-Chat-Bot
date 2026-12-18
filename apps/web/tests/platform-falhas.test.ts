@@ -58,6 +58,7 @@ function tenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     owner: { email: 'dono@empresa.com.br', displayName: 'Dono da Empresa' },
     pendingOwnerInvite: null,
     activePlaybookVersion: 'v3',
+    ai: { spentMicroUsd: 0, capMicroUsd: 10_000_000, capRevision: 1 },
     ...overrides,
   };
 }

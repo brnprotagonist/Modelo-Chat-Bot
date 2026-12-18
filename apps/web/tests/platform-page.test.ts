@@ -34,6 +34,7 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     owner: { email: 'dono@empresa.com.br', displayName: 'Dona Exemplo' },
     pendingOwnerInvite: null,
     activePlaybookVersion: 'v2',
+    ai: { spentMicroUsd: 0, capMicroUsd: 10_000_000, capRevision: 1 },
     ...overrides,
   };
 }
@@ -78,10 +79,14 @@ describe('platformNavBadge', () => {
     expect(platformNavBadge('kapso', 4)).toEqual({ label: '4', title: 'Contas disponíveis' });
   });
 
-  it('falhas em vermelho e orçamento com "!" em âmbar; inválida some', () => {
+  it('falhas em vermelho e orçamento conta empresas em 80% do teto, em âmbar; inválida some', () => {
     expect(platformNavBadge('falhas', 2)).toEqual({ label: '2', tone: 'danger' });
     expect(platformNavBadge('falhas', 0)).toBeNull();
-    expect(platformNavBadge('orcamento', 1)).toEqual({ label: '!', tone: 'warning' });
+    expect(platformNavBadge('orcamento', 2)).toEqual({
+      label: '2',
+      tone: 'warning',
+      title: 'Empresas em 80% do teto de IA',
+    });
     expect(platformNavBadge('orcamento', 0)).toBeNull();
     expect(platformNavBadge('empresas', Number.NaN)).toBeNull();
     expect(platformNavBadge('falhas', -1)).toBeNull();
@@ -202,32 +207,25 @@ describe('loadFalhasBadgeCount', () => {
 });
 
 describe('loadOrcamentoBadgeCount', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  function stubBudget(summary: unknown, ok = true) {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ ok, json: async () => summary })),
-    );
-    vi.stubGlobal('window', {
-      sessionStorage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() },
-      dispatchEvent: vi.fn(() => true),
+  it('conta empresas em 80% ou mais de um teto não nulo da lista lida', () => {
+    const at80 = makeTenant({
+      id: '22222222-2222-4222-8222-222222222222',
+      ai: { spentMicroUsd: 8_000_000, capMicroUsd: 10_000_000, capRevision: 1 },
     });
-  }
-
-  it('nível de aviso conta 1 e nível ok conta 0 na abertura', async () => {
-    stubBudget({ budgetUsd: 10, spentUsd: 8.2, percent: 82, level: 'warn80' });
-    await expect(loadOrcamentoBadgeCount()).resolves.toBe(1);
-    stubBudget({ budgetUsd: 10, spentUsd: 1, percent: 10, level: 'ok' });
-    await expect(loadOrcamentoBadgeCount()).resolves.toBe(0);
-  });
-
-  it('falha na leitura do orçamento vira null, sem selo e sem quebra', async () => {
-    stubBudget(null, false);
-    await expect(loadOrcamentoBadgeCount()).resolves.toBeNull();
+    const below = makeTenant({
+      id: '33333333-3333-4333-8333-333333333333',
+      ai: { spentMicroUsd: 7_900_000, capMicroUsd: 10_000_000, capRevision: 1 },
+    });
+    const noCap = makeTenant({
+      id: '44444444-4444-4444-8444-444444444444',
+      ai: { spentMicroUsd: 99_000_000, capMicroUsd: null, capRevision: 1 },
+    });
+    const atCap = makeTenant({
+      id: '55555555-5555-4555-8555-555555555555',
+      ai: { spentMicroUsd: 10_000_000, capMicroUsd: 10_000_000, capRevision: 1 },
+    });
+    expect(loadOrcamentoBadgeCount([at80, below, noCap, atCap])).toBe(2);
+    expect(loadOrcamentoBadgeCount([])).toBe(0);
   });
 });
 

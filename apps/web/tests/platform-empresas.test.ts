@@ -42,6 +42,7 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     owner: { email: 'dono@empresa.com.br', displayName: 'Dona Exemplo' },
     pendingOwnerInvite: null,
     activePlaybookVersion: 'v2',
+    ai: { spentMicroUsd: 0, capMicroUsd: 10_000_000, capRevision: 1 },
     ...overrides,
   };
 }
@@ -208,6 +209,46 @@ describe('problemas, filtros e contagens', () => {
       visibleTenants([clean, pending, paused], 'atencao', '', 'nome').map((tenant) => tenant.id),
     ).toEqual(expect.arrayContaining([pending.id, paused.id]));
     expect(sidebarAttentionCount([clean, pending, paused])).toBe(2);
+  });
+
+  it('o filtro "Precisam de atenção" inclui empresa em 80% do teto de IA e no teto', () => {
+    const cleanBase = {
+      whatsappState: 'connected' as const,
+      whatsappConnected: true,
+    };
+    const at80 = makeTenant({
+      ...cleanBase,
+      id: '66666666-6666-4666-8666-666666666666',
+      ai: { spentMicroUsd: 8_000_000, capMicroUsd: 10_000_000, capRevision: 1 },
+    });
+    const atCap = makeTenant({
+      ...cleanBase,
+      id: '77777777-7777-4777-8777-777777777777',
+      ai: { spentMicroUsd: 12_000_000, capMicroUsd: 10_000_000, capRevision: 1 },
+    });
+    const below = makeTenant({
+      ...cleanBase,
+      id: '88888888-8888-4888-8888-888888888888',
+      ai: { spentMicroUsd: 7_900_000, capMicroUsd: 10_000_000, capRevision: 1 },
+    });
+    const noCap = makeTenant({
+      ...cleanBase,
+      id: '99999999-9999-4999-8999-999999999999',
+      ai: { spentMicroUsd: 99_000_000, capMicroUsd: null, capRevision: 1 },
+    });
+    expect(tenantProblems(at80, [at80])).toEqual([
+      { tone: 'warning', key: 'ia-teto', label: 'IA em 80% do teto' },
+    ]);
+    expect(tenantProblems(atCap, [atCap])).toEqual([
+      { tone: 'danger', key: 'ia-teto', label: 'IA no teto' },
+    ]);
+    expect(tenantFilterCounts([below, noCap, at80, atCap]).atencao).toBe(2);
+    expect(
+      visibleTenants([below, noCap, at80, atCap], 'atencao', '', 'nome')
+        .map((tenant) => tenant.id)
+        .sort(),
+    ).toEqual([at80.id, atCap.id].sort());
+    expect(sidebarAttentionCount([below, noCap, at80, atCap])).toBe(2);
   });
 });
 
@@ -566,18 +607,12 @@ function findButton(buttons: Clickable[], label: string): Clickable {
 
 describe('EmpresasContent (carregado)', () => {
   it('mostra cabeça com busca, saúde, radar, chips, ordenação e tabela do desenho', () => {
-    const { tree } = contentTree({
-      budgetNotice: createElement(
-        'div',
-        { className: 'pa-notice' },
-        'Orçamento de IA não configurado',
-      ),
-    });
+    const { tree } = contentTree();
     const markup = renderToStaticMarkup(tree);
     expect(markup).toContain('Buscar empresa');
     expect(markup).toContain('placeholder="Empresa, proprietário ou ID"');
     expect(markup).toContain('Criar empresa');
-    expect(markup).toContain('Orçamento de IA não configurado');
+    expect(markup).not.toContain('Orçamento de IA não configurado');
     for (const label of [
       'Empresas',
       'Ativas',

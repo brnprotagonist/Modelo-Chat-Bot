@@ -12,7 +12,7 @@ import {
   savePlatformSidebarState,
 } from '../src/platform-shell';
 import type {
-  PlatformAiBudgetSummary,
+  PlatformAiBudgets,
   PlatformAlert,
   PlatformConnectionFailure,
   PlatformKapsoAccount,
@@ -277,6 +277,7 @@ describe('contrato de tipos', () => {
       owner: { email: 'dono@empresa.com.br', displayName: 'Dono' },
       pendingOwnerInvite: null,
       activePlaybookVersion: 'v3',
+      ai: { spentMicroUsd: 5_550_000, capMicroUsd: 10_000_000, capRevision: 2 },
     };
     expect(tenant.whatsappState).toBe('attention');
 
@@ -320,13 +321,22 @@ describe('contrato de tipos', () => {
     };
     expect(alert.kind).toBe('reserve_empty');
 
-    // GET /api/platform/ai-budget: AiBudgetSummary.
-    const budget: PlatformAiBudgetSummary = {
-      budgetUsd: 100,
-      spentUsd: 55.5,
-      percent: 55.5,
-      level: 'warn50',
+    // GET /api/platform/ai-budgets: PlatformAiBudgets.
+    const budgets: PlatformAiBudgets = {
+      month: '2026-12',
+      totalSpentMicroUsd: 5_550_000,
+      defaultCapMicroUsd: 10_000_000,
+      tenants: [
+        {
+          tenantId: tenant.id,
+          name: tenant.name,
+          spentMicroUsd: 5_550_000,
+          capMicroUsd: 10_000_000,
+          capRevision: 2,
+          percent: 55.5,
+        },
+      ],
     };
-    expect(budget.level).toBe('warn50');
+    expect(budgets.tenants[0]?.percent).toBe(55.5);
   });
 });

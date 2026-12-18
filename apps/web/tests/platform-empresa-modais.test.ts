@@ -29,6 +29,7 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     owner: { email: 'dono@empresa.com.br', displayName: 'Dona Exemplo' },
     pendingOwnerInvite: null,
     activePlaybookVersion: 'v2',
+    ai: { spentMicroUsd: 1_230_000, capMicroUsd: 10_000_000, capRevision: 3 },
     ...overrides,
   };
 }
@@ -71,10 +72,10 @@ afterEach(() => {
 });
 
 /** `apiFetch` lê `window.sessionStorage` (api.ts:20-22): o nó pede o stub. */
-function stubFetch(response: { ok: boolean; json?: () => Promise<unknown> }) {
+function stubFetch(response: { ok: boolean; status?: number; json?: () => Promise<unknown> }) {
   const fetchMock = vi.fn(async () => ({
     ok: response.ok,
-    status: response.ok ? 200 : 500,
+    status: response.status ?? (response.ok ? 200 : 500),
     json: response.json ?? (async () => ({})),
   }));
   vi.stubGlobal('fetch', fetchMock);
@@ -111,11 +112,12 @@ function collectByType(node: ReactNode, type: string): ReactElement<Record<strin
   return [...own, ...list.flatMap((child) => collectByType(child, type))];
 }
 
-type Clickable = { text: string; onClick: (event: unknown) => void };
+type Clickable = { text: string; ariaLabel?: string; onClick: (event: unknown) => void };
 
 function collectButtons(node: ReactNode): Clickable[] {
   return collectByType(node, 'button').map((element) => ({
     text: textOf(element),
+    ariaLabel: element.props['aria-label'] as string | undefined,
     onClick: element.props.onClick as (event: unknown) => void,
   }));
 }
@@ -124,8 +126,10 @@ function fakeClickEvent() {
   return { stopPropagation: vi.fn(), preventDefault: vi.fn() };
 }
 
-function findButton(buttons: Clickable[], label: string): Clickable {
-  const found = buttons.find((button) => button.text.includes(label));
+function findButton(buttons: Clickable[], label: string, byAria = false): Clickable {
+  const found = buttons.find((button) =>
+    byAria ? button.ariaLabel === label : button.text.includes(label),
+  );
   if (!found) throw new Error(`botão não encontrado: ${label}`);
   return found;
 }
@@ -363,6 +367,119 @@ describe('segmento e WhatsApp do proprietário no Detalhes', () => {
     expect(onSegmentError).toHaveBeenCalledWith('Não foi possível salvar o segmento.');
     expect(onSegmentSaved).not.toHaveBeenCalled();
     expect(props.onChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe('teto de IA no Detalhes', () => {
+  const withCap = makeTenant({
+    ai: { spentMicroUsd: 1_230_000, capMicroUsd: 10_000_000, capRevision: 3 },
+  });
+
+  it('mostra gasto de teto, ou o gasto com Sem teto quando não há teto', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: withCap });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('>Teto de IA no mês</strong>');
+    expect(markup).toContain('US$ 1,23 de US$ 10,00');
+    expect(markup).toContain('aria-label="Alterar teto de IA no mês"');
+
+    const noCap = makeTenant({
+      ai: { spentMicroUsd: 1_230_000, capMicroUsd: null, capRevision: 1 },
+    });
+    const bareMarkup = renderToStaticMarkup(contentTree({ kind: 'details', tenant: noCap }).tree);
+    expect(bareMarkup).toContain('US$ 1,23 · Sem teto');
+  });
+
+  it('editar abre o campo com o valor atual e digitar avisa o controlador', () => {
+    const onAiCapDraftChange = vi.fn();
+    const onAiCapEditStart = vi.fn();
+    const viewing = contentTree({ kind: 'details', tenant: withCap }, { onAiCapEditStart });
+    findButton(collectButtons(viewing.tree), 'Alterar teto de IA no mês', true).onClick(
+      fakeClickEvent(),
+    );
+    expect(onAiCapEditStart).toHaveBeenCalledWith('10,00');
+
+    const editing = contentTree(
+      { kind: 'details', tenant: withCap },
+      { aiCapDraft: '10,00', onAiCapDraftChange },
+    );
+    const markup = renderToStaticMarkup(editing.tree);
+    expect(markup).toContain('name="aiCap"');
+    expect(markup).toContain('value="10,00"');
+    const input = collectByType(editing.tree, 'input').find(
+      (element) => element.props.name === 'aiCap',
+    );
+    (input?.props.onChange as (event: { target: { value: string } }) => void)({
+      target: { value: '15' },
+    });
+    expect(onAiCapDraftChange).toHaveBeenCalledWith('15');
+  });
+
+  it('salvar posta o teto convertido com a revisão e entrega a empresa com o teto novo', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: async () => ({
+        tenantId: withCap.id,
+        capMicroUsd: 15_000_000,
+        capRevision: 4,
+      }),
+    });
+    const onAiCapSaved = vi.fn();
+    const { props, tree } = contentTree(
+      { kind: 'details', tenant: withCap },
+      { aiCapDraft: '15,00', onAiCapSaved },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${withCap.id}/ai-cap`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ capMicroUsd: 15_000_000, revision: 3 }),
+      }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+    expect(onAiCapSaved).toHaveBeenCalledWith({
+      ...withCap,
+      ai: { spentMicroUsd: 1_230_000, capMicroUsd: 15_000_000, capRevision: 4 },
+    });
+  });
+
+  it('salvar vazio manda sem teto (null) com a revisão atual', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: async () => ({ tenantId: withCap.id, capMicroUsd: null, capRevision: 4 }),
+    });
+    const { props, tree } = contentTree({ kind: 'details', tenant: withCap }, { aiCapDraft: '  ' });
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${withCap.id}/ai-cap`,
+      expect.objectContaining({
+        body: JSON.stringify({ capMicroUsd: null, revision: 3 }),
+      }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('409 mostra o aviso de conflito no campo e não entrega empresa salva', async () => {
+    const fetchMock = stubFetch({ ok: false, status: 409 });
+    // A releitura da lista também falha neste stub: o aviso sozinho fica no campo.
+    const onAiCapSaved = vi.fn();
+    const onAiCapError = vi.fn();
+    const { tree } = contentTree(
+      { kind: 'details', tenant: withCap },
+      { aiCapDraft: '15,00', onAiCapSaved, onAiCapError },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalled();
+    expect(onAiCapError).toHaveBeenCalledWith(
+      'O teto mudou enquanto você editava. Confira e salve de novo.',
+    );
+    expect(onAiCapSaved).not.toHaveBeenCalled();
   });
 });
 
