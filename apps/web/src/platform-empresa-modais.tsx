@@ -20,7 +20,11 @@ import {
 } from './platform-empresas.js';
 import { apiFetch } from './api.js';
 import { platformInitials } from './platform-shell.js';
-import type { PlatformTenant } from './platform-types.js';
+import type {
+  PlatformOwnerNotice,
+  PlatformOwnerNoticesResponse,
+  PlatformTenant,
+} from './platform-types.js';
 
 /**
  * Modais de empresa da Administração (desenho novo): Detalhes, Comparar,
@@ -69,6 +73,10 @@ export type EmpresaModaisContentProps = {
   /** Rascunho do segmento em edição no Detalhes; `null`/ausente = fora da edição. */
   segmentDraft?: string | null;
   segmentError?: string;
+  /** Últimos avisos ao proprietário no Detalhes; `undefined` = ainda carregando. */
+  ownerNotices?: PlatformOwnerNotice[];
+  /** A busca dos últimos avisos falhou; o resto do Detalhes segue funcionando. */
+  ownerNoticesFailed?: boolean;
   onClose: () => void;
   onChanged: () => void;
   onEnterSupport: (tenantId: string) => Promise<void>;
@@ -244,6 +252,36 @@ export async function setPlatformTenantSegment(
   }
   if (!response.ok) throw new Error('Não foi possível salvar o segmento.');
   return (await response.json()) as PlatformTenant;
+}
+
+/** Últimos avisos ao proprietário da empresa, do mais novo ao mais antigo (máx. 5). */
+export async function fetchPlatformOwnerNotices(tenantId: string): Promise<PlatformOwnerNotice[]> {
+  let response: Response;
+  try {
+    response = await apiFetch(`/api/platform/tenants/${tenantId}/owner-notices`);
+  } catch {
+    throw new Error('Não foi possível carregar os últimos avisos.');
+  }
+  if (!response.ok) throw new Error('Não foi possível carregar os últimos avisos.');
+  const body = (await response.json().catch(() => null)) as PlatformOwnerNoticesResponse | null;
+  return Array.isArray(body?.notices) ? body.notices : [];
+}
+
+const ownerNoticeDateFormatter = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'America/Sao_Paulo',
+});
+
+/** `18/12/2026 12:30`, sempre no horário de Brasília. */
+export function formatOwnerNoticeDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Data não informada';
+  return ownerNoticeDateFormatter.format(date).replace(',', '');
 }
 
 /** Link `wa.me/<dígitos>` do WhatsApp do dono já normalizado (`+<dígitos>`). */
@@ -676,6 +714,30 @@ export function EmpresaModaisContent(props: EmpresaModaisContentProps) {
               </a>
             </div>
           ) : null}
+        </div>
+
+        <div className="pa-modal-section">
+          <h3>Últimos avisos ao proprietário</h3>
+          {props.ownerNoticesFailed ? (
+            <p className="pa-lead">Não foi possível carregar os últimos avisos.</p>
+          ) : props.ownerNotices === undefined ? (
+            <p className="pa-lead">Carregando avisos…</p>
+          ) : props.ownerNotices.length === 0 ? (
+            <p className="pa-lead">Nenhum aviso enviado.</p>
+          ) : (
+            props.ownerNotices.map((notice, index) => (
+              <div className="pa-chk" key={`${notice.createdAt}-${index}`}>
+                <div className="pa-chk-copy">
+                  <strong>
+                    <time dateTime={notice.createdAt}>
+                      {formatOwnerNoticeDate(notice.createdAt)}
+                    </time>
+                  </strong>
+                  <span>{notice.excerpt}</span>
+                </div>
+              </div>
+            ))
+          )}
         </div>
 
         {invite ? (
@@ -1122,6 +1184,9 @@ export function EmpresaModais(props: EmpresaModaisProps) {
   // Edição inline do segmento no Detalhes: `null` = fora da edição.
   const [segmentDraft, setSegmentDraft] = useState<string | null>(null);
   const [segmentError, setSegmentError] = useState('');
+  // Últimos avisos ao proprietário buscados ao abrir o Detalhes desta empresa.
+  const [ownerNotices, setOwnerNotices] = useState<PlatformOwnerNotice[] | undefined>(undefined);
+  const [ownerNoticesFailed, setOwnerNoticesFailed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<Element | null>(null);
   const busyRef = useRef<string | null>(null);
@@ -1152,6 +1217,8 @@ export function EmpresaModais(props: EmpresaModaisProps) {
     setManualInviteUrl('');
     setSegmentDraft(null);
     setSegmentError('');
+    setOwnerNotices(undefined);
+    setOwnerNoticesFailed(false);
     setInternalState(null);
     onClose();
   }, [onClose]);
@@ -1203,6 +1270,31 @@ export function EmpresaModais(props: EmpresaModaisProps) {
     setSegmentDraft(null);
     setSegmentError('');
   }, [modalKey]);
+
+  const detailsTenantId = internalState?.kind === 'details' ? internalState.tenant.id : null;
+
+  // Ao abrir o Detalhes, busca os últimos avisos desta empresa; trocar de
+  // empresa cancela a busca anterior e a falha não derruba o resto do modal.
+  useEffect(() => {
+    if (detailsTenantId === null) {
+      setOwnerNotices(undefined);
+      setOwnerNoticesFailed(false);
+      return;
+    }
+    let cancelled = false;
+    setOwnerNotices(undefined);
+    setOwnerNoticesFailed(false);
+    fetchPlatformOwnerNotices(detailsTenantId)
+      .then((notices) => {
+        if (!cancelled) setOwnerNotices(notices);
+      })
+      .catch(() => {
+        if (!cancelled) setOwnerNoticesFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detailsTenantId]);
 
   // Ao abrir (ou trocar de modal), o foco entra no alvo marcado; Tab circula
   // dentro da caixa e Escape fecha, sem fechar durante uma ação em curso.
@@ -1267,6 +1359,8 @@ export function EmpresaModais(props: EmpresaModaisProps) {
         onSetManualInviteUrl={setManualInviteUrl}
         segmentDraft={segmentDraft}
         segmentError={segmentError || undefined}
+        ownerNotices={ownerNotices}
+        ownerNoticesFailed={ownerNoticesFailed}
         onSegmentEditStart={startSegmentEdit}
         onSegmentDraftChange={changeSegmentDraft}
         onSegmentCancel={cancelSegmentEdit}

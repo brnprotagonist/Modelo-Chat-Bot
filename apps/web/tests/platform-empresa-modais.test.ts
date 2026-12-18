@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EmpresaModais,
   EmpresaModaisContent,
+  fetchPlatformOwnerNotices,
+  formatOwnerNoticeDate,
   formatOwnerWhatsapp,
   ownerWhatsappLink,
   type EmpresaModaisContentProps,
@@ -612,6 +614,70 @@ describe('Comparar empresas com o mesmo nome', () => {
 
     findButton(collectButtons(tree), 'Fechar').onClick(fakeClickEvent());
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('últimos avisos ao proprietário no Detalhes', () => {
+  const notices = [
+    {
+      createdAt: '2026-12-18T15:30:00.000Z',
+      excerpt: 'Olá, Dona Exemplo! Reconecte o WhatsApp da Empresa Exemplo, por favor.',
+      to: 'dono@empresa.com.br',
+    },
+    {
+      createdAt: '2026-12-17T12:00:00.000Z',
+      excerpt: 'O WhatsApp da Empresa Exemplo ainda não está conectado.',
+      to: 'dono@empresa.com.br',
+    },
+  ];
+
+  it('lista data em Brasília e o começo do texto de cada aviso enviado', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: complete }, { ownerNotices: notices });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Últimos avisos ao proprietário');
+    // 15:30 UTC vira 12:30 em America/Sao_Paulo.
+    expect(markup).toContain('18/12/2026 12:30');
+    expect(markup).toContain('17/12/2026 09:00');
+    expect(markup).toContain('Reconecte o WhatsApp da Empresa Exemplo, por favor.');
+    expect(markup).toContain('ainda não está conectado.');
+    expect(markup).not.toContain('Nenhum aviso enviado.');
+  });
+
+  it('sem avisos, mostra o estado vazio', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: complete }, { ownerNotices: [] });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Últimos avisos ao proprietário');
+    expect(markup).toContain('Nenhum aviso enviado.');
+  });
+
+  it('falha na busca mostra o erro curto e o resto do detalhe continua', () => {
+    const { tree } = contentTree(
+      { kind: 'details', tenant: complete },
+      { ownerNoticesFailed: true },
+    );
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Não foi possível carregar os últimos avisos.');
+    expect(markup).toContain('Detalhes da empresa');
+    expect(markup).toContain('Suspender empresa');
+    expect(markup).toContain('Acessar painel');
+  });
+
+  it('formatOwnerNoticeDate converte para Brasília e não inventa data', () => {
+    expect(formatOwnerNoticeDate('2026-12-18T15:30:00.000Z')).toBe('18/12/2026 12:30');
+    expect(formatOwnerNoticeDate('ontem')).toBe('Data não informada');
+  });
+
+  it('fetchPlatformOwnerNotices lê a rota dos últimos 5 da empresa', async () => {
+    const fetchMock = stubFetch({ ok: true, json: async () => ({ notices }) });
+    await expect(fetchPlatformOwnerNotices(complete.id)).resolves.toEqual(notices);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`/api/platform/tenants/${complete.id}/owner-notices`);
+  });
+
+  it('fetchPlatformOwnerNotices com erro da rota não devolve lista inventada', async () => {
+    stubFetch({ ok: false });
+    await expect(fetchPlatformOwnerNotices(complete.id)).rejects.toThrow(
+      'Não foi possível carregar os últimos avisos.',
+    );
   });
 });
 
