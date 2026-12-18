@@ -43,6 +43,7 @@ function tenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     operationalStatus: 'ACTIVE',
     billingExempt: false,
     billingExemptChangedAt: null,
+    billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
     whatsappConnected: true,
     whatsappState: 'attention',
     owner: { email: 'dono@empresa.com.br', displayName: 'Dono da Empresa' },

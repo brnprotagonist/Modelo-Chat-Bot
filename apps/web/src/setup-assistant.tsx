@@ -38,15 +38,15 @@ const enableAiErrors: Record<string, string> = {
 
 /**
  * Frase do teste grátis no passo Ligar a IA. O teste começa na primeira vez que
- * a IA é ligada, com a cobrança ligada ou desligada; a empresa isenta vê o teste
- * sem prazo e a que está fora do cadastro público não tem teste.
+ * a IA é ligada, com a cobrança ligada ou desligada; a empresa isenta vê que está
+ * isenta de cobrança e a que está fora do cadastro público não tem teste.
  */
 export function aiStartTrialNote(progress: {
   selfService: boolean;
   facts: { trial?: { startedAt?: string | null; exempt?: boolean } };
 }): string | null {
   const trial = progress.facts.trial;
-  if (trial?.exempt) return 'Teste grátis sem prazo';
+  if (trial?.exempt) return 'Isenta de cobrança';
   if (!progress.selfService || trial?.startedAt) return null;
   return 'Ao ligar a IA, começa seu teste grátis de 7 dias.';
 }

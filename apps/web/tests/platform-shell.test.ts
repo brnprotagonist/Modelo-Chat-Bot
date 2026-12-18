@@ -269,6 +269,7 @@ describe('contrato de tipos', () => {
       operationalStatus: 'ACTIVE',
       billingExempt: true,
       billingExemptChangedAt: '2026-12-01T12:00:00.000Z',
+      billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
       whatsappConnected: true,
       whatsappState: 'attention',
       owner: { email: 'dono@empresa.com.br', displayName: 'Dono' },

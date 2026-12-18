@@ -103,7 +103,7 @@ describe('assinatura com a cobrança desligada', () => {
   });
 });
 
-describe('teste grátis sem prazo', () => {
+describe('isenção de cobrança', () => {
   const exemptTrial = {
     startedAt: '2026-11-01T12:00:00.000Z',
     endsAt: null,
@@ -114,7 +114,7 @@ describe('teste grátis sem prazo', () => {
 
   it('usa exatamente o texto da isenção, sem contagem e sem aviso de teste acabado', () => {
     expect(trialMessage(exemptTrial, null)).toEqual({
-      text: 'Teste grátis sem prazo',
+      text: 'Isenta de cobrança',
       ended: false,
     });
   });

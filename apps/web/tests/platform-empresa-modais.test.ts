@@ -17,6 +17,7 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     operationalStatus: 'ACTIVE',
     billingExempt: false,
     billingExemptChangedAt: null,
+    billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
     whatsappConnected: true,
     whatsappState: 'connected',
     owner: { email: 'dono@empresa.com.br', displayName: 'Dona Exemplo' },
@@ -35,6 +36,7 @@ const blessingActive = makeTenant({
   name: 'Blessing Consultoria',
   billingExempt: true,
   billingExemptChangedAt: '2026-12-01T12:00:00.000Z',
+  billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
   whatsappState: 'attention',
   owner: { email: 'blessing@empresa.com.br', displayName: 'Blessing Consultoria' },
   activePlaybookVersion: null,
@@ -189,8 +191,19 @@ describe('Detalhes da empresa', () => {
     expect(markup).toContain('Quase pronta');
     expect(markup).toContain('Número cadastrado · verificar conexão');
     expect(markup).toContain('Não publicadas');
-    expect(markup).toContain('Teste grátis sem prazo · isenta');
     expect(markup).toContain('Isenta de cobrança');
+    expect(markup).not.toContain('Teste grátis sem prazo');
+  });
+
+  it('a checagem Cobrança mostra o estado real vindo do servidor', () => {
+    const late = makeTenant({
+      id: '55555555-5555-4555-8555-555555555555',
+      billing: { state: 'pending', daysLeft: 2, graceEndsAt: '2026-12-20T00:00:00.000Z' },
+    });
+    const { tree } = contentTree({ kind: 'details', tenant: late });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Pagamento pendente');
+    expect(markup).not.toContain('Cobrança normal');
   });
 
   it('suspender, isentar e acessar painel navegam para os modais certos', () => {
@@ -358,7 +371,7 @@ describe('isenção de cobrança (D11)', () => {
     const markup = renderToStaticMarkup(tree);
     expect(markup).toContain('Isentar de cobrança?');
     expect(markup).toContain(
-      `${complete.name} fica com teste grátis sem prazo: a IA continua respondendo mesmo sem assinatura.`,
+      `${complete.name} fica isenta de cobrança: a IA continua respondendo mesmo sem assinatura.`,
     );
 
     findButton(collectButtons(tree), 'Isentar de cobrança').onClick(fakeClickEvent());
@@ -380,13 +393,13 @@ describe('isenção de cobrança (D11)', () => {
     );
   });
 
-  it('remover vale na hora: sem "próximo ciclo" e com o texto do legado', async () => {
+  it('remover explica a tolerância de 5 dias antes de a IA pausar', async () => {
     const fetchMock = stubFetch({ ok: true });
     const { props, tree } = contentTree({ kind: 'exemption', tenant: blessingActive });
     const markup = renderToStaticMarkup(tree);
     expect(markup).toContain('Remover a isenção?');
     expect(markup).toContain(
-      `${blessingActive.name} volta a depender do teste grátis e da assinatura para a IA responder.`,
+      `${blessingActive.name} volta a ter cobrança normal. A empresa ganha 5 dias de tolerância para assinar antes de a IA pausar.`,
     );
     expect(markup).not.toContain('próximo ciclo');
 
@@ -459,7 +472,9 @@ describe('Comparar empresas com o mesmo nome', () => {
     expect(markup).toContain('Sem proprietário');
     expect(markup).toContain('Verificar conexão');
     expect(markup).toContain('Não configurado');
-    expect(markup).toContain('Teste grátis sem prazo · isenta');
+    expect(markup).toContain('Isenta de cobrança');
+    expect(markup).toContain('Cobrança normal');
+    expect(markup).not.toContain('Teste grátis sem prazo');
     expect(markup).toContain('Em negrito, o que é diferente entre elas.');
     expect(markup).toContain('pa-compare-diff');
     expect(markup).toContain('data-size="xl"');
