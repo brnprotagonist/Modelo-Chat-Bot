@@ -1,8 +1,10 @@
 import { mkdirSync } from 'node:fs';
+import { Pool } from 'pg';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
+const robinsonTenantId = '60606060-6060-4060-8060-606060606060';
 const apiUrl = process.env.E2E_API_URL ?? 'http://localhost:3001';
 const authUrl = process.env.E2E_AUTH_URL ?? 'http://localhost:4010';
 const shotsDir =
@@ -11,7 +13,7 @@ const shotsDir =
 async function signInPlatform(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Pulso', exact: true })).toBeVisible();
@@ -134,7 +136,7 @@ test('the profile menu signs out so another account can sign in', async ({ page 
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
 
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
@@ -172,7 +174,7 @@ test('the profile menu stays visible and usable on narrower screens', async ({ p
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/');
     await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
@@ -238,31 +240,47 @@ test('platform admin suspends a tenant and the owner sees the suspended state un
     await expect(page.getByText('Robinson & Robinson Tapeçaria foi suspensa.')).toBeVisible();
   }
 
-  await suspendRobinson();
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    await suspendRobinson();
 
-  // Desfazer do aviso reativa na hora, pela mesma rota de reativação.
-  await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
-  await expect(page.getByText('Robinson & Robinson Tapeçaria foi reativada.')).toBeVisible();
-  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText('Ativa');
+    // Desfazer do aviso reativa na hora, pela mesma rota de reativação.
+    await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+    await expect(page.getByText('Robinson & Robinson Tapeçaria foi reativada.')).toBeVisible();
+    await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText('Ativa');
 
-  await suspendRobinson();
+    await suspendRobinson();
 
-  await page.context().clearCookies();
-  await page.goto('/');
-  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Acesso operacional temporariamente suspenso', exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText('Robinson & Robinson Tapeçaria')).toBeVisible();
+    await page.context().clearCookies();
+    await page.goto('/');
+    await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(
+      page.getByRole('heading', {
+        name: 'Acesso operacional temporariamente suspenso',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('Robinson & Robinson Tapeçaria')).toBeVisible();
 
-  await page.context().clearCookies();
-  await signInPlatform(page);
-  await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
-  await page.getByRole('menuitem', { name: 'Reativar empresa', exact: true }).click();
-  await expect(page.getByText('Robinson & Robinson Tapeçaria foi reativada.')).toBeVisible();
-  await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText('Ativa');
+    await page.context().clearCookies();
+    await signInPlatform(page);
+    await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
+    await page.getByRole('menuitem', { name: 'Reativar empresa', exact: true }).click();
+    await expect(page.getByText('Robinson & Robinson Tapeçaria foi reativada.')).toBeVisible();
+    await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText('Ativa');
+  } finally {
+    // Suspender a Robinson derruba a suíte inteira: reativa no banco mesmo
+    // se uma asserção falhar no meio, sem depender da tela da plataforma.
+    try {
+      await pool.query(`UPDATE tenants SET operational_status = 'ACTIVE' WHERE id = $1`, [
+        robinsonTenantId,
+      ]);
+    } finally {
+      await pool.end();
+    }
+  }
 });
 
 test('platform admin creates a tenant and the invited owner activates access', async ({
@@ -477,44 +495,61 @@ test('platform admin grants and removes an unlimited free trial for a company', 
 }) => {
   await signInPlatform(page);
 
-  await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
-  await page.getByRole('menuitem', { name: 'Isentar de cobrança', exact: true }).click();
-  const enableDialog = page.getByRole('dialog', { name: 'Isentar de cobrança?', exact: true });
-  await expect(enableDialog).toBeVisible();
-  await enableDialog.getByRole('button', { name: 'Isentar de cobrança', exact: true }).click();
-  await expect(
-    page.getByText('Robinson & Robinson Tapeçaria está isenta de cobrança.'),
-  ).toBeVisible();
-  await expect(
-    tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
-  ).toBeVisible();
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
+    await page.getByRole('menuitem', { name: 'Isentar de cobrança', exact: true }).click();
+    const enableDialog = page.getByRole('dialog', { name: 'Isentar de cobrança?', exact: true });
+    await expect(enableDialog).toBeVisible();
+    await enableDialog.getByRole('button', { name: 'Isentar de cobrança', exact: true }).click();
+    await expect(
+      page.getByText('Robinson & Robinson Tapeçaria está isenta de cobrança.'),
+    ).toBeVisible();
+    await expect(
+      tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
+    ).toBeVisible();
 
-  await page.context().clearCookies();
-  await page.goto('/');
-  await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(page.locator('.app-header')).toBeVisible();
-  await page.goto('/#perfil/assinatura');
-  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
-  await expect(panel.getByTestId('trial-status')).toContainText('Teste grátis sem prazo');
-  await expect(panel.getByTestId('trial-status')).not.toContainText('Teste grátis até');
-  await expect(panel.getByTestId('trial-status')).not.toContainText('Seu teste grátis acabou');
-  await expect(panel.getByRole('button', { name: /^Assinar/ })).toHaveCount(0);
+    await page.context().clearCookies();
+    await page.goto('/');
+    await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page.locator('.app-header')).toBeVisible();
+    await page.goto('/#perfil/assinatura');
+    const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
+    await expect(panel.getByTestId('trial-status')).toContainText('Teste grátis sem prazo');
+    await expect(panel.getByTestId('trial-status')).not.toContainText('Teste grátis até');
+    await expect(panel.getByTestId('trial-status')).not.toContainText('Seu teste grátis acabou');
+    await expect(panel.getByRole('button', { name: /^Assinar/ })).toHaveCount(0);
 
-  await page.context().clearCookies();
-  await signInPlatform(page);
-  await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
-  await page.getByRole('menuitem', { name: 'Remover isenção', exact: true }).click();
-  const removeDialog = page.getByRole('dialog', { name: 'Remover a isenção?', exact: true });
-  await expect(removeDialog).toBeVisible();
-  await removeDialog.getByRole('button', { name: 'Remover isenção', exact: true }).click();
-  await expect(
-    page.getByText('Robinson & Robinson Tapeçaria não está mais isenta de cobrança.'),
-  ).toBeVisible();
-  await expect(
-    tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
-  ).toHaveCount(0);
+    await page.context().clearCookies();
+    await signInPlatform(page);
+    await openRowMenu(page, 'Robinson & Robinson Tapeçaria');
+    await page.getByRole('menuitem', { name: 'Remover isenção', exact: true }).click();
+    const removeDialog = page.getByRole('dialog', { name: 'Remover a isenção?', exact: true });
+    await expect(removeDialog).toBeVisible();
+    await removeDialog.getByRole('button', { name: 'Remover isenção', exact: true }).click();
+    await expect(
+      page.getByText('Robinson & Robinson Tapeçaria não está mais isenta de cobrança.'),
+    ).toBeVisible();
+    await expect(
+      tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    // Isenção esquecida muda o comportamento dos testes de assinatura
+    // seguintes: desliga no banco mesmo se uma asserção falhar no meio.
+    try {
+      await pool.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_changed_at = NULL,
+             billing_exempt_changed_by = NULL
+         WHERE id = $1`,
+        [robinsonTenantId],
+      );
+    } finally {
+      await pool.end();
+    }
+  }
 });
 
 test('platform admin sees the monthly AI budget warning and the read-only budget page', async ({

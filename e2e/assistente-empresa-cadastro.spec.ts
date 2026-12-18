@@ -24,7 +24,7 @@ async function createSignupCompany(page: Page) {
   await expect(page.getByRole('heading', { name: 'Crie sua conta', exact: true })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Assistente');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
   await expect(

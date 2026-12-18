@@ -30,7 +30,7 @@ test.afterAll(async () => {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -159,7 +159,7 @@ test('falha ao carregar o progresso não tira o cliente do tutorial', async ({ p
   await page.getByLabel('Seu nome').fill('Dona Erros');
   const email = `dona-erros-${Date.now()}@example.test`;
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
   await expect(

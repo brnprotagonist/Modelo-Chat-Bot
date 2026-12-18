@@ -10,7 +10,7 @@ const tenantId = '60606060-6060-4060-8060-606060606060';
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -252,7 +252,7 @@ test('a delayed consumption response cannot populate a new company session', asy
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.getByLabel('E-mail', { exact: true })).toBeVisible({ timeout: 15_000 });
     await page.getByLabel('E-mail', { exact: true }).fill('other@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.app-header')).toBeVisible();
     const card = await openUsage(page);

@@ -78,7 +78,7 @@ async function waitReady(page: Page) {
 async function signIn(page: Page, email: string, password: string) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -88,7 +88,7 @@ async function signUp(page: Page, companyName: string) {
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill(FRESH.name);
   await page.getByLabel('E-mail').fill(FRESH.email);
-  await page.getByLabel('Senha').fill(FRESH.password);
+  await page.getByLabel('Senha', { exact: true }).fill(FRESH.password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
@@ -354,7 +354,7 @@ test.describe('telas de acesso', () => {
 
       await page.getByLabel('Seu nome').fill(FRESH.name);
       await page.getByLabel('E-mail').fill(`codigo-${width}-${STAMP}@example.test`);
-      await page.getByLabel('Senha').fill(FRESH.password);
+      await page.getByLabel('Senha', { exact: true }).fill(FRESH.password);
       await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
       await expect(
         page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),

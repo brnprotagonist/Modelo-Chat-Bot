@@ -180,7 +180,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -286,7 +286,7 @@ test('abre no celular, destaca a conversa do aviso e responde a pergunta', async
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/?conversa=${waiting.conversationId}`);
     await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.app-header')).toBeVisible();
 

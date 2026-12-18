@@ -35,7 +35,7 @@ async function openSignup(page: Page, email: string) {
   await expect(page.getByRole('heading', { name: 'Crie sua conta', exact: true })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Verificação');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
@@ -160,7 +160,7 @@ test('cadastro com e-mail existente cai na mesma tela do cadastro novo', async (
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill('Já Tenho Conta');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
   await expect(
@@ -187,7 +187,7 @@ test('o 6º cadastro em uma hora mostra a espera em minutos', async ({ page, req
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill('Limite Cadastro');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
   await expect(page.getByRole('alert')).toHaveText(

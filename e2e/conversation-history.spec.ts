@@ -101,7 +101,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and fa
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -353,7 +353,7 @@ test('a historical response from the old session is discarded after a new login'
     await wake(page);
     await expect(page.getByLabel('E-mail', { exact: true })).toBeVisible({ timeout: 15_000 });
     await page.getByLabel('E-mail', { exact: true }).fill('other@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.app-header')).toBeVisible();
     release();

@@ -86,7 +86,7 @@ test('login de conta não confirmada abre o código e entra no painel', async ({
 
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
 
   await expect(
@@ -132,7 +132,7 @@ async function signIn(page: import('@playwright/test').Page) {
   });
   await page.goto('/#hoje');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
@@ -206,21 +206,25 @@ test('a session opened before the reset is refused by the backend afterwards', a
   await secondPage.getByRole('button', { name: 'Redefinir senha', exact: true }).click();
   await expect(secondPage.getByRole('status')).toContainText('Senha redefinida');
 
-  // A sessão da primeira janela morre no Neon Auth, não apenas na interface.
-  expect((await firstPage.request.get(`${apiUrl}/api/me`)).status()).toBe(401);
-  await firstPage.reload();
-  await expect(firstPage.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
+  try {
+    // A sessão da primeira janela morre no Neon Auth, não apenas na interface.
+    expect((await firstPage.request.get(`${apiUrl}/api/me`)).status()).toBe(401);
+    await firstPage.reload();
+    await expect(firstPage.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
 
-  await secondPage.getByLabel('E-mail').fill(email);
-  await secondPage.getByLabel('Senha', { exact: true }).fill('segredo-novo-372');
-  await secondPage.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await expect(
-    secondPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
-  ).toBeVisible();
-
-  await resetPasswordViaApi(request, email, 'segredo-teste');
-  await first.close();
-  await second.close();
+    await secondPage.getByLabel('E-mail').fill(email);
+    await secondPage.getByLabel('Senha', { exact: true }).fill('segredo-novo-372');
+    await secondPage.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(
+      secondPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+    ).toBeVisible();
+  } finally {
+    // A senha do Daniel é compartilhada pela suíte: volta mesmo se uma
+    // asserção acima falhar, senão todos os logins seguintes quebram.
+    await resetPasswordViaApi(request, email, 'segredo-teste');
+    await first.close();
+    await second.close();
+  }
 });
 
 test('e-mail inexistente mostra a mesma mensagem neutra', async ({ page }) => {
@@ -475,7 +479,7 @@ test('o 6º login errado em 15 min mostra a espera e o login certo volta depois 
 
     await page.goto('/');
     await page.getByLabel('E-mail').fill(email);
-    await page.getByLabel('Senha').fill('senha-errada');
+    await page.getByLabel('Senha', { exact: true }).fill('senha-errada');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText(
       /Muitas tentativas\. Tente de novo em \d+ minutos?\./,
@@ -486,7 +490,7 @@ test('o 6º login errado em 15 min mostra a espera e o login certo volta depois 
       `UPDATE access_rate_limits SET window_start = window_start - interval '16 minutes'
        WHERE key LIKE 'sign-in:%'`,
     );
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
@@ -506,7 +510,7 @@ test('aborted login request restores the submit control with a recoverable error
 
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
 
   await expect(page.getByRole('alert')).toContainText(

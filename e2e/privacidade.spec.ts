@@ -27,5 +27,5 @@ test('a política abre sem login e traz o contato e o Uso Limitado do Google', a
     'href',
     'https://developers.google.com/terms/api-services-user-data-policy',
   );
-  await expect(page.getByLabel('Senha')).toHaveCount(0);
+  await expect(page.getByLabel('Senha', { exact: true })).toHaveCount(0);
 });

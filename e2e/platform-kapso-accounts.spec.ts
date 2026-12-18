@@ -137,7 +137,7 @@ async function mockKapsoApi(page: Page) {
 async function signInPlatform(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 }
@@ -260,7 +260,7 @@ test('platform admin adds, disables and releases Kapso accounts without storing 
 test('a tenant owner never sees the Kapso accounts screen', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),

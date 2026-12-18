@@ -39,7 +39,7 @@ async function signIn(page: import('@playwright/test').Page) {
   });
   await page.goto('/#hoje');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
@@ -488,7 +488,7 @@ test('a failed refresh keeps already loaded Today data visible', async ({ page }
   try {
     await page.goto('/#hoje');
     await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.app-header')).toBeVisible();
     await fetched;
@@ -698,7 +698,7 @@ test('late 401 from an older session cannot expire a new login', async ({ page }
   await page.unroute('**/api/action-center');
 
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 

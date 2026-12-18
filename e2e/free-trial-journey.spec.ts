@@ -68,7 +68,7 @@ async function signUpAndCreateCompany(page: Page, label: string) {
   await expect(page.getByRole('heading', { name: 'Crie sua conta', exact: true })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Teste Grátis');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
   await confirmSignupEmail(page, email);
@@ -328,7 +328,7 @@ test('com o teste acabado, o proprietário vê a faixa e a aba, e o membro não 
     await page.context().clearCookies();
     await page.goto('/');
     await page.getByLabel('E-mail').fill('e2e-team-member@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.app-shell')).toBeVisible();
 

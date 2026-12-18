@@ -22,7 +22,7 @@ async function openSignup(page: Page) {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
@@ -54,7 +54,7 @@ test('login: o olho mostra e esconde a senha e o fluxo inteiro passa em 390 px',
   await expect(page.getByLabel('E-mail')).toBeFocused();
   await expect(page.getByLabel('E-mail')).toHaveAttribute('autocomplete', 'email');
 
-  const password = page.getByLabel('Senha');
+  const password = page.getByLabel('Senha', { exact: true });
   await expect(password).toHaveAttribute('type', 'password');
   await expect(password).toHaveAttribute('autocomplete', 'current-password');
 
@@ -64,13 +64,13 @@ test('login: o olho mostra e esconde a senha e o fluxo inteiro passa em 390 px',
   expect(passwordId).toBeTruthy();
   await expect(toggle).toHaveAttribute('aria-controls', passwordId!);
   await toggle.click();
-  await expect(page.getByLabel('Senha')).toHaveAttribute('type', 'text');
+  await expect(page.getByLabel('Senha', { exact: true })).toHaveAttribute('type', 'text');
   await expect(page.getByRole('button', { name: 'Ocultar senha', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await page.getByRole('button', { name: 'Ocultar senha', exact: true }).click();
-  await expect(page.getByLabel('Senha')).toHaveAttribute('type', 'password');
+  await expect(page.getByLabel('Senha', { exact: true })).toHaveAttribute('type', 'password');
 
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -85,7 +85,7 @@ test('login: o olho mostra e esconde a senha e o fluxo inteiro passa em 390 px',
   // O fluxo de entrada termina no painel, ainda na largura do celular.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
@@ -100,19 +100,19 @@ test('cadastro: senha curta é recusada, erro recebe foco e o e-mail vai em min�
   await page.getByLabel('Seu nome').fill('Formulário Único');
   await page.getByLabel('E-mail').fill(`  Formulario.${stamp}@Example.TEST  `);
 
-  const password = page.getByLabel('Senha');
+  const password = page.getByLabel('Senha', { exact: true });
   await expect(password).toHaveAttribute('autocomplete', 'new-password');
   await password.fill('curta');
   await expect(page.getByText('Força da senha: Fraca')).toBeVisible();
   await page.getByRole('button', { name: 'Mostrar senha', exact: true }).click();
-  await expect(page.getByLabel('Senha')).toHaveAttribute('type', 'text');
+  await expect(page.getByLabel('Senha', { exact: true })).toHaveAttribute('type', 'text');
 
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   const alert = page.getByRole('alert');
   await expect(alert).toHaveText('A senha precisa ter pelo menos 8 caracteres.');
   await expect(alert).toBeFocused();
 
-  await page.getByLabel('Senha').fill('senha-com-variedade-1A');
+  await page.getByLabel('Senha', { exact: true }).fill('senha-com-variedade-1A');
   await expect(page.getByText('Força da senha: Forte')).toBeVisible();
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 

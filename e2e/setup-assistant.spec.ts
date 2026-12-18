@@ -124,7 +124,7 @@ test('a new customer goes from public signup to the AI turned on', async ({ page
   await expect(page.getByRole('heading', { name: 'Crie sua conta', exact: true })).toBeVisible();
   await page.getByLabel('Seu nome').fill('Dona Cadastro');
   await page.getByLabel('E-mail').fill(accountEmail);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
   await confirmSignupEmail(page, accountEmail);
@@ -269,7 +269,7 @@ test('a return that says success is not trusted until the backend confirms', asy
   test.skip(accountEmail === '', 'requires the account created by the previous test');
   await page.goto('/');
   await page.getByLabel('E-mail').fill(accountEmail);
-  await page.getByLabel('Senha').fill(password);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-shell')).toBeVisible();
 

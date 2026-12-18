@@ -18,7 +18,7 @@ const stages = [
 test('CRM persists contacts through the real API on desktop and mobile', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('other@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'CRM', exact: true })).toBeVisible();
@@ -77,7 +77,7 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
   try {
     await page.goto('/');
     await page.getByLabel('E-mail').fill('other@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await page.getByRole('link', { name: 'CRM', exact: true }).click();
     for (const stage of stages)
@@ -108,7 +108,7 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -251,7 +251,7 @@ test('o card do cliente abre em pop-up e salva o nome do contato', async ({ page
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/');
     await page.getByLabel('E-mail').fill('other@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await page.getByRole('link', { name: 'CRM', exact: true }).click();
     const card = page.locator(`.crm [data-card-id="${contact}"]`);

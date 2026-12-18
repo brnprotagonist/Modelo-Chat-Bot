@@ -9,7 +9,7 @@ test('saved business, prices and course scope reach the test before one coherent
   // Dedicated existing secondary tenant keeps the primary catalog/publication scenarios isolated.
   await page.goto('/');
   await page.getByLabel('E-mail').fill('other@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
   const before = await (await page.request.get(endpoint)).json();
