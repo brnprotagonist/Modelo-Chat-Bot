@@ -36,7 +36,7 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
       [tenant, other],
     );
     await pool.query(
-      "INSERT INTO platform_admins(auth_subject,is_active) VALUES ('auth-platform-admin',true)",
+      "INSERT INTO platform_admins(auth_subject,is_active) VALUES ('auth-platform-admin',true) ON CONFLICT DO NOTHING",
     );
     await pool.query(`DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='pulso_usage_api_test') THEN
       CREATE ROLE pulso_usage_api_test LOGIN PASSWORD 'disposable-usage-api' NOBYPASSRLS;
@@ -69,25 +69,16 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
     await database?.close();
     await pool?.end();
   });
-  const put = (payload: Record<string, unknown>, headers = owner) =>
-    app.inject({
-      method: 'PUT',
-      url: endpoint,
-      headers: { 'content-type': 'application/json', ...headers },
-      payload: JSON.stringify({ expectedTenantId: tenant, ...payload }),
-    });
+
+  async function setCapSql(capMicroUsd: number | null) {
+    await pool.query(
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,$2) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=EXCLUDED.monthly_cap_micro_usd',
+      [tenant, capMicroUsd],
+    );
+  }
 
   it('requires an authenticated active company identity before exposing data', async () => {
     expect((await app.inject({ url: endpoint })).statusCode).toBe(401);
-    expect(
-      (
-        await app.inject({
-          method: 'PUT',
-          url: endpoint,
-          payload: { monthlyCallLimit: 0, revision: 0 },
-        })
-      ).statusCode,
-    ).toBe(401);
     expect(
       (
         await app.inject({
@@ -98,13 +89,14 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
     ).toBe(403);
   });
 
-  it('shows an honest empty ledger with member read access and company isolation', async () => {
+  it('shows an honest empty ledger read-only, with member read access and company isolation', async () => {
     const response = await app.inject({ url: endpoint, headers: owner });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.headers['cache-control']).toContain('no-store');
     expect(response.json()).toMatchObject({
-      canEdit: true,
-      monthlyCallLimit: null,
+      canEdit: false,
+      monthlyCapMicroUsd: null,
+      spentMicroUsd: 0,
       revision: 0,
       usedCalls: 0,
       usage: { costMicroUsd: null, inputTokens: null, unmeasuredCostCalls: 0 },
@@ -114,7 +106,8 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
       usedCalls: 0,
     });
     expect((await app.inject({ url: endpoint, headers: foreign })).json()).toMatchObject({
-      monthlyCallLimit: null,
+      monthlyCapMicroUsd: null,
+      spentMicroUsd: 0,
       usedCalls: 0,
     });
     expect(
@@ -122,83 +115,19 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
     ).toBe(400);
   });
 
-  it('rejects a saved company context after the active session changes even at the same revision', async () => {
-    const snapshot = (await app.inject({ url: endpoint, headers: owner })).json();
-    try {
+  it('no longer accepts edits from the owner route', async () => {
+    for (const headers of [owner, member, foreign]) {
       const response = await app.inject({
         method: 'PUT',
         url: endpoint,
-        headers: foreign,
-        payload: {
-          monthlyCallLimit: 0,
-          revision: snapshot.revision,
-          expectedTenantId: snapshot.tenantId,
-        },
+        headers,
+        payload: { capMicroUsd: 0, revision: 0 },
       });
-      expect(response.statusCode, response.body).toBe(409);
-      expect(response.json()).toMatchObject({ error: 'ai_usage_context_conflict' });
-      expect(
-        (await app.inject({ url: endpoint, headers: foreign })).json().monthlyCallLimit,
-      ).toBeNull();
-    } finally {
-      await pool.query('DELETE FROM ai_usage_policies WHERE tenant_id=$1', [other]);
+      expect(response.statusCode).toBe(404);
     }
-  });
-
-  it('persists only the Owner company limit and rejects member and tenant overrides', async () => {
-    const saved = await put({ monthlyCallLimit: 17, revision: 0 });
-    expect(saved.statusCode, saved.body).toBe(200);
-    expect(saved.json()).toMatchObject({ monthlyCallLimit: 17, revision: 1 });
     expect((await app.inject({ url: endpoint, headers: owner })).json()).toMatchObject({
-      monthlyCallLimit: 17,
-      revision: 1,
-    });
-    expect((await put({ monthlyCallLimit: 0, revision: 1 }, member)).statusCode).toBe(403);
-    expect((await put({ monthlyCallLimit: 0, revision: 1, tenantId: other })).statusCode).toBe(400);
-    expect(
-      (
-        await app.inject({
-          url: endpoint,
-          headers: { ...foreign, 'x-pulso-support-tenant': tenant },
-        })
-      ).statusCode,
-    ).toBe(403);
-    expect(
-      (await app.inject({ url: endpoint, headers: foreign })).json().monthlyCallLimit,
-    ).toBeNull();
-    expect(
-      (
-        await pool.query(
-          "SELECT count(*)::int AS n FROM audit_events WHERE tenant_id=$1 AND action='AI_USAGE_LIMIT_CHANGED'",
-          [tenant],
-        )
-      ).rows[0].n,
-    ).toBe(1);
-  });
-
-  it('rejects stale revisions and invalid numeric values without changing the stored limit', async () => {
-    expect((await put({ monthlyCallLimit: 0, revision: 0 })).statusCode).toBe(409);
-    for (const monthlyCallLimit of [-1, 1.5, 1_000_001, '10']) {
-      expect((await put({ monthlyCallLimit, revision: 1 })).statusCode).toBe(400);
-    }
-    expect((await put({ revision: 1 })).statusCode).toBe(400);
-    expect(
-      (await put({ monthlyCallLimit: 10, revision: 1, expectedTenantId: undefined })).statusCode,
-    ).toBe(400);
-    expect((await put({ monthlyCallLimit: 10, revision: -1 })).statusCode).toBe(400);
-    expect(
-      (
-        await app.inject({
-          method: 'PUT',
-          url: endpoint + '?tenantId=' + other,
-          headers: owner,
-          payload: { monthlyCallLimit: 0, revision: 1 },
-        })
-      ).statusCode,
-    ).toBe(400);
-    expect((await app.inject({ url: endpoint, headers: owner })).json()).toMatchObject({
-      monthlyCallLimit: 17,
-      revision: 1,
+      monthlyCapMicroUsd: null,
+      revision: 0,
     });
   });
 
@@ -223,9 +152,13 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
       costMicroUsd: 400,
       providerCalls: 1,
     });
+    await setCapSql(1000);
     const response = await app.inject({ url: endpoint, headers: owner });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json()).toMatchObject({
+      monthlyCapMicroUsd: 1000,
+      spentMicroUsd: 400,
+      revision: 0,
       usedCalls: 2,
       succeededCalls: 1,
       startedCalls: 1,
@@ -241,56 +174,34 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
     expect(response.body).not.toContain(first.id);
   });
 
-  it('allows explicit platform support to read but never to alter the Owner ceiling', async () => {
+  it('allows explicit platform support to read the ceiling and spend', async () => {
     const headers = {
       cookie: fakeNeonSessionCookie('auth-platform-admin'),
       'x-pulso-support-tenant': tenant,
     };
     const response = await app.inject({ url: endpoint, headers });
     expect(response.statusCode, response.body).toBe(200);
-    expect(response.json()).toMatchObject({ canEdit: false, monthlyCallLimit: 17, usedCalls: 2 });
-    expect(
-      (
-        await app.inject({
-          method: 'PUT',
-          url: endpoint,
-          headers,
-          payload: { monthlyCallLimit: 0, revision: 1 },
-        })
-      ).statusCode,
-    ).toBe(403);
+    expect(response.json()).toMatchObject({
+      canEdit: false,
+      monthlyCapMicroUsd: 1000,
+      spentMicroUsd: 400,
+      usedCalls: 2,
+    });
   });
 
-  it('applies zero before the next consultation and permits an explicit return to no configured ceiling', async () => {
-    expect((await put({ monthlyCallLimit: 0, revision: 1 })).json()).toMatchObject({
-      monthlyCallLimit: 0,
-      revision: 2,
-    });
+  it('applies zero before the next consultation and permits an explicit return to no cap', async () => {
+    await setCapSql(0);
     expect(
       await database.reserveAiCall({ tenantId: tenant, source: 'SALES', model: 'test-only' }),
     ).toMatchObject({ status: 'limit' });
-    expect((await put({ monthlyCallLimit: null, revision: 2 })).json()).toMatchObject({
-      monthlyCallLimit: null,
-      revision: 3,
-    });
+    await setCapSql(null);
+    expect(
+      await database.reserveAiCall({ tenantId: tenant, source: 'SALES', model: 'test-only' }),
+    ).toMatchObject({ status: 'reserved' });
     expect((await app.inject({ url: endpoint, headers: owner })).json()).toMatchObject({
-      monthlyCallLimit: null,
-      revision: 3,
-      usedCalls: 2,
-    });
-  });
-
-  it('accepts only one of two concurrent edits carrying the same revision', async () => {
-    const responses = await Promise.all([
-      put({ monthlyCallLimit: 10, revision: 3 }),
-      put({ monthlyCallLimit: 20, revision: 3 }),
-    ]);
-    expect(responses.map((r) => r.statusCode).sort((a, b) => a - b)).toEqual([200, 409]);
-    const winner = responses.find((r) => r.statusCode === 200)!;
-    expect((await app.inject({ url: endpoint, headers: owner })).json()).toMatchObject({
-      monthlyCallLimit: winner.json().monthlyCallLimit,
-      revision: 4,
-      usedCalls: 2,
+      monthlyCapMicroUsd: null,
+      spentMicroUsd: 400,
+      usedCalls: 3,
     });
   });
 });

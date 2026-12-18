@@ -6,8 +6,9 @@ import { runCatalogSetup } from './helpers/catalog-lock.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const withDatabase = databaseUrl ? describe.sequential : describe.skip;
+const platformAdmin = 'auth-platform-admin';
 
-withDatabase('AI consultation quota and ledger with RLS', () => {
+withDatabase('AI monthly cap in micro-USD and ledger with RLS', () => {
   let admin: Pool;
   let database: ReturnType<typeof createDatabase>;
   let restrictedUrl: string;
@@ -15,6 +16,15 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
   beforeAll(async () => {
     await migrate(databaseUrl!);
     admin = new Pool({ connectionString: databaseUrl });
+    await admin.query(
+      `INSERT INTO admin_identities(auth_subject,email,display_name)
+       VALUES ($1,'platform@example.test','Pulso Platform') ON CONFLICT DO NOTHING`,
+      [platformAdmin],
+    );
+    await admin.query(
+      `INSERT INTO platform_admins(auth_subject,is_active) VALUES ($1,true) ON CONFLICT DO NOTHING`,
+      [platformAdmin],
+    );
     await runCatalogSetup(admin, [
       `DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pulso_ai_usage_test') THEN
@@ -64,63 +74,136 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
       model: 'eve:test-model',
     });
 
-  it('allows exactly the remaining slots under simultaneous requests and isolates another tenant', async () => {
+  async function setCap(tenantId: string, capMicroUsd: number | null) {
+    const current = await admin.query<{ revision: number }>(
+      'SELECT revision FROM ai_usage_policies WHERE tenant_id=$1',
+      [tenantId],
+    );
+    const revision = current.rows[0]?.revision ?? 0;
+    const result = await database.setPlatformTenantAiCap(platformAdmin, tenantId, {
+      capMicroUsd,
+      revision,
+    });
+    if (result?.status !== 'ok') throw new Error(`cap fixture failed: ${JSON.stringify(result)}`);
+    return result;
+  }
+
+  async function spend(tenantId: string, costMicroUsd: number) {
+    const reserved = await call(tenantId);
+    if (reserved.status !== 'reserved') throw new Error('spend reservation required');
+    if (!(await database.startAiCall(tenantId, reserved.id)))
+      throw new Error('spend start required');
+    await database.finishAiCall(tenantId, reserved.id, 'SUCCEEDED', {
+      inputTokens: 1,
+      outputTokens: 1,
+      costMicroUsd,
+      providerCalls: 1,
+    });
+    return reserved.id;
+  }
+
+  it('applies the default cap to a new company and blocks once spend reaches it', async () => {
     const a = await tenant();
     const b = await tenant();
     expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
-      monthlyCallLimit: null,
+      monthlyCapMicroUsd: null,
+      spentMicroUsd: 0,
       revision: 0,
       usedCalls: 0,
     });
-    expect(
-      await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 2, revision: 0 }),
-    ).toMatchObject({ status: 'ok', revision: 1 });
-    const results = await Promise.all(Array.from({ length: 10 }, () => call(a.id)));
-    expect(results.filter((result) => result.status === 'reserved')).toHaveLength(2);
-    expect(results.filter((result) => result.status === 'limit')).toHaveLength(8);
+    await spend(a.id, 100);
     expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
-      usedCalls: 2,
-      monthlyCallLimit: 2,
+      monthlyCapMicroUsd: 10_000_000,
+      spentMicroUsd: 100,
+      usedCalls: 1,
     });
+    await setCap(a.id, 100);
+    expect(await call(a.id)).toMatchObject({ status: 'limit' });
+    const blocked = await Promise.all(Array.from({ length: 10 }, () => call(a.id)));
+    expect(blocked.every((result) => result.status === 'limit')).toBe(true);
+    await setCap(a.id, 101);
+    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
     expect(await call(b.id)).toMatchObject({ status: 'reserved' });
     expect(await database.getAiUsage(b.owner, b.id)).toMatchObject({
-      usedCalls: 1,
-      monthlyCallLimit: null,
+      monthlyCapMicroUsd: 10_000_000,
+      spentMicroUsd: 0,
     });
   });
 
-  it('denies member and cross-tenant edits and rejects stale or invalid limits', async () => {
+  it('never blocks with a NULL cap and unblocks when the cap is raised or removed', async () => {
+    const a = await tenant();
+    await setCap(a.id, 50);
+    await spend(a.id, 50);
+    expect(await call(a.id)).toMatchObject({ status: 'limit' });
+    await setCap(a.id, 51);
+    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
+    await setCap(a.id, null);
+    await spend(a.id, 999_999_999);
+    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
+    expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
+      monthlyCapMicroUsd: null,
+      spentMicroUsd: 50 + 999_999_999,
+    });
+    await setCap(a.id, 0);
+    expect(await call(a.id)).toMatchObject({ status: 'limit' });
+  });
+
+  it('edits the cap only as platform admin and rejects stale or invalid values', async () => {
     const a = await tenant();
     const b = await tenant();
     expect(
-      await database.setAiUsageLimit(a.member, a.id, { monthlyCallLimit: 1, revision: 0 }),
-    ).toMatchObject({ status: 'forbidden' });
+      await database.setPlatformTenantAiCap(a.owner, a.id, { capMicroUsd: 1, revision: 0 }),
+    ).toBeNull();
     expect(
-      await database.setAiUsageLimit(a.owner, b.id, { monthlyCallLimit: 1, revision: 0 }),
-    ).toMatchObject({ status: 'forbidden' });
+      await database.setPlatformTenantAiCap(a.member, a.id, { capMicroUsd: 1, revision: 0 }),
+    ).toBeNull();
     expect(await database.getAiUsage(a.owner, b.id)).toBeNull();
     expect(await database.getAiUsage(a.member, a.id)).toMatchObject({ canEdit: false });
-    expect(
-      await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 0, revision: 0 }),
-    ).toMatchObject({ status: 'ok', revision: 1 });
-    expect(await call(a.id)).toMatchObject({ status: 'limit' });
-    expect(
-      await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: null, revision: 0 }),
-    ).toMatchObject({ status: 'conflict' });
-    for (const invalid of [-1, 1.5, 1_000_001, Number.NaN]) {
+    for (const invalid of [-1, 1.5, Number.NaN]) {
       expect(
-        await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: invalid, revision: 1 }),
+        await database.setPlatformTenantAiCap(platformAdmin, a.id, {
+          capMicroUsd: invalid,
+          revision: 0,
+        }),
       ).toMatchObject({ status: 'invalid' });
     }
     expect(
-      await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: null, revision: 1 }),
-    ).toMatchObject({ status: 'ok', revision: 2 });
-    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
+      await database.setPlatformTenantAiCap(platformAdmin, a.id, {
+        capMicroUsd: 100,
+        revision: 7,
+      }),
+    ).toMatchObject({ status: 'conflict' });
+    expect(
+      await database.setPlatformTenantAiCap(platformAdmin, a.id, {
+        capMicroUsd: 100,
+        revision: 0,
+      }),
+    ).toMatchObject({ status: 'ok', capRevision: 1 });
+    expect(
+      await database.setPlatformTenantAiCap(platformAdmin, a.id, {
+        capMicroUsd: 200,
+        revision: 0,
+      }),
+    ).toMatchObject({ status: 'conflict' });
+    expect(
+      await database.setPlatformTenantAiCap(platformAdmin, randomUUID(), {
+        capMicroUsd: 100,
+        revision: 0,
+      }),
+    ).toMatchObject({ status: 'not_found' });
+    expect(
+      (
+        await admin.query(
+          "SELECT count(*)::int AS n FROM audit_events WHERE tenant_id=$1 AND action='tenant.ai_cap.changed'",
+          [a.id],
+        )
+      ).rows[0].n,
+    ).toBe(1);
   });
 
-  it('returns capacity only before dispatch and never refunds a started or failed consultation', async () => {
+  it('returns capacity only before dispatch and counts recorded cost, not attempts', async () => {
     const a = await tenant();
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 1, revision: 0 });
+    await setCap(a.id, 100);
     const first = await call(a.id);
     expect(first.status).toBe('reserved');
     if (first.status !== 'reserved') throw new Error('reservation required');
@@ -139,50 +222,48 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
         providerCalls: 1,
       }),
     ).toBe(false);
-    expect(await call(a.id)).toMatchObject({ status: 'limit' });
+    // A falha sem custo medido não consome o teto: o gasto continua zero.
     expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
       usedCalls: 1,
       failedCalls: 1,
+      spentMicroUsd: 0,
       usage: { inputTokens: null, outputTokens: null, costMicroUsd: null, unmeasuredCostCalls: 1 },
     });
+    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
+    await spend(a.id, 100);
+    expect(await call(a.id)).toMatchObject({ status: 'limit' });
   });
 
   it('reserves and starts in one transaction and refunds only a consultation never dispatched', async () => {
     const a = await tenant();
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 2, revision: 0 });
+    await setCap(a.id, 100);
     const begun = await Promise.all(
-      Array.from({ length: 5 }, () =>
+      Array.from({ length: 3 }, () =>
         database.beginAiCall({ tenantId: a.id, source: 'SALES', model: 'eve:test-model' }),
       ),
     );
-    expect(begun.filter((result) => result.status === 'limit')).toHaveLength(3);
+    expect(begun.every((result) => result.status === 'started')).toBe(true);
     const [dispatched, unused] = begun.flatMap((result) =>
       result.status === 'started' ? [result.id] : [],
     );
-    if (!dispatched || !unused) throw new Error('two started consultations required');
-    expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
-      usedCalls: 2,
-      startedCalls: 2,
-    });
-    expect(await call(a.id)).toMatchObject({ status: 'limit' });
-
-    expect(await database.abandonAiCall(a.id, unused)).toBe(true);
-    expect(await database.abandonAiCall(a.id, unused)).toBe(false);
+    if (!dispatched || !unused) throw new Error('started consultations required');
     expect(
       await database.finishAiCall(a.id, dispatched, 'SUCCEEDED', {
         inputTokens: 10,
         outputTokens: 5,
-        costMicroUsd: 0,
+        costMicroUsd: 100,
         providerCalls: 1,
       }),
     ).toBe(true);
-    expect(await database.abandonAiCall(a.id, dispatched)).toBe(false);
-    expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
-      usedCalls: 1,
-      succeededCalls: 1,
-      startedCalls: 0,
+    expect(
+      await database.beginAiCall({ tenantId: a.id, source: 'SALES', model: 'eve:test' }),
+    ).toMatchObject({
+      status: 'limit',
     });
-    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
+    expect(await database.abandonAiCall(a.id, unused)).toBe(true);
+    expect(await database.abandonAiCall(a.id, unused)).toBe(false);
+    expect(await database.abandonAiCall(a.id, dispatched)).toBe(false);
+    expect(await call(a.id)).toMatchObject({ status: 'limit' });
 
     const suspended = await tenant();
     await admin.query("UPDATE tenants SET operational_status='SUSPENDED' WHERE id=$1", [
@@ -195,35 +276,36 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
 
   it('rechecks a lowered ceiling before dispatch while retaining consultations already started', async () => {
     const a = await tenant();
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 2, revision: 0 });
+    await setCap(a.id, 1000);
     const first = await call(a.id);
     if (first.status !== 'reserved') throw new Error('reservation required');
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 0, revision: 1 });
+    await setCap(a.id, 0);
     expect(await database.startAiCall(a.id, first.id)).toBe(false);
     expect(await database.cancelAiCall(a.id, first.id)).toBe(true);
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 2, revision: 2 });
-    const reservations = await Promise.all([call(a.id), call(a.id)]);
-    const ids = reservations.map((r) => {
-      if (r.status !== 'reserved') throw new Error('reservation required');
-      return r.id;
+    await setCap(a.id, 1000);
+    const [startedId, waitingId] = await Promise.all([call(a.id), call(a.id)]).then((pair) =>
+      pair.map((r) => {
+        if (r.status !== 'reserved') throw new Error('reservation required');
+        return r.id;
+      }),
+    );
+    expect(await database.startAiCall(a.id, startedId!)).toBe(true);
+    await database.finishAiCall(a.id, startedId!, 'SUCCEEDED', {
+      inputTokens: 1,
+      outputTokens: 1,
+      costMicroUsd: 100,
+      providerCalls: 1,
     });
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 1, revision: 3 });
-    const started = await Promise.all(ids.map((id) => database.startAiCall(a.id, id)));
-    expect(started.filter(Boolean)).toHaveLength(1);
-    for (let i = 0; i < ids.length; i++) {
-      if (started[i]) expect(await database.cancelAiCall(a.id, ids[i]!)).toBe(false);
-      else expect(await database.cancelAiCall(a.id, ids[i]!)).toBe(true);
-    }
+    await setCap(a.id, 100);
+    expect(await database.startAiCall(a.id, waitingId!)).toBe(false);
+    expect(await database.cancelAiCall(a.id, waitingId!)).toBe(true);
     expect(await call(a.id)).toMatchObject({ status: 'limit' });
-    expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
-      usedCalls: 1,
-      startedCalls: 1,
-    });
+    await setCap(a.id, 101);
+    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
   });
 
   it('expires only reservations that never started and preserves uncertain use across a new process', async () => {
     const a = await tenant();
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 1, revision: 0 });
     const first = await call(a.id);
     if (first.status !== 'reserved') throw new Error('reservation required');
     await admin.query(
@@ -243,16 +325,10 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
     ]);
     const restarted = createDatabase(restrictedUrl);
     try {
-      expect(
-        await restarted.reserveAiCall({
-          tenantId: a.id,
-          source: 'SIMULATION',
-          model: 'direct:test',
-        }),
-      ).toMatchObject({ status: 'limit' });
       expect(await restarted.getAiUsage(a.owner, a.id)).toMatchObject({
         usedCalls: 1,
         startedCalls: 1,
+        spentMicroUsd: 0,
         usage: { costMicroUsd: null, unmeasuredCostCalls: 1 },
       });
       expect(
@@ -266,6 +342,7 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
       expect(await restarted.getAiUsage(a.owner, a.id)).toMatchObject({
         usedCalls: 1,
         succeededCalls: 1,
+        spentMicroUsd: 0,
         usage: { costMicroUsd: 0, unmeasuredCostCalls: 0 },
       });
     } finally {
@@ -273,38 +350,42 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
     }
   });
 
-  it('starts a new UTC monthly allowance without moving an old consultation into it', async () => {
+  it('buckets the month in America/Sao_Paulo and starts a new allowance next month', async () => {
     const a = await tenant();
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 1, revision: 0 });
-    const old = await call(a.id);
-    if (old.status !== 'reserved') throw new Error('reservation required');
-    await database.startAiCall(a.id, old.id);
-    await database.finishAiCall(a.id, old.id, 'SUCCEEDED', {
-      inputTokens: 12,
-      outputTokens: 3,
-      costMicroUsd: 100,
-      providerCalls: 1,
-    });
+    await setCap(a.id, 100);
+    const spentId = await spend(a.id, 100);
+    expect(await call(a.id)).toMatchObject({ status: 'limit' });
     await admin.query(
-      "UPDATE ai_usage_calls SET period_start=(date_trunc('month',now() AT TIME ZONE 'UTC')-interval '1 month')::date WHERE id=$1",
-      [old.id],
+      "UPDATE ai_usage_calls SET period_start=(date_trunc('month',now() AT TIME ZONE 'America/Sao_Paulo')-interval '1 month')::date WHERE id=$1",
+      [spentId],
     );
     const expected = (
       await admin.query(
-        "SELECT to_char(date_trunc('month',now() AT TIME ZONE 'UTC'),'YYYY-MM-DD') AS start",
+        "SELECT to_char(date_trunc('month',now() AT TIME ZONE 'America/Sao_Paulo'),'YYYY-MM-DD') AS start",
       )
     ).rows[0].start;
     expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
       periodStart: expected,
       usedCalls: 0,
+      spentMicroUsd: 0,
       usage: { costMicroUsd: null, unmeasuredCostCalls: 0 },
     });
-    expect(await call(a.id)).toMatchObject({ status: 'reserved' });
+    const next = await call(a.id);
+    if (next.status !== 'reserved') throw new Error('new month reservation required');
+    expect(
+      (
+        await admin.query(
+          "SELECT to_char(period_start,'YYYY-MM-DD') AS start FROM ai_usage_calls WHERE id=$1",
+          [next.id],
+        )
+      ).rows[0].start,
+    ).toBe(expected);
+    // O gasto antigo, movido de volta ao mês de Brasília, volta a bloquear.
+    await admin.query(
+      "UPDATE ai_usage_calls SET period_start=(date_trunc('month',now() AT TIME ZONE 'America/Sao_Paulo'))::date WHERE id=$1",
+      [spentId],
+    );
     expect(await call(a.id)).toMatchObject({ status: 'limit' });
-    expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
-      usedCalls: 1,
-      usage: { inputTokens: null, costMicroUsd: null },
-    });
   });
 
   it('enforces row policies independently of the application membership checks', async () => {
@@ -332,7 +413,21 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
       ).toEqual([]);
       expect(
         (
-          await c.query('UPDATE ai_usage_policies SET monthly_call_limit=0 WHERE tenant_id=$1', [
+          await c.query('UPDATE ai_usage_policies SET monthly_cap_micro_usd=0 WHERE tenant_id=$1', [
+            a.id,
+          ])
+        ).rowCount,
+      ).toBe(0);
+      await c.query('ROLLBACK');
+      // Nem o dono escreve o próprio teto: só o catálogo da plataforma.
+      await c.query('BEGIN');
+      await c.query(
+        "SELECT set_config('app.auth_subject',$1,true),set_config('app.tenant_id',$2,true)",
+        [a.owner, a.id],
+      );
+      expect(
+        (
+          await c.query('UPDATE ai_usage_policies SET monthly_cap_micro_usd=0 WHERE tenant_id=$1', [
             a.id,
           ])
         ).rowCount,
@@ -346,11 +441,13 @@ withDatabase('AI consultation quota and ledger with RLS', () => {
 
   it('shares the same ceiling when concurrent callers vary UUID letter casing', async () => {
     const a = await tenant();
-    await database.setAiUsageLimit(a.owner, a.id, { monthlyCallLimit: 1, revision: 0 });
+    await setCap(a.id, 0);
     const results = await Promise.all(
       Array.from({ length: 20 }, (_, i) => call(i % 2 ? a.id.toUpperCase() : a.id)),
     );
-    expect(results.filter((r) => r.status === 'reserved')).toHaveLength(1);
-    expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({ usedCalls: 1 });
+    expect(results.filter((r) => r.status === 'reserved')).toHaveLength(0);
+    expect(results.every((r) => r.status === 'limit')).toBe(true);
+    await setCap(a.id, null);
+    expect(await call(a.id.toUpperCase())).toMatchObject({ status: 'reserved' });
   });
 });

@@ -585,7 +585,7 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       [tenant],
     );
     await pool.query(
-      'INSERT INTO ai_usage_policies(tenant_id,monthly_call_limit) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_call_limit=0',
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_cap_micro_usd=0',
       [tenant],
     );
     configure.mockImplementation(async ({ state }) => ({
@@ -601,9 +601,10 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       expect(response.json()).toMatchObject({ error: 'ai_usage_limit' });
       expect(configure.mock.calls).toHaveLength(before);
     } finally {
-      await pool.query('UPDATE ai_usage_policies SET monthly_call_limit=NULL WHERE tenant_id=$1', [
-        tenant,
-      ]);
+      await pool.query(
+        'UPDATE ai_usage_policies SET monthly_cap_micro_usd=NULL WHERE tenant_id=$1',
+        [tenant],
+      );
     }
   });
 
@@ -613,7 +614,7 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       [tenant],
     );
     await pool.query(
-      'INSERT INTO ai_usage_policies(tenant_id,monthly_call_limit) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_call_limit=0',
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_cap_micro_usd=0',
       [tenant],
     );
     transcribe.mockResolvedValue({ text: 'Teste de áudio.', inputTokens: 2, outputTokens: 1 });
@@ -633,9 +634,10 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
       expect(response.json()).toMatchObject({ error: 'ai_usage_limit' });
       expect(transcribe.mock.calls).toHaveLength(before);
     } finally {
-      await pool.query('UPDATE ai_usage_policies SET monthly_call_limit=NULL WHERE tenant_id=$1', [
-        tenant,
-      ]);
+      await pool.query(
+        'UPDATE ai_usage_policies SET monthly_cap_micro_usd=NULL WHERE tenant_id=$1',
+        [tenant],
+      );
     }
   });
 });
