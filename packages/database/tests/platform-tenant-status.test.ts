@@ -1,6 +1,7 @@
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '../src/index.js';
+import { createBillingStore } from '../src/billing.js';
 import { createPlatformStore } from '../src/platform.js';
 import { createTenantTransaction, type TenantTransaction } from '../src/tenant-transaction.js';
 import { runCatalogSetup } from './helpers/catalog-lock.js';
@@ -259,6 +260,133 @@ describeWithDatabase('platform tenant operational status audit', () => {
     ).resolves.toBe(false);
   });
 
+  it('gives 5 days of grace when the exemption is removed and derives the billing state', async () => {
+    const platform = createPlatformStore(rlsPool);
+    const billing = createBillingStore(admin);
+    const tenantId = suspendedTenantId;
+    const dayMs = 24 * 60 * 60 * 1000;
+    try {
+      await admin.query(`DELETE FROM billing_subscriptions WHERE tenant_id = $1`, [tenantId]);
+      await admin.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_grace_ends_at = NULL,
+             trial_eligible = true, trial_started_at = now() - interval '8 days'
+         WHERE id = $1`,
+        [tenantId],
+      );
+      const now = new Date();
+      // Teste vencido e sem assinatura: o portão fecha antes da isenção.
+      await expect(billing.subscriptionAllowsAi(tenantId, now)).resolves.toBe(false);
+
+      await expect(
+        platform.setTenantBillingExemption(platformAdminSubject, tenantId, true),
+      ).resolves.toBe(true);
+      await expect(billing.subscriptionAllowsAi(tenantId, now)).resolves.toBe(true);
+      const exemptList = await platform.listPlatformTenants(platformAdminSubject);
+      expect(exemptList.find((tenant) => tenant.id === tenantId)?.billing).toEqual({
+        state: 'exempt',
+        daysLeft: null,
+        graceEndsAt: null,
+      });
+
+      const removalWindowStart = Date.now();
+      await expect(
+        platform.setTenantBillingExemption(platformAdminSubject, tenantId, false),
+      ).resolves.toBe(true);
+      const removalWindowEnd = Date.now();
+      const stored = await admin.query<{ billing_exempt_grace_ends_at: Date | null }>(
+        `SELECT billing_exempt_grace_ends_at FROM tenants WHERE id = $1`,
+        [tenantId],
+      );
+      const graceEndsAt = stored.rows[0]!.billing_exempt_grace_ends_at!;
+      expect(graceEndsAt.getTime()).toBeGreaterThanOrEqual(removalWindowStart + 5 * dayMs);
+      expect(graceEndsAt.getTime()).toBeLessThanOrEqual(removalWindowEnd + 5 * dayMs);
+
+      // Dentro da tolerância a IA responde; depois dela, pausa.
+      await expect(
+        billing.subscriptionAllowsAi(tenantId, new Date(graceEndsAt.getTime() - 60_000)),
+      ).resolves.toBe(true);
+      await expect(
+        billing.subscriptionAllowsAi(tenantId, new Date(graceEndsAt.getTime() + 60_000)),
+      ).resolves.toBe(false);
+
+      // Repetir a remoção não estende a tolerância.
+      await expect(
+        platform.setTenantBillingExemption(platformAdminSubject, tenantId, false),
+      ).resolves.toBe(true);
+      const repeated = await admin.query<{ billing_exempt_grace_ends_at: Date }>(
+        `SELECT billing_exempt_grace_ends_at FROM tenants WHERE id = $1`,
+        [tenantId],
+      );
+      expect(repeated.rows[0]!.billing_exempt_grace_ends_at.getTime()).toBe(graceEndsAt.getTime());
+
+      const pendingList = await platform.listPlatformTenants(platformAdminSubject);
+      expect(pendingList.find((tenant) => tenant.id === tenantId)?.billing).toEqual({
+        state: 'pending',
+        daysLeft: 5,
+        graceEndsAt: graceEndsAt.toISOString(),
+      });
+      const detail = await platform.getPlatformTenant(platformAdminSubject, tenantId);
+      expect(detail?.billing).toEqual({
+        state: 'pending',
+        daysLeft: 5,
+        graceEndsAt: graceEndsAt.toISOString(),
+      });
+
+      // Isentar de novo limpa a tolerância.
+      await expect(
+        platform.setTenantBillingExemption(platformAdminSubject, tenantId, true),
+      ).resolves.toBe(true);
+      const cleared = await admin.query<{ billing_exempt_grace_ends_at: Date | null }>(
+        `SELECT billing_exempt_grace_ends_at FROM tenants WHERE id = $1`,
+        [tenantId],
+      );
+      expect(cleared.rows[0]!.billing_exempt_grace_ends_at).toBeNull();
+
+      // Projeção do teste em andamento e da assinatura ativa.
+      await admin.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_grace_ends_at = NULL,
+             trial_started_at = now() - interval '2 days'
+         WHERE id = $1`,
+        [tenantId],
+      );
+      const trialList = await platform.listPlatformTenants(platformAdminSubject);
+      expect(trialList.find((tenant) => tenant.id === tenantId)?.billing).toEqual({
+        state: 'trial',
+        daysLeft: 5,
+        graceEndsAt: null,
+      });
+
+      await admin.query(
+        `UPDATE tenants SET trial_started_at = now() - interval '30 days' WHERE id = $1`,
+        [tenantId],
+      );
+      await admin.query(
+        `INSERT INTO billing_subscriptions (
+           tenant_id, method, status, plan_id, amount_cents, provider_identifier,
+           current_period_end
+         ) VALUES ($1, 'card', 'active', 'plano-mensal', 19700, 'provider-grace-state', now() + interval '10 days')`,
+        [tenantId],
+      );
+      const activeList = await platform.listPlatformTenants(platformAdminSubject);
+      expect(activeList.find((tenant) => tenant.id === tenantId)?.billing).toEqual({
+        state: 'active',
+        daysLeft: null,
+        graceEndsAt: null,
+      });
+    } finally {
+      await admin.query(`DELETE FROM billing_subscriptions WHERE tenant_id = $1`, [tenantId]);
+      await admin.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_grace_ends_at = NULL,
+             trial_eligible = false, trial_started_at = NULL
+         WHERE id = $1`,
+        [tenantId],
+      );
+    }
+  });
+
   it('keeps the billing exemption out of every tenant-writable path', async () => {
     await admin.query(`UPDATE tenants SET billing_exempt = false WHERE id = $1`, [
       suspendedTenantId,
@@ -271,6 +399,19 @@ describeWithDatabase('platform tenant operational status audit', () => {
       tenantTransaction.asTenantActor(
         { authSubject: ownerSubject, tenantId: suspendedTenantId },
         setExemption,
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // A tolerância pós-isenção tem a mesma guarda: o dono não a zera nem a cria.
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        (client) =>
+          client.query(
+            `UPDATE tenants SET billing_exempt_grace_ends_at = now() + interval '5 days'
+             WHERE id = $1`,
+            [suspendedTenantId],
+          ),
       ),
     ).rejects.toMatchObject({ code: '42501' });
 

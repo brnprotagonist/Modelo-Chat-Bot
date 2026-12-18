@@ -37,11 +37,12 @@ describeWithDatabase('billing subscriptions', () => {
       [ownerA, memberA, ownerB, ownerC],
     );
     await admin.query(
-      `INSERT INTO tenants (id, slug, name, created_by_auth_subject) VALUES
-         ($1, 'billing-tenant-a', 'Empresa Cobrança A', NULL),
-         ($2, 'billing-tenant-b', 'Empresa Cobrança B', NULL),
-         ($3, 'billing-tenant-c', 'Empresa Teste Grátis C', $4)
-       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
+      `INSERT INTO tenants (id, slug, name, created_by_auth_subject, trial_eligible) VALUES
+         ($1, 'billing-tenant-a', 'Empresa Cobrança A', NULL, false),
+         ($2, 'billing-tenant-b', 'Empresa Cobrança B', NULL, false),
+         ($3, 'billing-tenant-c', 'Empresa Teste Grátis C', $4, true)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name,
+         trial_eligible = EXCLUDED.trial_eligible`,
       [tenantA, tenantB, tenantC, ownerC],
     );
     await admin.query(
@@ -86,7 +87,7 @@ describeWithDatabase('billing subscriptions', () => {
     ]);
     await admin.query(
       `UPDATE tenants SET trial_started_at = NULL, ai_enabled = false, ai_enabled_at = NULL,
-         billing_exempt = false
+         billing_exempt = false, billing_exempt_grace_ends_at = NULL
        WHERE id = $1`,
       [tenantC],
     );
@@ -719,6 +720,86 @@ describeWithDatabase('billing subscriptions', () => {
       [tenantA],
     );
     expect(kept.rows[0]).toEqual({ status: 'active', external_subscription_id: 'sub-mismatch' });
+  });
+
+  it('applies 0076 on the current schema backfilling trial eligibility from signup', async () => {
+    const scratchName = `pulso_f2_t1_mig76_${Math.floor(Math.random() * 1_000_000)}`;
+    const maintenanceUrl = new URL(databaseUrl!);
+    maintenanceUrl.pathname = '/postgres';
+    const scratchUrl = new URL(databaseUrl!);
+    scratchUrl.pathname = `/${scratchName}`;
+    const maintenance = new Pool({ connectionString: maintenanceUrl.toString() });
+    try {
+      await maintenance.query(`CREATE DATABASE ${scratchName}`);
+      await migrate(scratchUrl.toString());
+      const scratch = new Pool({ connectionString: scratchUrl.toString() });
+      try {
+        // Volta ao estado pré-0076 (função do 0070, sem as colunas novas) já
+        // com empresas dos dois nascimentos.
+        await scratch.query(`
+          CREATE OR REPLACE FUNCTION protect_tenant_billing_exemption() RETURNS trigger
+          LANGUAGE plpgsql AS $$
+          DECLARE
+            changed boolean;
+          BEGIN
+            IF TG_OP = 'INSERT' THEN
+              changed := NEW.billing_exempt
+                OR NEW.billing_exempt_changed_at IS NOT NULL
+                OR NEW.billing_exempt_changed_by IS NOT NULL;
+            ELSE
+              changed := NEW.billing_exempt IS DISTINCT FROM OLD.billing_exempt
+                OR NEW.billing_exempt_changed_at IS DISTINCT FROM OLD.billing_exempt_changed_at
+                OR NEW.billing_exempt_changed_by IS DISTINCT FROM OLD.billing_exempt_changed_by;
+            END IF;
+            IF changed
+               AND NOT app_platform_catalog()
+               AND NOT has_table_privilege(current_user, 'tenants', 'TRIGGER') THEN
+              RAISE EXCEPTION 'billing exemption is platform-admin only'
+                USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            RETURN NEW;
+          END;
+          $$`);
+        await scratch.query(
+          `DROP POLICY billing_subscriptions_platform_read ON billing_subscriptions`,
+        );
+        await scratch.query(`ALTER TABLE tenants DROP COLUMN billing_exempt_grace_ends_at`);
+        await scratch.query(`ALTER TABLE tenants DROP COLUMN trial_eligible`);
+        const signupTenant = 'd7600000-0000-4000-8000-000000000001';
+        const invitedTenant = 'd7600000-0000-4000-8000-000000000002';
+        await scratch.query(
+          `INSERT INTO tenants (id, slug, name, created_by_auth_subject) VALUES
+             ($1, 'mig76-signup', 'Mig76 Signup', 'auth-mig76-signup'),
+             ($2, 'mig76-invited', 'Mig76 Invited', NULL)`,
+          [signupTenant, invitedTenant],
+        );
+
+        const migration = await readFile(
+          new URL('../migrations/0076_billing_trial_grace.sql', import.meta.url),
+          'utf8',
+        );
+        await scratch.query(migration);
+
+        const rows = await scratch.query<{
+          id: string;
+          trial_eligible: boolean;
+          billing_exempt_grace_ends_at: Date | null;
+        }>(
+          `SELECT id, trial_eligible, billing_exempt_grace_ends_at
+           FROM tenants WHERE id IN ($1, $2) ORDER BY id`,
+          [signupTenant, invitedTenant],
+        );
+        expect(rows.rows).toEqual([
+          { id: signupTenant, trial_eligible: true, billing_exempt_grace_ends_at: null },
+          { id: invitedTenant, trial_eligible: false, billing_exempt_grace_ends_at: null },
+        ]);
+      } finally {
+        await scratch.end();
+      }
+    } finally {
+      await maintenance.query(`DROP DATABASE IF EXISTS ${scratchName} WITH (FORCE)`);
+      await maintenance.end();
+    }
   });
 
   it('applies 0074 on a database that already holds an asaas webhook row', async () => {
