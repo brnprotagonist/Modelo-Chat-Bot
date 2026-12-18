@@ -26,7 +26,9 @@ export type PlatformAiBudgets = {
 
 export type SetPlatformTenantAiCapResult =
   | { status: 'ok'; tenantId: string; capMicroUsd: number | null; capRevision: number }
-  | { status: 'invalid' | 'conflict' | 'not_found' };
+  | { status: 'invalid' }
+  | { status: 'conflict' }
+  | { status: 'not_found' };
 
 const validCap = (value: number | null) =>
   value === null || (Number.isSafeInteger(value) && value >= 0);

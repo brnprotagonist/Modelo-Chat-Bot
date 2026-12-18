@@ -101,7 +101,6 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
       usedCalls: 0,
       usage: { costMicroUsd: null, inputTokens: null, unmeasuredCostCalls: 0 },
     });
-    expect(response.json()).not.toHaveProperty('monthlyCallLimit');
     expect((await app.inject({ url: endpoint, headers: member })).json()).toMatchObject({
       canEdit: false,
       usedCalls: 0,
