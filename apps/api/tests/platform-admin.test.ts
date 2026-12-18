@@ -157,11 +157,21 @@ describeWithDatabase('platform admin support', () => {
           id: tenantA,
           name: 'Support Tenant A',
           operationalStatus: 'ACTIVE',
+          whatsappState: 'connected',
+          whatsappConnected: true,
         }),
         expect.objectContaining({
           id: tenantB,
           name: 'Support Tenant B',
           operationalStatus: 'ACTIVE',
+          whatsappState: 'connected',
+          whatsappConnected: true,
+        }),
+        // Sem integração, o estado fino é `never` e o booleano antigo segue falso.
+        expect.objectContaining({
+          id: tenantOwned,
+          whatsappState: 'never',
+          whatsappConnected: false,
         }),
       ]),
     );

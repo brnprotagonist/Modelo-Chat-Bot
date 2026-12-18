@@ -54,8 +54,8 @@ const seedAccounts: MockAccount[] = [
 ];
 
 /**
- * The Playwright API fixture does not configure Kapso credentials, so the
- * screen's four endpoints are served here, keeping the tests deterministic.
+ * O fixture do Playwright não configura credenciais Kapso: as rotas da tela
+ * são servidas aqui, mantendo os testes determinísticos.
  */
 async function mockKapsoApi(page: Page) {
   const state = {
@@ -139,11 +139,27 @@ async function signInPlatform(page: Page) {
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 }
 
-function accountCard(page: Page, label: string) {
-  return page.locator('.platform-tenant-card').filter({ hasText: label });
+async function openKapsoPage(page: Page) {
+  const desktop = page
+    .getByRole('navigation', { name: 'Páginas' })
+    .getByRole('link', { name: /Contas Kapso/ })
+    .first();
+  if (await desktop.isVisible().catch(() => false)) {
+    await desktop.click();
+    return;
+  }
+  await page.locator('.pa-mobile-navigation a').filter({ hasText: 'Contas' }).first().click();
+}
+
+function accountRow(page: Page, label: string) {
+  return page.locator('.pa-trow').filter({ hasText: label });
+}
+
+function reserveSummary(page: Page) {
+  return page.locator('[aria-label="Resumo da reserva"]');
 }
 
 test('platform admin adds, disables and releases Kapso accounts without storing the key', async ({
@@ -151,72 +167,88 @@ test('platform admin adds, disables and releases Kapso accounts without storing 
 }) => {
   const state = await mockKapsoApi(page);
   await signInPlatform(page);
+  await openKapsoPage(page);
 
-  await page.getByRole('button', { name: 'Contas Kapso' }).click();
   await expect(page.getByRole('heading', { name: 'Contas Kapso' })).toBeVisible();
-  await expect(page.getByText('Disponíveis: 2')).toBeVisible();
+  await expect(reserveSummary(page)).toContainText('Reserva em dia');
+  await expect(reserveSummary(page)).toContainText('1 em uso · 2 livres · 4 no total');
 
-  await expect(accountCard(page, 'Conta Um')).toContainText('Disponível');
-  await expect(accountCard(page, 'Conta Um')).toContainText('•••• 4321');
-  await expect(accountCard(page, 'Conta Um')).toContainText('02/11/2026');
-  await expect(accountCard(page, 'Conta Dois')).toContainText('Em uso');
-  await expect(accountCard(page, 'Conta Dois')).toContainText('•••• 9876');
-  await expect(accountCard(page, 'Conta Dois')).toContainText('Robinson & Robinson Tapeçaria');
-  await expect(accountCard(page, 'Conta Antiga')).toContainText('Desativada');
-  await expect(accountCard(page, 'Conta Antiga')).toContainText('•••• 1111');
+  await expect(accountRow(page, 'Conta Um')).toContainText('Disponível');
+  await expect(accountRow(page, 'Conta Um')).toContainText('•••• 4321');
+  await expect(accountRow(page, 'Conta Um')).toContainText('02/11/2026');
+  await expect(accountRow(page, 'Conta Dois')).toContainText('Em uso');
+  await expect(accountRow(page, 'Conta Dois')).toContainText('•••• 9876');
+  await expect(accountRow(page, 'Conta Dois')).toContainText('Robinson & Robinson Tapeçaria');
+  await expect(accountRow(page, 'Conta Antiga')).toContainText('Desativada');
+  await expect(accountRow(page, 'Conta Antiga')).toContainText('•••• 1111');
 
-  const keyInput = page.getByLabel('Chave de API');
+  await page.getByRole('button', { name: 'Adicionar conta', exact: true }).click();
+  const addDialog = page.getByRole('dialog', { name: 'Adicionar conta Kapso' });
+  await expect(addDialog).toBeVisible();
+  const keyInput = addDialog.getByLabel('Chave de API');
   await expect(keyInput).toHaveAttribute('type', 'password');
-  await page.getByLabel('Nome da conta').fill('Conta Quatro');
+  await addDialog.getByLabel('Nome da conta').fill('Conta Quatro');
   await keyInput.fill('chave-nova-5555');
-  await page.getByRole('button', { name: 'Cadastrar conta' }).click();
+  await addDialog.getByRole('button', { name: 'Mostrar a chave' }).click();
+  await expect(keyInput).toHaveAttribute('type', 'text');
+  await addDialog.getByRole('button', { name: 'Esconder a chave' }).click();
+  await expect(keyInput).toHaveAttribute('type', 'password');
+  await addDialog.getByRole('button', { name: 'Cadastrar conta' }).click();
 
-  await expect(page.getByText(/Conta "Conta Quatro" cadastrada na reserva\./)).toBeVisible();
-  await expect(keyInput).toHaveValue('');
-  await expect(page.getByText('Disponíveis: 3')).toBeVisible();
-  await expect(accountCard(page, 'Conta Quatro')).toContainText('•••• 5555');
+  await expect(addDialog).toContainText('Conta cadastrada');
+  await expect(addDialog).toContainText('Conta Quatro entrou na reserva.');
+  await expect(addDialog.locator('code')).toContainText('•••• 5555');
+  await expect(addDialog).not.toContainText('chave-nova-5555');
   expect(state.createRequests).toEqual([{ label: 'Conta Quatro', apiKey: 'chave-nova-5555' }]);
+  await addDialog.locator('.pa-modal-foot').getByRole('button', { name: 'Fechar' }).click();
+
+  await expect(accountRow(page, 'Conta Quatro')).toContainText('•••• 5555');
+  await expect(reserveSummary(page)).toContainText('1 em uso · 3 livres · 5 no total');
   await expect(page.locator('main')).not.toContainText('chave-nova-5555');
 
   state.failCreateWith = 'kapso_key_invalid';
-  await page.getByLabel('Nome da conta').fill('Conta Inválida');
-  await keyInput.fill('chave-invalida-0000');
-  await page.getByRole('button', { name: 'Cadastrar conta' }).click();
-  await expect(page.getByRole('alert')).toContainText(
+  await page.getByRole('button', { name: 'Adicionar conta', exact: true }).click();
+  const invalidDialog = page.getByRole('dialog', { name: 'Adicionar conta Kapso' });
+  const invalidKeyInput = invalidDialog.getByLabel('Chave de API');
+  await invalidDialog.getByLabel('Nome da conta').fill('Conta Inválida');
+  await invalidKeyInput.fill('chave-invalida-0000');
+  await invalidDialog.getByRole('button', { name: 'Cadastrar conta' }).click();
+  await expect(invalidDialog.getByRole('alert')).toContainText(
     'A Kapso não aceitou esta chave de API. Confira a chave e tente novamente.',
   );
-  await expect(keyInput).toHaveValue('');
-  await expect(accountCard(page, 'Conta Inválida')).toHaveCount(0);
+  await expect(invalidKeyInput).toHaveValue('');
+  await expect(accountRow(page, 'Conta Inválida')).toHaveCount(0);
   expect(state.createRequests).toHaveLength(2);
   state.failCreateWith = null;
+  await invalidDialog.getByRole('button', { name: 'Cancelar' }).click();
 
   await page.getByRole('button', { name: 'Desativar conta Conta Um' }).click();
   await expect(page.getByText(/Conta "Conta Um" desativada\./)).toBeVisible();
-  await expect(accountCard(page, 'Conta Um')).toContainText('Desativada');
-  await expect(page.getByText('Disponíveis: 2')).toBeVisible();
+  await expect(accountRow(page, 'Conta Um')).toContainText('Desativada');
+  await expect(reserveSummary(page)).toContainText('1 em uso · 2 livres · 5 no total');
   await expect(page.getByRole('button', { name: 'Desativar conta Conta Um' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Liberar conta Conta Dois' }).click();
-  const releaseDialog = page.getByRole('dialog', { name: 'Liberar a conta "Conta Dois"?' });
+  const releaseDialog = page.getByRole('dialog', { name: 'Liberar Conta Dois?' });
   await expect(releaseDialog).toContainText(
     'O número de WhatsApp da empresa será desconectado na Kapso.',
   );
   await releaseDialog.getByRole('button', { name: 'Cancelar' }).click();
   await expect(releaseDialog).toHaveCount(0);
-  await expect(accountCard(page, 'Conta Dois')).toContainText('Em uso');
+  await expect(accountRow(page, 'Conta Dois')).toContainText('Em uso');
   expect(state.releaseRequests).toHaveLength(0);
 
   await page.getByRole('button', { name: 'Liberar conta Conta Dois' }).click();
   await page
-    .getByRole('dialog', { name: 'Liberar a conta "Conta Dois"?' })
+    .getByRole('dialog', { name: 'Liberar Conta Dois?' })
     .getByRole('button', { name: 'Liberar conta', exact: true })
     .click();
   await expect(
     page.getByText(/Conta "Conta Dois" liberada e disponível na reserva\./),
   ).toBeVisible();
-  await expect(accountCard(page, 'Conta Dois')).toContainText('Disponível');
-  await expect(accountCard(page, 'Conta Dois')).toContainText('Sem empresa');
-  await expect(page.getByText('Disponíveis: 3')).toBeVisible();
+  await expect(accountRow(page, 'Conta Dois')).toContainText('Disponível');
+  await expect(accountRow(page, 'Conta Dois')).toContainText('Livre para a próxima empresa');
+  await expect(reserveSummary(page)).toContainText('0 em uso · 3 livres · 5 no total');
   expect(state.releaseRequests).toEqual(['kapso-account-2']);
 });
 
@@ -226,7 +258,7 @@ test('a tenant owner never sees the Kapso accounts screen', async ({ page }) => 
   await page.getByLabel('Senha').fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Contas Kapso' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Contas Kapso/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Contas Kapso' })).toHaveCount(0);
 });
 
@@ -236,11 +268,11 @@ test.describe('mobile', () => {
   test('Kapso accounts stay usable without horizontal scrolling', async ({ page }) => {
     await mockKapsoApi(page);
     await signInPlatform(page);
-    await page.getByRole('button', { name: 'Contas Kapso' }).click();
+    await openKapsoPage(page);
 
     await expect(page.getByRole('heading', { name: 'Contas Kapso' })).toBeVisible();
-    await expect(page.getByText('Disponíveis: 2')).toBeVisible();
-    await expect(accountCard(page, 'Conta Dois')).toContainText('Robinson & Robinson Tapeçaria');
+    await expect(reserveSummary(page)).toContainText('1 em uso · 2 livres · 4 no total');
+    await expect(accountRow(page, 'Conta Dois')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Liberar conta Conta Dois' })).toBeVisible();
 
     const overflow = await page.evaluate(
