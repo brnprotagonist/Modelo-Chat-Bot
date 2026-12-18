@@ -25,7 +25,7 @@ async function settings(page: Page, mobile = false) {
   if (mobile) {
     await page.getByRole('link', { name: 'Assistente', exact: true }).click();
   } else {
-    await page.getByRole('link', { name: 'Assistente' }).click();
+    await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
   }
 }
 
@@ -33,7 +33,7 @@ async function openAssistant(page: Page, mobile = false) {
   await settings(page, mobile);
   const advanced = page.getByRole('button', { name: 'Mais ajustes', exact: true });
   await expect(advanced).toBeVisible();
-  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  const form = page.getByRole('form', { name: 'Rascunho do assistente', exact: true });
   if (!(await form.isVisible())) await advanced.click();
   return form;
 }
@@ -70,7 +70,7 @@ test('owner edits suggestions and persists only a draft across a new session', a
   const saved = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
   );
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   const response = await saved;
   expect(response.status()).toBe(200);
   expect(
@@ -108,7 +108,7 @@ test('conflicting tabs preserve local text and require explicit revision review'
   const second = await openAssistant(other);
   await first.getByLabel('Nome do assistente').fill('Revisão mais nova');
   await first.getByLabel('Objetivo do assistente').fill('Coletar detalhes para atendimento.');
-  await first.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await first.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(first.getByRole('status')).toContainText('Rascunho salvo');
 
   await second.getByLabel('Nome do assistente').fill('Minha edição local');
@@ -116,18 +116,18 @@ test('conflicting tabs preserve local text and require explicit revision review'
   const conflict = other.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
   );
-  await second.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await second.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   expect((await conflict).status()).toBe(409);
   await expect(second.getByRole('alert')).toContainText('outra sessão');
   await expect(second.getByLabel('Nome do assistente')).toHaveValue('Minha edição local');
   await expect(second.getByLabel('Objetivo do assistente')).toHaveValue(
     'Entender os detalhes para um orçamento.',
   );
-  await expect(second.getByRole('button', { name: 'Salvar rascunho' })).toBeDisabled();
-  await second.getByRole('button', { name: 'Revisar versão salva' }).click();
+  await expect(second.getByRole('button', { name: 'Salvar rascunho', exact: true })).toBeDisabled();
+  await second.getByRole('button', { name: 'Revisar versão salva', exact: true }).click();
   await expect(second.getByLabel('Nome do assistente')).toHaveValue('Minha edição local');
   await expect(second.getByLabel('Versão salva')).toContainText('Revisão mais nova');
-  await second.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await second.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(second.getByRole('status')).toContainText('Rascunho salvo');
   await other.close();
 });
@@ -137,7 +137,7 @@ test('invalid values and backend guardrail errors leave the objective editable',
 }) => {
   await signIn(page);
   const form = await openAssistant(page);
-  const save = form.getByRole('button', { name: 'Salvar rascunho' });
+  const save = form.getByRole('button', { name: 'Salvar rascunho', exact: true });
   const name = form.getByLabel('Nome do assistente');
   const objective = form.getByLabel('Objetivo do assistente');
   await name.fill('   ');
@@ -170,7 +170,7 @@ test('minimum and maximum field lengths can be saved through the real API', asyn
   ]) {
     await form.getByLabel('Nome do assistente').fill('L'.repeat(nameLength));
     await form.getByLabel('Objetivo do assistente').fill('a'.repeat(objectiveLength));
-    await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+    await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
     await expect(form.getByRole('status')).toContainText('Rascunho salvo');
     const saved = await (await page.request.get(endpoint)).json();
     expect(saved.draft.assistantName).toHaveLength(nameLength);
@@ -187,11 +187,11 @@ test('network failure preserves fields and allows a retry', async ({ page }) => 
     if (route.request().method() === 'PUT') await route.abort('failed');
     else await route.continue();
   });
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(form.getByRole('alert')).toContainText('conexão');
   await expect(form.getByLabel('Nome do assistente')).toHaveValue('Nome preservado');
   await page.unroute('**/api/settings/assistant');
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(form.getByRole('status')).toContainText('Rascunho salvo');
 });
 
@@ -204,11 +204,15 @@ test('failed initial loading can be retried without exposing an unchecked entry'
   await expect(
     page.getByRole('alert').filter({ hasText: 'carregar todas as configurações' }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Abrir Meu Assistente', exact: true })).toHaveCount(
+    0,
+  );
   await page.unroute('**/api/settings/assistant');
   await page.getByRole('button', { name: 'Tentar novamente', exact: true }).click();
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toBeVisible();
+  await expect(
+    page.getByRole('form', { name: 'Rascunho do assistente', exact: true }),
+  ).toBeVisible();
 });
 
 test('save stays pending until the real API response arrives and prevents duplicate submissions', async ({
@@ -229,7 +233,7 @@ test('save stays pending until the real API response arrives and prevents duplic
     await route.fulfill({ response });
   });
   try {
-    await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+    await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
     await expect(form).toHaveAttribute('aria-busy', 'true');
     await expect(form.getByRole('status')).toHaveText('Salvando rascunho…');
     await expect(form.getByRole('button', { name: 'Salvando…', exact: true })).toBeDisabled();
@@ -251,7 +255,9 @@ test('support mode does not gain an assistant editor', async ({ page }) => {
   await settings(page);
   expect((await denied).status()).toBe(403);
   await expect(page.getByRole('heading', { name: 'Assistente', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Abrir Meu Assistente' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Abrir Meu Assistente', exact: true })).toHaveCount(
+    0,
+  );
 });
 
 test('member reads the draft but cannot edit it', async ({ page }) => {
@@ -271,7 +277,7 @@ test('member reads the draft but cannot edit it', async ({ page }) => {
     const form = await openAssistant(page);
     await expect(form.getByLabel('Nome do assistente')).toBeDisabled();
     await expect(form.getByLabel('Objetivo do assistente')).toBeDisabled();
-    await expect(form.getByRole('button', { name: 'Salvar rascunho' })).toHaveCount(0);
+    await expect(form.getByRole('button', { name: 'Salvar rascunho', exact: true })).toHaveCount(0);
     await expect(form.getByText('Somente o proprietário pode editar este rascunho.')).toBeVisible();
   } finally {
     if (previous.rows.length === 0) {
@@ -380,7 +386,7 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
 }) => {
   await signIn(page);
   await openAssistant(page);
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await page.getByRole('button', { name: 'Fechar painel', exact: true }).click();
   const readings: string[] = [];
   await page.route('**/api/settings/assistant/catalog/interpret', async (route) => {
     readings.push(route.request().postData() ?? '');
@@ -398,56 +404,62 @@ test('owner adds a service from free text with the AI, reviews it and sees it hi
       }),
     });
   });
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
     await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
+    const dialog = page.getByRole('dialog', { name: 'Adicionar serviço', exact: true });
     const expectedName = `Depilação a laser ${width}`;
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Interpretar sem IA' })).toHaveCount(0);
+    await expect(
+      dialog.getByRole('button', { name: 'Interpretar sem IA', exact: true }),
+    ).toHaveCount(0);
     await expect(dialog.getByRole('heading', { name: /Catálogo/ })).toHaveCount(0);
     await dialog
       .getByLabel('Conte o serviço como você falaria')
       .fill(`Agora faço depilação a laser por R$ 150 — ${width}`);
-    await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
+    await dialog.getByRole('button', { name: 'Preencher com a IA', exact: true }).click();
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue(expectedName);
     await expect(dialog.getByLabel('Preço em reais')).toHaveValue('150,00');
     await expect(dialog.getByLabel(/Cobrado por/)).toHaveValue('por sessão');
-    await dialog.getByRole('button', { name: 'Preencher eu mesmo' }).click();
+    await dialog.getByRole('button', { name: 'Preencher eu mesmo', exact: true }).click();
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue('');
-    await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
+    await dialog.getByRole('button', { name: 'Preencher com a IA', exact: true }).click();
     await expect(dialog.getByLabel('Nome do serviço')).toHaveValue(expectedName);
     await expect(dialog.getByText('A IA está lendo o seu texto…')).toHaveCount(0);
     await dialog
       .getByRole('textbox', { name: /O que está incluído/ })
       .fill(`Sessão de 40 minutos ${width}`);
-    await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
+    await dialog.getByRole('button', { name: 'Salvar serviço', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     const services = page.locator('.assistant-services');
     await expect(services).toContainText(expectedName);
     await expect(services.locator('.service-list')).toBeVisible();
-    await expect(services.getByRole('button', { name: `Editar ${expectedName}` })).toBeVisible();
+    await expect(
+      services.getByRole('button', { name: `Editar ${expectedName}`, exact: true }),
+    ).toBeVisible();
     await expect(services.getByText('Interpretar sem IA')).toHaveCount(0);
     await expect(services.getByText('Adicionar à prévia do catálogo')).toHaveCount(0);
   }
   expect(readings.length).toBe(4);
   const services = page.locator('.assistant-services');
   const edited = 'Depilação a laser 1440';
-  await services.getByRole('button', { name: `Editar ${edited}` }).click();
-  const editor = page.getByRole('dialog', { name: 'Editar serviço' });
+  await services.getByRole('button', { name: `Editar ${edited}`, exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Editar serviço', exact: true });
   await expect(editor.getByLabel('Nome do serviço')).toHaveValue(edited);
   await expect(editor.getByLabel('Preço em reais')).toHaveValue('150,00');
   await editor.getByLabel('Preço em reais').fill('180,00');
-  await editor.getByRole('button', { name: 'Salvar serviço' }).click();
+  await editor.getByRole('button', { name: 'Salvar serviço', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await expect(services).toContainText('R$ 180,00 por sessão');
-  await services.getByRole('button', { name: `Remover ${edited}` }).click();
+  await services.getByRole('button', { name: `Remover ${edited}`, exact: true }).click();
   await page
-    .getByRole('dialog', { name: `Remover "${edited}"?` })
+    .getByRole('dialog', { name: `Remover "${edited}"?`, exact: true })
     .getByRole('button', { name: 'Remover', exact: true })
     .click();
-  await expect(services.getByRole('button', { name: `Editar ${edited}` })).toHaveCount(0);
+  await expect(services.getByRole('button', { name: `Editar ${edited}`, exact: true })).toHaveCount(
+    0,
+  );
   await expect(services).toContainText('Depilação a laser 390');
   expect(
     await page.evaluate(
@@ -491,16 +503,22 @@ test('Meu Assistente no longer offers the Preparar meu atendimento section', asy
     await route.fulfill({ response, body: JSON.stringify({ ...body, capabilities }) });
   });
   await openAssistant(page);
-  await expect(page.getByRole('heading', { name: 'Produtos e serviços da empresa' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Preparar meu atendimento' })).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: 'Produtos e serviços da empresa', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Preparar meu atendimento', exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByText('Preparar meu atendimento', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Preparar atendimento seguro' })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Preparar atendimento seguro', exact: true }),
+  ).toHaveCount(0);
 });
 
 test('the add-service error state offers Tentar de novo without saving', async ({ page }) => {
   await signIn(page);
   await openAssistant(page);
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await page.getByRole('button', { name: 'Fechar painel', exact: true }).click();
   let attempts = 0;
   await page.route('**/api/settings/assistant/catalog/interpret', async (route) => {
     attempts += 1;
@@ -517,17 +535,17 @@ test('the add-service error state offers Tentar de novo without saving', async (
       }),
     });
   });
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
+  const dialog = page.getByRole('dialog', { name: 'Adicionar serviço', exact: true });
   await dialog.getByLabel('Conte o serviço como você falaria').fill('Faço sobrancelha por R$ 70');
-  await dialog.getByRole('button', { name: 'Preencher com a IA' }).click();
+  await dialog.getByRole('button', { name: 'Preencher com a IA', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('A IA não conseguiu ler o texto');
-  await dialog.getByRole('button', { name: 'Tentar de novo' }).click();
+  await dialog.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(dialog.getByLabel('Nome do serviço')).toHaveValue('Sobrancelha');
   await expect(dialog.getByLabel('Preço em reais')).toHaveValue('70,00');
-  await dialog.getByRole('button', { name: 'Cancelar' }).click();
-  await expect(page.getByRole('dialog', { name: 'Adicionar serviço' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Adicionar serviço', exact: true })).toHaveCount(0);
 });
 
 test('owner publishes profile instructions and restores approved history in desktop and mobile', async ({
@@ -536,9 +554,9 @@ test('owner publishes profile instructions and restores approved history in desk
   await signIn(page);
   await completeMandatoryAssistantQuestions(page);
   const form = await openAssistant(page);
-  const advancedDialog = page.getByRole('dialog', { name: 'Mais ajustes' });
+  const advancedDialog = page.getByRole('dialog', { name: 'Mais ajustes', exact: true });
   await expect(
-    advancedDialog.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
+    advancedDialog.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }),
   ).toHaveCount(0);
   const firstName = 'Lia Publicada';
   await form.getByLabel('Nome do assistente').fill(firstName);
@@ -548,18 +566,19 @@ test('owner publishes profile instructions and restores approved history in desk
   await form
     .getByLabel('Orientações de atendimento (opcional)')
     .fill('Faça uma pergunta por vez. Nunca confirme pagamento por comprovante.');
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(form).toContainText('Rascunho salvo.');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
-  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
-  const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
+  const publication = page.getByRole('region', { name: 'Publicação do perfil', exact: true });
+  const review = page.getByRole('dialog', { name: 'Revisar e publicar', exact: true });
   await expect(publication).toBeVisible();
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   const publishConfirm = page.getByRole('dialog', {
     name: 'Publicar esta configuração no WhatsApp agora?',
+    exact: true,
   });
   await expect(publishConfirm).toBeVisible();
   await publishConfirm.getByRole('button', { name: 'Publicar', exact: true }).click();
@@ -574,7 +593,7 @@ test('owner publishes profile instructions and restores approved history in desk
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   await form.getByLabel('Nome do assistente').fill('Nova versão');
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(form).toContainText('Rascunho salvo.');
   const unsent = await (
     await page.request.get('http://localhost:3001/api/settings/assistant')
@@ -583,16 +602,19 @@ test('owner publishes profile instructions and restores approved history in desk
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   const cancelledPublish = page.getByRole('dialog', {
     name: 'Publicar esta configuração no WhatsApp agora?',
+    exact: true,
   });
   await expect(cancelledPublish).toBeVisible();
-  await cancelledPublish.getByRole('button', { name: 'Cancelar' }).click();
-  await expect(review.getByRole('button', { name: 'Publicar perfil no WhatsApp' })).toBeFocused();
-  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  await cancelledPublish.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(
+    review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }),
+  ).toBeFocused();
+  await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?', exact: true })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   await expect(publication).toContainText('publicada para o atendimento.');
@@ -602,7 +624,7 @@ test('owner publishes profile instructions and restores approved history in desk
   await publication
     .getByRole('checkbox', { name: /Confirmo restaurar a versão selecionada/ })
     .check();
-  await publication.getByRole('button', { name: 'Restaurar versão aprovada' }).click();
+  await publication.getByRole('button', { name: 'Restaurar versão aprovada', exact: true }).click();
   await expect(publication).toContainText('restaurada com histórico preservado.');
   const restored = await (
     await page.request.get('http://localhost:3001/api/settings/assistant')
@@ -625,23 +647,23 @@ test('published area lists the new active version and the saved draft', async ({
   const publishedName = `Lia Área ${Date.now()}`;
   await form.getByLabel('Nome do assistente').fill(publishedName);
   await form.getByLabel('Objetivo do assistente').fill('Atender clientes e organizar orçamentos.');
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(form.getByRole('status')).toContainText('Rascunho salvo.');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
 
-  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
+  const publication = page.getByRole('region', { name: 'Publicação do perfil', exact: true });
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
   const publishResponse = page.waitForResponse(
     (response) => response.url() === `${endpoint}/publish`,
   );
   await page
-    .getByRole('dialog', { name: 'Revisar e publicar' })
-    .getByRole('button', { name: 'Publicar perfil no WhatsApp' })
+    .getByRole('dialog', { name: 'Revisar e publicar', exact: true })
+    .getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true })
     .click();
   await page
-    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?', exact: true })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   const publishResult = await publishResponse;
@@ -653,23 +675,23 @@ test('published area lists the new active version and the saved draft', async ({
 
   await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
-  const region = page.getByRole('region', { name: 'Versão publicada' });
+  const region = page.getByRole('region', { name: 'Versão publicada', exact: true });
   await expect(region).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
   await expect(region).toContainText('Daniel Prado');
   await expect(region).toContainText(/Versão publicada em \d{2}\/\d{2} às \d{2}:\d{2}/);
   await expect(region).not.toContainText('Nenhuma versão publicada ainda');
   await expect(region).not.toContainText('Rascunho salvo');
 
-  await region.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+  await region.getByRole('link', { name: 'Abrir Meu Assistente', exact: true }).click();
   const reopened = await openAssistant(page);
   await reopened.getByLabel('Nome do assistente').fill(`Rascunho ${Date.now()}`);
-  await reopened.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await reopened.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(reopened.getByRole('status')).toContainText('Rascunho salvo.');
   await page.keyboard.press('Escape');
 
   await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
-  const updated = page.getByRole('region', { name: 'Versão publicada' });
+  const updated = page.getByRole('region', { name: 'Versão publicada', exact: true });
   await expect(updated).toContainText('Rascunho salvo');
   await expect(updated).toContainText(/Salvo em \d{2}\/\d{2} às \d{2}:\d{2}/);
   await expect(updated).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
@@ -712,26 +734,28 @@ test('full width layout, example button, autosave and mobile tabs follow the app
     },
   });
   expect(reopened.status()).toBe(200);
-  await page.getByRole('link', { name: 'Assistente' }).click();
-  const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
+  const chat = page.getByRole('region', { name: 'Configuradora do assistente', exact: true });
   await expect(chat).toBeVisible();
-  const example = page.getByRole('group', { name: 'Exemplo de resposta' });
+  const example = page.getByRole('group', { name: 'Exemplo de resposta', exact: true });
   await expect(example).toBeVisible();
   const exampleText = (await example.locator('.assistant-example-text').innerText())
     .replace(/[“”]/g, '')
     .trim();
   expect(exampleText.length).toBeGreaterThan(10);
-  await example.getByRole('button', { name: 'Usar como base' }).click();
+  await example.getByRole('button', { name: 'Usar como base', exact: true }).click();
   await expect(chat.getByLabel('Mensagem para a configuradora')).toHaveValue(exampleText);
-  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Estado do rascunho', exact: true })).toBeVisible();
   for (const width of [1280, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     const editor = page.locator('.assistant-workspace-editor');
     await expect(editor).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(editor).toHaveCSS('border-top-width', '0px');
     // Uma etapa por tela: na etapa 1 só a conversa aparece.
-    await expect(page.getByRole('region', { name: 'Configuradora do assistente' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeHidden();
+    await expect(
+      page.getByRole('region', { name: 'Configuradora do assistente', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo', exact: true })).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
       false,
     );
@@ -743,30 +767,31 @@ test('full width layout, example button, autosave and mobile tabs follow the app
     animations: 'disabled',
   });
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  const form = page.getByRole('form', { name: 'Rascunho do assistente', exact: true });
   const saved = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
   );
   const autosaveName = 'Lia Autosave ' + Date.now();
   await form.getByLabel('Nome do assistente').fill(autosaveName);
   expect((await saved).status()).toBe(200);
-  await expect(page.getByRole('status', { name: 'Estado do rascunho' })).toContainText(
+  await expect(page.getByRole('status', { name: 'Estado do rascunho', exact: true })).toContainText(
     /Salvo há \d+ s|Salvo agora|Salvo no rascunho|Rascunho salvo/,
   );
   await page.reload();
-  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
   await expect(
-    page.getByRole('form', { name: 'Rascunho do assistente' }).getByLabel('Nome do assistente'),
+    page
+      .getByRole('form', { name: 'Rascunho do assistente', exact: true })
+      .getByLabel('Nome do assistente'),
   ).toHaveValue(autosaveName);
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('button', { name: 'Etapa 1: Conversar' })).toHaveAttribute(
-    'aria-current',
-    'step',
-  );
-  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
-  await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Etapa 1: Conversar', exact: true }),
+  ).toHaveAttribute('aria-current', 'step');
+  await page.getByRole('button', { name: 'Etapa 2: Testar', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Prévia ao vivo', exact: true })).toBeVisible();
   await expect(page.locator('.asst-wa')).toBeVisible();
   await page.screenshot({
     path: 'docs/engineering/evidence/assistente-testar-390.png',
@@ -961,7 +986,7 @@ test('Etapa 1 só conclui sem perguntas obrigatórias em aberto', async ({ page 
   expect((await saved.json()).missingAssistantQuestions).toEqual(['installments', 'deposit']);
 
   await page.goto('/#assistente');
-  const steps = page.getByRole('list', { name: 'Etapas da configuração' });
+  const steps = page.getByRole('list', { name: 'Etapas da configuração', exact: true });
   await expect(steps.locator('li').first()).toHaveAttribute('data-state', 'current');
   await expect(
     page.getByText('Tudo respondido. Agora teste como se fosse um cliente.'),
