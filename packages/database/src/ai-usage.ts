@@ -203,41 +203,45 @@ export function createAiUsageStore(transactions: TenantTransaction) {
     },
 
     async getAiUsage(subject: string, tenantId: string, scope: ActorScope = 'TENANT') {
-      return transactions.asTenantActor({ authSubject: subject, tenantId, scope }, async (c) => {
-        const allowed = await access(c, subject, tenantId, scope);
-        if (!allowed) return null;
-        const policy = await c.query<{
-          monthly_cap_micro_usd: string | null;
-          revision: number;
-          period_start: string;
-          period_end: string;
-          spent_micro_usd: string;
-        }>(
-          `SELECT
+      const result = await transactions.asTenantActor(
+        { authSubject: subject, tenantId, scope },
+        async (c) => {
+          const allowed = await access(c, subject, tenantId, scope);
+          if (!allowed) return null;
+          const policy = await c.query<{
+            monthly_cap_micro_usd: string | null;
+            has_policy: boolean;
+            revision: number;
+            period_start: string;
+            period_end: string;
+            spent_micro_usd: string;
+          }>(
+            `SELECT
           (SELECT monthly_cap_micro_usd::text FROM ai_usage_policies WHERE tenant_id=$1) AS monthly_cap_micro_usd,
+          EXISTS (SELECT 1 FROM ai_usage_policies WHERE tenant_id=$1) AS has_policy,
           COALESCE((SELECT revision FROM ai_usage_policies WHERE tenant_id=$1),0) AS revision,
           to_char(${brtMonth},'YYYY-MM-DD') AS period_start,
           to_char(${brtMonth}+interval '1 month','YYYY-MM-DD') AS period_end,
           COALESCE((SELECT sum(cost_micro_usd)::text FROM ai_usage_calls
                     WHERE tenant_id=$1 AND period_start=${brtMonth} AND status<>'CANCELLED'),'0') AS spent_micro_usd`,
-          [tenantId],
-        );
-        type Row = {
-          source: AiCallSource;
-          used: string;
-          reserved: string;
-          started: string;
-          succeeded: string;
-          failed: string;
-          input: string | null;
-          output: string | null;
-          cost: string | null;
-          providers: string | null;
-          unmeasured_cost: string;
-          unmeasured_tokens: string;
-        };
-        const results = await c.query<Row>(
-          `SELECT source,count(*) AS used,
+            [tenantId],
+          );
+          type Row = {
+            source: AiCallSource;
+            used: string;
+            reserved: string;
+            started: string;
+            succeeded: string;
+            failed: string;
+            input: string | null;
+            output: string | null;
+            cost: string | null;
+            providers: string | null;
+            unmeasured_cost: string;
+            unmeasured_tokens: string;
+          };
+          const results = await c.query<Row>(
+            `SELECT source,count(*) AS used,
           count(*) FILTER(WHERE status='RESERVED') AS reserved,
           count(*) FILTER(WHERE status='STARTED') AS started,
           count(*) FILTER(WHERE status='SUCCEEDED') AS succeeded,
@@ -247,60 +251,81 @@ export function createAiUsageStore(transactions: TenantTransaction) {
           count(*) FILTER(WHERE cost_micro_usd IS NULL) AS unmeasured_cost,
           count(*) FILTER(WHERE input_tokens IS NULL OR output_tokens IS NULL) AS unmeasured_tokens
           FROM ai_usage_calls WHERE tenant_id=$1 AND period_start=${brtMonth} AND ${activeCalls} GROUP BY source ORDER BY source`,
-          [tenantId],
+            [tenantId],
+          );
+          const breakdown = results.rows.map((r) => ({
+            source: r.source,
+            usedCalls: Number(r.used),
+            reservedCalls: Number(r.reserved),
+            startedCalls: Number(r.started),
+            succeededCalls: Number(r.succeeded),
+            failedCalls: Number(r.failed),
+            usage: {
+              inputTokens: sum(r.input),
+              outputTokens: sum(r.output),
+              costMicroUsd: sum(r.cost),
+              providerCalls: sum(r.providers),
+              unmeasuredCostCalls: Number(r.unmeasured_cost),
+              unmeasuredTokenCalls: Number(r.unmeasured_tokens),
+            },
+          }));
+          const total = (
+            key: 'usedCalls' | 'reservedCalls' | 'startedCalls' | 'succeededCalls' | 'failedCalls',
+          ) => breakdown.reduce((n, r) => n + r[key], 0);
+          const measured = (
+            key: 'inputTokens' | 'outputTokens' | 'costMicroUsd' | 'providerCalls',
+          ) => {
+            const values = breakdown
+              .map((r) => r.usage[key])
+              .filter((n): n is number => n !== null);
+            if (!values.length) return null;
+            const n = values.reduce((a, b) => a + b, 0);
+            return Number.isSafeInteger(n) ? n : null;
+          };
+          const p = policy.rows[0]!;
+          const spent = Number(p.spent_micro_usd);
+          return {
+            hasPolicy: p.has_policy,
+            data: {
+              canEdit: allowed.canEdit,
+              monthlyCapMicroUsd: sum(p.monthly_cap_micro_usd),
+              spentMicroUsd: Number.isSafeInteger(spent) && spent >= 0 ? spent : 0,
+              revision: p.revision,
+              periodStart: p.period_start,
+              periodEnd: p.period_end,
+              usedCalls: total('usedCalls'),
+              reservedCalls: total('reservedCalls'),
+              startedCalls: total('startedCalls'),
+              succeededCalls: total('succeededCalls'),
+              failedCalls: total('failedCalls'),
+              usage: {
+                inputTokens: measured('inputTokens'),
+                outputTokens: measured('outputTokens'),
+                costMicroUsd: measured('costMicroUsd'),
+                providerCalls: measured('providerCalls'),
+                unmeasuredCostCalls: breakdown.reduce((n, r) => n + r.usage.unmeasuredCostCalls, 0),
+                unmeasuredTokenCalls: breakdown.reduce(
+                  (n, r) => n + r.usage.unmeasuredTokenCalls,
+                  0,
+                ),
+              },
+              breakdown,
+            },
+          };
+        },
+      );
+      if (!result) return null;
+      if (result.hasPolicy) return result.data;
+      // Sem policy vale o teto padrão; `platform_settings` só é legível pelo
+      // worker `ai_usage` (RLS), como na criação preguiçosa da policy.
+      const defaultCap = await transactions.asWorker('ai_usage', tenantId, async (c) => {
+        const row = await c.query<{ cap: string }>(
+          `SELECT COALESCE((SELECT value_micro_usd::text FROM platform_settings WHERE key=$1),'10000000') AS cap`,
+          [defaultCapKey],
         );
-        const breakdown = results.rows.map((r) => ({
-          source: r.source,
-          usedCalls: Number(r.used),
-          reservedCalls: Number(r.reserved),
-          startedCalls: Number(r.started),
-          succeededCalls: Number(r.succeeded),
-          failedCalls: Number(r.failed),
-          usage: {
-            inputTokens: sum(r.input),
-            outputTokens: sum(r.output),
-            costMicroUsd: sum(r.cost),
-            providerCalls: sum(r.providers),
-            unmeasuredCostCalls: Number(r.unmeasured_cost),
-            unmeasuredTokenCalls: Number(r.unmeasured_tokens),
-          },
-        }));
-        const total = (
-          key: 'usedCalls' | 'reservedCalls' | 'startedCalls' | 'succeededCalls' | 'failedCalls',
-        ) => breakdown.reduce((n, r) => n + r[key], 0);
-        const measured = (
-          key: 'inputTokens' | 'outputTokens' | 'costMicroUsd' | 'providerCalls',
-        ) => {
-          const values = breakdown.map((r) => r.usage[key]).filter((n): n is number => n !== null);
-          if (!values.length) return null;
-          const n = values.reduce((a, b) => a + b, 0);
-          return Number.isSafeInteger(n) ? n : null;
-        };
-        const p = policy.rows[0]!;
-        const spent = Number(p.spent_micro_usd);
-        return {
-          canEdit: allowed.canEdit,
-          monthlyCapMicroUsd: sum(p.monthly_cap_micro_usd),
-          spentMicroUsd: Number.isSafeInteger(spent) && spent >= 0 ? spent : 0,
-          revision: p.revision,
-          periodStart: p.period_start,
-          periodEnd: p.period_end,
-          usedCalls: total('usedCalls'),
-          reservedCalls: total('reservedCalls'),
-          startedCalls: total('startedCalls'),
-          succeededCalls: total('succeededCalls'),
-          failedCalls: total('failedCalls'),
-          usage: {
-            inputTokens: measured('inputTokens'),
-            outputTokens: measured('outputTokens'),
-            costMicroUsd: measured('costMicroUsd'),
-            providerCalls: measured('providerCalls'),
-            unmeasuredCostCalls: breakdown.reduce((n, r) => n + r.usage.unmeasuredCostCalls, 0),
-            unmeasuredTokenCalls: breakdown.reduce((n, r) => n + r.usage.unmeasuredTokenCalls, 0),
-          },
-          breakdown,
-        };
+        return sum(row.rows[0]!.cap);
       });
+      return { ...result.data, monthlyCapMicroUsd: defaultCap };
     },
   };
 }

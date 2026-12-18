@@ -106,7 +106,7 @@ withDatabase('AI monthly cap in micro-USD and ledger with RLS', () => {
     const a = await tenant();
     const b = await tenant();
     expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
-      monthlyCapMicroUsd: null,
+      monthlyCapMicroUsd: 10_000_000,
       spentMicroUsd: 0,
       revision: 0,
       usedCalls: 0,
@@ -128,6 +128,40 @@ withDatabase('AI monthly cap in micro-USD and ledger with RLS', () => {
       monthlyCapMicroUsd: 10_000_000,
       spentMicroUsd: 0,
     });
+  });
+
+  it('returns the platform default cap before the first call, when no policy exists', async () => {
+    const a = await tenant();
+    const previous = (
+      await admin.query<{ value_micro_usd: string }>(
+        "SELECT value_micro_usd::text AS value_micro_usd FROM platform_settings WHERE key='ai_default_cap_micro_usd'",
+      )
+    ).rows[0]!.value_micro_usd;
+    try {
+      await admin.query(
+        "UPDATE platform_settings SET value_micro_usd=33000000 WHERE key='ai_default_cap_micro_usd'",
+      );
+      expect(
+        await admin.query('SELECT count(*)::int AS n FROM ai_usage_policies WHERE tenant_id=$1', [
+          a.id,
+        ]),
+      ).toMatchObject({ rows: [{ n: 0 }] });
+      expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
+        monthlyCapMicroUsd: 33_000_000,
+        spentMicroUsd: 0,
+        revision: 0,
+      });
+      // Com policy, o NULL dela continua sendo sem teto de verdade.
+      await setCap(a.id, null);
+      expect(await database.getAiUsage(a.owner, a.id)).toMatchObject({
+        monthlyCapMicroUsd: null,
+      });
+    } finally {
+      await admin.query(
+        "UPDATE platform_settings SET value_micro_usd=$1 WHERE key='ai_default_cap_micro_usd'",
+        [previous],
+      );
+    }
   });
 
   it('never blocks with a NULL cap and unblocks when the cap is raised or removed', async () => {
