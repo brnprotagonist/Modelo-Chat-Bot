@@ -256,14 +256,14 @@ async function contactStage(page: Page, phone: string) {
 async function signIn(page: Page, hash = '/') {
   await page.goto(hash);
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
 async function openPendencies(page: Page) {
   await page.getByRole('button', { name: 'Pendências', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
@@ -294,7 +294,7 @@ test('a aba Pendências abre a lista acionável, fica ativa e não mostra a Hoje
     'aria-pressed',
     'false',
   );
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('today-metric')).toHaveCount(0);
 
   const queue = page.getByTestId('today-queue-item');
@@ -338,10 +338,13 @@ test('cada pendência abre a conversa e o card que o item aponta', async ({ page
 test('a Hoje não marca Pendências e a fila continua abrindo o card certo', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page, '/#hoje');
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
 
   await expect(page.getByRole('button', { name: 'Pendências', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
 
   await page
@@ -357,7 +360,7 @@ test('Pendências é alcançável pela barra inferior a 390 px', async ({ page }
   await signIn(page);
 
   await page
-    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('navigation', { name: 'Navegação mobile', exact: true })
     .getByRole('link', { name: 'Atendimento', exact: true })
     .click();
   await openPendencies(page);
@@ -391,7 +394,7 @@ test('mostra o esqueleto enquanto as pendências carregam', async ({ page }) => 
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page, '/#pendencias');
-    await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+    await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
       'aria-busy',
       'true',
     );
@@ -400,7 +403,7 @@ test('mostra o esqueleto enquanto as pendências carregam', async ({ page }) => 
   } finally {
     release();
   }
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
@@ -422,7 +425,7 @@ test('vazio que ensina quando não há pendência aberta', async ({ page }) => {
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/#pendencias');
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
@@ -430,7 +433,7 @@ test('vazio que ensina quando não há pendência aberta', async ({ page }) => {
   const empty = page.getByTestId('ui-empty-state');
   await expect(empty).toContainText('Nenhuma pendência');
   await expect(empty).toContainText('precisar de uma decisão sua');
-  await expect(empty.getByRole('button', { name: 'Ver conversas' })).toBeVisible();
+  await expect(empty.getByRole('button', { name: 'Ver conversas', exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await page.unroute('**/api/action-center');
 });
@@ -553,7 +556,7 @@ test('erro na lista mostra "Tentar de novo" e recupera no clique', async ({ page
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/#pendencias');
-  await expect(page.getByRole('region', { name: 'Pendências' })).toHaveAttribute(
+  await expect(page.getByRole('region', { name: 'Pendências', exact: true })).toHaveAttribute(
     'aria-busy',
     'false',
   );
@@ -561,7 +564,7 @@ test('erro na lista mostra "Tentar de novo" e recupera no clique', async ({ page
   await expect(page.getByTestId('today-queue-item')).toHaveCount(0);
 
   fail = false;
-  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(page.getByTestId('today-queue-item')).toHaveCount(4);
   await expect(page.getByText('Não foi possível carregar as pendências')).toHaveCount(0);
   await page.unroute('**/api/action-center');
@@ -583,7 +586,7 @@ test('a lista recebe uma pendência nova sem recarregar a página', async ({ pag
   await page.route('**/api/waiting-customers', (route) => route.fulfill({ json: waiting }));
   // O pop-up abre quando a pendência aparece; fecha para ler a lista atrás.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Resolver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
   });
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -814,7 +817,7 @@ test('Responder o pedido de pessoa no cartão humano envia uma vez e o item sai'
   });
   // A pergunta abre o aviso "Clientes esperando você" no login; fecha para ver a aba.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Resolver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
   });
   try {
     await page.setViewportSize({ width: 1440, height: 1000 });

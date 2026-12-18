@@ -21,7 +21,7 @@ async function verificationCode(request: APIRequestContext, email: string) {
 
 async function confirmEmailCode(page: import('@playwright/test').Page, code: string) {
   await page.getByLabel('Código').fill(code);
-  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
 }
 
 async function resetCode(request: APIRequestContext, email: string) {
@@ -57,12 +57,12 @@ async function resetPasswordViaApi(request: APIRequestContext, email: string, pa
 
 async function openPasswordReset(page: import('@playwright/test').Page, email: string) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Esqueci a senha' }).click();
-  await expect(page.getByRole('heading', { name: 'Redefinir senha' })).toBeVisible();
+  await page.getByRole('button', { name: 'Esqueci a senha', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Redefinir senha', exact: true })).toBeVisible();
   // O e2e roda sem VITE_TURNSTILE_SITE_KEY: o widget não pode aparecer.
   await expect(page.getByTestId('turnstile-widget')).toHaveCount(0);
   await page.getByLabel('E-mail').fill(email);
-  await page.getByRole('button', { name: 'Enviar código' }).click();
+  await page.getByRole('button', { name: 'Enviar código', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Se esse e-mail existir');
 }
 
@@ -86,16 +86,20 @@ test('login de conta não confirmada abre o código e entra no painel', async ({
 
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
 
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(`Enviamos um código para ${email}`)).toBeVisible();
   // A senha digitada continua em memória: o código certo entra sem pedir de novo.
   await expect(page.getByText(`Entrando como ${email}`)).toBeVisible();
 
   await confirmEmailCode(page, await verificationCode(request, email));
-  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+  ).toBeVisible();
 });
 
 async function capturedInviteUrl(request: APIRequestContext, email: string) {
@@ -128,10 +132,15 @@ async function signIn(page: import('@playwright/test').Page) {
   });
   await page.goto('/#hoje');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Hoje' })).toHaveAttribute('aria-busy', 'false');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toHaveAttribute(
+    'aria-busy',
+    'false',
+  );
 }
 
 test('Daniel signs in and sees only Robinson & Robinson', async ({ page }) => {
@@ -150,12 +159,12 @@ test('redefine a senha por código na mesma tela e entra com a nova senha', asyn
 
   await page.getByLabel('Código').fill(await resetCode(request, email));
   await page.getByLabel('Nova senha').fill('segredo-novo-372');
-  await page.getByRole('button', { name: 'Redefinir senha' }).click();
+  await page.getByRole('button', { name: 'Redefinir senha', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Senha redefinida');
 
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha', { exact: true }).fill('segredo-novo-372');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   try {
     // exact: sem ele, o título casa também o "Carregando empresas…" da lista.
     await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
@@ -178,9 +187,9 @@ test('a session opened before the reset is refused by the backend afterwards', a
   await firstPage.goto('/');
   await firstPage.getByLabel('E-mail').fill(email);
   await firstPage.getByLabel('Senha', { exact: true }).fill('segredo-teste');
-  await firstPage.getByRole('button', { name: 'Entrar' }).click();
+  await firstPage.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(
-    firstPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
+    firstPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
   ).toBeVisible();
   expect((await firstPage.request.get(`${apiUrl}/api/me`)).status()).toBe(200);
 
@@ -189,29 +198,33 @@ test('a session opened before the reset is refused by the backend afterwards', a
   await openPasswordReset(secondPage, email);
   await secondPage.getByLabel('Código').fill('000000');
   await secondPage.getByLabel('Nova senha').fill('segredo-novo-372');
-  await secondPage.getByRole('button', { name: 'Redefinir senha' }).click();
+  await secondPage.getByRole('button', { name: 'Redefinir senha', exact: true }).click();
   await expect(secondPage.getByRole('alert')).toContainText('Código incorreto ou expirado');
 
   await secondPage.getByLabel('Código').fill(await resetCode(request, email));
   await secondPage.getByLabel('Nova senha').fill('segredo-novo-372');
-  await secondPage.getByRole('button', { name: 'Redefinir senha' }).click();
+  await secondPage.getByRole('button', { name: 'Redefinir senha', exact: true }).click();
   await expect(secondPage.getByRole('status')).toContainText('Senha redefinida');
 
-  // A sessão da primeira janela morre no Neon Auth, não apenas na interface.
-  expect((await firstPage.request.get(`${apiUrl}/api/me`)).status()).toBe(401);
-  await firstPage.reload();
-  await expect(firstPage.getByRole('button', { name: 'Entrar' })).toBeVisible();
+  try {
+    // A sessão da primeira janela morre no Neon Auth, não apenas na interface.
+    expect((await firstPage.request.get(`${apiUrl}/api/me`)).status()).toBe(401);
+    await firstPage.reload();
+    await expect(firstPage.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
 
-  await secondPage.getByLabel('E-mail').fill(email);
-  await secondPage.getByLabel('Senha', { exact: true }).fill('segredo-novo-372');
-  await secondPage.getByRole('button', { name: 'Entrar' }).click();
-  await expect(
-    secondPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
-  ).toBeVisible();
-
-  await resetPasswordViaApi(request, email, 'segredo-teste');
-  await first.close();
-  await second.close();
+    await secondPage.getByLabel('E-mail').fill(email);
+    await secondPage.getByLabel('Senha', { exact: true }).fill('segredo-novo-372');
+    await secondPage.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(
+      secondPage.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+    ).toBeVisible();
+  } finally {
+    // A senha do Daniel é compartilhada pela suíte: volta mesmo se uma
+    // asserção acima falhar, senão todos os logins seguintes quebram.
+    await resetPasswordViaApi(request, email, 'segredo-teste');
+    await first.close();
+    await second.close();
+  }
 });
 
 test('e-mail inexistente mostra a mesma mensagem neutra', async ({ page }) => {
@@ -226,7 +239,7 @@ test('a new WhatsApp message appears when the operator reopens Conversas', async
   request,
 }) => {
   await signIn(page);
-  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
 
   const body = JSON.stringify({
@@ -269,8 +282,8 @@ test('a new WhatsApp message appears when the operator reopens Conversas', async
   });
   expect(webhook.ok()).toBeTruthy();
 
-  await page.getByRole('button', { name: 'Pendências' }).click();
-  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await expect(page.getByText('Ana E2E')).toBeVisible({ timeout: 8_000 });
   await expect(page.getByText('Mensagem nova sem recarregar a página')).toBeVisible();
 });
@@ -325,21 +338,21 @@ test('Daniel opens a conversation and sees only the message history', async ({
 
   await page.setViewportSize({ width: 390, height: 700 });
   await page
-    .getByRole('navigation', { name: 'Navegação mobile' })
-    .getByRole('link', { name: 'Atendimento' })
+    .getByRole('navigation', { name: 'Navegação mobile', exact: true })
+    .getByRole('link', { name: 'Atendimento', exact: true })
     .click();
   await page.getByRole('button', { name: new RegExp(contactName) }).click();
   const chat = page.getByLabel('Conversa aberta');
   await expect(chat).toContainText(contactName);
   await expect(chat).toContainText('Quero falar com uma pessoa');
-  await expect(page.getByRole('button', { name: 'Assumir conversa' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Assumir conversa', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Responder como humano')).toHaveCount(0);
   await expect(chat.getByRole('textbox')).toHaveCount(0);
   await expect(chat.getByRole('button', { name: /Enviar|Responder/ })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Ver contato' }).click();
+  await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toContainText('IA atendendo');
-  await expect(page.getByRole('button', { name: 'Devolver para IA' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Devolver para IA', exact: true })).toHaveCount(0);
 
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
@@ -354,9 +367,9 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   const memberEmail = 'member-invite-e2e@example.test';
   await signIn(page);
   await page.getByRole('link', { name: 'Perfil da empresa', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Meu Assistente', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Versão publicada' })).toContainText(
+  await expect(page.getByRole('region', { name: 'Versão publicada', exact: true })).toContainText(
     /Versão publicada em \d{2}\/\d{2} às \d{2}:\d{2}/,
   );
   await expect(page.getByText('v0.4-e2e-ticket58', { exact: true })).toHaveCount(0);
@@ -372,14 +385,18 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   await inviteForm.getByLabel('E-mail do integrante').fill(memberEmail);
   await inviteForm.getByLabel('Assumir chat').check();
   await inviteForm.getByLabel('Visualizar orçamentos').check();
-  await inviteForm.getByRole('button', { name: 'Gerar convite' }).click();
+  await inviteForm.getByRole('button', { name: 'Gerar convite', exact: true }).click();
 
   const pendingInvite = page.locator('.pending-invite').filter({ hasText: memberEmail });
   await expect(pendingInvite).toBeVisible();
   await expect(pendingInvite.getByText('Assumir chat')).toBeVisible();
   await expect(pendingInvite.getByText('Visualizar orçamentos')).toBeVisible();
-  await expect(pendingInvite.getByRole('button', { name: 'Renovar convite' })).toBeVisible();
-  await expect(pendingInvite.getByRole('button', { name: 'Revogar convite' })).toBeVisible();
+  await expect(
+    pendingInvite.getByRole('button', { name: 'Renovar convite', exact: true }),
+  ).toBeVisible();
+  await expect(
+    pendingInvite.getByRole('button', { name: 'Revogar convite', exact: true }),
+  ).toBeVisible();
 
   const inviteUrl = await capturedInviteUrl(request, memberEmail);
   await page.goto(inviteUrl);
@@ -388,17 +405,21 @@ test('Perfil da empresa invites a member with explicit permissions and keeps OWN
   ).toBeVisible();
   await page.getByLabel('Nome').fill('Membro Convidado E2E');
   await page.getByLabel('Criar senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Criar acesso' }).click();
+  await page.getByRole('button', { name: 'Criar acesso', exact: true }).click();
 
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(`Enviamos um código para ${memberEmail}`)).toBeVisible();
   await confirmEmailCode(page, await verificationCode(request, memberEmail));
-  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+  ).toBeVisible();
 
-  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await page.locator('.conversation-card').first().click();
   await expect(page.getByLabel('Conversa aberta')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Assumir conversa' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Assumir conversa', exact: true })).toHaveCount(0);
 
   const paymentStatus = await page.evaluate(async (decisionUrl) => {
     const response = await fetch(decisionUrl, {
@@ -458,8 +479,8 @@ test('o 6º login errado em 15 min mostra a espera e o login certo volta depois 
 
     await page.goto('/');
     await page.getByLabel('E-mail').fill(email);
-    await page.getByLabel('Senha').fill('senha-errada');
-    await page.getByRole('button', { name: 'Entrar' }).click();
+    await page.getByLabel('Senha', { exact: true }).fill('senha-errada');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText(
       /Muitas tentativas\. Tente de novo em \d+ minutos?\./,
     );
@@ -469,10 +490,10 @@ test('o 6º login errado em 15 min mostra a espera e o login certo volta depois 
       `UPDATE access_rate_limits SET window_start = window_start - interval '16 minutes'
        WHERE key LIKE 'sign-in:%'`,
     );
-    await page.getByLabel('Senha').fill('segredo-teste');
-    await page.getByRole('button', { name: 'Entrar' }).click();
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(
-      page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' }),
+      page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
     ).toBeVisible();
   } finally {
     await pool.query(`DELETE FROM access_rate_limits WHERE key LIKE 'sign-in:%'`);
@@ -489,11 +510,11 @@ test('aborted login request restores the submit control with a recoverable error
 
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
 
   await expect(page.getByRole('alert')).toContainText(
     'Não foi possível conectar ao painel. Tente novamente.',
   );
-  await expect(page.getByRole('button', { name: 'Entrar' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeEnabled();
 });

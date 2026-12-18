@@ -45,7 +45,7 @@ test.afterAll(async () => {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -100,7 +100,7 @@ test('primeira visita, teclado, pular com gravação e rever o tour', async ({ p
   await expect(tour(page)).toHaveCount(0);
 
   await page
-    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('navigation', { name: 'Navegação principal', exact: true })
     .getByRole('link', { name: 'Hoje', exact: true })
     .click();
   await expect(tour(page)).toBeVisible();
@@ -115,7 +115,7 @@ test('primeira visita, teclado, pular com gravação e rever o tour', async ({ p
   await tour(page).getByRole('button', { name: 'Concluir', exact: true }).click();
   await expect(tour(page)).toBeHidden();
 
-  await page.getByRole('button', { name: 'Conta de Daniel Prado' }).click();
+  await page.getByRole('button', { name: 'Conta de Daniel Prado', exact: true }).click();
   const deleted = page.waitForResponse(
     (candidate) =>
       candidate.url().endsWith('/api/tour/hoje') && candidate.request().method() === 'DELETE',
@@ -179,7 +179,7 @@ test('Etapa 2: Testar tem tour próprio ao abrir pela sub-rota', async ({ page }
   await expect(tour(page)).toBeHidden();
 
   await page.goto('/#assistente/testar');
-  await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Etapa 2: Testar', exact: true })).toHaveAttribute(
     'aria-current',
     'step',
   );
@@ -206,10 +206,9 @@ test('Etapa 3: Publicar tem tour próprio ao abrir pela sub-rota', async ({ page
   await expect(tour(page)).toBeHidden();
 
   await page.goto('/#assistente/publicar');
-  await expect(page.getByRole('button', { name: 'Etapa 3: Publicar' })).toHaveAttribute(
-    'aria-current',
-    'step',
-  );
+  await expect(
+    page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }),
+  ).toHaveAttribute('aria-current', 'step');
   await expect(tour(page)).toBeVisible();
   await expect(tour(page)).toHaveAttribute('data-screen', 'assistente/publicar');
   await expect(tour(page)).toContainText('Confira a versão');
@@ -256,7 +255,7 @@ test('sidebar de #crm para Hoje abre o tour da Hoje e rever mira a Hoje', async 
   await expect(tour(page)).toBeHidden();
 
   await page
-    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('navigation', { name: 'Navegação principal', exact: true })
     .getByRole('link', { name: 'Hoje', exact: true })
     .click();
   await expect(page).toHaveURL(/#hoje$/);
@@ -266,7 +265,7 @@ test('sidebar de #crm para Hoje abre o tour da Hoje e rever mira a Hoje', async 
   await tour(page).getByRole('button', { name: 'Pular', exact: true }).click();
   await expect(tour(page)).toBeHidden();
 
-  await page.getByRole('button', { name: 'Conta de Daniel Prado' }).click();
+  await page.getByRole('button', { name: 'Conta de Daniel Prado', exact: true }).click();
   const deleted = page.waitForResponse(
     (candidate) =>
       candidate.url().endsWith('/api/tour/hoje') && candidate.request().method() === 'DELETE',
@@ -286,7 +285,7 @@ test('sidebar de #assistente/testar para Meu Assistente volta à Etapa 1 com tou
   await expect(tour(page)).toBeHidden();
 
   await page.goto('/#assistente/testar');
-  await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Etapa 2: Testar', exact: true })).toHaveAttribute(
     'aria-current',
     'step',
   );
@@ -296,14 +295,13 @@ test('sidebar de #assistente/testar para Meu Assistente volta à Etapa 1 com tou
   await expect(tour(page)).toBeHidden();
 
   await page
-    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('navigation', { name: 'Navegação principal', exact: true })
     .getByRole('link', { name: 'Meu Assistente', exact: true })
     .click();
   await expect(page).toHaveURL(/#assistente$/);
-  await expect(page.getByRole('button', { name: 'Etapa 1: Conversar' })).toHaveAttribute(
-    'aria-current',
-    'step',
-  );
+  await expect(
+    page.getByRole('button', { name: 'Etapa 1: Conversar', exact: true }),
+  ).toHaveAttribute('aria-current', 'step');
   await expect(tour(page)).toBeVisible();
   await expect(tour(page)).toHaveAttribute('data-screen', 'assistente');
   await expect(tour(page)).toContainText('Três passos');
@@ -326,15 +324,15 @@ test('estados vazios ensinam e oferecem a próxima ação', async ({ page }) => 
   await expect(
     page.getByText('Quando um cliente mandar mensagem, a conversa aparece aqui'),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Testar' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Testar', exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page.getByText('Nenhum contato no funil ainda')).toBeVisible();
   await expect(page.getByText('A IA move a Etapa sozinha')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ver contatos' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ver contatos', exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
   await expect(page.getByText('Assistente indisponível')).toBeVisible();
   await expect(page.getByText('O assistente ainda não está disponível')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tentar de novo', exact: true })).toBeVisible();
 });

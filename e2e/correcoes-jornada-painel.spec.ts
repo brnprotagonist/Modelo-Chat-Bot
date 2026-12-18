@@ -65,11 +65,11 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page) {
   // A Pendência semeada abre o aviso de cliente esperando; esta spec testa Conversas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Resolver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
   });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -87,7 +87,9 @@ function contactCard(page: Page, name: string) {
 
 async function openConversation(page: Page, name: string) {
   await contactCard(page, name).click();
-  await expect(page.getByRole('region', { name: 'Conversa aberta' })).toContainText(name);
+  await expect(page.getByRole('region', { name: 'Conversa aberta', exact: true })).toContainText(
+    name,
+  );
 }
 
 test('devolve para a IA pelo detalhe e a lista muda sem recarregar a página', async ({ page }) => {
@@ -102,7 +104,7 @@ test('devolve para a IA pelo detalhe e a lista muda sem recarregar a página', a
     await expect(card).toContainText('Pendência aberta');
     await openConversation(page, seeded.name);
 
-    const chat = page.getByRole('region', { name: 'Conversa aberta' });
+    const chat = page.getByRole('region', { name: 'Conversa aberta', exact: true });
     await expect(page.getByTestId('conversation-state-title')).toContainText(
       'Pendência aberta · responda pelo WhatsApp',
     );
@@ -112,10 +114,12 @@ test('devolve para a IA pelo detalhe e a lista muda sem recarregar a página', a
       (window as unknown as { __pulsoSemRecarregar?: boolean }).__pulsoSemRecarregar = true;
     });
 
-    await chat.getByRole('button', { name: 'Devolver para a IA' }).click();
+    await chat.getByRole('button', { name: 'Devolver para a IA', exact: true }).click();
 
     await expect(page.getByTestId('conversation-state-title')).toHaveText('IA atendendo');
-    await expect(chat.getByRole('button', { name: 'Devolver para a IA' })).toHaveCount(0);
+    await expect(chat.getByRole('button', { name: 'Devolver para a IA', exact: true })).toHaveCount(
+      0,
+    );
     await expect(card).toContainText('IA atendendo');
     await expect(card).not.toContainText('Pendência aberta');
     expect(
@@ -155,8 +159,8 @@ test('devolve para a IA com orçamento aberto sem fechar o orçamento', async ({
     await openConversations(page);
     await openConversation(page, seeded.name);
 
-    const chat = page.getByRole('region', { name: 'Conversa aberta' });
-    await chat.getByRole('button', { name: 'Devolver para a IA' }).click();
+    const chat = page.getByRole('region', { name: 'Conversa aberta', exact: true });
+    await chat.getByRole('button', { name: 'Devolver para a IA', exact: true }).click();
 
     await expect
       .poll(async () => {
@@ -200,8 +204,8 @@ test('devolver para a IA também funciona com a pessoa atendendo, sem pendência
     await openConversation(page, seeded.name);
 
     await expect(page.getByTestId('conversation-state-title')).toContainText('Você está atendendo');
-    const chat = page.getByRole('region', { name: 'Conversa aberta' });
-    await chat.getByRole('button', { name: 'Devolver para a IA' }).click();
+    const chat = page.getByRole('region', { name: 'Conversa aberta', exact: true });
+    await chat.getByRole('button', { name: 'Devolver para a IA', exact: true }).click();
 
     await expect(page.getByTestId('conversation-state-title')).toHaveText('IA atendendo');
     await expect(contactCard(page, seeded.name)).toContainText('IA atendendo');
@@ -247,8 +251,8 @@ test('no celular de 390 px todo selo da primeira conversa cabe no card', async (
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
     await page
-      .getByRole('navigation', { name: 'Navegação mobile' })
-      .getByRole('link', { name: 'Atendimento' })
+      .getByRole('navigation', { name: 'Navegação mobile', exact: true })
+      .getByRole('link', { name: 'Atendimento', exact: true })
       .click();
     await expect(page.getByLabel('Lista de conversas')).toBeVisible();
 

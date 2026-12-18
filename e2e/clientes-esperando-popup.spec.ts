@@ -180,7 +180,7 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -225,7 +225,7 @@ test('abre o pop-up com todos os clientes, do mais antigo, e envia o valor do or
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
     const items = popup.getByTestId('waiting-customer-item');
     await expect(items).toHaveCount(3);
@@ -243,7 +243,7 @@ test('abre o pop-up com todos os clientes, do mais antigo, e envia o valor do or
     const line = items.filter({ hasText: 'Bryan Orçamento' });
     await line.getByLabel('Valor', { exact: true }).fill('1.500,00');
     await line.getByLabel('Observação').fill('Inclui retirada');
-    await line.getByRole('button', { name: 'Enviar orçamento' }).click();
+    await line.getByRole('button', { name: 'Enviar orçamento', exact: true }).click();
 
     await expect(items).toHaveCount(2);
     await expect(popup).not.toContainText('Bryan Orçamento');
@@ -262,7 +262,7 @@ test('abre o pop-up com todos os clientes, do mais antigo, e envia o valor do or
 
     // O item some para todos: uma nova abertura do painel não o mostra.
     await page.reload();
-    const reopened = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const reopened = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(reopened).toBeVisible();
     await expect(reopened.getByTestId('waiting-customer-item')).toHaveCount(2);
     await expect(reopened).not.toContainText('Bryan Orçamento');
@@ -286,11 +286,11 @@ test('abre no celular, destaca a conversa do aviso e responde a pergunta', async
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/?conversa=${waiting.conversationId}`);
     await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.app-header')).toBeVisible();
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
     const item = popup.getByTestId('waiting-customer-item');
     await expect(item).toHaveCount(1);
@@ -299,7 +299,7 @@ test('abre no celular, destaca a conversa do aviso e responde a pergunta', async
 
     await item.getByLabel('Sua resposta').fill('Entregamos sim, no sábado até as 12h.');
     await item.getByLabel('Ensinar a IA a responder isso das próximas vezes').check();
-    await item.getByRole('button', { name: 'Enviar resposta' }).click();
+    await item.getByRole('button', { name: 'Enviar resposta', exact: true }).click();
 
     await expect(item).toHaveCount(0);
     await expect(popup).toBeHidden();
@@ -355,7 +355,7 @@ test('mostra o pedido e o assunto que abriram cada Pendência, com o limite da p
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
 
     const conditionItem = popup
@@ -402,7 +402,7 @@ test('responde a pergunta do cartão humano e o contador de resolvidos sobe', as
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
     const items = popup.getByTestId('waiting-customer-item');
     await expect(items).toHaveCount(2);
@@ -413,7 +413,7 @@ test('responde a pergunta do cartão humano e o contador de resolvidos sobe', as
     await expect(card).toContainText('Vocês entregam no sábado?');
     const answer = 'Entregamos sim, no sábado pela manhã.';
     await card.getByLabel('Sua resposta').fill(answer);
-    await card.getByRole('button', { name: 'Enviar resposta' }).click();
+    await card.getByRole('button', { name: 'Enviar resposta', exact: true }).click();
 
     // A mesma Pendência que a aba mostra como cartão humano saiu da lista uma vez.
     await expect(items).toHaveCount(1);
@@ -453,19 +453,23 @@ test('comprovante sem orçamento não confirma pagamento e resolve pela resposta
     await page.setViewportSize({ width: 1440, height: 1000 });
     await signIn(page);
 
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você' });
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
     await expect(popup).toBeVisible();
     const item = popup
       .getByTestId('waiting-customer-item')
       .filter({ hasText: 'Clara Comprovante' });
     await expect(item).toContainText('Comprovante para conferir');
     await expect(item).not.toContainText('R$ 0,00');
-    await expect(item.getByRole('button', { name: 'Confirmar pagamento' })).toHaveCount(0);
-    await expect(item.getByRole('button', { name: 'Pagamento não identificado' })).toHaveCount(0);
+    await expect(
+      item.getByRole('button', { name: 'Confirmar pagamento', exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      item.getByRole('button', { name: 'Pagamento não identificado', exact: true }),
+    ).toHaveCount(0);
 
     const answer = 'Recebi o comprovante, obrigado! Vou conferir e te retorno.';
     await item.getByLabel('Sua resposta').fill(answer);
-    await item.getByRole('button', { name: 'Enviar resposta' }).click();
+    await item.getByRole('button', { name: 'Enviar resposta', exact: true }).click();
 
     await expect(item).toHaveCount(0);
     await expect

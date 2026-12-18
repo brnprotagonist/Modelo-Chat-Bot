@@ -32,7 +32,7 @@ const SURFACES = [
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(SEED.email);
-  await page.getByLabel('Senha').fill(SEED.password);
+  await page.getByLabel('Senha', { exact: true }).fill(SEED.password);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }

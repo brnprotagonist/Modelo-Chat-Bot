@@ -46,11 +46,17 @@ async function openNotifications(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+  ).toBeVisible();
   await page.goto('/#notificacoes');
-  await expect(page.getByRole('heading', { name: 'Ativar notificações' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ativar notificações' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Ativar notificações', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Ativar notificações', exact: true }),
+  ).toBeVisible();
 }
 
 async function mockAndroid(page: Page) {
@@ -78,20 +84,22 @@ test('no Android o toque pede a permissão na hora, ativa e oferece a tela inici
     (response) =>
       response.url().includes('/api/push/subscriptions') && response.request().method() === 'POST',
   );
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   expect((await subscribed).status()).toBe(200);
   await expect(page.getByText('Notificações ativadas neste aparelho.')).toBeVisible();
   await expect(guide(page)).toBeHidden();
 
   // Sem beforeinstallprompt, um guia curto de dois passos.
-  await page.getByRole('button', { name: 'Colocar na tela inicial' }).click();
+  await page.getByRole('button', { name: 'Colocar na tela inicial', exact: true }).click();
   await expect(guide(page)).toBeVisible();
   await expect(guide(page)).toContainText('Toque no menu ⋮');
   await guide(page).getByRole('button', { name: 'Próximo', exact: true }).click();
   await expect(guide(page)).toContainText('Adicionar à tela inicial');
   await guide(page).getByRole('button', { name: 'Concluir', exact: true }).click();
   await expect(guide(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Colocar na tela inicial' })).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Colocar na tela inicial', exact: true }),
+  ).toBeHidden();
 });
 
 test('no Android, com beforeinstallprompt, um toque abre o aviso nativo', async ({ page }) => {
@@ -113,9 +121,9 @@ test('no Android, com beforeinstallprompt, um toque abre o aviso nativo', async 
     window.dispatchEvent(event);
   });
 
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   await expect(page.getByText('Notificações ativadas neste aparelho.')).toBeVisible();
-  await page.getByRole('button', { name: 'Colocar na tela inicial' }).click();
+  await page.getByRole('button', { name: 'Colocar na tela inicial', exact: true }).click();
   await expect
     .poll(() =>
       page.evaluate(
@@ -124,7 +132,9 @@ test('no Android, com beforeinstallprompt, um toque abre o aviso nativo', async 
       ),
     )
     .toBe(true);
-  await expect(page.getByRole('button', { name: 'Colocar na tela inicial' })).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Colocar na tela inicial', exact: true }),
+  ).toBeHidden();
 });
 
 test('no Android negado, aparece o guia curto para liberar', async ({ page }) => {
@@ -132,7 +142,7 @@ test('no Android negado, aparece o guia curto para liberar', async ({ page }) =>
   await openNotifications(page);
   await mockAndroid(page);
 
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   await expect(guide(page)).toBeVisible();
   await expect(guide(page)).toContainText('ícone ao lado do endereço');
   await guide(page).getByRole('button', { name: 'Próximo', exact: true }).click();
@@ -156,7 +166,9 @@ test('instalado (standalone) no Android, a ação de tela inicial não aparece',
     };
   });
 
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   await expect(page.getByText('Notificações ativadas neste aparelho.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Colocar na tela inicial' })).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Colocar na tela inicial', exact: true }),
+  ).toBeHidden();
 });

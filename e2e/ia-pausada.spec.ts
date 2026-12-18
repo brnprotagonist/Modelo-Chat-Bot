@@ -46,7 +46,7 @@ async function mockAiGate(page: Page, gate: Gate | (() => Gate)) {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-shell')).toBeVisible();
 }
@@ -104,12 +104,12 @@ test('com a cobrança desligada a assinatura não oferece um Assinar ativo', asy
   await signIn(page);
 
   await page.goto('/#perfil/assinatura');
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await expect(panel).toContainText('Seu teste grátis acabou. A IA está pausada.');
   await expect(panel).toContainText('Pagamento em breve · cobrança indisponível.');
 
   const assinar = panel.getByRole('button', { name: 'Assinar', exact: true });
   await expect(assinar).toBeDisabled();
   await expect(assinar).toHaveAttribute('data-variant', 'soft');
-  await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Gerar Pix', exact: true })).toHaveCount(0);
 });

@@ -5,28 +5,28 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integrat
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
 async function openAssistant(page: Page) {
-  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
   const advanced = page.getByRole('button', { name: 'Mais ajustes', exact: true });
   await expect(advanced).toBeVisible();
-  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  const form = page.getByRole('form', { name: 'Rascunho do assistente', exact: true });
   if (!(await form.isVisible())) await advanced.click();
   return form;
 }
 
 async function addService(page: Page, service: { name: string; price: string; chargedBy: string }) {
   await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
+  const dialog = page.getByRole('dialog', { name: 'Adicionar serviço', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Nome do serviço').fill(service.name);
   await dialog.getByLabel('Preço em reais').fill(service.price);
   await dialog.getByLabel(/Cobrado por/).fill(service.chargedBy);
-  await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
+  await dialog.getByRole('button', { name: 'Salvar serviço', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 }
 
@@ -36,8 +36,8 @@ test('serviço com preço e Cobrado por vazio salva; com por turma mostra a base
   const run = Date.now();
   await signIn(page);
   await openAssistant(page);
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Fechar painel', exact: true }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
 
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });

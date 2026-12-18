@@ -12,7 +12,7 @@ const CLIENTES_HELP =
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -57,14 +57,14 @@ async function connectGoogleCalendar() {
 }
 
 async function openAssistantPublishStep(page: Page) {
-  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
   const advanced = page.getByRole('button', { name: 'Mais ajustes', exact: true });
   await expect(advanced).toBeVisible();
-  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  const form = page.getByRole('form', { name: 'Rascunho do assistente', exact: true });
   if (!(await form.isVisible())) await advanced.click();
-  const closePanel = page.getByRole('button', { name: 'Fechar painel' });
+  const closePanel = page.getByRole('button', { name: 'Fechar painel', exact: true });
   if (await closePanel.isVisible().catch(() => false)) await closePanel.click();
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
 }
 
 /**
@@ -88,17 +88,17 @@ async function publishDraftWithService(page: Page, name: string) {
     .toBe(true);
 
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
-  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
+  const publication = page.getByRole('region', { name: 'Publicação do perfil', exact: true });
   await expect(publication).toBeVisible();
   await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
   await page
-    .getByRole('dialog', { name: 'Revisar e publicar' })
-    .getByRole('button', { name: 'Publicar perfil no WhatsApp' })
+    .getByRole('dialog', { name: 'Revisar e publicar', exact: true })
+    .getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true })
     .click();
   await page
-    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?', exact: true })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   await expect(publication).toContainText('publicada para o atendimento.');
@@ -126,7 +126,7 @@ test('serviço criado com horário marcado aparece em Integrações com 60 min e
 
     await openAssistantPublishStep(page);
     await page.getByRole('button', { name: /Adicionar serviço/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Adicionar serviço' });
+    const dialog = page.getByRole('dialog', { name: 'Adicionar serviço', exact: true });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Nome do serviço').fill(name);
     await dialog.getByLabel('Preço em reais').fill('2000');
@@ -134,7 +134,7 @@ test('serviço criado com horário marcado aparece em Integrações com 60 min e
     await dialog.getByLabel('Duração (minutos)').fill('60');
     await dialog.getByLabel('Clientes por horário').fill('1');
     await expect(dialog).toContainText(CLIENTES_HELP);
-    await dialog.getByRole('button', { name: 'Salvar serviço' }).click();
+    await dialog.getByRole('button', { name: 'Salvar serviço', exact: true }).click();
     await expect(dialog).toHaveCount(0);
 
     await publishDraftWithService(page, name);
@@ -142,14 +142,14 @@ test('serviço criado com horário marcado aparece em Integrações com 60 min e
     await openProfile(page);
     await page.getByRole('tab', { name: 'Integrações', exact: true }).click();
     await page
-      .getByRole('tablist', { name: 'Integrações' })
+      .getByRole('tablist', { name: 'Integrações', exact: true })
       .getByRole('tab', { name: 'Serviços com horário', exact: true })
       .click();
     const agenda = page.getByRole('region', { name: 'Agenda', exact: true });
     await expect(agenda).toBeVisible();
     const service = agenda.getByTestId('agenda-service').filter({ hasText: name });
     await expect(
-      service.getByRole('checkbox', { name: `Precisa de horário para ${name}` }),
+      service.getByRole('checkbox', { name: `Precisa de horário para ${name}`, exact: true }),
     ).toBeChecked();
     await expect(service.getByLabel('Duração (min)')).toHaveValue('60');
     await expect(service.getByLabel('Clientes por horário')).toHaveValue('1');

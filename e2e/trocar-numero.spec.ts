@@ -18,8 +18,8 @@ type DisconnectAnswer = { status: number; body: Record<string, string>; delayMs?
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
@@ -134,25 +134,25 @@ test('OWNER troca o número: a aba e o rodapé mostram Nenhum número conectado'
   const tab = page.getByRole('tabpanel');
   const footer = page.getByTestId('whatsapp-footer');
   await expect(tab).toContainText(number);
-  await expect(tab.getByRole('button', { name: 'Reconectar' })).toBeVisible();
+  await expect(tab.getByRole('button', { name: 'Reconectar', exact: true })).toBeVisible();
   await expect(footer).toContainText('Conectado');
 
-  await tab.getByRole('button', { name: 'Trocar número' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Trocar o número do WhatsApp?' });
+  await tab.getByRole('button', { name: 'Trocar número', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Trocar o número do WhatsApp?', exact: true });
   await expect(dialog).toContainText(
     'A IA para de responder neste número até você conectar o novo.',
   );
   await expect(dialog).toContainText('As conversas e os contatos continuam no painel.');
-  await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancelar', exact: true })).toBeVisible();
 
-  await dialog.getByRole('button', { name: 'Desconectar número' }).click();
+  await dialog.getByRole('button', { name: 'Desconectar número', exact: true }).click();
   await expect(dialog.getByRole('button', { name: /Aguarde/ })).toBeVisible();
 
   // O painel recarrega depois da troca: aba e rodapé leem o mesmo perfil.
   await expect(tab).toContainText('Nenhum número conectado');
   await expect(tab.getByTestId('ui-badge')).toHaveText('Nenhum número conectado');
-  await expect(tab.getByRole('button', { name: 'Conectar o WhatsApp' })).toBeVisible();
-  await expect(tab.getByRole('button', { name: 'Trocar número' })).toHaveCount(0);
+  await expect(tab.getByRole('button', { name: 'Conectar o WhatsApp', exact: true })).toBeVisible();
+  await expect(tab.getByRole('button', { name: 'Trocar número', exact: true })).toHaveCount(0);
   await expect(footer).toContainText('Nenhum número conectado');
   await expect(footer).toHaveAttribute('data-tone', 'neutral');
   await expect(tab).not.toContainText('Desconectado');
@@ -170,15 +170,15 @@ test('Cancelar e Esc deixam a troca como estava', async ({ page }) => {
   await openWhatsAppTab(page);
 
   const tab = page.getByRole('tabpanel');
-  const swapButton = tab.getByRole('button', { name: 'Trocar número' });
+  const swapButton = tab.getByRole('button', { name: 'Trocar número', exact: true });
   await expect(swapButton).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await swapButton.click();
-  const dialog = page.getByRole('dialog', { name: 'Trocar o número do WhatsApp?' });
+  const dialog = page.getByRole('dialog', { name: 'Trocar o número do WhatsApp?', exact: true });
   await expect(dialog).toBeVisible();
   await expectNoHorizontalOverflow(page);
-  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await swapButton.click();
@@ -188,7 +188,7 @@ test('Cancelar e Esc deixam a troca como estava', async ({ page }) => {
 
   await expect(tab).toContainText(number);
   await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
-  await expect(tab.getByRole('button', { name: 'Reconectar' })).toBeVisible();
+  await expect(tab.getByRole('button', { name: 'Reconectar', exact: true })).toBeVisible();
   await expect(page.getByTestId('whatsapp-footer')).toContainText('Conectado');
   expect(posts).toEqual([]);
 });
@@ -214,23 +214,23 @@ test('erro da Kapso mostra a mensagem com Tentar de novo e nada muda até a nova
   await openWhatsAppTab(page);
 
   const tab = page.getByRole('tabpanel');
-  await tab.getByRole('button', { name: 'Trocar número' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Trocar o número do WhatsApp?' });
-  await dialog.getByRole('button', { name: 'Desconectar número' }).click();
+  await tab.getByRole('button', { name: 'Trocar número', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Trocar o número do WhatsApp?', exact: true });
+  await dialog.getByRole('button', { name: 'Desconectar número', exact: true }).click();
 
   await expect(dialog.getByRole('alert')).toContainText(
     'Não foi possível desconectar agora. Tente de novo em alguns minutos.',
   );
-  await expect(dialog.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Tentar de novo', exact: true })).toBeVisible();
   await expect(dialog).toBeVisible();
   await expect(tab).toContainText(number);
   await expect(tab.getByTestId('ui-badge')).toHaveText('Conectado');
   await expect(page.getByTestId('whatsapp-footer')).toContainText('Conectado');
   expect(posts).toEqual(['POST']);
 
-  await dialog.getByRole('button', { name: 'Tentar de novo' }).click();
+  await dialog.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(tab).toContainText('Nenhum número conectado');
-  await expect(tab.getByRole('button', { name: 'Conectar o WhatsApp' })).toBeVisible();
+  await expect(tab.getByRole('button', { name: 'Conectar o WhatsApp', exact: true })).toBeVisible();
   expect(posts).toEqual(['POST', 'POST']);
 });
 
@@ -247,7 +247,7 @@ test('MEMBER não vê Trocar número', async ({ page }) => {
     await openWhatsAppTab(page);
     const tab = page.getByRole('tabpanel');
     await expect(tab).toContainText(number);
-    await expect(tab.getByRole('button', { name: 'Trocar número' })).toHaveCount(0);
+    await expect(tab.getByRole('button', { name: 'Trocar número', exact: true })).toHaveCount(0);
     await expect(tab).toContainText('Somente o proprietário pode reconectar o WhatsApp.');
   });
   expect(posts).toEqual([]);
