@@ -66,7 +66,7 @@ export type {
   OperationalAlertKind,
   PlatformOperationalAlert,
 } from './operational-alerts.js';
-export { AI_PAUSED_BILLING_MESSAGE } from './operational-alerts.js';
+export { AI_BUDGET_LIMIT_MESSAGE, AI_PAUSED_BILLING_MESSAGE } from './operational-alerts.js';
 import {
   APP_REPLY_AI_PAUSE_MS,
   APP_REPLY_PAUSE_REASON,

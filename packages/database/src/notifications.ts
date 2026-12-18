@@ -296,6 +296,8 @@ export function createNotificationStore(pool: Pool) {
         const includeWhatsapp = options.includeWhatsapp ?? true;
         const result = await client.query<{ wake_at: Date | null }>(
           `SELECT MIN(CASE
+             WHEN kind = 'CRITICAL_BLOCK' AND reason_code = 'AI_BUDGET_LIMIT' THEN
+               CASE WHEN $2 THEN NULLIF(next_push_at, 'infinity'::timestamptz) END
              WHEN $1 AND $2 THEN LEAST(
                next_notification_at,
                NULLIF(next_push_at, 'infinity'::timestamptz)
@@ -319,6 +321,8 @@ export function createNotificationStore(pool: Pool) {
      * depois. Como a consulta exige `status = 'OPEN'`, resolver a Pendência
      * antes do lembrete o cancela. O `push_sequence` vira 1 no aviso e o
      * `next_push_at` vai para `infinity` no lembrete: no máximo dois envios.
+     * Exceção: `AI_BUDGET_LIMIT` é push único — o primeiro aviso já vai para
+     * `infinity`, sem lembrete de 15 minutos.
      */
     async claimPushDispatches(
       options: { tenantId?: string } = {},
@@ -370,7 +374,9 @@ export function createNotificationStore(pool: Pool) {
           `UPDATE actionable_pendencies
            SET push_sequence = push_sequence + 1,
                next_push_at = CASE
-                 WHEN push_sequence = 0 THEN now() + ($3 * interval '1 millisecond')
+                 WHEN push_sequence = 0
+                   AND reason_code IS DISTINCT FROM 'AI_BUDGET_LIMIT'
+                   THEN now() + ($3 * interval '1 millisecond')
                  ELSE 'infinity'::timestamptz
                END,
                updated_at = now()
@@ -437,7 +443,10 @@ export function createNotificationStore(pool: Pool) {
                   required_permission, reason_code, opened_at
            FROM actionable_pendencies
            WHERE status = 'OPEN' AND next_notification_at <= now()
-             AND (kind <> 'CRITICAL_BLOCK' OR reason_code IS DISTINCT FROM 'AI_USAGE_LIMIT')
+             AND (kind <> 'CRITICAL_BLOCK' OR (
+               reason_code IS DISTINCT FROM 'AI_USAGE_LIMIT'
+               AND reason_code IS DISTINCT FROM 'AI_BUDGET_LIMIT'
+             ))
            ORDER BY next_notification_at, opened_at
            FOR UPDATE SKIP LOCKED
            LIMIT 1`,
