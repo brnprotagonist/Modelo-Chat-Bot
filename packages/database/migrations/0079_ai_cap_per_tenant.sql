@@ -38,18 +38,40 @@ CREATE POLICY platform_settings_ai_usage_read ON platform_settings
 INSERT INTO platform_settings (key, value_micro_usd)
 VALUES ('ai_default_cap_micro_usd', 10000000);
 
--- Toda empresa existente ganha policy com o teto padrão onde faltar, e quem
--- tinha policy aberta (teto NULL) passa a ter o padrão: o teto novo vale
--- desde o dia 1 para todas.
+-- Toda empresa existente ganha policy onde faltar, e quem tinha policy
+-- aberta (teto NULL) passa a ter um teto. O valor leva o gasto do mês
+-- corrente (balde de Brasília, chamadas não canceladas) somado ao padrão,
+-- para o deploy em si não pausar nem avisar ninguém: quem já gastou mais
+-- que o padrão ganha exatamente esse gasto mais o padrão de folga.
 INSERT INTO ai_usage_policies (tenant_id, monthly_cap_micro_usd)
-SELECT tenants.id, platform_settings.value_micro_usd
+SELECT
+  tenants.id,
+  GREATEST(
+    platform_settings.value_micro_usd,
+    COALESCE((
+      SELECT sum(calls.cost_micro_usd)::bigint FROM ai_usage_calls calls
+      WHERE calls.tenant_id = tenants.id
+        AND calls.period_start =
+          date_trunc('month', transaction_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date
+        AND calls.status <> 'CANCELLED'
+    ), 0) + platform_settings.value_micro_usd
+  )
 FROM tenants
 CROSS JOIN platform_settings
 WHERE platform_settings.key = 'ai_default_cap_micro_usd'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 UPDATE ai_usage_policies
-SET monthly_cap_micro_usd = platform_settings.value_micro_usd
+SET monthly_cap_micro_usd = GREATEST(
+  platform_settings.value_micro_usd,
+  COALESCE((
+    SELECT sum(calls.cost_micro_usd)::bigint FROM ai_usage_calls calls
+    WHERE calls.tenant_id = ai_usage_policies.tenant_id
+      AND calls.period_start =
+        date_trunc('month', transaction_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date
+      AND calls.status <> 'CANCELLED'
+  ), 0) + platform_settings.value_micro_usd
+)
 FROM platform_settings
 WHERE platform_settings.key = 'ai_default_cap_micro_usd'
   AND ai_usage_policies.monthly_cap_micro_usd IS NULL;
