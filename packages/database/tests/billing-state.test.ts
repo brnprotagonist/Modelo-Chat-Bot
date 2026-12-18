@@ -106,7 +106,7 @@ describe('deriveBillingState', () => {
         now,
       ),
     ).toEqual({ state: 'pending', daysLeft: 3, graceEndsAt: graceEndsAt.toISOString() });
-    // Fora da janela, o mesmo fato cai para o estado seguinte.
+    // Fora da janela, sem assinatura válida, a IA pausa — como promete o modal.
     expect(
       deriveBillingState(
         facts({
@@ -116,7 +116,36 @@ describe('deriveBillingState', () => {
         }),
         now,
       ),
-    ).toEqual({ state: 'normal', daysLeft: null, graceEndsAt: null });
+    ).toEqual({ state: 'paused', daysLeft: null, graceEndsAt: null });
+  });
+
+  it('convite sem teste: tolerância vencida pausa, sem tolerância segue legado', () => {
+    const gracePassed = {
+      trialEligible: false,
+      billingExemptGraceEndsAt: new Date(now.getTime() - DAY),
+    };
+    expect(deriveBillingState(facts(gracePassed), now)).toEqual({
+      state: 'paused',
+      daysLeft: null,
+      graceEndsAt: null,
+    });
+    // Empresa legada que nunca teve janela pós-isenção não muda.
+    expect(deriveBillingState(facts(), now)).toEqual({
+      state: 'normal',
+      daysLeft: null,
+      graceEndsAt: null,
+    });
+    // Assinatura válida vence a tolerância vencida.
+    expect(
+      deriveBillingState(
+        facts({
+          ...gracePassed,
+          status: 'active',
+          currentPeriodEnd: new Date(now.getTime() + 10 * DAY),
+        }),
+        now,
+      ),
+    ).toEqual({ state: 'active', daysLeft: null, graceEndsAt: null });
   });
 
   it('pausada pelo status ou pela tolerância vencida', () => {
@@ -192,5 +221,35 @@ describe('billingAllowsAi com elegibilidade e tolerância pós-isenção', () =>
     });
     expect(billingAllowsAi(withGrace, new Date(graceEndsAt.getTime() - 1000), false)).toBe(true);
     expect(billingAllowsAi(withGrace, graceEndsAt, false)).toBe(false);
+  });
+
+  it('convite sem teste nem assinatura: tolerância vencida bloqueia apesar do legado', () => {
+    const graceEndsAt = new Date(now.getTime() - DAY);
+    const invited = access({ billingExemptGraceEndsAt: graceEndsAt });
+    // O portão principal passa legado `true` para empresa sem assinatura…
+    expect(billingAllowsAi(invited, now, true)).toBe(false);
+    // …mas empresa que nunca teve janela pós-isenção mantém o legado exato.
+    expect(billingAllowsAi(access(), now, true)).toBe(true);
+    expect(billingAllowsAi(access(), now, false)).toBe(false);
+    // Assinatura válida libera mesmo com a tolerância vencida.
+    expect(
+      billingAllowsAi(
+        access({
+          billingExemptGraceEndsAt: graceEndsAt,
+          status: 'active',
+          currentPeriodEnd: new Date(now.getTime() + DAY),
+        }),
+        now,
+        true,
+      ),
+    ).toBe(true);
+    // Dentro da janela continua liberada antes do fim dela.
+    expect(
+      billingAllowsAi(
+        access({ billingExemptGraceEndsAt: new Date(now.getTime() + DAY) }),
+        now,
+        true,
+      ),
+    ).toBe(true);
   });
 });

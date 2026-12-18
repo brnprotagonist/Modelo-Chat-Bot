@@ -131,7 +131,18 @@ export function billingAllowsAi(
   if (access.billingExempt) return true;
   if (access.billingExemptGraceEndsAt && now.getTime() < access.billingExemptGraceEndsAt.getTime())
     return true;
-  if (!access.trialEligible) return legacyAllowsAi;
+  if (!access.trialEligible) {
+    // A tolerância pós-isenção vencida com o fim marcado: sem assinatura
+    // válida a IA pausa, como promete o modal ao remover a isenção. Quem
+    // nunca teve a janela segue exatamente a resposta legada.
+    if (
+      access.billingExemptGraceEndsAt &&
+      !subscriptionPeriodAllowsAi(access.status, access.currentPeriodEnd, now)
+    ) {
+      return false;
+    }
+    return legacyAllowsAi;
+  }
   if (access.trialStartedAt === null) return true;
   if (now.getTime() < access.trialStartedAt.getTime() + TRIAL_PERIOD_MS) return true;
   return subscriptionPeriodAllowsAi(access.status, access.currentPeriodEnd, now);
@@ -207,7 +218,11 @@ export function deriveBillingState(facts: BillingStateFacts, now: Date): Billing
     facts.status === 'paused' ||
     ((facts.status === 'active' || facts.status === 'pending') &&
       subscriptionGraceEndsAt &&
-      now.getTime() >= subscriptionGraceEndsAt.getTime())
+      now.getTime() >= subscriptionGraceEndsAt.getTime()) ||
+    // Tolerância pós-isenção vencida sem assinatura válida (as válidas já
+    // saíram acima como ativa ou pendente): a IA pausa, como promete o modal.
+    (facts.billingExemptGraceEndsAt !== null &&
+      now.getTime() >= facts.billingExemptGraceEndsAt.getTime())
   ) {
     return { state: 'paused', daysLeft: null, graceEndsAt: null };
   }
