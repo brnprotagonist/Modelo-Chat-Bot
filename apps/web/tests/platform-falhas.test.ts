@@ -270,14 +270,21 @@ describe('avisar o proprietário por e-mail pela Pulso', () => {
     expect(validateOwnerNoticeMessage('Reconecte o número, por favor.')).toBeUndefined();
   });
 
-  it('monta o POST na rota do aviso com só a mensagem aparada', () => {
-    const request = buildOwnerNoticeRequest('11111111-1111-4111-8111-111111111111', '  Olá!  ');
+  it('monta o POST na rota do aviso com só a mensagem aparada e o requestId', () => {
+    const request = buildOwnerNoticeRequest(
+      '11111111-1111-4111-8111-111111111111',
+      '  Olá!  ',
+      '22222222-2222-4222-8222-222222222222',
+    );
 
     expect(request.path).toBe(
       '/api/platform/tenants/11111111-1111-4111-8111-111111111111/owner-notice',
     );
     expect(request.init.method).toBe('POST');
-    expect(JSON.parse(request.init.body as string)).toEqual({ message: 'Olá!' });
+    expect(JSON.parse(request.init.body as string)).toEqual({
+      message: 'Olá!',
+      requestId: '22222222-2222-4222-8222-222222222222',
+    });
   });
 
   it('envia a mensagem editada e devolve o sucesso do servidor', async () => {
@@ -286,7 +293,11 @@ describe('avisar o proprietário por e-mail pela Pulso', () => {
       to: 'dono@empresa.com.br',
     });
 
-    const result = await sendOwnerNotice(tenant().id, ' Texto editado pelo suporte. ');
+    const result = await sendOwnerNotice(
+      tenant().id,
+      ' Texto editado pelo suporte. ',
+      '33333333-3333-4333-8333-333333333333',
+    );
 
     expect(result).toEqual({
       ok: true,
@@ -296,7 +307,10 @@ describe('avisar o proprietário por e-mail pela Pulso', () => {
       `/api/platform/tenants/${tenant().id}/owner-notice`,
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ message: 'Texto editado pelo suporte.' }),
+        body: JSON.stringify({
+          message: 'Texto editado pelo suporte.',
+          requestId: '33333333-3333-4333-8333-333333333333',
+        }),
       }),
     );
   });
@@ -314,19 +328,25 @@ describe('avisar o proprietário por e-mail pela Pulso', () => {
     expect(ownerNoticeSendErrorMessage(500, null)).toBe(OWNER_NOTICE_MESSAGES.sendFailed);
 
     stubFetch(409, { error: 'owner_notice_no_recipient' });
-    await expect(sendOwnerNotice(tenant().id, 'Olá!')).resolves.toEqual({
+    await expect(
+      sendOwnerNotice(tenant().id, 'Olá!', '44444444-4444-4444-8444-444444444444'),
+    ).resolves.toEqual({
       ok: false,
       error: 'Esta empresa não tem proprietário com e-mail.',
     });
 
     stubFetch(503, { error: 'owner_notice_email_unavailable' });
-    await expect(sendOwnerNotice(tenant().id, 'Olá!')).resolves.toEqual({
+    await expect(
+      sendOwnerNotice(tenant().id, 'Olá!', '44444444-4444-4444-8444-444444444444'),
+    ).resolves.toEqual({
       ok: false,
       error: 'O envio de e-mail não está configurado.',
     });
 
     stubFetch(502, { error: 'owner_notice_send_failed' });
-    await expect(sendOwnerNotice(tenant().id, 'Olá!')).resolves.toEqual({
+    await expect(
+      sendOwnerNotice(tenant().id, 'Olá!', '44444444-4444-4444-8444-444444444444'),
+    ).resolves.toEqual({
       ok: false,
       error: 'Não foi possível enviar o aviso. Tente de novo.',
     });
@@ -337,7 +357,9 @@ describe('avisar o proprietário por e-mail pela Pulso', () => {
         throw new Error('network down');
       }),
     );
-    await expect(sendOwnerNotice(tenant().id, 'Olá!')).resolves.toEqual({
+    await expect(
+      sendOwnerNotice(tenant().id, 'Olá!', '44444444-4444-4444-8444-444444444444'),
+    ).resolves.toEqual({
       ok: false,
       error: 'Não foi possível enviar o aviso. Tente de novo.',
     });
@@ -390,6 +412,22 @@ describe('avisar o proprietário por e-mail pela Pulso', () => {
     );
     expect(failedHtml).toContain('O envio de e-mail não está configurado.');
     expect(failedHtml).toContain('Reconecte o número.');
+  });
+
+  it('durante o envio, Enviar aviso fica desligado com o texto de envio', () => {
+    const html = renderToStaticMarkup(
+      createElement(OwnerNoticeModalContent, {
+        tenant: tenant(),
+        message: 'Reconecte o número.',
+        submitting: true,
+      }),
+    );
+    expect(html).toContain('Enviando…');
+    const sendingIndex = html.indexOf('Enviando…');
+    const buttonStart = html.lastIndexOf('<button', sendingIndex);
+    expect(buttonStart).toBeGreaterThan(-1);
+    expect(html.slice(buttonStart, sendingIndex)).toContain('disabled');
+    expect(html).not.toContain('>Enviar aviso</button>');
   });
 });
 

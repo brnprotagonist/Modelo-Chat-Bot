@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '@pulso/database';
@@ -47,12 +48,13 @@ describeWithDatabase('platform owner notice', () => {
     tenantId: string,
     message: unknown,
     cookie: string = adminCookie,
+    requestId: string = randomUUID(),
   ) {
     return target.inject({
       method: 'POST',
       url: `/api/platform/tenants/${tenantId}/owner-notice`,
       headers: { cookie, 'content-type': 'application/json' },
-      payload: { message },
+      payload: { message, requestId },
     });
   }
 
@@ -139,6 +141,7 @@ describeWithDatabase('platform owner notice', () => {
         subject: 'Aviso da Pulso sobre a Padaria do Bairro',
         text: message,
         replyTo: 'platform@example.test',
+        idempotencyKey: expect.stringMatching(/^owner-notice:[0-9a-f-]{36}$/),
       },
     ]);
 
@@ -179,6 +182,7 @@ describeWithDatabase('platform owner notice', () => {
       subject: 'Aviso da Pulso sobre a Mercado Central',
       text: 'Seu cadastro está quase pronto.',
       replyTo: 'platform@example.test',
+      idempotencyKey: expect.stringMatching(/^owner-notice:[0-9a-f-]{36}$/),
     });
   });
 
@@ -201,42 +205,105 @@ describeWithDatabase('platform owner notice', () => {
     }
   });
 
-  it('falha do envio responde 502 e não grava aviso nem auditoria', async () => {
-    const noticesBefore = await pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM tenant_owner_notices WHERE tenant_id = $1`,
-      [tenantOwnerId],
-    );
+  it('falha do envio responde 502, não lista nada e não deixa auditoria de envio', async () => {
+    const requestId = randomUUID();
     const auditsBefore = await pool.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM audit_events
        WHERE tenant_id = $1 AND action = 'platform.owner_notice.sent'`,
       [tenantOwnerId],
     );
+    const sentBefore = sent.length;
     failSends = true;
     try {
-      const response = await postNotice(app, tenantOwnerId, 'Este envio vai falhar.');
+      const response = await postNotice(
+        app,
+        tenantOwnerId,
+        'Este envio vai falhar.',
+        adminCookie,
+        requestId,
+      );
       expect(response.statusCode).toBe(502);
       expect(response.json()).toEqual({ error: 'owner_notice_send_failed' });
     } finally {
       failSends = false;
     }
-    const noticesAfter = await pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM tenant_owner_notices WHERE tenant_id = $1`,
-      [tenantOwnerId],
+    expect(sent.length).toBe(sentBefore);
+    // A reserva fica `FAILED`, fora da lista, e a auditoria foi apagada.
+    const rows = await pool.query<{ send_status: string }>(
+      `SELECT send_status FROM tenant_owner_notices
+       WHERE tenant_id = $1 AND request_id = $2`,
+      [tenantOwnerId, requestId],
     );
+    expect(rows.rows).toEqual([{ send_status: 'FAILED' }]);
     const auditsAfter = await pool.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM audit_events
        WHERE tenant_id = $1 AND action = 'platform.owner_notice.sent'`,
       [tenantOwnerId],
     );
-    expect(noticesAfter.rows[0]!.count).toBe(noticesBefore.rows[0]!.count);
     expect(auditsAfter.rows[0]!.count).toBe(auditsBefore.rows[0]!.count);
+    const listed = await app.inject({
+      method: 'GET',
+      url: `/api/platform/tenants/${tenantOwnerId}/owner-notices`,
+      headers: { cookie: adminCookie },
+    });
+    const excerpts = (listed.json() as { notices: Array<{ excerpt: string }> }).notices.map(
+      (notice) => notice.excerpt,
+    );
+    expect(excerpts).not.toContain('Este envio vai falhar.');
+
+    // O mesmo requestId pode tentar de novo — e aí envia uma vez só.
+    const retry = await postNotice(
+      app,
+      tenantOwnerId,
+      'Este envio vai falhar.',
+      adminCookie,
+      requestId,
+    );
+    expect(retry.statusCode).toBe(201);
+    expect(sent.length).toBe(sentBefore + 1);
+    expect(sent.at(-1)?.idempotencyKey).toBe(`owner-notice:${requestId}`);
+  });
+
+  it('requestId repetido depois do envio responde o mesmo 201 sem reenviar', async () => {
+    const requestId = randomUUID();
+    const noticesBefore = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM tenant_owner_notices WHERE tenant_id = $1`,
+      [tenantOwnerId],
+    );
+    const sentBefore = sent.length;
+    const first = await postNotice(
+      app,
+      tenantOwnerId,
+      'Aviso idempotente.',
+      adminCookie,
+      requestId,
+    );
+    const second = await postNotice(
+      app,
+      tenantOwnerId,
+      'Aviso idempotente.',
+      adminCookie,
+      requestId,
+    );
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(201);
+    expect(second.json()).toEqual(first.json());
+    expect(sent.length).toBe(sentBefore + 1);
+    expect(sent.at(-1)?.idempotencyKey).toBe(`owner-notice:${requestId}`);
+    const noticesAfter = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM tenant_owner_notices WHERE tenant_id = $1`,
+      [tenantOwnerId],
+    );
+    expect(Number(noticesAfter.rows[0]!.count)).toBe(Number(noticesBefore.rows[0]!.count) + 1);
   });
 
   it('mensagem inválida responde 400', async () => {
     for (const payload of [
-      { message: '   ' },
-      { message: 'x'.repeat(2001) },
-      { message: 'ok', extra: 1 },
+      { message: '   ', requestId: randomUUID() },
+      { message: 'x'.repeat(2001), requestId: randomUUID() },
+      { message: 'ok', extra: 1, requestId: randomUUID() },
+      { message: 'ok, sem requestId' },
+      { message: 'ok', requestId: 'não-é-uuid' },
     ]) {
       const response = await app.inject({
         method: 'POST',

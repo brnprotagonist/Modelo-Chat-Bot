@@ -1220,7 +1220,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   });
 
   const platformOwnerNoticeSchema = z
-    .object({ message: z.string().trim().min(1).max(2000) })
+    .object({
+      message: z.string().trim().min(1).max(2000),
+      requestId: z.string().uuid(),
+    })
     .strict();
 
   app.post('/api/platform/tenants/:tenantId/owner-notice', async (request, reply) => {
@@ -1238,31 +1241,45 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     const sender = options.ownerNoticeEmailSender ?? null;
     if (!sender) return reply.code(503).send({ error: 'owner_notice_email_unavailable' });
     const message = parsed.data.message;
+    const requestId = parsed.data.requestId;
+    // A reserva (aviso + auditoria) nasce antes do envio, com o requestId do
+    // painel: repetir o mesmo pedido depois do sucesso responde o mesmo
+    // resultado sem mandar o e-mail de novo.
+    const claimed = await database.claimOwnerNotice(user.id, tenantId, {
+      recipientEmail: recipient,
+      body: message,
+      requestId,
+    });
+    if (!claimed) return reply.code(403).send({ error: 'platform_admin_required' });
+    if (claimed.outcome === 'already_sent') {
+      return reply.code(201).send({ sentAt: claimed.createdAt.toISOString(), to: claimed.to });
+    }
+    if (claimed.outcome === 'in_progress') {
+      return reply.code(409).send({ error: 'owner_notice_in_progress' });
+    }
     try {
       await sender.send({
         to: recipient,
         subject: `Aviso da Pulso sobre a ${tenant.name}`,
         text: message,
         replyTo: user.email,
+        idempotencyKey: `owner-notice:${requestId}`,
       });
     } catch {
+      await database.failOwnerNotice(user.id, tenantId, requestId).catch(() => false);
       return reply.code(502).send({ error: 'owner_notice_send_failed' });
     }
-    let sentAt = new Date();
     try {
-      const recorded = await database.recordOwnerNotice(user.id, tenantId, {
-        recipientEmail: recipient,
-        body: message,
-      });
-      if (recorded) sentAt = recorded.createdAt;
+      await database.completeOwnerNotice(user.id, tenantId, requestId);
     } catch (error) {
-      // O e-mail já saiu; a falha da gravação não volta o envio nem vira 5xx.
+      // O e-mail já saiu; a chave de idempotência do Resend cobre a nova
+      // tentativa com o mesmo requestId.
       app.log.error(
         { err: error instanceof Error ? error.message : 'unknown error' },
-        'owner notice recorded failed after send',
+        'owner notice completion failed after send',
       );
     }
-    return reply.code(201).send({ sentAt: sentAt.toISOString(), to: recipient });
+    return reply.code(201).send({ sentAt: claimed.createdAt.toISOString(), to: recipient });
   });
 
   app.get('/api/platform/tenants/:tenantId/owner-notices', async (request, reply) => {

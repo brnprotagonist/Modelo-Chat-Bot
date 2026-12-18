@@ -293,10 +293,15 @@ export function ownerNoticeSendErrorMessage(status: number, code?: string | null
   return OWNER_NOTICE_MESSAGES.sendFailed;
 }
 
-/** Montagem do POST do aviso à empresa, com a mensagem aparada. */
+/**
+ * Montagem do POST do aviso à empresa, com a mensagem aparada. O `requestId`
+ * nasce quando o modal abre: repetir o envio com ele não manda o e-mail em
+ * dobro.
+ */
 export function buildOwnerNoticeRequest(
   tenantId: string,
   message: string,
+  requestId: string,
 ): {
   path: string;
   init: RequestInit;
@@ -306,7 +311,7 @@ export function buildOwnerNoticeRequest(
     init: {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ message: message.trim() }),
+      body: JSON.stringify({ message: message.trim(), requestId }),
     },
   };
 }
@@ -321,11 +326,12 @@ export type OwnerNoticeSendResult =
 export async function sendOwnerNotice(
   tenantId: string,
   message: string,
+  requestId: string,
 ): Promise<OwnerNoticeSendResult> {
   const validationError = validateOwnerNoticeMessage(message);
   if (validationError) return { ok: false, error: validationError };
   try {
-    const request = buildOwnerNoticeRequest(tenantId, message);
+    const request = buildOwnerNoticeRequest(tenantId, message, requestId);
     const response = await apiFetch(request.path, request.init);
     if (!response.ok) {
       const code = await readApiError(response);
@@ -536,6 +542,10 @@ export type OwnerNoticeModalProps = {
  * `.pa-layer`/`.pa-modal` o viram folha inferior, como os demais modais.
  */
 export function OwnerNoticeModal({ tenant, onClose, onSent }: OwnerNoticeModalProps) {
+  // Um requestId por abertura do modal: o clique repetido (ou a nova
+  // tentativa após uma falha) reusa o mesmo id, e o servidor responde o
+  // primeiro resultado sem reenviar.
+  const [requestId] = useState(() => crypto.randomUUID());
   const [message, setMessage] = useState(() => ownerNoticeDefaultMessage(tenant));
   const [error, setError] = useState<string | undefined>(undefined);
   const [serverError, setServerError] = useState('');
@@ -605,7 +615,7 @@ export function OwnerNoticeModal({ tenant, onClose, onSent }: OwnerNoticeModalPr
     setServerError('');
     setSubmitting(true);
     try {
-      const result = await sendOwnerNotice(tenant.id, message);
+      const result = await sendOwnerNotice(tenant.id, message, requestId);
       if (!result.ok) {
         // O modal fica aberto com o texto digitado para tentar de novo.
         setServerError(result.error);

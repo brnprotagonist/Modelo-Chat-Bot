@@ -243,12 +243,14 @@ test('Avisar proprietário envia o e-mail pela Pulso e o aviso aparece no detalh
       replyTo: string;
       subject: string;
       text: string;
+      idempotencyKey: string | null;
     }>;
     const notice = [...captured].reverse().find((item) => item.text === editedNotice);
     expect(notice).toBeDefined();
     expect(notice?.to).toBe('daniel-e2e@example.test');
     expect(notice?.replyTo).toBe('platform-e2e@example.test');
     expect(notice?.subject).toBe(`Aviso da Pulso sobre a ${seededCompanyName}`);
+    expect(notice?.idempotencyKey).toMatch(/^owner-notice:[0-9a-f-]{36}$/);
 
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();

@@ -664,9 +664,10 @@ describeWithDatabase('platform tenant operational status audit', () => {
 
     // Sem autoridade de plataforma nada é gravado nem lido.
     await expect(
-      platform.recordOwnerNotice(nonAdminSubject, suspendedTenantId, {
+      platform.claimOwnerNotice(nonAdminSubject, suspendedTenantId, {
         recipientEmail: 'status-owner@example.test',
         body: 'Não deveria gravar.',
+        requestId: randomUUID(),
       }),
     ).resolves.toBeNull();
     await expect(platform.listOwnerNotices(nonAdminSubject, suspendedTenantId)).resolves.toEqual(
@@ -674,15 +675,41 @@ describeWithDatabase('platform tenant operational status audit', () => {
     );
 
     const longBody = 'Aviso importante sobre a sua empresa. '.repeat(5).trim();
-    const recorded = await platform.recordOwnerNotice(platformAdminSubject, suspendedTenantId, {
+    const firstRequestId = randomUUID();
+    const recorded = await platform.claimOwnerNotice(platformAdminSubject, suspendedTenantId, {
       recipientEmail: 'status-owner@example.test',
       body: longBody,
+      requestId: firstRequestId,
     });
     expect(recorded).toMatchObject({
+      outcome: 'claimed',
       excerpt: longBody.slice(0, 120),
       to: 'status-owner@example.test',
     });
     expect(recorded!.createdAt).toBeInstanceOf(Date);
+    // Repetir o mesmo requestId antes do envio responde em andamento; depois
+    // do envio, responde o mesmo aviso sem gravar outro.
+    await expect(
+      platform.claimOwnerNotice(platformAdminSubject, suspendedTenantId, {
+        recipientEmail: 'status-owner@example.test',
+        body: longBody,
+        requestId: firstRequestId,
+      }),
+    ).resolves.toMatchObject({ outcome: 'in_progress' });
+    await expect(
+      platform.completeOwnerNotice(platformAdminSubject, suspendedTenantId, firstRequestId),
+    ).resolves.toBe(true);
+    await expect(
+      platform.claimOwnerNotice(platformAdminSubject, suspendedTenantId, {
+        recipientEmail: 'outro@example.test',
+        body: 'Texto diferente com o mesmo pedido.',
+        requestId: firstRequestId,
+      }),
+    ).resolves.toMatchObject({
+      outcome: 'already_sent',
+      excerpt: longBody.slice(0, 120),
+      to: 'status-owner@example.test',
+    });
 
     const notices = await admin.query<{
       sent_by: string;
@@ -721,10 +748,13 @@ describeWithDatabase('platform tenant operational status audit', () => {
     ]);
 
     for (let index = 2; index <= 7; index += 1) {
-      await platform.recordOwnerNotice(platformAdminSubject, suspendedTenantId, {
+      const requestId = randomUUID();
+      await platform.claimOwnerNotice(platformAdminSubject, suspendedTenantId, {
         recipientEmail: 'status-owner@example.test',
         body: `Aviso ${index}`,
+        requestId,
       });
+      await platform.completeOwnerNotice(platformAdminSubject, suspendedTenantId, requestId);
     }
     const listed = await platform.listOwnerNotices(platformAdminSubject, suspendedTenantId);
     expect(listed).toHaveLength(5);
@@ -742,8 +772,9 @@ describeWithDatabase('platform tenant operational status audit', () => {
         { authSubject: ownerSubject, tenantId: suspendedTenantId },
         (client) =>
           client.query(
-            `INSERT INTO tenant_owner_notices (tenant_id, sent_by, recipient_email, body_excerpt)
-             VALUES ($1, $2, 'status-owner@example.test', 'Forjado')`,
+            `INSERT INTO tenant_owner_notices (
+               tenant_id, sent_by, recipient_email, body_excerpt, request_id
+             ) VALUES ($1, $2, 'status-owner@example.test', 'Forjado', gen_random_uuid())`,
             [suspendedTenantId, ownerSubject],
           ),
       ),

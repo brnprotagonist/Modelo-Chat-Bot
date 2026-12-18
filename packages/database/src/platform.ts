@@ -523,40 +523,177 @@ export function createPlatformStore(pool: Pool) {
     },
 
     /**
-     * Grava o aviso já enviado e a auditoria dele numa transação só. Deve ser
-     * chamado apenas depois que o e-mail saiu: se a gravação falhar, quem chamou
-     * registra a falha — o envio não volta. O trecho guardado são os primeiros
-     * 120 caracteres do texto. Devolve `null` quando quem chama não é a
-     * administração da plataforma.
+     * Reserva o aviso antes do envio, com a auditoria na mesma transação: o
+     * `requestId` (gerado pelo painel ao abrir o modal) é único por empresa,
+     * então repetir o mesmo pedido não grava nem envia de novo. Nasce
+     * `PENDING`; `completeOwnerNotice` marca `SENT` depois que o e-mail sai e
+     * `failOwnerNotice` apaga a auditoria e marca `FAILED` quando ele falha.
+     * Devolve `null` quando quem chama não é a administração da plataforma.
      */
-    async recordOwnerNotice(
+    async claimOwnerNotice(
       authSubject: string,
       tenantId: string,
-      input: { recipientEmail: string; body: string },
-    ): Promise<PlatformOwnerNotice | null> {
+      input: { recipientEmail: string; body: string; requestId: string },
+    ): Promise<
+      ({ outcome: 'claimed' | 'already_sent' | 'in_progress' } & PlatformOwnerNotice) | null
+    > {
       return transactions.asPulsoOperator(authSubject, async (client) => {
         const allowed = await client.query<{ allowed: boolean }>(
           `SELECT app_is_platform_admin() AS allowed`,
         );
         if (allowed.rows[0]?.allowed !== true) return null;
         const excerpt = input.body.slice(0, 120);
-        const inserted = await client.query<{ created_at: Date }>(
-          `INSERT INTO tenant_owner_notices (tenant_id, sent_by, recipient_email, body_excerpt)
-           VALUES ($1, $2, $3, $4)
-           RETURNING created_at`,
-          [tenantId, authSubject, input.recipientEmail, excerpt],
+        const inserted = await client.query<{
+          created_at: Date;
+          body_excerpt: string;
+          recipient_email: string;
+        }>(
+          `INSERT INTO tenant_owner_notices (
+             tenant_id, sent_by, recipient_email, body_excerpt, request_id
+           ) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (tenant_id, request_id) DO NOTHING
+           RETURNING created_at, body_excerpt, recipient_email`,
+          [tenantId, authSubject, input.recipientEmail, excerpt, input.requestId],
         );
+        if (inserted.rows[0]) {
+          await client.query(
+            `INSERT INTO audit_events (
+               tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+             ) VALUES ($1, $2, 'platform.owner_notice.sent', 'TENANT', $1, $3)`,
+            [tenantId, authSubject, input.requestId],
+          );
+          return {
+            outcome: 'claimed' as const,
+            createdAt: inserted.rows[0].created_at,
+            excerpt: inserted.rows[0].body_excerpt,
+            to: inserted.rows[0].recipient_email,
+          };
+        }
+        const existing = await client.query<{
+          created_at: Date;
+          body_excerpt: string;
+          recipient_email: string;
+          send_status: 'PENDING' | 'SENT' | 'FAILED';
+        }>(
+          `SELECT created_at, body_excerpt, recipient_email, send_status
+           FROM tenant_owner_notices
+           WHERE tenant_id = $1 AND request_id = $2
+           FOR UPDATE`,
+          [tenantId, input.requestId],
+        );
+        const row = existing.rows[0];
+        if (!row) throw new Error('owner_notice_claim_missing');
+        if (row.send_status === 'SENT') {
+          return {
+            outcome: 'already_sent' as const,
+            createdAt: row.created_at,
+            excerpt: row.body_excerpt,
+            to: row.recipient_email,
+          };
+        }
+        if (row.send_status === 'PENDING') {
+          return {
+            outcome: 'in_progress' as const,
+            createdAt: row.created_at,
+            excerpt: row.body_excerpt,
+            to: row.recipient_email,
+          };
+        }
+        // Falhou antes: o mesmo pedido pode tentar de novo, com auditoria nova.
+        const reclaimed = await client.query<{
+          created_at: Date;
+          body_excerpt: string;
+          recipient_email: string;
+        }>(
+          `UPDATE tenant_owner_notices
+           SET send_status = 'PENDING', recipient_email = $3, body_excerpt = $4,
+               created_at = now()
+           WHERE tenant_id = $1 AND request_id = $2 AND send_status = 'FAILED'
+           RETURNING created_at, body_excerpt, recipient_email`,
+          [tenantId, input.requestId, input.recipientEmail, excerpt],
+        );
+        if (!reclaimed.rows[0]) {
+          return {
+            outcome: 'in_progress' as const,
+            createdAt: row.created_at,
+            excerpt: row.body_excerpt,
+            to: row.recipient_email,
+          };
+        }
         await client.query(
           `INSERT INTO audit_events (
-             tenant_id, actor_auth_subject, action, target_type, target_id
-           ) VALUES ($1, $2, 'platform.owner_notice.sent', 'TENANT', $1)`,
-          [tenantId, authSubject],
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'platform.owner_notice.sent', 'TENANT', $1, $3)`,
+          [tenantId, authSubject, input.requestId],
         );
         return {
-          createdAt: inserted.rows[0]!.created_at,
-          excerpt,
-          to: input.recipientEmail,
+          outcome: 'claimed' as const,
+          createdAt: reclaimed.rows[0].created_at,
+          excerpt: reclaimed.rows[0].body_excerpt,
+          to: reclaimed.rows[0].recipient_email,
         };
+      });
+    },
+
+    /** O e-mail saiu: a reserva `PENDING` vira `SENT` e entra na lista. */
+    async completeOwnerNotice(
+      authSubject: string,
+      tenantId: string,
+      requestId: string,
+    ): Promise<boolean> {
+      return transactions.asPulsoOperator(authSubject, async (client) => {
+        const allowed = await client.query<{ allowed: boolean }>(
+          `SELECT app_is_platform_admin() AS allowed`,
+        );
+        if (allowed.rows[0]?.allowed !== true) return false;
+        const updated = await client.query(
+          `UPDATE tenant_owner_notices SET send_status = 'SENT'
+           WHERE tenant_id = $1 AND request_id = $2 AND send_status = 'PENDING'`,
+          [tenantId, requestId],
+        );
+        return updated.rowCount === 1;
+      });
+    },
+
+    /**
+     * O envio falhou: apaga a auditoria da reserva e marca `FAILED`, fora da
+     * lista do painel. A linha fica para o mesmo `requestId` poder tentar de
+     * novo; um aviso já `SENT` nunca é rebaixado.
+     */
+    async failOwnerNotice(
+      authSubject: string,
+      tenantId: string,
+      requestId: string,
+    ): Promise<boolean> {
+      return transactions.asPulsoOperator(authSubject, async (client) => {
+        const allowed = await client.query<{ allowed: boolean }>(
+          `SELECT app_is_platform_admin() AS allowed`,
+        );
+        if (allowed.rows[0]?.allowed !== true) return false;
+        const notice = await client.query<{ created_at: Date; sent_by: string }>(
+          `SELECT created_at, sent_by FROM tenant_owner_notices
+           WHERE tenant_id = $1 AND request_id = $2 AND send_status = 'PENDING'
+           FOR UPDATE`,
+          [tenantId, requestId],
+        );
+        const row = notice.rows[0];
+        if (!row) return false;
+        // A auditoria da reserva carrega o requestId em correlation_id: é a
+        // linha exata deste envio (o created_at perderia microssegundos no
+        // Date do JS e não identificaria a linha).
+        await client.query(
+          `DELETE FROM audit_events
+           WHERE tenant_id = $1 AND action = 'platform.owner_notice.sent'
+             AND actor_auth_subject = $2 AND target_type = 'TENANT' AND target_id = $1
+             AND correlation_id = $3`,
+          [tenantId, row.sent_by, requestId],
+        );
+        const updated = await client.query(
+          `UPDATE tenant_owner_notices SET send_status = 'FAILED'
+           WHERE tenant_id = $1 AND request_id = $2 AND send_status = 'PENDING'`,
+          [tenantId, requestId],
+        );
+        return updated.rowCount === 1;
       });
     },
 
@@ -574,7 +711,7 @@ export function createPlatformStore(pool: Pool) {
         }>(
           `SELECT recipient_email, body_excerpt, created_at
            FROM tenant_owner_notices
-           WHERE tenant_id = $1
+           WHERE tenant_id = $1 AND send_status = 'SENT'
            ORDER BY created_at DESC
            LIMIT 5`,
           [tenantId],
