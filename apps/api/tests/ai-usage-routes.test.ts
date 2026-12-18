@@ -95,7 +95,7 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
     expect(response.headers['cache-control']).toContain('no-store');
     expect(response.json()).toMatchObject({
       canEdit: false,
-      monthlyCapMicroUsd: null,
+      monthlyCapMicroUsd: 10_000_000,
       spentMicroUsd: 0,
       revision: 0,
       usedCalls: 0,
@@ -106,7 +106,7 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
       usedCalls: 0,
     });
     expect((await app.inject({ url: endpoint, headers: foreign })).json()).toMatchObject({
-      monthlyCapMicroUsd: null,
+      monthlyCapMicroUsd: 10_000_000,
       spentMicroUsd: 0,
       usedCalls: 0,
     });
@@ -126,7 +126,7 @@ withDatabase('AI usage settings API with restricted runtime credentials', () => 
       expect(response.statusCode).toBe(404);
     }
     expect((await app.inject({ url: endpoint, headers: owner })).json()).toMatchObject({
-      monthlyCapMicroUsd: null,
+      monthlyCapMicroUsd: 10_000_000,
       revision: 0,
     });
   });

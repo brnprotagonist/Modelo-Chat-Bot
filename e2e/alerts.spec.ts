@@ -46,6 +46,14 @@ const tenantAlerts: Alert[] = [
     actionUrl: 'http://localhost:5173/perfil',
     createdAt: '2026-11-14T12:00:00.000Z',
   },
+  {
+    id: 'alert-ai-budget-limit',
+    kind: 'ai_budget_limit',
+    period: '2026-11',
+    message: 'A IA atingiu o limite de uso deste mês. Fale com a Pulso para liberar.',
+    actionUrl: null,
+    createdAt: '2026-11-15T12:00:00.000Z',
+  },
 ];
 
 const platformAlerts: Alert[] = [
@@ -149,7 +157,7 @@ function banner(page: Page, kind: string) {
   return page.locator(`[data-alert-kind="${kind}"]`);
 }
 
-test('owner sees the connection, 800 messages and pause banners with the backend text', async ({
+test('owner sees the connection, 800 messages, pause and AI cap banners with the backend text', async ({
   page,
 }) => {
   await mockAlerts(page, { tenant: tenantAlerts });
@@ -175,6 +183,13 @@ test('owner sees the connection, 800 messages and pause banners with the backend
   const paused = banner(page, 'account_message_limit_reached');
   await expect(paused).toHaveText('Atendimento automático pausado, fale com a Pulso');
   await expect(paused.getByRole('link')).toHaveCount(0);
+
+  const aiCap = banner(page, 'ai_budget_limit');
+  await expect(aiCap).toHaveText(
+    'A IA atingiu o limite de uso deste mês. Fale com a Pulso para liberar.',
+  );
+  await expect(aiCap).toHaveClass(/danger/);
+  await expect(aiCap.getByRole('link')).toHaveCount(0);
 
   await expect(page.getByTestId('alert-banners')).not.toContainText(/kapso/i);
 
@@ -352,12 +367,12 @@ test('a tenant owner never sees or requests the platform alerts', async ({ page 
 test.describe('mobile', () => {
   test.use({ viewport: { width: 360, height: 740 } });
 
-  test('three stacked banners keep the navigation reachable at 360px', async ({ page }) => {
+  test('four stacked banners keep the navigation reachable at 360px', async ({ page }) => {
     await mockAlerts(page, { tenant: tenantAlerts });
     await signInOwner(page);
 
     const banners = page.getByTestId('alert-banners').getByRole('status');
-    await expect(banners).toHaveCount(3);
+    await expect(banners).toHaveCount(4);
     for (const item of await banners.all()) await expect(item).toBeVisible();
     await expect(
       banner(page, 'connection_down').getByRole('link', { name: 'Reconectar', exact: true }),
