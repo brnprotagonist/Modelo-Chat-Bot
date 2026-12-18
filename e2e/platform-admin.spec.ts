@@ -356,6 +356,71 @@ test('criação com link manual mostra o link do convite para copiar', async ({ 
     .click();
 });
 
+test('criar empresa com segmento, WhatsApp do dono e cobrança escolhida', async ({ page }) => {
+  await signInPlatform(page);
+
+  // Isenta, com segmento e WhatsApp brasileiro do proprietário.
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).first().click();
+  const exemptDialog = page.getByRole('dialog', { name: 'Criar empresa', exact: true });
+  await expect(exemptDialog).toBeVisible();
+  await exemptDialog.getByLabel('Nome da empresa').fill('Empresa Segmento E2E');
+  await exemptDialog.getByLabel(/^Segmento/).fill('Estética');
+  await exemptDialog.locator('label').filter({ hasText: 'Não paga a Pulso' }).click();
+  await expect(exemptDialog.getByRole('radio', { name: /^Isenta/ })).toBeChecked();
+  await exemptDialog.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await expect(exemptDialog).toContainText('Passo 2 de 2 · O proprietário');
+  await exemptDialog.getByLabel('Nome do proprietário').fill('Dona Segmento');
+  await exemptDialog.getByLabel('E-mail').fill('segmento-e2e@example.test');
+  await exemptDialog.getByLabel(/^WhatsApp/).fill('(11) 99000-1234');
+  await exemptDialog.getByRole('button', { name: 'Criar empresa', exact: true }).click();
+  await expect(
+    exemptDialog.getByText('Empresa criada e convite do proprietário enviado.'),
+  ).toBeVisible();
+  await exemptDialog
+    .locator('.pa-modal-foot')
+    .getByRole('button', { name: 'Fechar', exact: true })
+    .click();
+
+  await expect(tenantRow(page, 'Empresa Segmento E2E')).toContainText('Isenta de cobrança');
+
+  await tenantRow(page, 'Empresa Segmento E2E').click();
+  const details = page.getByRole('dialog', { name: 'Detalhes da empresa', exact: true });
+  await expect(details).toBeVisible();
+  await expect(details).toContainText('Estética');
+  await expect(details).toContainText('WhatsApp do proprietário');
+  await expect(details).toContainText('+55 (11) 99000-1234');
+  const conversa = details.getByRole('link', { name: 'Abrir conversa', exact: true });
+  await expect(conversa).toHaveAttribute('href', 'https://wa.me/5511990001234');
+  await expect(conversa).toHaveAttribute('target', '_blank');
+
+  // O segmento é editável inline no detalhe e o valor novo fica na tela.
+  await details.getByRole('button', { name: 'Editar segmento', exact: true }).click();
+  await details.getByLabel('Segmento', { exact: true }).fill('Estética e bem-estar');
+  await details.getByRole('button', { name: 'Salvar', exact: true }).click();
+  await expect(details).toContainText('Estética e bem-estar');
+  await details.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await expect(details).toHaveCount(0);
+
+  // Teste de 7 dias é a pré-seleção: sem tocar nos cartões, a lista já mostra a contagem.
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).first().click();
+  const trialDialog = page.getByRole('dialog', { name: 'Criar empresa', exact: true });
+  await trialDialog.getByLabel('Nome da empresa').fill('Empresa Teste E2E');
+  await expect(trialDialog.getByRole('radio', { name: /^Teste de 7 dias/ })).toBeChecked();
+  await trialDialog.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await trialDialog.getByLabel('Nome do proprietário').fill('Dono Teste');
+  await trialDialog.getByLabel('E-mail').fill('teste-gratis-e2e@example.test');
+  await trialDialog.getByRole('button', { name: 'Criar empresa', exact: true }).click();
+  await expect(
+    trialDialog.getByText('Empresa criada e convite do proprietário enviado.'),
+  ).toBeVisible();
+  await trialDialog
+    .locator('.pa-modal-foot')
+    .getByRole('button', { name: 'Fechar', exact: true })
+    .click();
+
+  await expect(tenantRow(page, 'Empresa Teste E2E')).toContainText('Teste grátis · faltam 7 dias');
+});
+
 test('renovar e revogar o convite pendente do proprietário', async ({ page }) => {
   await signInPlatform(page);
 

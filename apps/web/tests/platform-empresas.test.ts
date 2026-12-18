@@ -32,6 +32,8 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     slug: 'empresa-exemplo',
     name: 'Empresa Exemplo',
     operationalStatus: 'ACTIVE',
+    segment: null,
+    ownerWhatsapp: null,
     billingExempt: false,
     billingExemptChangedAt: null,
     billing: { state: 'normal', daysLeft: null, graceEndsAt: null },

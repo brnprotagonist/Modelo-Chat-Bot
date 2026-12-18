@@ -267,6 +267,8 @@ describe('contrato de tipos', () => {
       slug: 'empresa-exemplo',
       name: 'Empresa Exemplo',
       operationalStatus: 'ACTIVE',
+      segment: 'Consultoria',
+      ownerWhatsapp: '+5511999999999',
       billingExempt: true,
       billingExemptChangedAt: '2026-12-01T12:00:00.000Z',
       billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
