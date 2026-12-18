@@ -120,6 +120,9 @@ export function createOperationalAlertsService(options: {
   return {
     /** Roda as regras do mês e envia o que ainda não foi enviado. */
     async run(now: Date = clock()): Promise<{ created: number; emailed: number }> {
+      // A virada do mês fecha a faixa de teto do mês anterior sem esperar a
+      // primeira chamada do mês novo.
+      await database.resolveStaleAiBudgetLimitAlerts?.(now);
       const period = operationalPeriod(now);
       const channels = await database.listChannels();
       let created = 0;
