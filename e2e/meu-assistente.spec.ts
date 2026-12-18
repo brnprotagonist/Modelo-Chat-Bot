@@ -1,10 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Pool } from 'pg';
-import { completeMandatoryAssistantQuestions } from './assistant-company.js';
+import {
+  completeMandatoryAssistantQuestions,
+  e2eCompleteCompanyConfiguration,
+  publishSharedAssistantConfiguration,
+  type SharedAssistantCompanyConfiguration,
+} from './assistant-company.js';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integration seam');
 
 const endpoint = 'http://localhost:3001/api/settings/assistant';
+const configuratorEndpoint = endpoint + '/configurator';
 const tenantId = '60606060-6060-4060-8060-606060606060';
 
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
@@ -807,8 +813,7 @@ test('panel lists every open mandatory question with a link to Meu Assistente', 
   page,
 }) => {
   await signIn(page);
-  const current = await (await page.request.get(endpoint)).json();
-  const complete = {
+  const complete: SharedAssistantCompanyConfiguration = {
     businessSummary: 'Tapeçaria residencial em São Paulo.',
     pricingPolicy: 'QUOTE_REQUIRED',
     requiredCustomerData: 'Nome, tipo de móvel e bairro.',
@@ -820,59 +825,94 @@ test('panel lists every open mandatory question with a link to Meu Assistente', 
       deposit: { required: false, percent: null },
     },
   };
-  const open = {
+  const open: SharedAssistantCompanyConfiguration = {
     ...complete,
     commercialPolicy: { discount: null, installments: null, deposit: null },
   };
-  const draftBody = {
-    assistantName: 'Lia Perguntas',
-    personality: 'FRIENDLY_CLOSE',
-    objectiveText: 'Atender e encaminhar o que precisar de uma pessoa.',
-    instructionsText: '',
-    companyConfiguration: open,
-    revision: current.draft?.revision ?? 0,
-  };
-  const saved = await page.request.put(endpoint, { data: draftBody });
-  expect(saved.status()).toBe(200);
-  await page.goto('/#assistente');
-  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  const advancedDialog = page.getByRole('dialog', { name: 'Mais ajustes' });
-  await expect(
-    advancedDialog.getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
-  ).toHaveCount(0);
-  await expect(advancedDialog.getByRole('region', { name: 'Publicação do perfil' })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
-  await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
-  const publication = page.getByRole('region', { name: 'Publicação do perfil' });
-  await expect(
-    publication.getByText('Faltam 3 perguntas obrigatórias no Meu Assistente:'),
-  ).toBeVisible();
-  for (const label of ['Você dá desconto?', 'Parcela?', 'Pede sinal ou entrada?']) {
-    await expect(publication.getByRole('link', { name: label })).toBeVisible();
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  let failure: unknown;
+  try {
+    const current = await (await page.request.get(endpoint)).json();
+    // O perfil publicado aberto e a conversa limpa são parte da preparação:
+    // sem eles, o publicado completo completa a política do rascunho ao abrir
+    // a página e o salvamento automático some com as perguntas antes do clique.
+    await publishSharedAssistantConfiguration(pool, tenantId, open);
+    const configuratorState = await (await page.request.get(configuratorEndpoint)).json();
+    const reset = await page.request.delete(configuratorEndpoint, {
+      data: { expectedRevision: configuratorState.revision },
+    });
+    expect(reset.status()).toBe(200);
+    const draftBody = {
+      assistantName: 'Lia Perguntas',
+      personality: 'FRIENDLY_CLOSE',
+      objectiveText: 'Atender e encaminhar o que precisar de uma pessoa.',
+      instructionsText: '',
+      companyConfiguration: open,
+      revision: current.draft?.revision ?? 0,
+    };
+    const saved = await page.request.put(endpoint, { data: draftBody });
+    expect(saved.status()).toBe(200);
+    await page.goto('/#assistente');
+    await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+    const advancedDialog = page.getByRole('dialog', { name: 'Mais ajustes', exact: true });
+    await expect(
+      advancedDialog.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      advancedDialog.getByRole('region', { name: 'Publicação do perfil', exact: true }),
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
+    await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
+    const publication = page.getByRole('region', { name: 'Publicação do perfil', exact: true });
+    await expect(
+      publication.getByText('Faltam 3 perguntas obrigatórias no Meu Assistente:'),
+    ).toBeVisible();
+    for (const label of ['Você dá desconto?', 'Parcela?', 'Pede sinal ou entrada?']) {
+      await expect(publication.getByRole('link', { name: label, exact: true })).toBeVisible();
+    }
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Revisar e publicar', exact: true })
+        .getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }),
+    ).toBeDisabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+      false,
+    );
+    await publication.getByRole('link', { name: 'Você dá desconto?', exact: true }).click();
+    await expect(page).toHaveURL(/pergunta=discount/);
+    await expect(
+      page.getByRole('note').filter({ hasText: 'Pergunta obrigatória em aberto' }),
+    ).toContainText('Você dá desconto?');
+  } catch (error) {
+    failure = error;
   }
-  await expect(
-    page
-      .getByRole('dialog', { name: 'Revisar e publicar' })
-      .getByRole('button', { name: 'Publicar perfil no WhatsApp' }),
-  ).toBeDisabled();
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  await publication.getByRole('link', { name: 'Você dá desconto?' }).click();
-  await expect(page).toHaveURL(/pergunta=discount/);
-  await expect(
-    page.getByRole('note').filter({ hasText: 'Pergunta obrigatória em aberto' }),
-  ).toContainText('Você dá desconto?');
-  // Devolve o rascunho completo para os outros cenários do arquivo.
-  const after = await (await page.request.get(endpoint)).json();
-  const restored = await page.request.put(endpoint, {
-    data: {
-      ...draftBody,
-      companyConfiguration: complete,
-      revision: after.draft?.revision ?? 0,
-    },
-  });
-  expect(restored.status()).toBe(200);
+  // Devolve rascunho, perfil publicado e conversa para os outros cenários.
+  try {
+    const after = await (await page.request.get(endpoint)).json();
+    const restored = await page.request.put(endpoint, {
+      data: {
+        assistantName: 'Lia Perguntas',
+        personality: 'FRIENDLY_CLOSE',
+        objectiveText: 'Atender e encaminhar o que precisar de uma pessoa.',
+        instructionsText: '',
+        companyConfiguration: complete,
+        revision: after.draft?.revision ?? 0,
+      },
+    });
+    expect(restored.status()).toBe(200);
+    await publishSharedAssistantConfiguration(pool, tenantId, e2eCompleteCompanyConfiguration);
+    const configuratorAfter = await (await page.request.get(configuratorEndpoint)).json();
+    await page.request.delete(configuratorEndpoint, {
+      data: { expectedRevision: configuratorAfter.revision },
+    });
+  } catch (restoreError) {
+    failure ??= restoreError;
+  } finally {
+    await pool.end();
+  }
+  if (failure) throw failure;
 });
 
 test('Etapa 1 só conclui sem perguntas obrigatórias em aberto', async ({ page }) => {

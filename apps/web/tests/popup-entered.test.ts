@@ -1,11 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { clearPopupEntered, markPopupEntered, popupEnterMs } from '../src/ui/popup';
+import { clearPopupEntered, isPopupEntranceAnimation, markPopupEntered } from '../src/ui/popup';
 
 describe('entrada do pop-up', () => {
-  it('termina dentro da faixa de 140–220 ms do design', () => {
-    expect(popupEnterMs).toBeGreaterThanOrEqual(140);
-    expect(popupEnterMs).toBeLessThanOrEqual(220);
+  it('reconhece as animações de entrada e ignora as de saída e dos filhos', () => {
+    expect(isPopupEntranceAnimation('ui-popup-in')).toBe(true);
+    expect(isPopupEntranceAnimation('ui-popup-sheet-in')).toBe(true);
+    expect(isPopupEntranceAnimation('ui-popup-out')).toBe(false);
+    expect(isPopupEntranceAnimation('ui-popup-sheet-out')).toBe(false);
+    expect(isPopupEntranceAnimation('ui-popup-badge-in')).toBe(false);
+    expect(isPopupEntranceAnimation('ui-popup-rise')).toBe(false);
   });
 
   it('marca e limpa a entrada concluída no painel', () => {

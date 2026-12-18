@@ -24,12 +24,14 @@ type Focusable = { focus: () => void };
 /** Duração da saída do pop-up; fica dentro da faixa de 140–220 ms do design. */
 export const popupExitMs = 170;
 
-/** Duração da entrada do pop-up; depois dela o painel não anima na mudança de largura. */
-export const popupEnterMs = 220;
-
 /** Marca a entrada como concluída: trocar de largura não repete a animação. */
 export function markPopupEntered(element: HTMLElement) {
   element.dataset.entered = 'true';
+}
+
+/** Nomes das animações de entrada (centro e folha de baixo), não as de saída. */
+export function isPopupEntranceAnimation(animationName: string): boolean {
+  return animationName === 'ui-popup-in' || animationName === 'ui-popup-sheet-in';
 }
 
 /** Reabre a porta da animação de entrada para a próxima abertura. */
@@ -209,12 +211,14 @@ export function Popup({
     const frame = requestAnimationFrame(() => {
       if (element.open) focusOnOpen(element);
     });
-    const entered = window.setTimeout(() => {
-      if (element.open) markPopupEntered(element);
-    }, popupEnterMs);
+    const onEnterEnd = (event: AnimationEvent) => {
+      if (event.target === element && isPopupEntranceAnimation(event.animationName))
+        markPopupEntered(element);
+    };
+    element.addEventListener('animationend', onEnterEnd);
     return () => {
       cancelAnimationFrame(frame);
-      window.clearTimeout(entered);
+      element.removeEventListener('animationend', onEnterEnd);
     };
   }, [open]);
 
