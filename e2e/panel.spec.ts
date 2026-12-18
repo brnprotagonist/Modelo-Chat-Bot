@@ -156,7 +156,7 @@ test('mobile pending item opens the target conversation directly', async ({ page
     .getByTestId('today-queue-item')
     .filter({ hasText: 'Orçamento aguardando valor' });
   await expect(quotePending).toContainText('Cliente Funil Orçamento');
-  await quotePending.getByRole('button', { name: /Definir valor/ }).click();
+  await quotePending.getByRole('button', { name: /^Definir valor/ }).click();
 
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
@@ -315,7 +315,7 @@ test('CRM contacts preserve the edited contact after reload', async ({ page }) =
   await page.getByRole('button', { name: 'Contatos', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toBeVisible();
   await page.getByLabel('Buscar contatos').fill('5513000057001');
-  const contact = page.getByRole('button', { name: /5513000057001/ });
+  const contact = page.getByRole('button', { name: /^.*5513000057001$/ });
   await expect(contact).toBeVisible();
   await contact.click();
   await page.getByLabel('Nome do contato').fill('Cliente revisado');
@@ -325,7 +325,7 @@ test('CRM contacts preserve the edited contact after reload', async ({ page }) =
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await page.getByRole('button', { name: 'Contatos', exact: true }).click();
   await page.getByLabel('Buscar contatos').fill('Cliente revisado');
-  await page.getByRole('button', { name: /Cliente revisado/ }).click();
+  await page.getByRole('button', { name: /^Cliente revisado/ }).click();
   await expect(page.getByLabel('Nome do contato')).toHaveValue('Cliente revisado');
   await page.screenshot({ path: 'test-results/clientes-ficha.png', fullPage: true });
 });
@@ -356,7 +356,7 @@ test('CRM contacts stay actionable by touch at 320px', async ({ page }) => {
   await search.fill('5513000057001');
   const contacts = page.getByRole('region', { name: 'Contatos', exact: true }).getByRole('list');
   await expect(contacts.getByRole('button')).toHaveCount(1);
-  const client = contacts.getByRole('button', { name: /5513000057001/ });
+  const client = contacts.getByRole('button', { name: /^.*5513000057001$/ });
   await expect(client).toBeVisible();
   const clientBox = await client.boundingBox();
   expect(clientBox).not.toBeNull();

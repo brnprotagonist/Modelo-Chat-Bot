@@ -125,7 +125,7 @@ test('platform admin enters one tenant in audited support mode', async ({ page }
 
 test('the profile menu signs out so another account can sign in', async ({ page }) => {
   await signInPlatform(page);
-  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
+  await page.getByRole('button', { name: /^Acessar painel.*Robinson/ }).click();
   await expect(page.locator('.support-banner')).toBeVisible();
 
   await page.getByRole('button', { name: /^Conta de / }).click();
@@ -212,7 +212,7 @@ test('Meu Assistente explains permission denial instead of appearing blank in su
   page,
 }) => {
   await signInPlatform(page);
-  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
+  await page.getByRole('button', { name: /^Acessar painel.*Robinson/ }).click();
   await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
   await expect(page.getByRole('alert')).toContainText(
     'Este acesso não tem permissão para configurar a IA.',
@@ -406,7 +406,7 @@ test('busca por nome e ID, filtros e ordenação da lista de empresas', async ({
 
   await page
     .getByRole('group', { name: 'Filtrar', exact: true })
-    .getByRole('button', { name: /Suspensas/ })
+    .getByRole('button', { name: /^Suspensas/ })
     .click();
   await expect(page.getByText('Nenhuma empresa com esse filtro')).toBeVisible();
   await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toHaveCount(0);
@@ -442,14 +442,14 @@ test('failed support session validation keeps platform context and restores cont
   });
 
   failNextMe = true;
-  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click();
+  await page.getByRole('button', { name: /^Acessar painel.*Robinson/ }).click();
 
   await expect(
     page.getByText('Não foi possível acessar o painel desta empresa. Tente novamente.'),
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Acessar painel.*Robinson/ })).toBeEnabled();
-  await expect(page.getByRole('button', { name: /Acessar painel.*Outro Tenant/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Acessar painel.*Robinson/ })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Acessar painel.*Outro Tenant/ })).toBeEnabled();
   expect(
     await page.evaluate(() => window.sessionStorage.getItem('pulso-support-tenant')),
   ).toBeNull();
@@ -478,10 +478,12 @@ test('support entry is exclusive while tenant validation is pending', async ({ p
   });
 
   holdNextMe = true;
-  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click({ noWaitAfter: true });
+  await page
+    .getByRole('button', { name: /^Acessar painel.*Robinson/ })
+    .click({ noWaitAfter: true });
   await interceptedMe;
 
-  await expect(page.getByRole('button', { name: /Acessar painel.*Outro Tenant/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Acessar painel.*Outro Tenant/ })).toBeDisabled();
   releaseMe();
 
   await expect(page.locator('.support-banner')).toContainText('Robinson & Robinson Tapeçaria');
@@ -589,7 +591,7 @@ test('platform admin sees the monthly AI budget warning and the read-only budget
   await expect(page.getByText('82% do limite')).toBeVisible();
   await expect(page.getByText('Acima de 80%')).toBeVisible();
   // Página somente leitura: nenhum botão de edição ou salvamento.
-  await expect(page.getByRole('button', { name: /Alterar|Configurar|Salvar/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Alterar|Configurar|Salvar)/ })).toHaveCount(0);
 });
 
 test('expired platform session cannot be restored by delayed support validation', async ({
@@ -617,7 +619,9 @@ test('expired platform session cannot be restored by delayed support validation'
   });
 
   holdNextMe = true;
-  await page.getByRole('button', { name: /Acessar painel.*Robinson/ }).click({ noWaitAfter: true });
+  await page
+    .getByRole('button', { name: /^Acessar painel.*Robinson/ })
+    .click({ noWaitAfter: true });
   await intercepted;
 
   await page.route('**/api/platform/tenants', async (route) => {

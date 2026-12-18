@@ -443,7 +443,7 @@ test('Produtos e serviços shows only the published catalog, read-only', async (
       '150,00',
     );
     await expect(
-      panel.getByRole('button', { name: /Adicionar|Editar|Remover|Publicar/ }),
+      panel.getByRole('button', { name: /^(Adicionar|Editar|Remover|Publicar)/ }),
     ).toHaveCount(0);
     await expect(panel.getByRole('dialog')).toHaveCount(0);
     await panel.getByRole('link', { name: 'Abrir Meu Assistente', exact: true }).click();

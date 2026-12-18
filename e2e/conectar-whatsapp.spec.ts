@@ -482,7 +482,7 @@ for (const viewport of [
     // Confirmar: espera, comemoração e passo concluído.
     await aiStep(page).getByRole('button', { name: 'Ligar a IA', exact: true }).click();
     await aiDialog(page).getByRole('button', { name: 'Ligar a IA', exact: true }).click();
-    await expect(aiDialog(page).getByRole('button', { name: /Aguarde/ })).toBeVisible();
+    await expect(aiDialog(page).getByRole('button', { name: /^Aguarde…$/ })).toBeVisible();
     await expect(page.getByTestId('ai-celebration')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'IA ligada', exact: true })).toBeVisible();
     expect(activation.calls()).toBe(1);

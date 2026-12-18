@@ -145,7 +145,7 @@ async function signInPlatform(page: Page) {
 async function openKapsoPage(page: Page) {
   const desktop = page
     .getByRole('navigation', { name: 'Páginas', exact: true })
-    .getByRole('link', { name: /Contas Kapso/ })
+    .getByRole('link', { name: /^Contas Kapso/ })
     .first();
   if (await desktop.isVisible().catch(() => false)) {
     await desktop.click();
@@ -265,7 +265,7 @@ test('a tenant owner never sees the Kapso accounts screen', async ({ page }) => 
   await expect(
     page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('link', { name: /Contas Kapso/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Contas Kapso/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Contas Kapso', exact: true })).toHaveCount(0);
 });
 

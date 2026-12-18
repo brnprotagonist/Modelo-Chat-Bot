@@ -365,7 +365,7 @@ test.describe('telas de acesso', () => {
       const invitePage = await invite.newPage();
       await invitePage.setViewportSize({ width, height: width < 1000 ? 820 : 1000 });
       await invitePage.goto(inviteUrl);
-      await expect(invitePage.getByRole('heading', { name: /Você foi convidado/ })).toBeVisible();
+      await expect(invitePage.getByRole('heading', { name: /^Você foi convidado/ })).toBeVisible();
       await capture(invitePage, { name: 'acesso-convite', kind: 'acesso' }, width, false, true);
       await invite.close();
     });

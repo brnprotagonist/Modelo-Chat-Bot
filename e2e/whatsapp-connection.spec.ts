@@ -367,7 +367,7 @@ test.describe('administração da plataforma', () => {
     await signInPlatform(page);
     await page
       .getByRole('navigation', { name: 'Páginas', exact: true })
-      .getByRole('link', { name: /Contas Kapso/ })
+      .getByRole('link', { name: /^Contas Kapso/ })
       .first()
       .click();
 

@@ -146,13 +146,13 @@ test('convite: senha com menos de 8 caracteres é recusada e o olho funciona', a
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(await capturedInviteUrl(request, invitee));
-  await expect(page.getByRole('heading', { name: /Você foi convidado/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Você foi convidado/ })).toBeVisible();
   await page.getByLabel('Nome').fill('Convidado Formulário');
   await page.getByLabel('Criar senha').fill('curta');
   await expect(page.getByText('Força da senha: Fraca')).toBeVisible();
   await page.getByRole('button', { name: 'Criar acesso', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('A senha precisa ter pelo menos 8 caracteres.');
-  await expect(page.getByRole('heading', { name: /Você foi convidado/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Você foi convidado/ })).toBeVisible();
 
   await page.getByLabel('Criar senha').fill('segredo-teste');
   const toggle = page.getByRole('button', { name: 'Mostrar senha', exact: true });

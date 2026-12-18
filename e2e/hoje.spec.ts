@@ -128,7 +128,7 @@ test('cada item abre a conversa que o card aponta', async ({ page }) => {
   await page
     .getByTestId('today-queue-item')
     .filter({ hasText: 'Orçamento aguardando valor' })
-    .getByRole('button', { name: /Definir valor/ })
+    .getByRole('button', { name: /^Definir valor/ })
     .click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Orçamento');
 
@@ -141,7 +141,7 @@ test('cada item abre a conversa que o card aponta', async ({ page }) => {
     .getByTestId('today-queue-item')
     .filter({ hasText: 'Pagamento para confirmar' })
     .filter({ hasText: 'Cliente Funil Compra' })
-    .getByRole('button', { name: /Confirmar pagamento/ })
+    .getByRole('button', { name: /^Confirmar pagamento/ })
     .click();
   await expect(page.getByLabel('Conversa aberta')).toContainText('Cliente Funil Compra');
 });
@@ -186,7 +186,7 @@ test('a fila abre a conversa no celular a 390 px', async ({ page }) => {
   await page
     .getByTestId('today-queue-item')
     .filter({ hasText: 'Orçamento aguardando valor' })
-    .getByRole('button', { name: /Definir valor/ })
+    .getByRole('button', { name: /^Definir valor/ })
     .click();
 
   const chat = page.getByRole('region', { name: 'Conversa aberta', exact: true });
