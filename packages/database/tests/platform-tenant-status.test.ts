@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '../src/index.js';
@@ -535,5 +536,121 @@ describeWithDatabase('platform tenant operational status audit', () => {
         insertBillingExemptionAudit(client, platformAdminSubject),
       ),
     ).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('creates tenants with segment, owner whatsapp and each billing choice', async () => {
+    const platform = createPlatformStore(rlsPool);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const input = (name: string, ownerEmail: string) => ({
+      name,
+      ownerName: 'Dono F2',
+      ownerEmail,
+      tokenSha256: `${randomUUID().replaceAll('-', '')}${randomUUID().replaceAll('-', '')}`,
+      expiresAt,
+    });
+
+    const trial = await platform.createPlatformTenantWithOwnerInvitation(platformAdminSubject, {
+      ...input('Tenant Status Criação Teste', 'criacao-teste-f2@example.test'),
+      segment: ' Clínica de estética ',
+      ownerWhatsapp: '(11) 98765-4321',
+      billingChoice: 'trial',
+    });
+    expect(trial).not.toBeNull();
+    expect(trial!.tenant).toMatchObject({
+      segment: 'Clínica de estética',
+      ownerWhatsapp: '+5511987654321',
+      billingExempt: false,
+      billing: { state: 'trial', daysLeft: 7, graceEndsAt: null },
+    });
+    const trialRow = await admin.query<{
+      trial_eligible: boolean;
+      billing_exempt: boolean;
+      segment: string | null;
+      owner_whatsapp: string | null;
+    }>(
+      `SELECT trial_eligible, billing_exempt, segment, owner_whatsapp
+       FROM tenants WHERE id = $1`,
+      [trial!.tenant.id],
+    );
+    expect(trialRow.rows[0]).toEqual({
+      trial_eligible: true,
+      billing_exempt: false,
+      segment: 'Clínica de estética',
+      owner_whatsapp: '+5511987654321',
+    });
+
+    const exempt = await platform.createPlatformTenantWithOwnerInvitation(platformAdminSubject, {
+      ...input('Tenant Status Criação Isenta', 'criacao-isenta-f2@example.test'),
+      billingChoice: 'exempt',
+    });
+    expect(exempt).not.toBeNull();
+    expect(exempt!.tenant).toMatchObject({
+      segment: null,
+      ownerWhatsapp: null,
+      billingExempt: true,
+      billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
+    });
+    const exemptRow = await admin.query<{
+      trial_eligible: boolean;
+      billing_exempt: boolean;
+      billing_exempt_changed_at: Date | null;
+      billing_exempt_changed_by: string | null;
+    }>(
+      `SELECT trial_eligible, billing_exempt, billing_exempt_changed_at, billing_exempt_changed_by
+       FROM tenants WHERE id = $1`,
+      [exempt!.tenant.id],
+    );
+    expect(exemptRow.rows[0]).toMatchObject({
+      trial_eligible: false,
+      billing_exempt: true,
+      billing_exempt_changed_by: platformAdminSubject,
+    });
+    expect(exemptRow.rows[0]!.billing_exempt_changed_at).not.toBeNull();
+    const exemptAudit = await admin.query<{ action: string }>(
+      `SELECT action FROM audit_events WHERE tenant_id = $1`,
+      [exempt!.tenant.id],
+    );
+    expect(exemptAudit.rows).toEqual([{ action: 'tenant.billing_exemption.enabled' }]);
+
+    const normal = await platform.createPlatformTenantWithOwnerInvitation(
+      platformAdminSubject,
+      input('Tenant Status Criação Normal', 'criacao-normal-f2@example.test'),
+    );
+    expect(normal).not.toBeNull();
+    expect(normal!.tenant).toMatchObject({
+      segment: null,
+      ownerWhatsapp: null,
+      billingExempt: false,
+      billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
+    });
+    const normalAudit = await admin.query<{ total: string }>(
+      `SELECT count(*)::text AS total FROM audit_events
+       WHERE tenant_id = $1 AND action LIKE 'tenant.billing_exemption.%'`,
+      [normal!.tenant.id],
+    );
+    expect(normalAudit.rows[0]?.total).toBe('0');
+  });
+
+  it('sets and clears the tenant segment through the platform store', async () => {
+    const platform = createPlatformStore(rlsPool);
+    await expect(
+      platform.setTenantSegment(platformAdminSubject, suspendedTenantId, ' Barbearia '),
+    ).resolves.toBe(true);
+    const updated = await platform.getPlatformTenant(platformAdminSubject, suspendedTenantId);
+    expect(updated?.segment).toBe('Barbearia');
+
+    await expect(
+      platform.setTenantSegment(platformAdminSubject, suspendedTenantId, null),
+    ).resolves.toBe(true);
+    const cleared = await platform.getPlatformTenant(platformAdminSubject, suspendedTenantId);
+    expect(cleared?.segment).toBeNull();
+
+    // Repetir o valor limpo não é erro; empresa inexistente responde false.
+    await expect(
+      platform.setTenantSegment(platformAdminSubject, suspendedTenantId, ''),
+    ).resolves.toBe(true);
+    await expect(
+      platform.setTenantSegment(platformAdminSubject, otherTargetId, 'Barbearia'),
+    ).resolves.toBe(false);
   });
 });

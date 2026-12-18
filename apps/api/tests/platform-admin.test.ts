@@ -647,4 +647,209 @@ describeWithDatabase('platform admin support', () => {
     });
     expect(removed.statusCode).toBe(200);
   });
+
+  it('creates companies with each billing choice, a segment and the owner whatsapp', async () => {
+    const headers = { cookie: supportCookie, 'content-type': 'application/json' };
+    const create = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url: '/api/platform/tenants', headers, payload });
+
+    const trial = await create({
+      name: 'Empresa F2 Teste',
+      ownerName: 'Dona Teste',
+      ownerEmail: 'dona-teste-f2@example.test',
+      segment: ' Clínica de estética ',
+      ownerWhatsapp: '(11) 98765-4321',
+      billingChoice: 'trial',
+    });
+    expect(trial.statusCode).toBe(201);
+    expect(trial.json()).toMatchObject({
+      tenant: {
+        segment: 'Clínica de estética',
+        ownerWhatsapp: '+5511987654321',
+        billingExempt: false,
+        billing: { state: 'trial', daysLeft: 7, graceEndsAt: null },
+      },
+    });
+    const trialRow = await pool.query<{ trial_eligible: boolean; billing_exempt: boolean }>(
+      `SELECT trial_eligible, billing_exempt FROM tenants WHERE id = $1`,
+      [trial.json().tenant.id],
+    );
+    expect(trialRow.rows[0]).toEqual({ trial_eligible: true, billing_exempt: false });
+
+    const normal = await create({
+      name: 'Empresa F2 Normal',
+      ownerName: 'Don Normal',
+      ownerEmail: 'don-normal-f2@example.test',
+      billingChoice: 'normal',
+    });
+    expect(normal.statusCode).toBe(201);
+    expect(normal.json()).toMatchObject({
+      tenant: {
+        segment: null,
+        ownerWhatsapp: null,
+        billingExempt: false,
+        billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
+      },
+    });
+
+    // O corpo antigo, só com os três campos, segue criando cobrança normal.
+    const legacy = await create({
+      name: 'Empresa F2 Legada',
+      ownerName: 'Dona Legada',
+      ownerEmail: 'dona-legada-f2@example.test',
+    });
+    expect(legacy.statusCode).toBe(201);
+    expect(legacy.json()).toMatchObject({
+      tenant: { billing: { state: 'normal', daysLeft: null, graceEndsAt: null } },
+    });
+
+    const exempt = await create({
+      name: 'Empresa F2 Isenta',
+      ownerName: 'Dona Isenta',
+      ownerEmail: 'dona-isenta-f2@example.test',
+      ownerWhatsapp: '+55 21 98765-0000',
+      billingChoice: 'exempt',
+    });
+    expect(exempt.statusCode).toBe(201);
+    expect(exempt.json()).toMatchObject({
+      tenant: {
+        ownerWhatsapp: '+5521987650000',
+        billingExempt: true,
+        billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
+      },
+    });
+    const exemptRow = await pool.query<{
+      trial_eligible: boolean;
+      billing_exempt: boolean;
+      billing_exempt_changed_at: Date | null;
+      billing_exempt_changed_by: string | null;
+    }>(
+      `SELECT trial_eligible, billing_exempt, billing_exempt_changed_at, billing_exempt_changed_by
+       FROM tenants WHERE id = $1`,
+      [exempt.json().tenant.id],
+    );
+    expect(exemptRow.rows[0]).toMatchObject({
+      trial_eligible: false,
+      billing_exempt: true,
+      billing_exempt_changed_by: 'auth-platform-admin',
+    });
+    expect(exemptRow.rows[0]!.billing_exempt_changed_at).not.toBeNull();
+    const audit = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_events WHERE tenant_id = $1`,
+      [exempt.json().tenant.id],
+    );
+    expect(audit.rows).toEqual([{ action: 'tenant.billing_exemption.enabled' }]);
+
+    const listed = await app.inject({
+      url: '/api/platform/tenants',
+      headers: { cookie: supportCookie },
+    });
+    const listedTenants = listed.json() as Array<{
+      id: string;
+      segment: string | null;
+      ownerWhatsapp: string | null;
+      billing: { state: string };
+    }>;
+    expect(listedTenants.find((tenant) => tenant.id === trial.json().tenant.id)).toMatchObject({
+      segment: 'Clínica de estética',
+      ownerWhatsapp: '+5511987654321',
+      billing: { state: 'trial' },
+    });
+
+    const longSegment = await create({
+      name: 'Empresa F2 Segmento Longo',
+      ownerName: 'Don Longo',
+      ownerEmail: 'don-longo-f2@example.test',
+      segment: 'a'.repeat(61),
+    });
+    expect(longSegment.statusCode).toBe(400);
+    expect(longSegment.json()).toEqual({ error: 'invalid_platform_tenant' });
+
+    const badWhatsapp = await create({
+      name: 'Empresa F2 WhatsApp Ruim',
+      ownerName: 'Dona Ruim',
+      ownerEmail: 'dona-ruim-f2@example.test',
+      ownerWhatsapp: '(10) 98765-4321',
+    });
+    expect(badWhatsapp.statusCode).toBe(400);
+    expect(badWhatsapp.json()).toEqual({ error: 'invalid_platform_tenant' });
+
+    const badChoice = await create({
+      name: 'Empresa F2 Cobrança Ruim',
+      ownerName: 'Don Ruim',
+      ownerEmail: 'don-ruim-f2@example.test',
+      billingChoice: 'gratis',
+    });
+    expect(badChoice.statusCode).toBe(400);
+    expect(badChoice.json()).toEqual({ error: 'invalid_platform_tenant' });
+  });
+
+  it('lets the platform admin update and clear the segment, and denies other users', async () => {
+    const ownerCookie = fakeNeonSessionCookie('auth-platform-owner-a');
+    try {
+      const denied = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/segment`,
+        headers: { cookie: ownerCookie, 'content-type': 'application/json' },
+        payload: { segment: 'Clínica' },
+      });
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json()).toEqual({ error: 'platform_admin_required' });
+
+      const anonymous = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/segment`,
+        headers: { 'content-type': 'application/json' },
+        payload: { segment: 'Clínica' },
+      });
+      expect(anonymous.statusCode).toBe(401);
+
+      const set = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/segment`,
+        headers: { cookie: supportCookie, 'content-type': 'application/json' },
+        payload: { segment: ' Clínica de estética ' },
+      });
+      expect(set.statusCode).toBe(200);
+      expect(set.json()).toMatchObject({ id: tenantA, segment: 'Clínica de estética' });
+
+      const invalid = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/segment`,
+        headers: { cookie: supportCookie, 'content-type': 'application/json' },
+        payload: { segment: 'a'.repeat(61) },
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json()).toEqual({ error: 'invalid_segment' });
+
+      const cleared = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/segment`,
+        headers: { cookie: supportCookie, 'content-type': 'application/json' },
+        payload: { segment: null },
+      });
+      expect(cleared.statusCode).toBe(200);
+      expect(cleared.json()).toMatchObject({ id: tenantA, segment: null });
+
+      const emptied = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/segment`,
+        headers: { cookie: supportCookie, 'content-type': 'application/json' },
+        payload: { segment: '   ' },
+      });
+      expect(emptied.statusCode).toBe(200);
+      expect(emptied.json()).toMatchObject({ id: tenantA, segment: null });
+
+      const missing = await app.inject({
+        method: 'POST',
+        url: '/api/platform/tenants/c9000000-0000-4000-8000-000000000009/segment',
+        headers: { cookie: supportCookie, 'content-type': 'application/json' },
+        payload: { segment: 'Clínica' },
+      });
+      expect(missing.statusCode).toBe(404);
+      expect(missing.json()).toEqual({ error: 'tenant_not_found' });
+    } finally {
+      await pool.query(`UPDATE tenants SET segment = NULL WHERE id = $1`, [tenantA]);
+    }
+  });
 });

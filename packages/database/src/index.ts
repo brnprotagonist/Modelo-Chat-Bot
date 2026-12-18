@@ -2734,7 +2734,8 @@ export type {
   InvitationStatus,
   ManagedInvitation,
 } from './invitations.js';
-export type { PlatformTenantSummary } from './platform.js';
+export { normalizeOwnerWhatsapp } from './platform.js';
+export type { PlatformTenantBillingChoice, PlatformTenantSummary } from './platform.js';
 export type { MetricPeriod, PilotMetrics } from './metrics.js';
 export type { TodayPeriod, TodaySummary } from './today.js';
 export { TEAM_PERMISSIONS } from './settings.js';
