@@ -790,44 +790,115 @@ test('a coluna Cobrança mostra o estado real e a atenção inclui a cobrança a
   }
 });
 
-test('platform admin sees the monthly AI budget warning and the read-only budget page', async ({
-  page,
-}) => {
-  await signInPlatform(page);
-  await expect(page.locator('.pa-budget-prev')).toContainText('Orçamento de IA não configurado');
+test('orçamento de IA lista empresas por uso do teto e edita teto e padrão', async ({ page }) => {
+  const outroTenantId = '60606060-6060-4060-8060-606060606061';
+  const budgetTenantIds = [robinsonTenantId, outroTenantId];
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
 
-  await openPlatformPage(page, 'Orçamento de IA', 'Orçamento');
-  await expect(
-    page.getByRole('heading', { name: 'Orçamento de IA', exact: true, level: 1 }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'Orçamento de IA não configurado', exact: true }),
-  ).toBeVisible();
-  await openPlatformPage(page, 'Empresas');
+  async function cleanupBudgetSeed() {
+    await pool.query(`DELETE FROM ai_usage_calls WHERE tenant_id = ANY($1::uuid[])`, [
+      budgetTenantIds,
+    ]);
+    await pool.query(`DELETE FROM ai_usage_policies WHERE tenant_id = ANY($1::uuid[])`, [
+      budgetTenantIds,
+    ]);
+    await pool.query(
+      `UPDATE platform_settings SET value_micro_usd = 10000000
+       WHERE key = 'ai_default_cap_micro_usd'`,
+    );
+  }
 
-  await page.route('**/api/platform/ai-budget', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ budgetUsd: 10, spentUsd: 8.2, percent: 82, level: 'warn80' }),
-    }),
-  );
-  await page.reload();
+  try {
+    await cleanupBudgetSeed();
+    // Robinson gastou US$ 8,50 de um teto de US$ 10 (85%); Outro, US$ 2 de US$ 10 (20%).
+    await pool.query(
+      `INSERT INTO ai_usage_policies (tenant_id, monthly_cap_micro_usd, revision)
+       VALUES ($1, 10000000, 1), ($2, 10000000, 1)
+       ON CONFLICT (tenant_id) DO UPDATE
+         SET monthly_cap_micro_usd = EXCLUDED.monthly_cap_micro_usd,
+             revision = EXCLUDED.revision`,
+      budgetTenantIds,
+    );
+    await pool.query(
+      `INSERT INTO ai_usage_calls
+         (id, tenant_id, period_start, source, model, status, started_at, finished_at, cost_micro_usd)
+       VALUES
+         (gen_random_uuid(), $1,
+          (date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo'))::date,
+          'SALES', 'e2e-model', 'SUCCEEDED', now(), now(), 8500000),
+         (gen_random_uuid(), $2,
+          (date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo'))::date,
+          'SALES', 'e2e-model', 'SUCCEEDED', now(), now(), 2000000)`,
+      budgetTenantIds,
+    );
 
-  await expect(page.locator('.pa-budget-prev')).toContainText(
-    'Gasto de IA passou de 80% do orçamento do mês (US$ 8,20 de US$ 10,00)',
-  );
-  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
+    await signInPlatform(page);
+    await expect(page.locator('.pa-budget-prev')).toHaveCount(0);
+    await openPlatformPage(page, 'Orçamento de IA', 'Orçamento');
+    await expect(
+      page.getByRole('heading', { name: 'Orçamento de IA', exact: true, level: 1 }),
+    ).toBeVisible();
+    await expect(page.getByText('Gasto da plataforma no mês', { exact: true })).toBeVisible();
+    await expect(page.locator('.pa-health')).toContainText('Teto padrão para empresas novas');
+    await expect(page.locator('.pa-health')).toContainText('US$ 10,00');
 
-  await openPlatformPage(page, 'Orçamento de IA', 'Orçamento');
-  await expect(page.getByText('Limite mensal')).toBeVisible();
-  await expect(page.getByText('US$ 10,00', { exact: true })).toBeVisible();
-  await expect(page.getByText('Gasto no mês')).toBeVisible();
-  await expect(page.getByText('US$ 8,20', { exact: true })).toBeVisible();
-  await expect(page.getByText('82% do limite')).toBeVisible();
-  await expect(page.getByText('Acima de 80%')).toBeVisible();
-  // Página somente leitura: nenhum botão de edição ou salvamento.
-  await expect(page.getByRole('button', { name: /^(Alterar|Configurar|Salvar)/ })).toHaveCount(0);
+    const robinsonBudgetRow = page
+      .locator('.pa-budget-row')
+      .filter({ hasText: 'Robinson & Robinson Tapeçaria' });
+    const outroBudgetRow = page.locator('.pa-budget-row').filter({ hasText: 'Outro Tenant' });
+    await expect(robinsonBudgetRow).toContainText('US$ 8,50');
+    await expect(robinsonBudgetRow).toContainText('US$ 10,00');
+    await expect(robinsonBudgetRow).toContainText('85%');
+    await expect(outroBudgetRow).toContainText('US$ 2,00');
+    await expect(outroBudgetRow).toContainText('20%');
+    // Ordenado por quem está mais perto do teto: Robinson (85%) antes de Outro (20%).
+    await expect
+      .poll(async () =>
+        page.locator('.pa-budget-row').evaluateAll((rows) => {
+          const texts = rows.map((row) => row.textContent ?? '');
+          const robinsonIndex = texts.findIndex((text) =>
+            text.includes('Robinson & Robinson Tapeçaria'),
+          );
+          const outroIndex = texts.findIndex((text) => text.includes('Outro Tenant'));
+          return robinsonIndex >= 0 && outroIndex >= 0 && robinsonIndex < outroIndex;
+        }),
+      )
+      .toBe(true);
+
+    // Edição inline do teto de Outro: US$ 10 → US$ 4, e o percentual vira 50%.
+    await outroBudgetRow
+      .getByRole('button', { name: 'Alterar teto de Outro Tenant', exact: true })
+      .click();
+    await outroBudgetRow.getByLabel('Teto de Outro Tenant em US$', { exact: true }).fill('4,00');
+    await outroBudgetRow.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(outroBudgetRow).toContainText('US$ 4,00');
+    await expect(outroBudgetRow).toContainText('50%');
+
+    // Teto padrão editável no cartão do topo.
+    await page
+      .getByRole('button', { name: 'Alterar teto padrão para empresas novas', exact: true })
+      .click();
+    await page.getByLabel('Teto padrão para empresas novas em US$', { exact: true }).fill('15,00');
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(page.locator('.pa-health')).toContainText('US$ 15,00');
+    await expect(
+      page.getByText('Vale só para empresas criadas depois.', { exact: true }),
+    ).toBeVisible();
+
+    // Robinson segue em 85% do teto: aparece em Precisam de atenção.
+    await openPlatformPage(page, 'Empresas');
+    await page
+      .getByRole('group', { name: 'Filtrar', exact: true })
+      .getByRole('button', { name: /^Precisam de atenção/ })
+      .click();
+    await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toBeVisible();
+  } finally {
+    try {
+      await cleanupBudgetSeed();
+    } finally {
+      await pool.end();
+    }
+  }
 });
 
 test('expired platform session cannot be restored by delayed support validation', async ({

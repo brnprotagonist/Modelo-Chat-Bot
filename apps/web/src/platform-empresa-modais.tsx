@@ -9,6 +9,7 @@ import {
 import {
   billingExemptionView,
   billingStateView,
+  fetchPlatformTenants,
   reactivatePlatformTenant,
   resendPlatformInvitation,
   revokePlatformInvitation,
@@ -18,6 +19,13 @@ import {
   tenantAvatarColor,
   whatsappStateView,
 } from './platform-empresas.js';
+import {
+  AI_CAP_CONFLICT_MESSAGE,
+  formatUsdMicroUsd,
+  parseUsdInput,
+  setPlatformTenantAiCap,
+  usdInputValue,
+} from './platform-orcamento.js';
 import { apiFetch } from './api.js';
 import { platformInitials } from './platform-shell.js';
 import type {
@@ -73,6 +81,9 @@ export type EmpresaModaisContentProps = {
   /** Rascunho do segmento em edição no Detalhes; `null`/ausente = fora da edição. */
   segmentDraft?: string | null;
   segmentError?: string;
+  /** Rascunho do teto de IA em edição no Detalhes; `null`/ausente = fora da edição. */
+  aiCapDraft?: string | null;
+  aiCapError?: string;
   /** Últimos avisos ao proprietário no Detalhes; `undefined` = ainda carregando. */
   ownerNotices?: PlatformOwnerNotice[];
   /** A busca dos últimos avisos falhou; o resto do Detalhes segue funcionando. */
@@ -90,6 +101,13 @@ export type EmpresaModaisContentProps = {
   onSegmentCancel?: () => void;
   onSegmentSaved?: (tenant: PlatformTenant) => void;
   onSegmentError?: (message: string) => void;
+  onAiCapEditStart?: (initial: string) => void;
+  onAiCapDraftChange?: (value: string) => void;
+  onAiCapCancel?: () => void;
+  onAiCapSaved?: (tenant: PlatformTenant) => void;
+  /** 409: a empresa recém-lida chegou; o controlador troca a linha e mantém a edição. */
+  onAiCapConflict?: (tenant: PlatformTenant) => void;
+  onAiCapError?: (message: string) => void;
 };
 
 /* ---------- ícones do desenho (traço 1.8, como no protótipo) ---------- */
@@ -214,6 +232,16 @@ function CheckRow({ ok, title, text }: { ok: CheckMark; title: string; text: str
       </div>
     </div>
   );
+}
+
+/** Gasto e teto de IA no Detalhes: `US$ gasto de US$ teto`, ou o gasto com "Sem teto". */
+function aiCapText(tenant: PlatformTenant): string {
+  const ai = tenant.ai;
+  if (!ai) return 'Sem teto';
+  const spent = formatUsdMicroUsd(ai.spentMicroUsd);
+  return ai.capMicroUsd === null
+    ? `${spent} · Sem teto`
+    : `${spent} de ${formatUsdMicroUsd(ai.capMicroUsd)}`;
 }
 
 /** Texto longo do WhatsApp no Detalhes, como no desenho (`WA`). */
@@ -484,6 +512,50 @@ export function EmpresaModaisContent(props: EmpresaModaisContentProps) {
     }
   }
 
+  /** Salva o teto de IA editado inline no Detalhes; texto vazio é sem teto (`null`). */
+  async function saveAiCap(tenant: PlatformTenant): Promise<void> {
+    const draft = props.aiCapDraft;
+    if (draft == null || busy !== null) return;
+    const parsed = parseUsdInput(draft);
+    if (!parsed.ok) {
+      props.onAiCapError?.('Informe um valor válido em US$, ou deixe vazio para sem teto.');
+      return;
+    }
+    props.onSetBusy('ai-cap');
+    try {
+      const result = await setPlatformTenantAiCap(
+        tenant.id,
+        parsed.capMicroUsd,
+        tenant.ai?.capRevision ?? 0,
+      );
+      if (result.status === 'ok') {
+        props.onChanged();
+        props.onAiCapSaved?.({
+          ...tenant,
+          ai: {
+            spentMicroUsd: tenant.ai?.spentMicroUsd ?? 0,
+            capMicroUsd: result.capMicroUsd,
+            capRevision: result.capRevision,
+          },
+        });
+      } else if (result.status === 'conflict') {
+        props.onAiCapError?.(AI_CAP_CONFLICT_MESSAGE);
+        try {
+          const fresh = (await fetchPlatformTenants()).find((item) => item.id === tenant.id);
+          if (fresh) props.onAiCapConflict?.(fresh);
+        } catch {
+          // Sem a releitura, o aviso de conflito já basta para conferir e salvar de novo.
+        }
+      } else if (result.status === 'invalid') {
+        props.onAiCapError?.('Não foi possível salvar o teto. Confira o valor digitado.');
+      } else {
+        props.onAiCapError?.('Não foi possível salvar o teto. Tente de novo.');
+      }
+    } finally {
+      props.onSetBusy(null);
+    }
+  }
+
   function renderShell(options: {
     size?: 'sm' | 'lg' | 'xl';
     tone?: string;
@@ -633,6 +705,75 @@ export function EmpresaModaisContent(props: EmpresaModaisContentProps) {
         </div>
 
         <div className="pa-checks">
+          {props.aiCapDraft != null ? (
+            <div className="pa-chk">
+              <div className="pa-chk-copy">
+                <strong>Teto de IA no mês</strong>
+                <input
+                  className="ui-input"
+                  aria-label="Teto de IA no mês em US$"
+                  name="aiCap"
+                  autoComplete="off"
+                  autoFocus
+                  inputMode="decimal"
+                  placeholder="Sem teto"
+                  value={props.aiCapDraft}
+                  disabled={busy !== null}
+                  onChange={(event) => props.onAiCapDraftChange?.(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') void saveAiCap(tenant);
+                  }}
+                />
+                {props.aiCapError ? (
+                  <span className="ui-field-error" role="alert">
+                    {props.aiCapError}
+                  </span>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                className="ui-button"
+                data-variant="primary"
+                data-size="sm"
+                disabled={busy !== null}
+                onClick={() => void saveAiCap(tenant)}
+              >
+                {busy === 'ai-cap' ? 'Salvando…' : 'Salvar'}
+              </button>
+              <button
+                type="button"
+                className="ui-button"
+                data-variant="ghost"
+                data-size="sm"
+                disabled={busy !== null}
+                onClick={() => props.onAiCapCancel?.()}
+              >
+                Cancelar
+              </button>
+            </div>
+          ) : (
+            <div className="pa-chk">
+              <div className="pa-chk-copy">
+                <strong>Teto de IA no mês</strong>
+                <span>{aiCapText(tenant)}</span>
+              </div>
+              <button
+                type="button"
+                className="ui-button"
+                data-variant="soft"
+                data-size="sm"
+                disabled={busy !== null}
+                aria-label="Alterar teto de IA no mês"
+                onClick={() =>
+                  props.onAiCapEditStart?.(
+                    tenant.ai?.capMicroUsd == null ? '' : usdInputValue(tenant.ai.capMicroUsd),
+                  )
+                }
+              >
+                Alterar teto
+              </button>
+            </div>
+          )}
           {props.segmentDraft != null ? (
             <div className="pa-chk">
               <div className="pa-chk-copy">
@@ -1184,6 +1325,9 @@ export function EmpresaModais(props: EmpresaModaisProps) {
   // Edição inline do segmento no Detalhes: `null` = fora da edição.
   const [segmentDraft, setSegmentDraft] = useState<string | null>(null);
   const [segmentError, setSegmentError] = useState('');
+  // Edição inline do teto de IA no Detalhes: `null` = fora da edição.
+  const [aiCapDraft, setAiCapDraft] = useState<string | null>(null);
+  const [aiCapError, setAiCapError] = useState('');
   // Últimos avisos ao proprietário buscados ao abrir o Detalhes desta empresa.
   const [ownerNotices, setOwnerNotices] = useState<PlatformOwnerNotice[] | undefined>(undefined);
   const [ownerNoticesFailed, setOwnerNoticesFailed] = useState(false);
@@ -1217,6 +1361,8 @@ export function EmpresaModais(props: EmpresaModaisProps) {
     setManualInviteUrl('');
     setSegmentDraft(null);
     setSegmentError('');
+    setAiCapDraft(null);
+    setAiCapError('');
     setOwnerNotices(undefined);
     setOwnerNoticesFailed(false);
     setInternalState(null);
@@ -1247,6 +1393,38 @@ export function EmpresaModais(props: EmpresaModaisProps) {
     );
   }, []);
 
+  const startAiCapEdit = useCallback((initial: string) => {
+    setAiCapError('');
+    setAiCapDraft(initial);
+  }, []);
+
+  const changeAiCapDraft = useCallback((value: string) => {
+    setAiCapDraft(value);
+    setAiCapError('');
+  }, []);
+
+  const cancelAiCapEdit = useCallback(() => {
+    setAiCapDraft(null);
+    setAiCapError('');
+  }, []);
+
+  /** A edição salvou: o Detalhes passa a mostrar o teto novo (com a revisão nova). */
+  const handleAiCapSaved = useCallback((updated: PlatformTenant) => {
+    setAiCapDraft(null);
+    setAiCapError('');
+    setInternalState((current) =>
+      current?.kind === 'details' ? { kind: 'details', tenant: updated } : current,
+    );
+  }, []);
+
+  /** 409: a empresa recém-lida troca a revisão; a edição continua para conferir e salvar de novo. */
+  const handleAiCapConflict = useCallback((fresh: PlatformTenant) => {
+    setInternalState((current) =>
+      current?.kind === 'details' ? { kind: 'details', tenant: fresh } : current,
+    );
+    setAiCapError(AI_CAP_CONFLICT_MESSAGE);
+  }, []);
+
   const navigate = useCallback(
     (next: EmpresaModaisState) => {
       setInternalState(next);
@@ -1265,10 +1443,12 @@ export function EmpresaModais(props: EmpresaModaisProps) {
       ? `compare:${internalState.tenants.map((tenant) => tenant.id).join(',')}`
       : `${internalState.kind}:${internalState.tenant.id}`;
 
-  // Trocar de empresa/modal encerra qualquer edição de segmento em curso.
+  // Trocar de empresa/modal encerra qualquer edição de segmento ou teto em curso.
   useEffect(() => {
     setSegmentDraft(null);
     setSegmentError('');
+    setAiCapDraft(null);
+    setAiCapError('');
   }, [modalKey]);
 
   const detailsTenantId = internalState?.kind === 'details' ? internalState.tenant.id : null;
@@ -1366,6 +1546,14 @@ export function EmpresaModais(props: EmpresaModaisProps) {
         onSegmentCancel={cancelSegmentEdit}
         onSegmentSaved={handleSegmentSaved}
         onSegmentError={setSegmentError}
+        aiCapDraft={aiCapDraft}
+        aiCapError={aiCapError || undefined}
+        onAiCapEditStart={startAiCapEdit}
+        onAiCapDraftChange={changeAiCapDraft}
+        onAiCapCancel={cancelAiCapEdit}
+        onAiCapSaved={handleAiCapSaved}
+        onAiCapConflict={handleAiCapConflict}
+        onAiCapError={setAiCapError}
       />
     </div>
   );

@@ -142,6 +142,17 @@ export function sameNameTenants(
 export type TenantProblemTone = 'danger' | 'warning' | 'info';
 export type TenantProblem = { tone: TenantProblemTone; key: string; label: string };
 
+/** Problema do teto de IA da empresa: warning a partir de 80%, danger no teto. */
+export function tenantAiCapProblem(tenant: PlatformTenant): TenantProblem | null {
+  const ai = tenant.ai;
+  if (!ai || ai.capMicroUsd === null) return null;
+  if (ai.capMicroUsd === 0 || ai.spentMicroUsd >= ai.capMicroUsd)
+    return { tone: 'danger', key: 'ia-teto', label: 'IA no teto' };
+  if (ai.spentMicroUsd * 5 >= ai.capMicroUsd * 4)
+    return { tone: 'warning', key: 'ia-teto', label: 'IA em 80% do teto' };
+  return null;
+}
+
 /** Problemas da empresa, do mais grave ao mais leve, como no desenho. */
 export function tenantProblems(
   tenant: PlatformTenant,
@@ -162,6 +173,8 @@ export function tenantProblems(
     problems.push({ tone: 'warning', key: 'cobranca-pendente', label: 'Pagamento pendente' });
   if (tenant.billing.state === 'paused')
     problems.push({ tone: 'danger', key: 'cobranca-pausada', label: 'IA pausada por atraso' });
+  const aiProblem = tenantAiCapProblem(tenant);
+  if (aiProblem) problems.push(aiProblem);
   if (sameNameTenants(tenant, tenants).length > 1)
     problems.push({ tone: 'info', key: 'dup', label: 'Nome repetido em outra empresa' });
   return problems;
@@ -653,7 +666,6 @@ export type EmpresasContentProps = {
   filter: EmpresasFilter;
   query: string;
   sort: EmpresasSort;
-  budgetNotice?: ReactNode;
   /** Contas livres da reserva Kapso, para o aviso do radar; sem o número, o aviso some. */
   kapsoFreeCount?: number | null;
   manualInviteUrl?: string;
@@ -710,7 +722,6 @@ export function EmpresasContent(props: EmpresasContentProps) {
     filter,
     query,
     sort,
-    budgetNotice,
     kapsoFreeCount,
     manualInviteUrl,
     supportBusyTenantId,
@@ -894,8 +905,6 @@ export function EmpresasContent(props: EmpresasContentProps) {
           </button>
         </div>
       </div>
-
-      {budgetNotice}
 
       {manualInviteUrl ? (
         <div className="pa-invite" style={{ marginBottom: 20 }}>
@@ -1106,7 +1115,6 @@ export type EmpresasPageProps = {
   onNavigate?: (page: PlatformPageKey) => void;
   /** Contas livres da reserva Kapso, para o aviso do radar. */
   kapsoFreeCount?: number | null;
-  budgetNotice?: ReactNode;
   reloadKey?: number;
 };
 
@@ -1127,7 +1135,6 @@ export function EmpresasPage({
   onBadgeChange,
   onNavigate,
   kapsoFreeCount,
-  budgetNotice,
   reloadKey,
 }: EmpresasPageProps) {
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
@@ -1370,7 +1377,6 @@ export function EmpresasPage({
         filter={filter}
         query={query}
         sort={sort}
-        budgetNotice={budgetNotice}
         kapsoFreeCount={kapsoFreeCount}
         manualInviteUrl={manualInviteUrl}
         supportBusyTenantId={supportBusyTenantId}

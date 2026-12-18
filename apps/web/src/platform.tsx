@@ -15,16 +15,9 @@ import {
   KapsoPage,
   countAvailableKapsoAccounts,
 } from './platform-kapso.js';
-import {
-  AiBudgetNotice,
-  ORCAMENTO_PAGE_META,
-  OrcamentoPage,
-  aiBudgetBadgeCount,
-  loadAiBudget,
-} from './platform-orcamento.js';
+import { ORCAMENTO_PAGE_META, OrcamentoPage, countAiCapAttention } from './platform-orcamento.js';
 import { PlatformShell } from './platform-shell.js';
 import type {
-  PlatformAiBudgetSummary,
   PlatformKapsoAccount,
   PlatformNavBadge,
   PlatformPageKey,
@@ -39,9 +32,9 @@ export { billingExemptionView } from './platform-empresas.js';
 
 /**
  * Administração da Pulso sobre o esqueleto novo: quatro páginas trocadas por
- * estado (sem hash novo, como o painel), selos vindos de cada página, o
- * aviso de orçamento lido à parte e os modais de empresa ligados às ações
- * da página Empresas. A assinatura é a mesma que `app.tsx` já montava.
+ * estado (sem hash novo, como o painel), selos vindos de cada página e da
+ * lista de empresas, e os modais de empresa ligados às ações da página
+ * Empresas. A assinatura é a mesma que `app.tsx` já montava.
  */
 
 /** Título e subtítulo de cada página, para o cabeçalho do esqueleto. */
@@ -60,8 +53,9 @@ export function platformPageMeta(page: PlatformPageKey): { title: string; subtit
 /**
  * Selo de uma página a partir da contagem que ela reporta: empresas com o
  * total que precisa de atenção em selo neutro, reserva Kapso sempre visível
- * (vermelha vazia, âmbar com uma), falhas em vermelho e orçamento com `!`
- * em âmbar. Contagem inválida ou zero (fora a Kapso) não mostra selo.
+ * (vermelha vazia, âmbar com uma), falhas em vermelho e orçamento contando
+ * as empresas em 80% ou mais do teto de IA, em âmbar. Contagem inválida ou
+ * zero (fora a Kapso) não mostra selo.
  */
 export function platformNavBadge(page: PlatformPageKey, count: number): PlatformNavBadge | null {
   if (!Number.isFinite(count) || count < 0) return null;
@@ -79,7 +73,9 @@ export function platformNavBadge(page: PlatformPageKey, count: number): Platform
     case 'falhas':
       return total > 0 ? { label: String(total), tone: 'danger' } : null;
     case 'orcamento':
-      return total > 0 ? { label: '!', tone: 'warning' } : null;
+      return total > 0
+        ? { label: String(total), tone: 'warning', title: 'Empresas em 80% do teto de IA' }
+        : null;
   }
 }
 
@@ -119,10 +115,12 @@ export async function loadFalhasBadgeCount(): Promise<number | null> {
   }
 }
 
-/** Contagem do selo de Orçamento de IA; sem leitura do orçamento, `null`. */
-export async function loadOrcamentoBadgeCount(): Promise<number | null> {
-  const summary = await loadAiBudget();
-  return summary ? aiBudgetBadgeCount(summary) : null;
+/**
+ * Contagem do selo de Orçamento de IA a partir da lista de empresas já
+ * lida (`ai` de cada uma): empresas em 80% ou mais de um teto não nulo.
+ */
+export function loadOrcamentoBadgeCount(tenants: readonly PlatformTenant[]): number {
+  return countAiCapAttention(tenants);
 }
 
 /** Texto sob "Plataforma no ar" na barra lateral; sem empresas, nada a dizer. */
@@ -144,7 +142,6 @@ export function PlatformPage({
   const [page, setPage] = useState<PlatformPageKey>('empresas');
   const [badgeCounts, setBadgeCounts] = useState<Partial<Record<PlatformPageKey, number>>>({});
   const [kapsoFreeCount, setKapsoFreeCount] = useState<number | null>(null);
-  const [aiSummary, setAiSummary] = useState<PlatformAiBudgetSummary | null>(null);
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [modalState, setModalState] = useState<EmpresaModaisState | null>(null);
@@ -164,17 +161,6 @@ export function PlatformPage({
     void refreshTenants();
   }, [refreshTenants]);
 
-  // Leitura separada: uma falha no orçamento não derruba a administração.
-  useEffect(() => {
-    let active = true;
-    void loadAiBudget().then((summary) => {
-      if (active) setAiSummary(summary);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   // A reserva Kapso alimenta o selo e o radar de Empresas desde a abertura.
   useEffect(() => {
     let active = true;
@@ -188,8 +174,9 @@ export function PlatformPage({
     };
   }, []);
 
-  // Selos de Falhas e Orçamento também nascem na abertura, sem esperar a
-  // visita à página; erro de contagem só esconde o selo, nunca quebra a tela.
+  // O selo de Falhas também nasce na abertura, sem esperar a visita à
+  // página; erro de contagem só esconde o selo, nunca quebra a tela. O de
+  // Orçamento vem da lista de empresas (`ai` de cada uma), logo abaixo.
   useEffect(() => {
     let active = true;
     void loadFalhasBadgeCount().then((count) => {
@@ -197,15 +184,17 @@ export function PlatformPage({
         setBadgeCounts((current) => ({ ...current, falhas: count }));
       }
     });
-    void loadOrcamentoBadgeCount().then((count) => {
-      if (active && count !== null) {
-        setBadgeCounts((current) => ({ ...current, orcamento: count }));
-      }
-    });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    setBadgeCounts((current) => {
+      const orcamento = loadOrcamentoBadgeCount(tenants);
+      return current.orcamento === orcamento ? current : { ...current, orcamento };
+    });
+  }, [tenants]);
 
   /** Depois de uma mudança nos modais ou na criação, as duas listas recarregam. */
   const handleChanged = useCallback(() => {
@@ -228,11 +217,6 @@ export function PlatformPage({
   );
   const onKapsoBadge = useCallback((count: number) => recordBadge('kapso', count), [recordBadge]);
   const onFalhasBadge = useCallback((count: number) => recordBadge('falhas', count), [recordBadge]);
-  const onOrcamentoBadge = useCallback(
-    (count: number) => recordBadge('orcamento', count),
-    [recordBadge],
-  );
-
   /** "Minha conta" do esqueleto é a mesma rota própria do painel (#minha-conta). */
   const openMyAccount = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -284,9 +268,6 @@ export function PlatformPage({
             onBadgeChange={onEmpresasBadge}
             onNavigate={setPage}
             kapsoFreeCount={kapsoFreeCount}
-            budgetNotice={
-              <AiBudgetNotice summary={aiSummary} onOpenBudget={() => setPage('orcamento')} />
-            }
             reloadKey={reloadKey}
           />
         ) : page === 'kapso' ? (
@@ -294,7 +275,7 @@ export function PlatformPage({
         ) : page === 'falhas' ? (
           <FalhasPage onBadgeChange={onFalhasBadge} />
         ) : (
-          <OrcamentoPage onBadgeChange={onOrcamentoBadge} summary={aiSummary ?? undefined} />
+          <OrcamentoPage />
         )}
       </PlatformShell>
 
