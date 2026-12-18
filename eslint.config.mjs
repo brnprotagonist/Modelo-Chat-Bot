@@ -24,8 +24,8 @@ export default tseslint.config(
     },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
-      // 11 violações pré-existentes de exhaustive-deps; warn até corrigi-las uma a uma.
-      'react-hooks/exhaustive-deps': 'warn',
+      // exhaustive-deps como erro: dependência omitida só com justificativa no ponto.
+      'react-hooks/exhaustive-deps': 'error',
     },
   },
 );

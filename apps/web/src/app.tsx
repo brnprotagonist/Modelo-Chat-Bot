@@ -637,7 +637,7 @@ function PanelApp() {
       disposed = true;
       document.removeEventListener('visibilitychange', revalidate);
     };
-  }, [session, clearPanelData, commitSession]);
+  }, [session, clearPanelData, commitSession, setPage]);
 
   usePanelResource<SettingsSummary>({
     key: () =>
@@ -684,6 +684,7 @@ function PanelApp() {
     };
     // Só a chave da sessão importa: uma atualização do mesmo objeto de sessão
     // não pode descartar a sonda em andamento.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- incluir `session` reexecutaria o efeito a cada objeto novo de sessão e o cleanup cancelaria a sonda em andamento sem disparar outra, pois o guarda pela chave já a marcou como feita
   }, [healthSessionKey]);
 
   useEffect(() => {

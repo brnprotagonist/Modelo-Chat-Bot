@@ -77,6 +77,9 @@ export function AssistantServicePanel({
   const initialAgendaRow = useRef(initialAgendaService != null);
   const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const generation = useRef(getSessionGeneration());
+  // A carga da agenda roda só na abertura; os valores lidos são os da montagem.
+  const initialNameRef = useRef(initial?.name);
+  const agendaConnectedRef = useRef(agendaConnected);
   useEffect(
     () => () => {
       for (const timer of timers.current) clearTimeout(timer);
@@ -84,10 +87,10 @@ export function AssistantServicePanel({
     [],
   );
   useEffect(() => {
-    if (agendaConnected !== undefined) return;
+    if (agendaConnectedRef.current !== undefined) return;
     const controller = new AbortController();
     const generationAtLoad = getSessionGeneration();
-    const wanted = initial?.name.trim().toLocaleLowerCase('pt-BR');
+    const wanted = initialNameRef.current?.trim().toLocaleLowerCase('pt-BR');
     loadAgendaSettings(controller.signal)
       .then((loaded) => {
         if (controller.signal.aborted || generationAtLoad !== getSessionGeneration()) return;
