@@ -386,6 +386,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       null,
     );
     // Só quando a página termina de carregar ou a conversa muda de revisão.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyConfiguration e configuratorState mudam a cada edição; incluí-los reexecutaria o efeito a cada tecla e sobrescreveria o rascunho do dono
   }, [loading, settings?.enabled, settings?.canEdit, conversationRevision]);
 
   // A etapa aberta vale também na URL: o tour por etapa e o "voltar" acompanham.

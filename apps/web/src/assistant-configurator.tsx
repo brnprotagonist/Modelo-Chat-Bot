@@ -232,6 +232,12 @@ export function AssistantConfigurator(props: {
     [],
   );
 
+  const { onBusyChange, onSession } = props;
+  // O refresh é estável e roda na abertura; ele chama a configuração mais
+  // recente pela ref, sem virar dependência nova a cada render do pai.
+  const onConfigurationRef = useRef(props.onConfiguration);
+  onConfigurationRef.current = props.onConfiguration;
+
   const refresh = useCallback(async () => {
     try {
       const response = await apiFetch(endpoint, { signal: controller.current!.signal });
@@ -240,9 +246,9 @@ export function AssistantConfigurator(props: {
       const result = (await response.json()) as ConfiguratorState;
       if (!active()) return;
       setState(result);
-      props.onSession(result);
+      onSession(result);
       if (initialLoad.current && result.messages.length > 1)
-        props.onConfiguration(
+        onConfigurationRef.current(
           result.configuration,
           result.missingFields,
           result.messages.at(-1)?.createdAt ?? '1970-01-01',
@@ -257,7 +263,7 @@ export function AssistantConfigurator(props: {
           'Não foi possível carregar a conversa. Tente novamente ou use as configurações avançadas.',
         );
     }
-  }, [active, props.onSession]);
+  }, [active, onSession]);
   useEffect(() => {
     const c = new AbortController();
     controller.current = c;
@@ -299,8 +305,8 @@ export function AssistantConfigurator(props: {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'instant' });
   }, [state?.messages.length, pendingMessage, busy]);
   useEffect(() => {
-    props.onBusyChange(busy || recording);
-  }, [busy, recording, props.onBusyChange]);
+    onBusyChange(busy || recording);
+  }, [busy, recording, onBusyChange]);
   useEffect(() => {
     if (!pendingAudio) {
       setAudioUrl('');

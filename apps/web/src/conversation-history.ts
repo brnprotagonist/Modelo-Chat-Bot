@@ -207,13 +207,16 @@ export function useConversationHistory(
   );
 
   useEffect(() => {
+    // Copia a ref, não o valor: o incremento no cleanup invalida a leitura em
+    // voo, seja qual for o contador então.
+    const sequenceRef = sequence;
     pageRef.current = null;
     setPage(null);
     retryTarget.current = null;
     scroll.current = null;
     setFeedback({ binding, pending: false, denied: false, error: '' });
     return () => {
-      sequence.current++;
+      sequenceRef.current++;
       controller.current?.abort();
       controller.current = null;
       target.current = null;

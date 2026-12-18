@@ -202,8 +202,11 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
       setQuotes(Object.fromEntries(data.items.map((quote) => [quote.contactId, quote]))),
   });
 
-  const contactUrl = (extra?: string) =>
-    `/api/crm/contacts?q=${encodeURIComponent(query)}${extra ? `&cursor=${encodeURIComponent(extra)}` : ''}`;
+  const contactUrl = useCallback(
+    (extra?: string) =>
+      `/api/crm/contacts?q=${encodeURIComponent(query)}${extra ? `&cursor=${encodeURIComponent(extra)}` : ''}`,
+    [query],
+  );
 
   async function reloadMeta() {
     const data = await request<Meta>('/api/crm');
@@ -267,7 +270,7 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
       active = false;
       clearTimeout(timer);
     };
-  }, [query, contactVersion, view]);
+  }, [query, contactVersion, view, contactUrl]);
 
   /** A Etapa escolhida vem para a borda do quadro, sempre no eixo horizontal. */
   const showStage = useCallback((stage: string) => {

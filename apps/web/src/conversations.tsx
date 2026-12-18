@@ -1268,27 +1268,24 @@ export function ConversationsPage({
     now,
   );
 
-  const loadControl = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const control = await getJson<ConversationControl[]>(
-          '/api/conversation-control',
-          'Não foi possível carregar o estado das conversas.',
-          signal,
-        );
-        setControlByConversation(new Map(control.map((entry) => [entry.conversationId, entry])));
-        setControlError('');
-      } catch (cause) {
-        if (signal?.aborted) return;
-        setControlError(
-          cause instanceof Error
-            ? cause.message
-            : 'Não foi possível carregar o estado das conversas.',
-        );
-      }
-    },
-    [tenantId],
-  );
+  const loadControl = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const control = await getJson<ConversationControl[]>(
+        '/api/conversation-control',
+        'Não foi possível carregar o estado das conversas.',
+        signal,
+      );
+      setControlByConversation(new Map(control.map((entry) => [entry.conversationId, entry])));
+      setControlError('');
+    } catch (cause) {
+      if (signal?.aborted) return;
+      setControlError(
+        cause instanceof Error
+          ? cause.message
+          : 'Não foi possível carregar o estado das conversas.',
+      );
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();

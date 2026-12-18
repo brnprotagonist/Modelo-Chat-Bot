@@ -103,6 +103,7 @@ export function InvitePage({
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- acceptInvitation é recriada a cada render e o efeito deve rodar só quando o convite carrega; incluí-la repetiria a checagem de sessão a cada render
   }, [invitation]);
 
   async function acceptInvitation(): Promise<boolean> {

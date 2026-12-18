@@ -522,6 +522,7 @@ export function CriarEmpresaModal({ open, onClose, onCreated }: CriarEmpresaModa
     document.addEventListener('keydown', closeOnEscape);
     return () => document.removeEventListener('keydown', closeOnEscape);
     // handleClose lê as refs estáveis; só o `open` liga e desliga a escuta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleClose lê apenas refs estáveis; incluí-la religaria a escuta a cada render sem efeito
   }, [open]);
 
   function handlePanelKeyDown(event: KeyboardEvent<HTMLDivElement>) {
