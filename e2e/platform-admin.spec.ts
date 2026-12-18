@@ -632,12 +632,8 @@ test('a coluna Cobrança mostra o estado real e a atenção inclui a cobrança a
 
   try {
     await cleanupBillingTenants();
-    await pool.query(
-      `INSERT INTO admin_identities (auth_subject, email, display_name)
-       VALUES ('auth-cobranca-e2e', 'cobranca-e2e@example.test', 'Dona Cobrança E2E')
-       ON CONFLICT (auth_subject) DO NOTHING`,
-    );
     // Empresas sem nenhum outro problema: só a cobrança decide a atenção.
+    // Um identity só pode ser dono ativo de uma empresa, então cada uma ganha o seu.
     for (const tenant of billingTenants) {
       await pool.query(
         `INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3)
@@ -645,10 +641,15 @@ test('a coluna Cobrança mostra o estado real e a atenção inclui a cobrança a
         [tenant.id, tenant.slug, tenant.name],
       );
       await pool.query(
+        `INSERT INTO admin_identities (auth_subject, email, display_name)
+         VALUES ($1, $2, 'Dono Cobrança E2E') ON CONFLICT (auth_subject) DO NOTHING`,
+        [`auth-${tenant.slug}`, `${tenant.slug}@example.test`],
+      );
+      await pool.query(
         `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
-         VALUES ($1, 'auth-cobranca-e2e', 'OWNER', true)
+         VALUES ($1, $2, 'OWNER', true)
          ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
-        [tenant.id],
+        [tenant.id, `auth-${tenant.slug}`],
       );
       await pool.query(
         `INSERT INTO whatsapp_integrations (tenant_id, phone_number_id)
@@ -717,7 +718,7 @@ test('a coluna Cobrança mostra o estado real e a atenção inclui a cobrança a
   } finally {
     try {
       await cleanupBillingTenants();
-      await pool.query(`DELETE FROM admin_identities WHERE auth_subject = 'auth-cobranca-e2e'`);
+      await pool.query(`DELETE FROM admin_identities WHERE auth_subject LIKE 'auth-cobranca-%'`);
     } finally {
       await pool.end();
     }
