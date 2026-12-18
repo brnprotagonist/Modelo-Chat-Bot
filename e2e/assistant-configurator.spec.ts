@@ -8,6 +8,7 @@ import {
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
 
 const endpoint = 'http://localhost:3001/api/settings/assistant/configurator';
+const settingsEndpoint = 'http://localhost:3001/api/settings/assistant';
 const sharedTenantId = '60606060-6060-4060-8060-606060606060';
 let publishedIntegratedProfile = false;
 
@@ -244,25 +245,57 @@ test('a chat answer reaches the draft and keeps the manual edits it did not touc
 }) => {
   const manualObjective = 'Objetivo manual que o chat não tocou';
   await signIn(page);
-  const chat = await openConfigurator(page);
-  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  await page
-    .getByRole('textbox', { name: 'Objetivo do assistente', exact: true })
-    .fill(manualObjective);
-  await page.keyboard.press('Escape');
-  await chat
-    .getByLabel('Mensagem para a configuradora')
-    .fill('O nome do assistente deve ser Clara');
-  await page.waitForTimeout(1100);
-  const response = page.waitForResponse(endpoint + '/messages');
-  await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
-  expect((await response).status()).toBe(200);
-  // O dono pediu no chat: o nome muda sem botão extra; o objetivo manual fica.
-  await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
-  await expect(
-    page.getByRole('textbox', { name: 'Objetivo do assistente', exact: true }),
-  ).toHaveValue(manualObjective);
+  const before = await (await page.request.get(settingsEndpoint)).json();
+  let failure: unknown;
+  try {
+    const chat = await openConfigurator(page);
+    await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+    await page
+      .getByRole('textbox', { name: 'Objetivo do assistente', exact: true })
+      .fill(manualObjective);
+    await page.keyboard.press('Escape');
+    await chat
+      .getByLabel('Mensagem para a configuradora')
+      .fill('O nome do assistente deve ser Clara');
+    await page.waitForTimeout(1100);
+    const response = page.waitForResponse(endpoint + '/messages');
+    await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
+    expect((await response).status()).toBe(200);
+    // O dono pediu no chat: o nome muda sem botão extra; o objetivo manual fica.
+    await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
+    await expect(page.getByLabel('Nome do assistente', { exact: true })).toHaveValue('Clara');
+    await expect(
+      page.getByRole('textbox', { name: 'Objetivo do assistente', exact: true }),
+    ).toHaveValue(manualObjective);
+  } catch (error) {
+    failure = error;
+  }
+  // Devolve o rascunho anterior para os outros cenários do arquivo.
+  try {
+    const draft = before.draft;
+    if (draft) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const now = await (await page.request.get(settingsEndpoint)).json();
+        const restored = await page.request.put(settingsEndpoint, {
+          data: {
+            assistantName: draft.assistantName,
+            personality: draft.personality,
+            objectiveText: draft.objectiveText,
+            instructionsText: draft.instructionsText ?? '',
+            ...(draft.companyConfiguration
+              ? { companyConfiguration: draft.companyConfiguration }
+              : {}),
+            revision: now.draft?.revision ?? 0,
+          },
+        });
+        if (restored.status() === 200) break;
+        if (attempt === 2) expect(restored.status()).toBe(200);
+      }
+    }
+  } catch (restoreError) {
+    failure ??= restoreError;
+  }
+  if (failure) throw failure;
 });
 
 test('after a reload the chat still writes to the draft and keeps manual edits', async ({

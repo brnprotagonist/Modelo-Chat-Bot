@@ -29,7 +29,8 @@
   width: min(680px, calc(100vw - 32px));
 }
 
-.ui-popup[open] {
+/* Depois da entrada (`data-entered`), mudar de largura não repete a animação. */
+.ui-popup[open]:not([data-entered]):not([data-closing]) {
   animation: ui-popup-in var(--ui-duration-pop) var(--ui-ease-out);
 }
 
@@ -293,7 +294,7 @@ body:has(.ui-popup[open]) {
     border-radius: 26px 26px 0 0;
   }
 
-  .ui-popup[open] {
+  .ui-popup[open]:not([data-entered]):not([data-closing]) {
     animation: ui-popup-sheet-in var(--ui-duration-pop) var(--ui-ease-out);
   }
 
