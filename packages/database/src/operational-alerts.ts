@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import type { ActorScope } from './principal.js';
-import { ensureActionablePendency } from './notifications.js';
+import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 import { createTenantTransaction, readMembershipAccess } from './tenant-transaction.js';
 
 export const OPERATIONAL_ALERT_KINDS = [
@@ -650,10 +650,8 @@ export function createOperationalAlertStore(pool: Pool) {
      * sob o worker `alerts` com o tenant fixado, pelas políticas da 0080.
      */
     async syncAiBudgetAlerts(tenantId: string, now: Date = new Date()): Promise<void> {
-      const synced: { limitOpened: boolean; period: string | null } = await transactions.asWorker(
-        'alerts',
-        tenantId,
-        async (client) => {
+      const synced: { limitOpened: boolean; period: string | null; resolvedLimit: boolean } =
+        await transactions.asWorker('alerts', tenantId, async (client) => {
           // O lock serializa dois syncs da mesma empresa cruzando o teto.
           await client.query(
             `SELECT pg_advisory_xact_lock(hashtext('ai-budget-alerts'), hashtext($1))`,
@@ -684,7 +682,7 @@ export function createOperationalAlertStore(pool: Pool) {
             [tenantId, now],
           );
           const row = facts.rows[0];
-          if (!row) return { limitOpened: false, period: null };
+          if (!row) return { limitOpened: false, period: null, resolvedLimit: false };
           const period = row.period;
           // Sem policy vale o teto padrão, como na lista da plataforma; com
           // policy, o NULL dela é sem teto de verdade.
@@ -714,16 +712,16 @@ export function createOperationalAlertStore(pool: Pool) {
           }
 
           if (cap === null || spent < cap) {
-            await client.query(
+            const resolved = await client.query(
               `UPDATE operational_alerts SET resolved_at = $2
                 WHERE tenant_id = $1 AND kind = 'ai_budget_limit' AND resolved_at IS NULL`,
               [tenantId, now],
             );
-            return { limitOpened: false, period };
+            return { limitOpened: false, period, resolvedLimit: (resolved.rowCount ?? 0) > 0 };
           }
 
           // O mês virou: o limite do mês anterior termina antes do novo abrir.
-          await client.query(
+          const resolvedOld = await client.query(
             `UPDATE operational_alerts SET resolved_at = $2
               WHERE tenant_id = $1 AND kind = 'ai_budget_limit'
                 AND resolved_at IS NULL AND period <> $3`,
@@ -736,7 +734,8 @@ export function createOperationalAlertStore(pool: Pool) {
               LIMIT 1`,
             [tenantId, period],
           );
-          if ((open.rowCount ?? 0) > 0) return { limitOpened: false, period };
+          if ((open.rowCount ?? 0) > 0)
+            return { limitOpened: false, period, resolvedLimit: (resolvedOld.rowCount ?? 0) > 0 };
           const inserted = await client.query<{ id: string }>(
             `INSERT INTO operational_alerts (
                kind, scope, tenant_id, kapso_account_id, period, occurrence,
@@ -750,10 +749,27 @@ export function createOperationalAlertStore(pool: Pool) {
              RETURNING id`,
             [scope, tenantId, period, AI_BUDGET_LIMIT_MESSAGE, now],
           );
-          return { limitOpened: inserted.rows.length > 0, period };
-        },
-      );
+          return {
+            limitOpened: inserted.rows.length > 0,
+            period,
+            resolvedLimit: (resolvedOld.rowCount ?? 0) > 0,
+          };
+        });
 
+      // Limite resolvido (teto subiu/saiu ou o mês virou) fecha a Pendência
+      // do push junto; fechamento do sistema, sem janela de silêncio.
+      if (synced.resolvedLimit) {
+        await transactions.asWorker('notifications', tenantId, async (client) => {
+          await closeActionablePendencies(client, {
+            tenantId,
+            status: 'RESOLVED',
+            kind: 'CRITICAL_BLOCK',
+            reasonCodes: ['AI_BUDGET_LIMIT'],
+            targetId: tenantId,
+            startHumanWindow: false,
+          });
+        });
+      }
       if (!synced.limitOpened || !synced.period) return;
       await transactions.asWorker('notifications', tenantId, async (client) => {
         await ensureActionablePendency(client, {

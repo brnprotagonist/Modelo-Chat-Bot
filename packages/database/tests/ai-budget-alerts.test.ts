@@ -252,6 +252,11 @@ describeWithDatabase('alertas do teto de IA por empresa sob RLS', () => {
       [a.tenantId],
     );
     expect(resolved.rows[0]?.resolved_at).not.toBeNull();
+    const closedPendency = await admin.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies WHERE id = $1`,
+      [pendencyId],
+    );
+    expect(closedPendency.rows[0]?.status).toBe('RESOLVED');
   });
 
   it('virada de mês resolve o ai_budget_limit do mês anterior', async () => {
@@ -272,6 +277,11 @@ describeWithDatabase('alertas do teto de IA por empresa sob RLS', () => {
     expect(rows.rows).toHaveLength(1);
     expect(rows.rows[0]?.period).toBe('2026-11');
     expect(rows.rows[0]?.resolved_at).not.toBeNull();
+    const pendency = await admin.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies WHERE tenant_id = $1`,
+      [a.tenantId],
+    );
+    expect(pendency.rows).toEqual([{ status: 'RESOLVED' }]);
   });
 
   it('o gasto de uma empresa não vaza para o sync nem para a leitura da outra', async () => {
