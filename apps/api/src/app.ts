@@ -78,6 +78,7 @@ import { startBillingLifecycleWorker } from './billing/worker.js';
 import type { StripeBillingClient } from './billing/stripe-client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
+import type { OwnerNoticeEmailSender } from './platform/owner-notice-email.js';
 import { registerAccessEmailWebhook } from './access-emails/routes.js';
 import type { NeonAuthWebhookVerifier } from './access-emails/neon-webhook.js';
 import type { AccessEmailService } from './access-emails/service.js';
@@ -134,6 +135,8 @@ export type BuildAppOptions = {
     kapsoProxyBaseUrl?: string;
   };
   invitationEmailAdapter?: InvitationEmailAdapter;
+  /** Envio do aviso ao proprietário pela Administração; `null`/ausente mantém o canal desligado. */
+  ownerNoticeEmailSender?: OwnerNoticeEmailSender | null;
   accessEmails?: {
     service: AccessEmailService;
     verifier: NeonAuthWebhookVerifier;
@@ -1172,6 +1175,69 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       whatsappState: connection.state,
       whatsappConnected: connection.state === 'connected' || connection.state === 'attention',
       checkedAt: connection.checkedAt,
+    };
+  });
+
+  const platformOwnerNoticeSchema = z
+    .object({ message: z.string().trim().min(1).max(2000) })
+    .strict();
+
+  app.post('/api/platform/tenants/:tenantId/owner-notice', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformOwnerNoticeSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_owner_notice' });
+    const params = platformTenantIdSchema.safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: 'invalid_tenant_id' });
+    const tenantId = params.data.tenantId;
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    const recipient = tenant.owner?.email ?? tenant.pendingOwnerInvite?.email ?? null;
+    if (!recipient) return reply.code(409).send({ error: 'owner_notice_no_recipient' });
+    const sender = options.ownerNoticeEmailSender ?? null;
+    if (!sender) return reply.code(503).send({ error: 'owner_notice_email_unavailable' });
+    const message = parsed.data.message;
+    try {
+      await sender.send({
+        to: recipient,
+        subject: `Aviso da Pulso sobre a ${tenant.name}`,
+        text: message,
+        replyTo: user.email,
+      });
+    } catch {
+      return reply.code(502).send({ error: 'owner_notice_send_failed' });
+    }
+    let sentAt = new Date();
+    try {
+      const recorded = await database.recordOwnerNotice(user.id, tenantId, {
+        recipientEmail: recipient,
+        body: message,
+      });
+      if (recorded) sentAt = recorded.createdAt;
+    } catch (error) {
+      // O e-mail já saiu; a falha da gravação não volta o envio nem vira 5xx.
+      app.log.error(
+        { err: error instanceof Error ? error.message : 'unknown error' },
+        'owner notice recorded failed after send',
+      );
+    }
+    return reply.code(201).send({ sentAt: sentAt.toISOString(), to: recipient });
+  });
+
+  app.get('/api/platform/tenants/:tenantId/owner-notices', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const params = platformTenantIdSchema.safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: 'invalid_tenant_id' });
+    const tenant = await database.getPlatformTenant(user.id, params.data.tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    const notices = await database.listOwnerNotices(user.id, params.data.tenantId);
+    return {
+      notices: notices.map((notice) => ({
+        createdAt: notice.createdAt.toISOString(),
+        excerpt: notice.excerpt,
+        to: notice.to,
+      })),
     };
   });
 

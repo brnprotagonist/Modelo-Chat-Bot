@@ -16,6 +16,13 @@ import {
 
 export type PlatformTenantBillingChoice = 'trial' | 'normal' | 'exempt';
 
+/** Aviso ao proprietário já enviado; `excerpt` é o começo do texto enviado. */
+export type PlatformOwnerNotice = {
+  createdAt: Date;
+  excerpt: string;
+  to: string;
+};
+
 export type PlatformTenantSummary = {
   id: string;
   slug: string;
@@ -483,6 +490,71 @@ export function createPlatformStore(pool: Pool) {
           return existing.rowCount === 1;
         }
         return true;
+      });
+    },
+
+    /**
+     * Grava o aviso já enviado e a auditoria dele numa transação só. Deve ser
+     * chamado apenas depois que o e-mail saiu: se a gravação falhar, quem chamou
+     * registra a falha — o envio não volta. O trecho guardado são os primeiros
+     * 120 caracteres do texto. Devolve `null` quando quem chama não é a
+     * administração da plataforma.
+     */
+    async recordOwnerNotice(
+      authSubject: string,
+      tenantId: string,
+      input: { recipientEmail: string; body: string },
+    ): Promise<PlatformOwnerNotice | null> {
+      return transactions.asPulsoOperator(authSubject, async (client) => {
+        const allowed = await client.query<{ allowed: boolean }>(
+          `SELECT app_is_platform_admin() AS allowed`,
+        );
+        if (allowed.rows[0]?.allowed !== true) return null;
+        const excerpt = input.body.slice(0, 120);
+        const inserted = await client.query<{ created_at: Date }>(
+          `INSERT INTO tenant_owner_notices (tenant_id, sent_by, recipient_email, body_excerpt)
+           VALUES ($1, $2, $3, $4)
+           RETURNING created_at`,
+          [tenantId, authSubject, input.recipientEmail, excerpt],
+        );
+        await client.query(
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id
+           ) VALUES ($1, $2, 'platform.owner_notice.sent', 'TENANT', $1)`,
+          [tenantId, authSubject],
+        );
+        return {
+          createdAt: inserted.rows[0]!.created_at,
+          excerpt,
+          to: input.recipientEmail,
+        };
+      });
+    },
+
+    /** Últimos avisos ao proprietário da empresa, do mais novo ao mais antigo. */
+    async listOwnerNotices(authSubject: string, tenantId: string): Promise<PlatformOwnerNotice[]> {
+      return transactions.asPulsoOperator(authSubject, async (client) => {
+        const allowed = await client.query<{ allowed: boolean }>(
+          `SELECT app_is_platform_admin() AS allowed`,
+        );
+        if (allowed.rows[0]?.allowed !== true) return [];
+        const result = await client.query<{
+          created_at: Date;
+          body_excerpt: string;
+          recipient_email: string;
+        }>(
+          `SELECT recipient_email, body_excerpt, created_at
+           FROM tenant_owner_notices
+           WHERE tenant_id = $1
+           ORDER BY created_at DESC
+           LIMIT 5`,
+          [tenantId],
+        );
+        return result.rows.map((row) => ({
+          createdAt: row.created_at,
+          excerpt: row.body_excerpt,
+          to: row.recipient_email,
+        }));
       });
     },
 
