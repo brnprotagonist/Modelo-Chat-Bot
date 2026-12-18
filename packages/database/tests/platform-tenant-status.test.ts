@@ -653,4 +653,111 @@ describeWithDatabase('platform tenant operational status audit', () => {
       platform.setTenantSegment(platformAdminSubject, otherTargetId, 'Barbearia'),
     ).resolves.toBe(false);
   });
+
+  it('records owner notices with audit under the platform catalog and lists the last 5', async () => {
+    const platform = createPlatformStore(rlsPool);
+    await admin.query(`DELETE FROM tenant_owner_notices WHERE tenant_id = $1`, [suspendedTenantId]);
+    await admin.query(
+      `DELETE FROM audit_events WHERE tenant_id = $1 AND action = 'platform.owner_notice.sent'`,
+      [suspendedTenantId],
+    );
+
+    // Sem autoridade de plataforma nada é gravado nem lido.
+    await expect(
+      platform.recordOwnerNotice(nonAdminSubject, suspendedTenantId, {
+        recipientEmail: 'status-owner@example.test',
+        body: 'Não deveria gravar.',
+      }),
+    ).resolves.toBeNull();
+    await expect(platform.listOwnerNotices(nonAdminSubject, suspendedTenantId)).resolves.toEqual(
+      [],
+    );
+
+    const longBody = 'Aviso importante sobre a sua empresa. '.repeat(5).trim();
+    const recorded = await platform.recordOwnerNotice(platformAdminSubject, suspendedTenantId, {
+      recipientEmail: 'status-owner@example.test',
+      body: longBody,
+    });
+    expect(recorded).toMatchObject({
+      excerpt: longBody.slice(0, 120),
+      to: 'status-owner@example.test',
+    });
+    expect(recorded!.createdAt).toBeInstanceOf(Date);
+
+    const notices = await admin.query<{
+      sent_by: string;
+      recipient_email: string;
+      body_excerpt: string;
+    }>(
+      `SELECT sent_by, recipient_email, body_excerpt
+       FROM tenant_owner_notices WHERE tenant_id = $1`,
+      [suspendedTenantId],
+    );
+    expect(notices.rows).toEqual([
+      {
+        sent_by: platformAdminSubject,
+        recipient_email: 'status-owner@example.test',
+        body_excerpt: longBody.slice(0, 120),
+      },
+    ]);
+    const audit = await admin.query<{
+      actor_auth_subject: string;
+      actor_scope: string;
+      target_type: string;
+      target_id: string;
+    }>(
+      `SELECT actor_auth_subject, actor_scope, target_type, target_id
+       FROM audit_events
+       WHERE tenant_id = $1 AND action = 'platform.owner_notice.sent'`,
+      [suspendedTenantId],
+    );
+    expect(audit.rows).toEqual([
+      {
+        actor_auth_subject: platformAdminSubject,
+        actor_scope: 'PLATFORM',
+        target_type: 'TENANT',
+        target_id: suspendedTenantId,
+      },
+    ]);
+
+    for (let index = 2; index <= 7; index += 1) {
+      await platform.recordOwnerNotice(platformAdminSubject, suspendedTenantId, {
+        recipientEmail: 'status-owner@example.test',
+        body: `Aviso ${index}`,
+      });
+    }
+    const listed = await platform.listOwnerNotices(platformAdminSubject, suspendedTenantId);
+    expect(listed).toHaveLength(5);
+    expect(listed.map((notice) => notice.excerpt)).toEqual([
+      'Aviso 7',
+      'Aviso 6',
+      'Aviso 5',
+      'Aviso 4',
+      'Aviso 3',
+    ]);
+
+    // Nem a tabela de avisos nem a linha de auditoria são forjáveis pelo dono.
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        (client) =>
+          client.query(
+            `INSERT INTO tenant_owner_notices (tenant_id, sent_by, recipient_email, body_excerpt)
+             VALUES ($1, $2, 'status-owner@example.test', 'Forjado')`,
+            [suspendedTenantId, ownerSubject],
+          ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        (client) =>
+          client.query(
+            `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+             VALUES ($1, $2, 'platform.owner_notice.sent', 'TENANT', $1)`,
+            [suspendedTenantId, ownerSubject],
+          ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
 });
