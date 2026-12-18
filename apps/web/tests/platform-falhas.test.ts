@@ -1,23 +1,30 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ConnectionFailureList,
   FALHAS_PAGE_META,
   FalhasLoadError,
   FalhasPage,
+  OWNER_NOTICE_MESSAGES,
+  OwnerNoticeModalContent,
   WhatsAppCheckList,
   badgeCountForFalhas,
-  buildOwnerMailto,
+  buildOwnerNoticeRequest,
   buildWhatsAppCheckRequest,
   connectionFailureParamLines,
   connectionFailureReasonLabel,
   connectionFailureUnknownReason,
   formatConnectionFailureDate,
   mapWhatsAppCheckResult,
-  ownerNoticeBody,
-  ownerNoticeSubject,
+  ownerNoticeDefaultMessage,
+  ownerNoticeEmail,
+  ownerNoticeSendErrorMessage,
+  ownerNoticeSuccessMessage,
+  ownerNoticeSubtitle,
+  sendOwnerNotice,
   tenantsNeedingCheck,
+  validateOwnerNoticeMessage,
   type PlatformConnectionFailure,
   type PlatformWhatsAppCheckResult,
 } from '../src/platform-falhas.js';
@@ -196,43 +203,47 @@ describe('verificação do WhatsApp', () => {
   });
 });
 
-describe('avisar o proprietário por e-mail (mailto)', () => {
-  it('monta o mailto com assunto e corpo codificados do desenho', () => {
-    const company = tenant();
-    const expectedSubject = 'WhatsApp da Empresa Exemplo precisa de verificação';
-    const expectedBody =
-      'Olá, Dono da Empresa! Aqui é o suporte da Pulso. Identificamos que a conexão do ' +
-      'WhatsApp da Empresa Exemplo precisa ser verificada. Abra o painel em Perfil da ' +
-      'empresa > WhatsApp e reconecte o número, se pedir.';
+describe('avisar o proprietário por e-mail pela Pulso', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
-    expect(ownerNoticeSubject(company)).toBe(expectedSubject);
-    expect(ownerNoticeBody(company)).toBe(expectedBody);
-    expect(buildOwnerMailto(company)).toBe(
-      `mailto:${encodeURIComponent('dono@empresa.com.br')}?subject=${encodeURIComponent(expectedSubject)}` +
-        `&body=${encodeURIComponent(expectedBody)}`,
+  /** `apiFetch` lê `window.sessionStorage` (api.ts): o nó pede o stub. */
+  function stubFetch(status: number, body: unknown) {
+    const fetchMock = vi.fn(async () => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('window', {
+      sessionStorage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() },
+      dispatchEvent: vi.fn(() => true),
+    });
+    return fetchMock;
+  }
+
+  it('pré-preenche o caso "verificar conexão" com o texto do desenho', () => {
+    expect(ownerNoticeDefaultMessage(tenant())).toBe(
+      'Olá, Dono da Empresa! Aqui é o suporte da Pulso. Identificamos que a conexão do ' +
+        'WhatsApp da Empresa Exemplo precisa ser verificada. Abra o painel em Perfil da ' +
+        'empresa > WhatsApp e reconecte o número, se pedir.',
+    );
+    expect(ownerNoticeDefaultMessage(tenant({ whatsappState: 'disconnected' }))).toContain(
+      'precisa ser verificada',
     );
   });
 
-  it('codifica acentos, espaços e quebras para o link abrir certo', () => {
-    const mailto = buildOwnerMailto(tenant()) ?? '';
-
-    expect(mailto).toContain('Ol%C3%A1');
-    expect(mailto).not.toContain(' ');
-    expect(decodeURIComponent(mailto.split('&body=')[1])).toContain('Perfil da empresa');
+  it('pré-preenche o caso "WhatsApp não configurado" com o texto do QR code', () => {
+    expect(ownerNoticeDefaultMessage(tenant({ whatsappState: 'never' }))).toBe(
+      'Olá, Dono da Empresa! Aqui é o suporte da Pulso. O WhatsApp da Empresa Exemplo ' +
+        'ainda não está conectado. Abra o painel em Perfil da empresa > WhatsApp e ' +
+        'escaneie o QR code para a IA começar a atender.',
+    );
   });
 
-  it('codifica o e-mail: "+" e "?" não viram separadores do mailto', () => {
-    const email = 'dono+tag?assunto@empresa.com.br';
-    const company = tenant({ owner: { email, displayName: 'Dono' } });
-    const mailto = buildOwnerMailto(company) ?? '';
-
-    expect(mailto.startsWith(`mailto:${encodeURIComponent(email)}?subject=`)).toBe(true);
-    expect(mailto).not.toContain('dono+tag');
-    expect(mailto.slice('mailto:'.length, mailto.indexOf('?subject='))).not.toContain('?');
-    expect(mailto.match(/\?/g)).toHaveLength(1);
-  });
-
-  it('sem proprietário ativo, usa o e-mail do convite pendente', () => {
+  it('sem nome do dono, saúda sem nome e o subtítulo mostra proprietário e empresa', () => {
     const invitee = tenant({
       owner: null,
       pendingOwnerInvite: {
@@ -243,29 +254,217 @@ describe('avisar o proprietário por e-mail (mailto)', () => {
       },
     });
 
-    expect(buildOwnerMailto(invitee)).toContain(
-      `mailto:${encodeURIComponent('convite@empresa.com.br')}?`,
+    expect(ownerNoticeDefaultMessage(invitee).startsWith('Olá! Aqui é o suporte da Pulso.')).toBe(
+      true,
+    );
+    expect(ownerNoticeSubtitle(invitee)).toBe('convite@empresa.com.br · Empresa Exemplo');
+    expect(ownerNoticeSubtitle(tenant())).toBe('Dono da Empresa · Empresa Exemplo');
+    expect(ownerNoticeEmail(invitee)).toBe('convite@empresa.com.br');
+    expect(ownerNoticeEmail(tenant({ owner: null, pendingOwnerInvite: null }))).toBeNull();
+  });
+
+  it('mensagem vazia ou só espaços não envia: pede o texto antes', () => {
+    expect(validateOwnerNoticeMessage('')).toBe('Escreva a mensagem antes de enviar.');
+    expect(validateOwnerNoticeMessage('   \n ')).toBe(OWNER_NOTICE_MESSAGES.empty);
+    expect(validateOwnerNoticeMessage('Reconecte o número, por favor.')).toBeUndefined();
+  });
+
+  it('monta o POST na rota do aviso com só a mensagem aparada', () => {
+    const request = buildOwnerNoticeRequest('11111111-1111-4111-8111-111111111111', '  Olá!  ');
+
+    expect(request.path).toBe(
+      '/api/platform/tenants/11111111-1111-4111-8111-111111111111/owner-notice',
+    );
+    expect(request.init.method).toBe('POST');
+    expect(JSON.parse(request.init.body as string)).toEqual({ message: 'Olá!' });
+  });
+
+  it('envia a mensagem editada e devolve o sucesso do servidor', async () => {
+    const fetchMock = stubFetch(201, {
+      sentAt: '2026-12-18T15:00:00.000Z',
+      to: 'dono@empresa.com.br',
+    });
+
+    const result = await sendOwnerNotice(tenant().id, ' Texto editado pelo suporte. ');
+
+    expect(result).toEqual({
+      ok: true,
+      sent: { sentAt: '2026-12-18T15:00:00.000Z', to: 'dono@empresa.com.br' },
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${tenant().id}/owner-notice`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ message: 'Texto editado pelo suporte.' }),
+      }),
     );
   });
 
-  it('sem e-mail conhecido, não monta link', () => {
-    expect(buildOwnerMailto(tenant({ owner: null, pendingOwnerInvite: null }))).toBeNull();
+  it('traduz 409, 503 e os demais erros do envio para os textos do modal', async () => {
+    expect(ownerNoticeSendErrorMessage(409, 'owner_notice_no_recipient')).toBe(
+      'Esta empresa não tem proprietário com e-mail.',
+    );
+    expect(ownerNoticeSendErrorMessage(503, 'owner_notice_email_unavailable')).toBe(
+      'O envio de e-mail não está configurado.',
+    );
+    expect(ownerNoticeSendErrorMessage(502, 'owner_notice_send_failed')).toBe(
+      'Não foi possível enviar o aviso. Tente de novo.',
+    );
+    expect(ownerNoticeSendErrorMessage(500, null)).toBe(OWNER_NOTICE_MESSAGES.sendFailed);
+
+    stubFetch(409, { error: 'owner_notice_no_recipient' });
+    await expect(sendOwnerNotice(tenant().id, 'Olá!')).resolves.toEqual({
+      ok: false,
+      error: 'Esta empresa não tem proprietário com e-mail.',
+    });
+
+    stubFetch(503, { error: 'owner_notice_email_unavailable' });
+    await expect(sendOwnerNotice(tenant().id, 'Olá!')).resolves.toEqual({
+      ok: false,
+      error: 'O envio de e-mail não está configurado.',
+    });
+
+    stubFetch(502, { error: 'owner_notice_send_failed' });
+    await expect(sendOwnerNotice(tenant().id, 'Olá!')).resolves.toEqual({
+      ok: false,
+      error: 'Não foi possível enviar o aviso. Tente de novo.',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    );
+    await expect(sendOwnerNotice(tenant().id, 'Olá!')).resolves.toEqual({
+      ok: false,
+      error: 'Não foi possível enviar o aviso. Tente de novo.',
+    });
+  });
+
+  it('o toast de sucesso diz o título e quem recebe o aviso', () => {
+    expect(ownerNoticeSuccessMessage(tenant())).toBe(
+      'Aviso enviado. Dono da Empresa recebe o aviso por e-mail.',
+    );
+  });
+
+  it('o modal mostra título, subtítulo, Mensagem de 6 linhas pré-preenchida e a dica', () => {
+    const company = tenant();
+    const html = renderToStaticMarkup(
+      createElement(OwnerNoticeModalContent, {
+        tenant: company,
+        message: ownerNoticeDefaultMessage(company),
+      }),
+    );
+
+    expect(html).toContain('Avisar proprietário');
+    expect(html).toContain('Dono da Empresa · Empresa Exemplo');
+    expect(html).toContain('>Mensagem</label>');
+    expect(html).toContain('rows="6"');
+    expect(html).toContain('precisa ser verificada');
+    expect(html).toContain('Vai por e-mail para o proprietário. Ajuste o texto se quiser.');
+    expect(html).toContain('>Cancelar</button>');
+    expect(html).toContain('Enviar aviso');
+    expect(html).toContain('role="dialog"');
+  });
+
+  it('o modal mostra o erro de campo e o erro do envio sem fechar', () => {
+    const company = tenant();
+    const emptyHtml = renderToStaticMarkup(
+      createElement(OwnerNoticeModalContent, {
+        tenant: company,
+        message: '',
+        error: OWNER_NOTICE_MESSAGES.empty,
+      }),
+    );
+    expect(emptyHtml).toContain('Escreva a mensagem antes de enviar.');
+    expect(emptyHtml).toContain('role="alert"');
+
+    const failedHtml = renderToStaticMarkup(
+      createElement(OwnerNoticeModalContent, {
+        tenant: company,
+        message: 'Reconecte o número.',
+        serverError: OWNER_NOTICE_MESSAGES.emailUnavailable,
+      }),
+    );
+    expect(failedHtml).toContain('O envio de e-mail não está configurado.');
+    expect(failedHtml).toContain('Reconecte o número.');
   });
 });
 
+/* ---------- travessia da árvore (componente sem hooks, como nos modais) ---------- */
+
+function collectButtonsOf(node: unknown): { text: string; onClick: (event: unknown) => void }[] {
+  if (Array.isArray(node)) return node.flatMap((child) => collectButtonsOf(child));
+  if (!node || typeof node !== 'object') return [];
+  const element = node as { type?: unknown; props?: Record<string, unknown> };
+  const children = element.props?.children;
+  const list = Array.isArray(children) ? children : [children];
+  // O `Button` do design system é componente: quem carrega o clique na árvore
+  // sem renderizar é o elemento dele, com o mesmo `onClick` do botão final.
+  const own =
+    typeof element.props?.onClick === 'function'
+      ? [
+          {
+            text: textOfNode(children),
+            onClick: element.props.onClick as (event: unknown) => void,
+          },
+        ]
+      : [];
+  return [...own, ...list.flatMap((child) => collectButtonsOf(child))];
+}
+
+function textOfNode(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map((child) => textOfNode(child)).join('');
+  if (!node || typeof node !== 'object') return '';
+  const element = node as { props?: Record<string, unknown> };
+  const children = element.props?.children;
+  const list = Array.isArray(children) ? children : [children];
+  return list.map((child) => textOfNode(child)).join('');
+}
+
+function collectButtons(node: unknown) {
+  return collectButtonsOf(node);
+}
+
+function findButton(buttons: { text: string; onClick: (event: unknown) => void }[], label: string) {
+  const found = buttons.find((button) => button.text.includes(label));
+  if (!found) throw new Error(`botão não encontrado: ${label}`);
+  return found;
+}
+
+function fakeClickEvent() {
+  return { stopPropagation: vi.fn(), preventDefault: vi.fn() };
+}
+
 describe('lista de empresas a verificar', () => {
-  it('mostra nome, sub do desenho, mailto codificado e Verificar', () => {
+  it('mostra nome, sub do desenho, botão Avisar proprietário e Verificar', () => {
     const onCheck = vi.fn();
+    const onNotify = vi.fn();
     const html = renderToStaticMarkup(
-      createElement(WhatsAppCheckList, { tenants: [tenant()], onCheck }),
+      createElement(WhatsAppCheckList, { tenants: [tenant()], onCheck, onNotify }),
     );
 
     expect(html).toContain('Empresa Exemplo');
     expect(html).toContain('Número cadastrado · verificar conexão · Dono da Empresa');
-    expect(html).toContain(`mailto:${encodeURIComponent('dono@empresa.com.br')}?subject=`);
     expect(html).toContain('Avisar proprietário');
     expect(html).toContain('>Verificar</button>');
     expect(html).toContain('data-variant="primary"');
+    expect(html).not.toContain('href="mailto:');
+  });
+
+  it('clicar em Avisar proprietário abre o modal daquela empresa', () => {
+    const onNotify = vi.fn();
+    const company = tenant();
+    const tree = WhatsAppCheckList({
+      tenants: [company],
+      onCheck: vi.fn(),
+      onNotify,
+    });
+    const buttons = collectButtons(tree);
+    findButton(buttons, 'Avisar proprietário').onClick(fakeClickEvent());
+    expect(onNotify).toHaveBeenCalledWith(company);
   });
 
   it('enquanto verifica, o botão vira spinner e desliga', () => {
@@ -291,8 +490,9 @@ describe('lista de empresas a verificar', () => {
       }),
     );
 
-    expect(html).not.toContain('mailto:');
+    expect(html).not.toContain('href="mailto:');
     expect(html).toContain('Avisar proprietário');
+    expect(html).toContain('disabled=""');
   });
 });
 
