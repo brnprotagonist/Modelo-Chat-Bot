@@ -1905,10 +1905,10 @@ describeWithDatabase('sales worker tracer', () => {
       "UPDATE actionable_pendencies SET status='RESOLVED',closed_at=now() WHERE status='OPEN'",
     );
     const current = await database.getAiUsage('auth-daniel', tenantId);
-    await database.setAiUsageLimit('auth-daniel', tenantId, {
-      monthlyCallLimit: 0,
-      revision: current!.revision,
-    });
+    await pool.query(
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,0) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=0',
+      [tenantId],
+    );
     let calls = 0,
       sends = 0;
     const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name as string;
@@ -2018,11 +2018,10 @@ describeWithDatabase('sales worker tracer', () => {
       ).toEqual([{ status: 'ASSUMED' }]);
     } finally {
       await app.close();
-      const policy = await database.getAiUsage('auth-daniel', tenantId);
-      await database.setAiUsageLimit('auth-daniel', tenantId, {
-        monthlyCallLimit: null,
-        revision: policy!.revision,
-      });
+      await pool.query(
+        'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,NULL) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=NULL',
+        [tenantId],
+      );
       await database.close();
       await pool.end();
     }
@@ -2243,10 +2242,10 @@ describeWithDatabase('sales worker tracer', () => {
       entryFlow: { messages: [{ type: 'text', body: 'Oi! Me conta o que você precisa.' }] },
     });
     const current = await database.getAiUsage('auth-daniel', tenantId);
-    await database.setAiUsageLimit('auth-daniel', tenantId, {
-      monthlyCallLimit: 0,
-      revision: current!.revision,
-    });
+    await pool.query(
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,0) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=0',
+      [tenantId],
+    );
     let calls = 0;
     const sends: string[] = [];
     const app = await buildApp({
@@ -2284,11 +2283,10 @@ describeWithDatabase('sales worker tracer', () => {
       );
     } finally {
       await app.close();
-      const policy = await database.getAiUsage('auth-daniel', tenantId);
-      await database.setAiUsageLimit('auth-daniel', tenantId, {
-        monthlyCallLimit: null,
-        revision: policy!.revision,
-      });
+      await pool.query(
+        'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,NULL) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=NULL',
+        [tenantId],
+      );
       await pool.query('UPDATE active_playbooks SET playbook_version_id=$1 WHERE tenant_id=$2', [
         playbookId,
         tenantId,

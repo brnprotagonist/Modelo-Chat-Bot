@@ -938,10 +938,10 @@ describeWithDatabase('multimodal media tracer', () => {
     );
     const database = createDatabase(databaseUrl!);
     const current = await database.getAiUsage('auth-media-owner', tenantId);
-    await database.setAiUsageLimit('auth-media-owner', tenantId, {
-      monthlyCallLimit: 0,
-      revision: current!.revision,
-    });
+    await pool.query(
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,0) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=0',
+      [tenantId],
+    );
     let audio = 0,
       vision = 0,
       decisions = 0,
@@ -1030,11 +1030,10 @@ describeWithDatabase('multimodal media tracer', () => {
       expect(await database.claimNotificationDispatches()).toEqual([]);
     } finally {
       await app.close();
-      const policy = await database.getAiUsage('auth-media-owner', tenantId);
-      await database.setAiUsageLimit('auth-media-owner', tenantId, {
-        monthlyCallLimit: null,
-        revision: policy!.revision,
-      });
+      await pool.query(
+        'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,NULL) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=NULL',
+        [tenantId],
+      );
       await database.close();
     }
   });
@@ -1043,10 +1042,10 @@ describeWithDatabase('multimodal media tracer', () => {
     await pool.query('DELETE FROM conversation_jobs');
     const database = createDatabase(databaseUrl!);
     const current = await database.getAiUsage('auth-media-owner', tenantId);
-    await database.setAiUsageLimit('auth-media-owner', tenantId, {
-      monthlyCallLimit: current!.usedCalls + 1,
-      revision: current!.revision,
-    });
+    await pool.query(
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,1) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=1',
+      [tenantId],
+    );
     let audio = 0,
       decisions = 0,
       sends = 0;
@@ -1072,7 +1071,7 @@ describeWithDatabase('multimodal media tracer', () => {
         ...adapters,
         transcribeAudio: async (_input, report) => {
           audio++;
-          report?.({ inputTokens: 4, outputTokens: 1, costMicroUsd: null, providerCalls: 1 });
+          report?.({ inputTokens: 4, outputTokens: 1, costMicroUsd: 1, providerCalls: 1 });
           return 'Meu sofá está rasgado.';
         },
       },
@@ -1122,11 +1121,10 @@ describeWithDatabase('multimodal media tracer', () => {
       ).toEqual([{ processing_status: 'PROCESSED', transcript: 'Meu sofá está rasgado.' }]);
     } finally {
       await app.close();
-      const policy = await database.getAiUsage('auth-media-owner', tenantId);
-      await database.setAiUsageLimit('auth-media-owner', tenantId, {
-        monthlyCallLimit: null,
-        revision: policy!.revision,
-      });
+      await pool.query(
+        'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,NULL) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=NULL',
+        [tenantId],
+      );
       await database.close();
     }
   });
