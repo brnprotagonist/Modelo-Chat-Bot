@@ -156,12 +156,20 @@ export {
 } from './setup-assistant.js';
 export type {
   BillingAccess,
+  BillingState,
+  BillingStateFacts,
+  BillingStateSummary,
   BillingSubscriptionSummary,
   BillingTrial,
   SubscriptionMethod,
   SubscriptionState,
 } from './billing.js';
-export { billingAllowsAi, billingTrial, subscriptionPeriodAllowsAi } from './billing.js';
+export {
+  billingAllowsAi,
+  billingTrial,
+  deriveBillingState,
+  subscriptionPeriodAllowsAi,
+} from './billing.js';
 export {
   CANCEL_AFTER_MS,
   GRACE_PERIOD_MS,

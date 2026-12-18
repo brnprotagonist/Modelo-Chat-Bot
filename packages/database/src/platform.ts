@@ -7,6 +7,12 @@ import {
   type WhatsAppConnectionState,
 } from './kapso-connection.js';
 import { createTenantTransaction } from './tenant-transaction.js';
+import {
+  deriveBillingState,
+  GRACE_PERIOD_MS,
+  type BillingStateSummary,
+  type SubscriptionState,
+} from './billing.js';
 
 export type PlatformTenantSummary = {
   id: string;
@@ -16,6 +22,8 @@ export type PlatformTenantSummary = {
   /** Isenção de cobrança: teste grátis sem prazo. */
   billingExempt: boolean;
   billingExemptChangedAt: Date | null;
+  /** Estado real da cobrança, derivado no servidor dos fatos guardados. */
+  billing: BillingStateSummary;
   whatsappConnected: boolean;
   /** Estado fino do canal WhatsApp; `never` quando não há integração viva. */
   whatsappState: WhatsAppConnectionState;
@@ -37,6 +45,12 @@ type PlatformTenantRow = {
   operational_status: 'ACTIVE' | 'SUSPENDED';
   billing_exempt: boolean;
   billing_exempt_changed_at: Date | null;
+  trial_eligible: boolean;
+  trial_started_at: Date | null;
+  billing_exempt_grace_ends_at: Date | null;
+  subscription_status: SubscriptionState | null;
+  subscription_current_period_end: Date | null;
+  subscription_cancel_at_period_end: boolean | null;
   whatsapp_connected: boolean;
   whatsapp_state: WhatsAppConnectionState;
   owner_email: string | null;
@@ -60,7 +74,7 @@ function slugBase(name: string) {
   );
 }
 
-function mapTenant(row: PlatformTenantRow): PlatformTenantSummary {
+function mapTenant(row: PlatformTenantRow, now: Date = new Date()): PlatformTenantSummary {
   return {
     id: row.id,
     slug: row.slug,
@@ -68,6 +82,18 @@ function mapTenant(row: PlatformTenantRow): PlatformTenantSummary {
     operationalStatus: row.operational_status,
     billingExempt: row.billing_exempt,
     billingExemptChangedAt: row.billing_exempt_changed_at,
+    billing: deriveBillingState(
+      {
+        billingExempt: row.billing_exempt,
+        trialEligible: row.trial_eligible,
+        trialStartedAt: row.trial_started_at,
+        billingExemptGraceEndsAt: row.billing_exempt_grace_ends_at,
+        status: row.subscription_status,
+        currentPeriodEnd: row.subscription_current_period_end,
+        cancelAtPeriodEnd: row.subscription_cancel_at_period_end ?? false,
+      },
+      now,
+    ),
     whatsappConnected: row.whatsapp_connected,
     whatsappState: row.whatsapp_state,
     owner: row.owner_email ? { email: row.owner_email, displayName: row.owner_display_name } : null,
@@ -92,6 +118,12 @@ const platformTenantProjection = `
   tenants.operational_status,
   tenants.billing_exempt,
   tenants.billing_exempt_changed_at,
+  (tenants.trial_eligible OR tenants.created_by_auth_subject IS NOT NULL) AS trial_eligible,
+  tenants.trial_started_at,
+  tenants.billing_exempt_grace_ends_at,
+  subscription.status AS subscription_status,
+  subscription.current_period_end AS subscription_current_period_end,
+  subscription.cancel_at_period_end AS subscription_cancel_at_period_end,
   EXISTS (
     SELECT 1 FROM whatsapp_integrations
     WHERE whatsapp_integrations.tenant_id = tenants.id
@@ -115,6 +147,7 @@ const platformTenantProjection = `
   playbook.version AS active_playbook_version`;
 
 const platformTenantJoins = `
+  LEFT JOIN billing_subscriptions subscription ON subscription.tenant_id = tenants.id
   LEFT JOIN LATERAL (
     SELECT admin_identities.email, admin_identities.display_name
     FROM memberships
@@ -231,7 +264,8 @@ export function createPlatformStore(pool: Pool) {
            ${platformTenantJoins}
            ORDER BY tenants.name, tenants.id`,
         );
-        return result.rows.map(mapTenant);
+        const now = new Date();
+        return result.rows.map((row) => mapTenant(row, now));
       });
     },
 
@@ -291,7 +325,9 @@ export function createPlatformStore(pool: Pool) {
 
     /**
      * Liga ou desliga o teste grátis sem prazo da empresa. Repetir o valor
-     * atual responde sucesso sem gravar segunda linha de auditoria.
+     * atual responde sucesso sem gravar segunda linha de auditoria. Ao
+     * desligar de verdade, abre a tolerância de 5 dias antes de a IA pausar;
+     * ao ligar de novo, ela limpa.
      */
     async setTenantBillingExemption(
       authSubject: string,
@@ -299,14 +335,16 @@ export function createPlatformStore(pool: Pool) {
       exempt: boolean,
     ): Promise<boolean> {
       return transactions.asPulsoOperator(authSubject, async (client) => {
+        const graceEndsAt = exempt ? null : new Date(Date.now() + GRACE_PERIOD_MS);
         const updated = await client.query<{ billing_exempt: boolean }>(
           `UPDATE tenants
            SET billing_exempt = $2,
                billing_exempt_changed_at = now(),
-               billing_exempt_changed_by = $3
+               billing_exempt_changed_by = $3,
+               billing_exempt_grace_ends_at = $4
            WHERE id = $1 AND billing_exempt IS DISTINCT FROM $2
            RETURNING billing_exempt`,
-          [tenantId, exempt, authSubject],
+          [tenantId, exempt, authSubject, graceEndsAt],
         );
         if (updated.rowCount === 0) {
           const existing = await client.query(`SELECT 1 FROM tenants WHERE id = $1`, [tenantId]);

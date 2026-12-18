@@ -517,6 +517,97 @@ describeWithDatabase('platform admin support', () => {
     ]);
   });
 
+  it('returns the derived billing state in the platform list and tenant responses', async () => {
+    try {
+      // Teste em andamento: faltam 5 dias dos 7.
+      await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = $1`, [tenantA]);
+      await pool.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_grace_ends_at = NULL,
+             trial_eligible = true, trial_started_at = now() - interval '2 days'
+         WHERE id = $1`,
+        [tenantA],
+      );
+
+      const listed = await app.inject({
+        url: '/api/platform/tenants',
+        headers: { cookie: supportCookie },
+      });
+      expect(listed.statusCode).toBe(200);
+      const tenants = listed.json() as Array<{
+        id: string;
+        billingExempt: boolean;
+        billing: { state: string; daysLeft: number | null; graceEndsAt: string | null };
+      }>;
+      expect(tenants.find((tenant) => tenant.id === tenantA)).toMatchObject({
+        billingExempt: false,
+        billing: { state: 'trial', daysLeft: 5, graceEndsAt: null },
+      });
+
+      // O objeto único devolvido pelas ações de empresa carrega o mesmo estado.
+      const exempted = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+        headers: { cookie: supportCookie, 'content-type': 'application/json' },
+        payload: { exempt: true },
+      });
+      expect(exempted.statusCode).toBe(200);
+      expect(exempted.json()).toMatchObject({
+        id: tenantA,
+        billingExempt: true,
+        billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
+      });
+
+      // Remover a isenção abre a tolerância: pendente com 5 dias e fim datado.
+      // O teste já venceu, para a tolerância ser o fato que segura a IA.
+      await pool.query(
+        `UPDATE tenants SET trial_started_at = now() - interval '30 days' WHERE id = $1`,
+        [tenantA],
+      );
+      const removed = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/billing-exemption`,
+        headers: { cookie: supportCookie, 'content-type': 'application/json' },
+        payload: { exempt: false },
+      });
+      expect(removed.statusCode).toBe(200);
+      const removedBody = removed.json() as {
+        billing: { state: string; daysLeft: number | null; graceEndsAt: string | null };
+      };
+      expect(removedBody.billing.state).toBe('pending');
+      expect(removedBody.billing.daysLeft).toBe(5);
+      expect(removedBody.billing.graceEndsAt).not.toBeNull();
+      const stored = await pool.query<{ billing_exempt_grace_ends_at: Date }>(
+        `SELECT billing_exempt_grace_ends_at FROM tenants WHERE id = $1`,
+        [tenantA],
+      );
+      expect(removedBody.billing.graceEndsAt).toBe(
+        stored.rows[0]!.billing_exempt_grace_ends_at.toISOString(),
+      );
+
+      const listedPending = await app.inject({
+        url: '/api/platform/tenants',
+        headers: { cookie: supportCookie },
+      });
+      const pendingTenants = listedPending.json() as Array<{
+        id: string;
+        billing: { state: string; daysLeft: number | null; graceEndsAt: string | null };
+      }>;
+      expect(pendingTenants.find((tenant) => tenant.id === tenantA)?.billing).toEqual(
+        removedBody.billing,
+      );
+    } finally {
+      await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = $1`, [tenantA]);
+      await pool.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_grace_ends_at = NULL,
+             trial_eligible = false, trial_started_at = NULL
+         WHERE id = $1`,
+        [tenantA],
+      );
+    }
+  });
+
   it('keeps an exempt company blocked while it is suspended', async () => {
     const ownerCookie = fakeNeonSessionCookie('auth-platform-owner-a');
     const enabled = await app.inject({
