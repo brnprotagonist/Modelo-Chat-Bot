@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { createOperationalAlertStore } from './operational-alerts.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
 const brtMonth =
@@ -56,6 +57,7 @@ function percentOf(spentMicroUsd: number, capMicroUsd: number | null): number | 
  */
 export function createAiBudgetStore(pool: Pool) {
   const transactions = createTenantTransaction(pool);
+  const operationalAlerts = createOperationalAlertStore(pool);
 
   async function requireAdmin(client: PoolClient): Promise<boolean> {
     const allowed = await client.query<{ allowed: boolean }>(
@@ -143,7 +145,7 @@ export function createAiBudgetStore(pool: Pool) {
     ): Promise<SetPlatformTenantAiCapResult | null> {
       if (!validCap(input.capMicroUsd) || !validRevision(input.revision))
         return { status: 'invalid' };
-      return transactions.asPulsoOperator(authSubject, async (client) => {
+      const result = await transactions.asPulsoOperator(authSubject, async (client) => {
         if (!(await requireAdmin(client))) return null;
         await tenantLock(client, tenantId);
         const tenant = await client.query(`SELECT 1 FROM tenants WHERE id = $1`, [tenantId]);
@@ -187,6 +189,11 @@ export function createAiBudgetStore(pool: Pool) {
           capRevision,
         };
       });
+      // Subir/remover o teto resolve o limite na hora; baixar pode abrir os
+      // avisos de 80%/teto. Falha aqui não desfaz a edição já gravada.
+      if (result?.status === 'ok')
+        await operationalAlerts.syncAiBudgetAlerts(tenantId).catch(() => null);
+      return result;
     },
 
     async setPlatformDefaultAiCap(
