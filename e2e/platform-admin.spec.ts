@@ -597,20 +597,37 @@ test('a coluna Cobrança mostra o estado real e a atenção inclui a cobrança a
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
 
   async function cleanupBillingTenants() {
-    await pool.query(`DELETE FROM billing_subscriptions WHERE tenant_id = ANY($1::uuid[])`, [
-      billingIds,
-    ]);
-    await pool.query(`DELETE FROM whatsapp_integrations WHERE tenant_id = ANY($1::uuid[])`, [
-      billingIds,
-    ]);
-    await pool.query(`DELETE FROM active_playbooks WHERE tenant_id = ANY($1::uuid[])`, [
-      billingIds,
-    ]);
-    await pool.query(`DELETE FROM playbook_versions WHERE tenant_id = ANY($1::uuid[])`, [
-      billingIds,
-    ]);
-    await pool.query(`DELETE FROM memberships WHERE tenant_id = ANY($1::uuid[])`, [billingIds]);
-    await pool.query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [billingIds]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Playbook publicado é imutável: o trigger sai só dentro desta limpeza.
+      await client.query(
+        'ALTER TABLE playbook_versions DISABLE TRIGGER playbook_versions_immutable',
+      );
+      await client.query(`DELETE FROM billing_subscriptions WHERE tenant_id = ANY($1::uuid[])`, [
+        billingIds,
+      ]);
+      await client.query(`DELETE FROM whatsapp_integrations WHERE tenant_id = ANY($1::uuid[])`, [
+        billingIds,
+      ]);
+      await client.query(`DELETE FROM active_playbooks WHERE tenant_id = ANY($1::uuid[])`, [
+        billingIds,
+      ]);
+      await client.query(`DELETE FROM playbook_versions WHERE tenant_id = ANY($1::uuid[])`, [
+        billingIds,
+      ]);
+      await client.query(`DELETE FROM memberships WHERE tenant_id = ANY($1::uuid[])`, [billingIds]);
+      await client.query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [billingIds]);
+      await client.query(
+        'ALTER TABLE playbook_versions ENABLE TRIGGER playbook_versions_immutable',
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   try {
