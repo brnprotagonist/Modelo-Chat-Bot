@@ -1287,11 +1287,12 @@ export function ConversationsPage({
     }
   }, []);
 
+  // Recarrega também ao trocar de empresa (modo suporte), como antes do lint de hooks.
   useEffect(() => {
     const controller = new AbortController();
     void loadControl(controller.signal);
     return () => controller.abort();
-  }, [loadControl, conversations]);
+  }, [loadControl, conversations, tenantId]);
 
   // Depois de qualquer ação que muda uma conversa (devolver para a IA), a lista,
   // o estado e o detalhe vêm da API outra vez, sem recarregar a página (#A4).
