@@ -40,6 +40,10 @@ export type PlatformTenant = {
   slug: string;
   name: string;
   operationalStatus: 'ACTIVE' | 'SUSPENDED';
+  /** Segmento livre da empresa, só informativo; `null` quando não informado. */
+  segment: string | null;
+  /** WhatsApp do proprietário em `+<dígitos>`; a Pulso nunca envia mensagem para ele. */
+  ownerWhatsapp: string | null;
   /** Isenção de cobrança da plataforma: a empresa está isenta de cobrança. */
   billingExempt: boolean;
   billingExemptChangedAt: string | null;

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EmpresaModais,
   EmpresaModaisContent,
+  formatOwnerWhatsapp,
+  ownerWhatsappLink,
   type EmpresaModaisContentProps,
   type EmpresaModaisState,
 } from '../src/platform-empresa-modais';
@@ -15,6 +17,8 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     slug: 'empresa-exemplo',
     name: 'Empresa Exemplo',
     operationalStatus: 'ACTIVE',
+    segment: null,
+    ownerWhatsapp: null,
     billingExempt: false,
     billingExemptChangedAt: null,
     billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
@@ -233,6 +237,130 @@ describe('Detalhes da empresa', () => {
 
     const lonely = contentTree({ kind: 'details', tenant: blessingActive });
     expect(renderToStaticMarkup(lonely.tree)).not.toContain('Existe outra empresa');
+  });
+});
+
+describe('segmento e WhatsApp do proprietário no Detalhes', () => {
+  const withContacts = makeTenant({
+    segment: 'Estética',
+    ownerWhatsapp: '+5511990000000',
+  });
+
+  it('mostra o segmento e a linha do WhatsApp formatado com o link wa.me só quando há número', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: withContacts });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('>Segmento</strong>');
+    expect(markup).toContain('>Estética</span>');
+    expect(markup).toContain('Editar segmento');
+    expect(markup).toContain('>WhatsApp do proprietário</strong>');
+    expect(markup).toContain('+55 (11) 99000-0000');
+    expect(markup).toContain('href="https://wa.me/5511990000000"');
+    expect(markup).toContain('target="_blank"');
+    expect(markup).toContain('rel="noopener noreferrer"');
+    expect(markup).toContain('>Abrir conversa</a>');
+
+    const bare = contentTree({ kind: 'details', tenant: complete });
+    const bareMarkup = renderToStaticMarkup(bare.tree);
+    expect(bareMarkup).toContain('>Segmento</strong>');
+    expect(bareMarkup).toContain('>Não informado</span>');
+    expect(bareMarkup).not.toContain('WhatsApp do proprietário');
+    expect(bareMarkup).not.toContain('Abrir conversa');
+    expect(bareMarkup).not.toContain('wa.me/');
+  });
+
+  it('formatOwnerWhatsapp e ownerWhatsappLink montam o número como as pessoas escrevem uma vez só', () => {
+    expect(formatOwnerWhatsapp('+5511990000000')).toBe('+55 (11) 99000-0000');
+    expect(formatOwnerWhatsapp('+551134000000')).toBe('+55 (11) 3400-0000');
+    expect(formatOwnerWhatsapp('+14155552671')).toBe('+14155552671');
+    expect(ownerWhatsappLink('+5511990000000')).toBe('https://wa.me/5511990000000');
+  });
+
+  it('editar abre o campo com o valor atual e digitar avisa o controlador', () => {
+    const onSegmentDraftChange = vi.fn();
+    const { tree } = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: 'Estética', onSegmentDraftChange },
+    );
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('name="segment"');
+    expect(markup).toContain('value="Estética"');
+    expect(markup).toContain('maxLength="60"');
+
+    const input = collectByType(tree, 'input').find((element) => element.props.name === 'segment');
+    expect(input).toBeDefined();
+    (input?.props.onChange as (event: { target: { value: string } }) => void)({
+      target: { value: 'Beleza' },
+    });
+    expect(onSegmentDraftChange).toHaveBeenCalledWith('Beleza');
+  });
+
+  it('começar a editar e cancelar passam pelo controlador, sem chamar a rota', () => {
+    const onSegmentEditStart = vi.fn();
+    const onSegmentCancel = vi.fn();
+    const viewing = contentTree({ kind: 'details', tenant: withContacts }, { onSegmentEditStart });
+    findButton(collectButtons(viewing.tree), 'Editar segmento').onClick(fakeClickEvent());
+    expect(onSegmentEditStart).toHaveBeenCalledWith('Estética');
+
+    const editing = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: 'Rascunho', onSegmentCancel },
+    );
+    findButton(collectButtons(editing.tree), 'Cancelar').onClick(fakeClickEvent());
+    expect(onSegmentCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('salvar posta o segmento aparado na rota, recarrega e entrega a empresa salva', async () => {
+    const updated: PlatformTenant = { ...withContacts, segment: 'Novo segmento' };
+    const fetchMock = stubFetch({ ok: true, json: async () => updated });
+    const onSegmentSaved = vi.fn();
+    const { props, tree } = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: ' Novo segmento ', onSegmentSaved },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${withContacts.id}/segment`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ segment: 'Novo segmento' }),
+      }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+    expect(onSegmentSaved).toHaveBeenCalledWith(updated);
+  });
+
+  it('salvar vazio limpa o segmento com segment null na rota', async () => {
+    const updated: PlatformTenant = { ...withContacts, segment: null };
+    const fetchMock = stubFetch({ ok: true, json: async () => updated });
+    const { tree } = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: '   ' },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${withContacts.id}/segment`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ segment: null }) }),
+    );
+  });
+
+  it('falha ao salvar mostra o erro no campo e não entrega empresa salva', async () => {
+    stubFetch({ ok: false });
+    const onSegmentSaved = vi.fn();
+    const onSegmentError = vi.fn();
+    const { props, tree } = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: 'Novo segmento', onSegmentSaved, onSegmentError },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(onSegmentError).toHaveBeenCalledWith('Não foi possível salvar o segmento.');
+    expect(onSegmentSaved).not.toHaveBeenCalled();
+    expect(props.onChanged).not.toHaveBeenCalled();
   });
 });
 

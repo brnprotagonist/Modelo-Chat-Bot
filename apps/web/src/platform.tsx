@@ -313,6 +313,7 @@ export function PlatformPage({
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreated={() => handleChanged()}
+        existingNames={tenants.map((tenant) => tenant.name)}
       />
     </>
   );
