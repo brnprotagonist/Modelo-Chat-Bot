@@ -30,16 +30,16 @@ test.afterAll(async () => {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
 async function openAssistantForm(page: Page) {
-  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
   const advanced = page.getByRole('button', { name: 'Mais ajustes', exact: true });
   await expect(advanced).toBeVisible();
-  const form = page.getByRole('form', { name: 'Rascunho do assistente' });
+  const form = page.getByRole('form', { name: 'Rascunho do assistente', exact: true });
   if (!(await form.isVisible())) await advanced.click();
   await expect(form).toBeVisible();
   return form;
@@ -82,7 +82,7 @@ test('um erro ao salvar mostra a mensagem, mantém o cartão e o texto digitado'
   await form
     .getByLabel('Objetivo do assistente')
     .fill('Entender a necessidade do cliente e coletar os detalhes.');
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
 
   await expect(form.getByRole('alert')).toContainText('Não foi possível salvar');
   await expect(form).toBeVisible();
@@ -92,7 +92,7 @@ test('um erro ao salvar mostra a mensagem, mantém o cartão e o texto digitado'
   );
 
   answer = 'saved';
-  await form.getByRole('button', { name: 'Tentar de novo' }).click();
+  await form.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(form.getByRole('status')).toContainText('Rascunho salvo');
   await expect(form.getByLabel('Nome do assistente')).toHaveValue('Lia Erros');
   await page.unroute(settingsEndpoint);
@@ -121,23 +121,27 @@ test('um erro de renderização mostra a ErrorBoundary sem derrubar o menu', asy
     });
   });
 
-  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
   const boundary = page.getByTestId('error-boundary');
   await expect(boundary).toBeVisible();
   await expect(boundary).toContainText('Algo deu errado');
-  await expect(boundary.getByRole('button', { name: 'Recarregar esta parte' })).toBeVisible();
+  await expect(
+    boundary.getByRole('button', { name: 'Recarregar esta parte', exact: true }),
+  ).toBeVisible();
 
   // O menu continua funcionando durante o erro.
-  await page.getByRole('link', { name: 'Atendimento' }).click();
+  await page.getByRole('link', { name: 'Atendimento', exact: true }).click();
   await expect(boundary).toHaveCount(0);
   await expect(page.locator('.standard-page')).toBeVisible();
 
   // De volta à página com erro, "Recarregar esta parte" renderiza de novo.
-  await page.getByRole('link', { name: 'Assistente' }).click();
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
   await expect(boundary).toBeVisible();
   await page.unroute(settingsEndpoint);
-  await boundary.getByRole('button', { name: 'Recarregar esta parte' }).click();
-  await expect(page.getByRole('form', { name: 'Rascunho do assistente' })).toHaveCount(0);
+  await boundary.getByRole('button', { name: 'Recarregar esta parte', exact: true }).click();
+  await expect(page.getByRole('form', { name: 'Rascunho do assistente', exact: true })).toHaveCount(
+    0,
+  );
   await expect(boundary).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Mais ajustes', exact: true })).toBeVisible();
 });
@@ -151,14 +155,16 @@ test('falha ao carregar o progresso não tira o cliente do tutorial', async ({ p
   });
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill('Dona Erros');
   const email = `dona-erros-${Date.now()}@example.test`;
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   const challenge = await page.request.get(
     `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
   );
@@ -166,9 +172,9 @@ test('falha ao carregar o progresso não tira o cliente do tutorial', async ({ p
   if (!code.code) throw new Error(`signup code missing for ${email}`);
   await page.getByLabel('Código').fill(code.code);
   await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Criar empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Criar empresa', exact: true })).toBeVisible();
   await page.getByLabel('Nome da empresa').fill(companyName);
-  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).click();
 
   const steps = page.getByTestId('first-steps-sidebar');
   const error = steps.getByRole('alert');
@@ -177,10 +183,14 @@ test('falha ao carregar o progresso não tira o cliente do tutorial', async ({ p
   // O erro não esconde nem substitui o tutorial: o painel e os Primeiros passos continuam.
   await expect(page.locator('.app-shell')).toBeVisible();
   await expect(steps).toBeVisible();
-  await expect(steps.getByRole('list', { name: 'Lista dos Primeiros passos' })).toHaveCount(0);
+  await expect(
+    steps.getByRole('list', { name: 'Lista dos Primeiros passos', exact: true }),
+  ).toHaveCount(0);
 
-  await error.getByRole('button', { name: 'Tentar de novo' }).click();
-  await expect(steps.getByRole('list', { name: 'Lista dos Primeiros passos' })).toBeVisible();
+  await error.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
+  await expect(
+    steps.getByRole('list', { name: 'Lista dos Primeiros passos', exact: true }),
+  ).toBeVisible();
   await expect(steps.locator('li[data-step="explain"]')).toHaveAttribute('aria-current', 'step');
 
   await page.unroute(setupEndpoint);

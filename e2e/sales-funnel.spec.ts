@@ -10,7 +10,7 @@ const quoteRequestId = 'b3420000-0000-4000-8000-000000000004';
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible({ timeout: 15_000 });
 }
@@ -41,7 +41,7 @@ test('o card Aguardando orçamento envia o valor e move o contato para Orçament
   await expect(card).toBeVisible({ timeout: 10_000 });
   // O card mostra a ação; o formulário do valor abre no pop-up, como no design.
   await card.getByRole('button', { name: 'Enviar orçamento', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: 'Enviar orçamento' });
+  const sheet = page.getByRole('dialog', { name: 'Enviar orçamento', exact: true });
   const form = sheet.locator('form.crm-quote-card');
   await expect(form).toBeVisible({ timeout: 10_000 });
   await expect(form.getByText('Aguardando orçamento', { exact: true })).toBeVisible();

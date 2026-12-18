@@ -46,21 +46,23 @@ async function signUp(page: Page, label: string) {
   const email = `primeiros-${label}-${Date.now()}-${sequence}@example.test`;
   const companyName = `Primeiros ${label} ${Date.now()} ${sequence}`;
   await page.goto('/');
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await page.getByLabel('Seu nome').fill('Dona Primeiros Passos');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
-  await expect(page.getByRole('heading', { name: 'Confirme seu e-mail' })).toBeVisible();
+  await page.getByLabel('Senha', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Confirme seu e-mail', exact: true }),
+  ).toBeVisible();
   const response = await page.request.get(
     `${authUrl}/__e2e/email-otp?email=${encodeURIComponent(email)}`,
   );
   const body = (await response.json()) as { code: string | null };
   if (!body.code) throw new Error(`signup code missing for ${email}`);
   await page.getByLabel('Código').fill(body.code);
-  await page.getByRole('button', { name: 'Confirmar' }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await page.getByLabel('Nome da empresa').fill(companyName);
-  await page.getByRole('button', { name: 'Criar empresa' }).click();
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).click();
   await expect(page.locator('.app-shell')).toBeVisible();
 
   const created = await pool.query<{ id: string }>(`SELECT id FROM tenants WHERE name = $1`, [
@@ -72,9 +74,11 @@ async function signUp(page: Page, label: string) {
 
 async function saveTestPublish(page: Page) {
   await page.getByRole('button', { name: 'Mais ajustes', exact: true }).click();
-  let panel = page.getByRole('dialog', { name: 'Mais ajustes' });
-  await expect(panel.getByRole('button', { name: 'Publicar perfil no WhatsApp' })).toHaveCount(0);
-  const form = panel.getByRole('form', { name: 'Rascunho do assistente' });
+  let panel = page.getByRole('dialog', { name: 'Mais ajustes', exact: true });
+  await expect(
+    panel.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }),
+  ).toHaveCount(0);
+  const form = panel.getByRole('form', { name: 'Rascunho do assistente', exact: true });
   await form.getByLabel('Nome do assistente').fill('Aurora Primeiros Passos');
   await form
     .getByLabel('Objetivo do assistente')
@@ -82,12 +86,12 @@ async function saveTestPublish(page: Page) {
   await form
     .getByLabel('Orientações de atendimento (opcional)')
     .fill('Faça uma pergunta por vez e nunca invente preço.');
-  await form.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await form.getByRole('button', { name: 'Salvar rascunho', exact: true }).click();
   await expect(form.getByRole('status')).toContainText('Rascunho salvo');
-  await page.getByRole('button', { name: 'Fechar painel' }).click();
+  await page.getByRole('button', { name: 'Fechar painel', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
-  const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
+  await page.getByRole('button', { name: 'Etapa 2: Testar', exact: true }).click();
+  const simulator = page.getByRole('region', { name: 'Prévia ao vivo', exact: true });
   const input = simulator.getByRole('textbox', { name: 'Mensagem de teste', exact: true });
   for (const question of ['Oi!', 'Qual o prazo?', 'Como pago?']) {
     await input.fill(question);
@@ -97,19 +101,21 @@ async function saveTestPublish(page: Page) {
   }
 
   await completeMandatoryAssistantQuestions(page);
-  await page.getByRole('button', { name: 'Etapa 3: Publicar' }).click();
+  await page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }).click();
   await page.getByRole('button', { name: 'Revisar e publicar', exact: true }).click();
-  panel = page.getByRole('dialog', { name: 'Revisar e publicar' });
-  const publication = panel.getByRole('region', { name: 'Publicação do perfil' });
-  await publication.getByRole('checkbox', { name: /Conferi o rascunho salvo/ }).check();
-  await panel.getByRole('button', { name: 'Publicar perfil no WhatsApp' }).click();
+  panel = page.getByRole('dialog', { name: 'Revisar e publicar', exact: true });
+  const publication = panel.getByRole('region', { name: 'Publicação do perfil', exact: true });
+  await publication.getByRole('checkbox', { name: /^Conferi o rascunho salvo/ }).check();
+  await panel.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?', exact: true })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   // Tutorial contínuo: publicar leva direto ao próximo passo, sem procurar.
   await expect(page).toHaveURL(/#perfil\/(whatsapp|assinatura)/);
-  await expect(page.getByRole('dialog', { name: 'Revisar e publicar' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Revisar e publicar', exact: true })).toHaveCount(
+    0,
+  );
 }
 
 test.describe('desktop 1440', () => {
@@ -154,7 +160,9 @@ test.describe('desktop 1440', () => {
     await expect(page).toHaveURL(/#assistente$/);
     const list = firstSteps(page);
     await expect(list).toBeVisible();
-    await expect(list.getByRole('list', { name: 'Lista dos Primeiros passos' })).toBeVisible();
+    await expect(
+      list.getByRole('list', { name: 'Lista dos Primeiros passos', exact: true }),
+    ).toBeVisible();
     await expect(list.locator('li')).toHaveText([
       /Explicar o negócio/,
       /Testar a IA com 3 perguntas/,
@@ -183,11 +191,11 @@ test.describe('desktop 1440', () => {
     await expect(firstSteps(page).getByRole('status')).toContainText('Publicado!');
     // Quem volta à Etapa 2 encontra as 3 perguntas que o servidor registrou.
     await page.goto('/#assistente/testar');
-    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toContainText(
+    await expect(page.getByRole('button', { name: 'Etapa 2: Testar', exact: true })).toContainText(
       '3 de 3 perguntas',
     );
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toContainText(
+    await expect(page.getByRole('button', { name: 'Etapa 2: Testar', exact: true })).toContainText(
       '3 de 3 perguntas',
     );
     await expectNoOverflow(page);
@@ -201,12 +209,12 @@ test.describe('desktop 1440', () => {
     // Link direto é escolha explícita: a Hoje abre mesmo com o tutorial aberto.
     await page.goto('/#hoje');
     await expect(page).toHaveURL(/#hoje$/);
-    await expect(page.getByRole('region', { name: 'Hoje' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Hoje', exact: true })).toBeVisible();
 
     await page.context().clearCookies();
     await page.goto('/');
     await page.getByLabel('E-mail', { exact: true }).fill(email);
-    await page.getByLabel('Senha').fill(password);
+    await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page).toHaveURL(/#assistente$/);
     await expect(step(page, 'explain')).toHaveAttribute('aria-current', 'step');
@@ -218,18 +226,16 @@ test.describe('desktop 1440', () => {
     await expect(list).toBeVisible();
     await step(page, 'test').getByRole('link').click();
     await expect(page).toHaveURL(/#assistente\/testar$/);
-    await expect(page.getByRole('button', { name: 'Etapa 2: Testar' })).toHaveAttribute(
-      'aria-current',
-      'step',
-    );
-    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Etapa 2: Testar', exact: true }),
+    ).toHaveAttribute('aria-current', 'step');
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo', exact: true })).toBeVisible();
     await step(page, 'publish').getByRole('link').click();
     await expect(page).toHaveURL(/#assistente\/publicar$/);
-    await expect(page.getByRole('button', { name: 'Etapa 3: Publicar' })).toHaveAttribute(
-      'aria-current',
-      'step',
-    );
-    await expect(page.getByRole('region', { name: 'Prévia ao vivo' })).toBeHidden();
+    await expect(
+      page.getByRole('button', { name: 'Etapa 3: Publicar', exact: true }),
+    ).toHaveAttribute('aria-current', 'step');
+    await expect(page.getByRole('region', { name: 'Prévia ao vivo', exact: true })).toBeHidden();
   });
 });
 
@@ -255,12 +261,12 @@ test.describe('celular 360', () => {
     await expect(page).toHaveURL(/#assistente$/);
 
     await page.getByRole('button', { name: 'Mais', exact: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'Mais opções' });
+    const sheet = page.getByRole('dialog', { name: 'Mais opções', exact: true });
     await expect(sheet.getByTestId('mobile-more-first-steps')).toBeVisible();
-    await expect(sheet.getByRole('link', { name: 'Primeiros passos' })).toBeVisible();
+    await expect(sheet.getByRole('link', { name: 'Primeiros passos', exact: true })).toBeVisible();
     await page.screenshot({ path: `${evidence}/primeiros-passos-mais-360.png` });
 
-    await sheet.getByRole('link', { name: 'Primeiros passos' }).click();
+    await sheet.getByRole('link', { name: 'Primeiros passos', exact: true }).click();
     await expect(page).toHaveURL(/#hoje$/);
     await expect(firstSteps(page)).toBeVisible();
     await expect(firstSteps(page)).toHaveAttribute('data-variant', 'card');

@@ -137,15 +137,15 @@ async function mockKapsoApi(page: Page) {
 async function signInPlatform(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 }
 
 async function openKapsoPage(page: Page) {
   const desktop = page
-    .getByRole('navigation', { name: 'Páginas' })
-    .getByRole('link', { name: /Contas Kapso/ })
+    .getByRole('navigation', { name: 'Páginas', exact: true })
+    .getByRole('link', { name: /^Contas Kapso/ })
     .first();
   if (await desktop.isVisible().catch(() => false)) {
     await desktop.click();
@@ -169,7 +169,7 @@ test('platform admin adds, disables and releases Kapso accounts without storing 
   await signInPlatform(page);
   await openKapsoPage(page);
 
-  await expect(page.getByRole('heading', { name: 'Contas Kapso' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Contas Kapso', exact: true })).toBeVisible();
   await expect(reserveSummary(page)).toContainText('Reserva em dia');
   await expect(reserveSummary(page)).toContainText('1 em uso · 2 livres · 4 no total');
 
@@ -183,24 +183,27 @@ test('platform admin adds, disables and releases Kapso accounts without storing 
   await expect(accountRow(page, 'Conta Antiga')).toContainText('•••• 1111');
 
   await page.getByRole('button', { name: 'Adicionar conta', exact: true }).click();
-  const addDialog = page.getByRole('dialog', { name: 'Adicionar conta Kapso' });
+  const addDialog = page.getByRole('dialog', { name: 'Adicionar conta Kapso', exact: true });
   await expect(addDialog).toBeVisible();
   const keyInput = addDialog.getByLabel('Chave de API');
   await expect(keyInput).toHaveAttribute('type', 'password');
   await addDialog.getByLabel('Nome da conta').fill('Conta Quatro');
   await keyInput.fill('chave-nova-5555');
-  await addDialog.getByRole('button', { name: 'Mostrar a chave' }).click();
+  await addDialog.getByRole('button', { name: 'Mostrar a chave', exact: true }).click();
   await expect(keyInput).toHaveAttribute('type', 'text');
-  await addDialog.getByRole('button', { name: 'Esconder a chave' }).click();
+  await addDialog.getByRole('button', { name: 'Esconder a chave', exact: true }).click();
   await expect(keyInput).toHaveAttribute('type', 'password');
-  await addDialog.getByRole('button', { name: 'Cadastrar conta' }).click();
+  await addDialog.getByRole('button', { name: 'Cadastrar conta', exact: true }).click();
 
   await expect(addDialog).toContainText('Conta cadastrada');
   await expect(addDialog).toContainText('Conta Quatro entrou na reserva.');
   await expect(addDialog.locator('code')).toContainText('•••• 5555');
   await expect(addDialog).not.toContainText('chave-nova-5555');
   expect(state.createRequests).toEqual([{ label: 'Conta Quatro', apiKey: 'chave-nova-5555' }]);
-  await addDialog.locator('.pa-modal-foot').getByRole('button', { name: 'Fechar' }).click();
+  await addDialog
+    .locator('.pa-modal-foot')
+    .getByRole('button', { name: 'Fechar', exact: true })
+    .click();
 
   await expect(accountRow(page, 'Conta Quatro')).toContainText('•••• 5555');
   await expect(reserveSummary(page)).toContainText('1 em uso · 3 livres · 5 no total');
@@ -208,11 +211,11 @@ test('platform admin adds, disables and releases Kapso accounts without storing 
 
   state.failCreateWith = 'kapso_key_invalid';
   await page.getByRole('button', { name: 'Adicionar conta', exact: true }).click();
-  const invalidDialog = page.getByRole('dialog', { name: 'Adicionar conta Kapso' });
+  const invalidDialog = page.getByRole('dialog', { name: 'Adicionar conta Kapso', exact: true });
   const invalidKeyInput = invalidDialog.getByLabel('Chave de API');
   await invalidDialog.getByLabel('Nome da conta').fill('Conta Inválida');
   await invalidKeyInput.fill('chave-invalida-0000');
-  await invalidDialog.getByRole('button', { name: 'Cadastrar conta' }).click();
+  await invalidDialog.getByRole('button', { name: 'Cadastrar conta', exact: true }).click();
   await expect(invalidDialog.getByRole('alert')).toContainText(
     'A Kapso não aceitou esta chave de API. Confira a chave e tente novamente.',
   );
@@ -220,27 +223,29 @@ test('platform admin adds, disables and releases Kapso accounts without storing 
   await expect(accountRow(page, 'Conta Inválida')).toHaveCount(0);
   expect(state.createRequests).toHaveLength(2);
   state.failCreateWith = null;
-  await invalidDialog.getByRole('button', { name: 'Cancelar' }).click();
+  await invalidDialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Desativar conta Conta Um' }).click();
+  await page.getByRole('button', { name: 'Desativar conta Conta Um', exact: true }).click();
   await expect(page.getByText(/Conta "Conta Um" desativada\./)).toBeVisible();
   await expect(accountRow(page, 'Conta Um')).toContainText('Desativada');
   await expect(reserveSummary(page)).toContainText('1 em uso · 2 livres · 5 no total');
-  await expect(page.getByRole('button', { name: 'Desativar conta Conta Um' })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Desativar conta Conta Um', exact: true }),
+  ).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Liberar conta Conta Dois' }).click();
-  const releaseDialog = page.getByRole('dialog', { name: 'Liberar Conta Dois?' });
+  await page.getByRole('button', { name: 'Liberar conta Conta Dois', exact: true }).click();
+  const releaseDialog = page.getByRole('dialog', { name: 'Liberar Conta Dois?', exact: true });
   await expect(releaseDialog).toContainText(
     'O número de WhatsApp da empresa será desconectado na Kapso.',
   );
-  await releaseDialog.getByRole('button', { name: 'Cancelar' }).click();
+  await releaseDialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
   await expect(releaseDialog).toHaveCount(0);
   await expect(accountRow(page, 'Conta Dois')).toContainText('Em uso');
   expect(state.releaseRequests).toHaveLength(0);
 
-  await page.getByRole('button', { name: 'Liberar conta Conta Dois' }).click();
+  await page.getByRole('button', { name: 'Liberar conta Conta Dois', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Liberar Conta Dois?' })
+    .getByRole('dialog', { name: 'Liberar Conta Dois?', exact: true })
     .getByRole('button', { name: 'Liberar conta', exact: true })
     .click();
   await expect(
@@ -255,11 +260,13 @@ test('platform admin adds, disables and releases Kapso accounts without storing 
 test('a tenant owner never sees the Kapso accounts screen', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Contas Kapso/ })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Contas Kapso' })).toHaveCount(0);
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Contas Kapso/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Contas Kapso', exact: true })).toHaveCount(0);
 });
 
 test.describe('mobile', () => {
@@ -270,10 +277,12 @@ test.describe('mobile', () => {
     await signInPlatform(page);
     await openKapsoPage(page);
 
-    await expect(page.getByRole('heading', { name: 'Contas Kapso' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Contas Kapso', exact: true })).toBeVisible();
     await expect(reserveSummary(page)).toContainText('1 em uso · 2 livres · 4 no total');
     await expect(accountRow(page, 'Conta Dois')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Liberar conta Conta Dois' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Liberar conta Conta Dois', exact: true }),
+    ).toBeVisible();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,

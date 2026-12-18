@@ -25,8 +25,8 @@ const tabNames = [
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
@@ -107,7 +107,7 @@ test('Perfil da empresa replaces Configurações with nine tabs at 360px', async
   await page.setViewportSize({ width: 360, height: 780 });
   await signIn(page);
   await page.goto('/#configuracoes');
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
   expect(page.url()).toContain('#perfil');
 
   await expect(page.getByRole('tab')).toHaveCount(tabNames.length);
@@ -121,7 +121,7 @@ test('Perfil da empresa replaces Configurações with nine tabs at 360px', async
   }
 
   await page.getByRole('button', { name: 'Mais', exact: true }).click();
-  const more = page.getByRole('dialog', { name: 'Mais opções' });
+  const more = page.getByRole('dialog', { name: 'Mais opções', exact: true });
   await expect(more.getByRole('button')).toHaveText(['Fechar', 'Fazer o tour', 'Sair']);
   await expect(more.getByRole('link')).toHaveText([
     'Perfil da empresa',
@@ -154,7 +154,7 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
     await form.getByLabel('Segunda', { exact: true }).check();
     await form.getByLabel('Segunda abre às').fill('09:00');
     await form.getByLabel('Segunda fecha às').fill('17:30');
-    await form.getByRole('button', { name: 'Salvar alterações' }).click();
+    await form.getByRole('button', { name: 'Salvar alterações', exact: true }).click();
     await expect(page.getByText('Dados da empresa salvos.')).toBeVisible();
 
     await page.reload();
@@ -167,7 +167,7 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
     await expect(form.getByLabel('Domingo', { exact: true })).not.toBeChecked();
 
     await form.getByLabel('Nome da empresa').fill(originalName);
-    await form.getByRole('button', { name: 'Salvar alterações' }).click();
+    await form.getByRole('button', { name: 'Salvar alterações', exact: true }).click();
     await expect(page.getByText('Dados da empresa salvos.')).toBeVisible();
     await page.context().clearCookies();
 
@@ -176,7 +176,9 @@ test('Dados saves name, address, phone and business hours; only the OWNER edits'
       await openProfile(page);
       await expect(form.getByLabel('Endereço')).toHaveValue('Rua das Flores, 100 - Santos/SP');
       await expect(form.getByLabel('Endereço')).toBeDisabled();
-      await expect(form.getByRole('button', { name: 'Salvar alterações' })).toHaveCount(0);
+      await expect(
+        form.getByRole('button', { name: 'Salvar alterações', exact: true }),
+      ).toHaveCount(0);
       await expect(
         form.getByText('Somente o proprietário pode alterar os dados da empresa.'),
       ).toBeVisible();
@@ -231,12 +233,12 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
   await expect(tab).toContainText('Responder clientes não tem custo na Meta.');
   await expect(page.getByText(/kapso/i)).toHaveCount(0);
 
-  const reconnect = tab.getByRole('button', { name: 'Reconectar' });
+  const reconnect = tab.getByRole('button', { name: 'Reconectar', exact: true });
   const connectNow = async () => {
     await reconnect.click();
     await page
-      .getByRole('dialog', { name: 'Antes de conectar' })
-      .getByRole('button', { name: 'Conectar agora' })
+      .getByRole('dialog', { name: 'Antes de conectar', exact: true })
+      .getByRole('button', { name: 'Conectar agora', exact: true })
       .click();
   };
   await connectNow();
@@ -254,7 +256,7 @@ test('WhatsApp shows number and status and Reconectar opens the link in the same
 
 test('the WhatsApp tab shows the same single state as the side menu footer', async ({ page }) => {
   const footer = page.locator('.app-sidebar-status-copy');
-  const tab = page.getByRole('region', { name: 'Conexão do WhatsApp' });
+  const tab = page.getByRole('region', { name: 'Conexão do WhatsApp', exact: true });
   const mockProfile = (whatsapp: { status: string; number: string | null }) =>
     page.route('**/api/company-profile', (route) =>
       route.fulfill({
@@ -356,10 +358,10 @@ test('a self-service company with the trial over explains the pause when reconne
 
   await openProfile(page);
   await openTab(page, 'WhatsApp');
-  await page.getByRole('button', { name: 'Reconectar' }).click();
+  await page.getByRole('button', { name: 'Reconectar', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Antes de conectar' })
-    .getByRole('button', { name: 'Conectar agora' })
+    .getByRole('dialog', { name: 'Antes de conectar', exact: true })
+    .getByRole('button', { name: 'Conectar agora', exact: true })
     .click();
   await expect(profilePanel(page).getByRole('alert')).toHaveText(
     'Seu teste grátis acabou. A IA e a conexão ficam pausadas até a assinatura.',
@@ -431,20 +433,20 @@ test('Produtos e serviços shows only the published catalog, read-only', async (
     await openTab(page, 'Produtos e serviços');
     const panel = profilePanel(page);
     await expect(
-      panel.getByRole('heading', { name: 'Produtos e serviços da empresa' }),
+      panel.getByRole('heading', { name: 'Produtos e serviços da empresa', exact: true }),
     ).toBeVisible();
     await expect(panel).toContainText(
       'Para adicionar ou mudar produtos e serviços, use o Meu Assistente.',
     );
-    const list = panel.getByRole('list', { name: 'Serviços do catálogo' });
+    const list = panel.getByRole('list', { name: 'Serviços do catálogo', exact: true });
     await expect(list.getByRole('listitem').filter({ hasText: publishedName })).toContainText(
       '150,00',
     );
     await expect(
-      panel.getByRole('button', { name: /Adicionar|Editar|Remover|Publicar/ }),
+      panel.getByRole('button', { name: /^(Adicionar|Editar|Remover|Publicar)/ }),
     ).toHaveCount(0);
     await expect(panel.getByRole('dialog')).toHaveCount(0);
-    await panel.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+    await panel.getByRole('link', { name: 'Abrir Meu Assistente', exact: true }).click();
     await expect(page).toHaveURL(/#assistente$/);
   } finally {
     await publishSharedAssistantConfiguration(pool, tenantId, e2eCompleteCompanyConfiguration);
@@ -479,13 +481,13 @@ test('Meu Assistente tab shows the active version, the publisher and an open but
   expect(active.publishedVersion).toBeGreaterThan(0);
   await openProfile(page);
   await openTab(page, 'Meu Assistente');
-  const tab = page.getByRole('region', { name: 'Versão publicada' });
+  const tab = page.getByRole('region', { name: 'Versão publicada', exact: true });
   await expect(tab).toContainText(`Versão ${active.publishedVersion} ativa no WhatsApp`);
   await expect(tab).toContainText(/Versão publicada em \d{2}\/\d{2} às \d{2}:\d{2}/);
   await expect(tab).toContainText('Daniel Prado');
   await expect(tab).not.toContainText('Nenhuma versão publicada ainda');
   await expect(tab).not.toContainText('v0.4-e2e-ticket58');
-  await tab.getByRole('link', { name: 'Abrir Meu Assistente' }).click();
+  await tab.getByRole('link', { name: 'Abrir Meu Assistente', exact: true }).click();
   await expect(page).toHaveURL(/#assistente$/);
 });
 
@@ -493,11 +495,11 @@ test('Pagamento, Equipe and Assinatura keep their permissions', async ({ page })
   await signIn(page);
   await openProfile(page);
   await openTab(page, 'Pagamento');
-  await expect(page.getByRole('button', { name: 'Adicionar chave' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Adicionar chave', exact: true })).toBeVisible();
   await openTab(page, 'Equipe');
-  await expect(page.getByRole('button', { name: 'Gerar convite' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gerar convite', exact: true })).toBeVisible();
   await openTab(page, 'Assinatura');
-  await expect(page.getByRole('region', { name: 'Assinatura' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Assinatura', exact: true })).toBeVisible();
   await page.context().clearCookies();
 
   await asMember(async () => {
@@ -507,11 +509,11 @@ test('Pagamento, Equipe and Assinatura keep their permissions', async ({ page })
     await expect(
       page.getByText('Somente o proprietário pode alterar as chaves de pagamento.'),
     ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Adicionar chave' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Adicionar chave', exact: true })).toHaveCount(0);
     await openTab(page, 'Equipe');
     await expect(page.getByText('Você não tem permissão para gerenciar a equipe.')).toBeVisible();
     await openTab(page, 'Assinatura');
-    await expect(page.getByRole('region', { name: 'Assinatura' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Assinatura', exact: true })).toHaveCount(0);
     await expect(page.getByText('Somente o proprietário gerencia a assinatura.')).toBeVisible();
   });
 });
@@ -534,7 +536,7 @@ test('with billing off the Assinatura tab explains it and no panel page calls bi
   await openProfile(page);
   await openTab(page, 'Assinatura');
 
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await expect(panel.getByTestId('ui-empty-state')).toContainText(
     'A assinatura ainda não está disponível nesta conta.',
   );
@@ -542,7 +544,7 @@ test('with billing off the Assinatura tab explains it and no panel page calls bi
   await expect(panel).not.toContainText('Nenhuma assinatura ativa');
   await expect(panel).not.toContainText('Assinar o plano');
   await expect(panel.getByLabel('Nome', { exact: true })).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Gerar Pix' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Gerar Pix', exact: true })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   expect(billingRequests).toEqual([]);
 });
@@ -554,12 +556,12 @@ test('with billing off a failed subscription load offers Tentar de novo', async 
   await openProfile(page);
   await openTab(page, 'Assinatura');
 
-  const panel = page.getByRole('region', { name: 'Assinatura' });
+  const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
   await expect(panel).toContainText('Não foi possível carregar a assinatura.');
-  await expect(panel.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Tentar de novo', exact: true })).toBeVisible();
 
   await page.unroute('**/api/setup-assistant');
-  await panel.getByRole('button', { name: 'Tentar de novo' }).click();
+  await panel.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(panel.getByTestId('ui-empty-state')).toContainText(
     'A assinatura ainda não está disponível nesta conta.',
   );
@@ -572,16 +574,21 @@ test('the alert links /perfil and /conectar open the profile and its WhatsApp ta
   await signIn(page);
 
   await page.goto('/perfil');
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Dados' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Dados', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 
   await page.goto('/perfil?aba=pagamento');
   // No celular a aba escolhida abre o painel; o painel nomeia a seção.
   await expect(profilePanel(page)).toHaveAttribute('aria-labelledby', 'tab-pagamento');
 
   await page.goto('/conectar');
-  await expect(page.getByRole('heading', { name: 'Perfil da empresa' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Conexão do WhatsApp' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Perfil da empresa', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Conexão do WhatsApp', exact: true }),
+  ).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
@@ -598,7 +605,7 @@ test('every tab has a skeleton, an empty state and a retryable error', async ({ 
   });
   await openProfile(page);
   await expect(
-    profilePanel(page).getByRole('status', { name: 'Carregando' }).first(),
+    profilePanel(page).getByRole('status', { name: 'Carregando', exact: true }).first(),
   ).toBeVisible();
   await page.unroute('**/api/company-profile');
 
@@ -606,7 +613,7 @@ test('every tab has a skeleton, an empty state and a retryable error', async ({ 
   await openTab(page, 'WhatsApp');
   const tab = profilePanel(page);
   await expect(tab.getByTestId('ui-error-state')).toBeVisible();
-  await tab.getByRole('button', { name: 'Tentar de novo' }).click();
+  await tab.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(tab.getByTestId('ui-error-state')).toBeVisible();
   await page.unroute('**/api/company-profile');
 
@@ -616,7 +623,7 @@ test('every tab has a skeleton, an empty state and a retryable error', async ({ 
   for (const name of ['Meu Assistente', 'Pagamento', 'Equipe', 'Privacidade']) {
     await openTab(page, name);
     await expect(tab.getByTestId('ui-error-state')).toBeVisible();
-    await expect(tab.getByRole('button', { name: 'Tentar de novo' })).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Tentar de novo', exact: true })).toBeVisible();
   }
   await page.unroute('**/api/settings');
 

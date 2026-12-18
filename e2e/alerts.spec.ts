@@ -104,32 +104,32 @@ async function mockAlerts(page: Page, alerts: { tenant?: Alert[]; platform?: Ale
 async function signInOwner(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
 async function signInMember(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('e2e-team-member@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
 async function signInPlatform(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 }
 
 /** Abre Contas Kapso pela barra lateral (desktop) ou inferior (celular). */
 async function openKapsoPage(page: Page) {
   const desktop = page
-    .getByRole('navigation', { name: 'Páginas' })
-    .getByRole('link', { name: /Contas Kapso/ })
+    .getByRole('navigation', { name: 'Páginas', exact: true })
+    .getByRole('link', { name: /^Contas Kapso/ })
     .first();
   if (await desktop.isVisible().catch(() => false)) {
     await desktop.click();
@@ -159,7 +159,7 @@ test('owner sees the connection, 800 messages and pause banners with the backend
   await expect(connection).toContainText(
     'A conexão do WhatsApp caiu. Reconecte para a IA voltar a atender.',
   );
-  await expect(connection.getByRole('link', { name: 'Reconectar' })).toHaveAttribute(
+  await expect(connection.getByRole('link', { name: 'Reconectar', exact: true })).toHaveAttribute(
     'href',
     reconnectUrl,
   );
@@ -168,10 +168,9 @@ test('owner sees the connection, 800 messages and pause banners with the backend
   await expect(botMessages).toContainText(
     'A IA já enviou 800 mensagens neste mês. Cadastre um cartão na Meta para manter o atendimento.',
   );
-  await expect(botMessages.getByRole('link', { name: 'Cadastrar cartão na Meta' })).toHaveAttribute(
-    'href',
-    metaBillingUrl,
-  );
+  await expect(
+    botMessages.getByRole('link', { name: 'Cadastrar cartão na Meta', exact: true }),
+  ).toHaveAttribute('href', metaBillingUrl);
 
   const paused = banner(page, 'account_message_limit_reached');
   await expect(paused).toHaveText('Atendimento automático pausado, fale com a Pulso');
@@ -179,7 +178,7 @@ test('owner sees the connection, 800 messages and pause banners with the backend
 
   await expect(page.getByTestId('alert-banners')).not.toContainText(/kapso/i);
 
-  await connection.getByRole('link', { name: 'Reconectar' }).click();
+  await connection.getByRole('link', { name: 'Reconectar', exact: true }).click();
   await expect(page).toHaveURL(reconnectUrl);
 });
 
@@ -196,7 +195,7 @@ test('no banner without alerts, and a platform session never asks for tenant ale
   const platformRequests = await mockAlerts(page, { tenant: tenantAlerts });
   await signInPlatform(page);
   await openKapsoPage(page);
-  await expect(page.getByRole('heading', { name: 'Contas Kapso' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Contas Kapso', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Alertas', exact: true })).toContainText(
     'Nenhum alerta aberto.',
   );
@@ -248,7 +247,7 @@ test('owner sees the finished trial banner with the subscription link', async ({
 
   const trial = banner(page, 'trial_expired');
   await expect(trial).toContainText('Seu teste grátis acabou e a IA está pausada.');
-  await expect(trial.getByRole('link', { name: 'Ver assinatura' })).toHaveAttribute(
+  await expect(trial.getByRole('link', { name: 'Ver assinatura', exact: true })).toHaveAttribute(
     'href',
     '#perfil/assinatura',
   );
@@ -319,7 +318,7 @@ test('platform admin sees the platform alerts with kind, month and created date'
   await expect(reserveEmpty).toContainText('Mês 12/2026 · Criado em 02/12/2026');
 
   // Linha do tempo da reserva separa os alertas de reserva por mês.
-  const timeline = page.getByRole('region', { name: 'Histórico de alertas' });
+  const timeline = page.getByRole('region', { name: 'Histórico de alertas', exact: true });
   await expect(timeline).toContainText('2 alertas da reserva');
   await expect(timeline).toContainText('12/2026');
   await expect(timeline).toContainText('Reserva vazia');
@@ -335,9 +334,9 @@ test('platform admin without alerts reads that none is open', async ({ page }) =
   const list = page.getByRole('region', { name: 'Alertas', exact: true });
   await expect(list).toContainText('Nenhum alerta aberto.');
   await expect(list.locator('.pa-issue')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Histórico de alertas' })).toContainText(
-    'Nenhum alerta da reserva.',
-  );
+  await expect(
+    page.getByRole('region', { name: 'Histórico de alertas', exact: true }),
+  ).toContainText('Nenhum alerta da reserva.');
 });
 
 test('a tenant owner never sees or requests the platform alerts', async ({ page }) => {
@@ -361,10 +360,10 @@ test.describe('mobile', () => {
     await expect(banners).toHaveCount(3);
     for (const item of await banners.all()) await expect(item).toBeVisible();
     await expect(
-      banner(page, 'connection_down').getByRole('link', { name: 'Reconectar' }),
+      banner(page, 'connection_down').getByRole('link', { name: 'Reconectar', exact: true }),
     ).toBeVisible();
 
-    const navigation = page.getByRole('navigation', { name: 'Navegação mobile' });
+    const navigation = page.getByRole('navigation', { name: 'Navegação mobile', exact: true });
     await expect(navigation).toBeVisible();
     for (const button of await navigation.getByRole('button').all()) {
       await button.click({ trial: true });

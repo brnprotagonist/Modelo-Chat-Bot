@@ -32,7 +32,7 @@ const SURFACES = [
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill(SEED.email);
-  await page.getByLabel('Senha').fill(SEED.password);
+  await page.getByLabel('Senha', { exact: true }).fill(SEED.password);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -207,7 +207,7 @@ for (const width of WIDTHS) {
         await page.waitForTimeout(450);
         for (const issue of await fitIssues(page))
           report.push(`tour passo ${step} ${width}px · ${issue}`);
-        const next = page.locator('.tour-balloon').getByRole('button', { name: /Próximo/ });
+        const next = page.locator('.tour-balloon').getByRole('button', { name: /^Próximo$/ });
         if (!(await next.isVisible().catch(() => false))) break;
         await next.click();
       }

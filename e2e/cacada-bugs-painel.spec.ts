@@ -5,7 +5,7 @@ test.skip(!process.env.TEST_DATABASE_URL, 'requires the real PostgreSQL integrat
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-shell')).toBeVisible();
 }
@@ -67,7 +67,7 @@ test('falha do catálogo mostra erro com Tentar de novo', async ({ page }) => {
   await expect(page.getByText('Não foi possível carregar o catálogo')).toBeVisible();
   await page.unroute('**/api/settings/assistant/catalog');
   await page.unroute('**/api/settings/assistant');
-  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(page.getByText('Produtos e serviços da empresa')).toBeVisible();
 });
 
@@ -78,8 +78,10 @@ test('falha ao carregar o CRM mostra erro com Tentar de novo', async ({ page }) 
   await page.goto('/#crm');
   await expect(page.getByText('Não foi possível carregar o CRM')).toBeVisible();
   await page.unroute('**/api/crm');
-  await page.getByRole('button', { name: 'Tentar de novo' }).click();
-  await expect(page.getByRole('region', { name: 'Quadro de contatos por Etapa' })).toBeVisible();
+  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
+  await expect(
+    page.getByRole('region', { name: 'Quadro de contatos por Etapa', exact: true }),
+  ).toBeVisible();
 });
 
 test('a conversa com IA no controle não mostra o aviso de pendência humana', async ({ page }) => {

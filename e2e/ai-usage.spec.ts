@@ -10,7 +10,7 @@ const tenantId = '60606060-6060-4060-8060-606060606060';
 async function signIn(page: Page, email = 'daniel-e2e@example.test') {
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill(email);
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -65,8 +65,8 @@ test('Owner pauses consultations, resumes explicitly and sees real recorded usag
     expect(saved.status()).toBe(200);
     const before = await (await page.request.get(endpoint)).json();
     await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
-    await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
-    const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
+    await page.getByRole('button', { name: 'Etapa 2: Testar', exact: true }).click();
+    const simulator = page.getByRole('region', { name: 'Prévia ao vivo', exact: true });
     await simulator
       .getByRole('textbox', { name: 'Mensagem de teste', exact: true })
       .fill('Quero saber mais.');
@@ -85,7 +85,7 @@ test('Owner pauses consultations, resumes explicitly and sees real recorded usag
     await resume.getByRole('button', { name: 'Salvar limite', exact: true }).click();
     await expect(resume.getByRole('status')).toContainText('sem limite mensal');
     await page.getByRole('link', { name: 'Meu Assistente', exact: true }).click();
-    await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
+    await page.getByRole('button', { name: 'Etapa 2: Testar', exact: true }).click();
     await simulator
       .getByRole('textbox', { name: 'Mensagem de teste', exact: true })
       .fill('Consulta explícita após retomar.');
@@ -252,7 +252,7 @@ test('a delayed consumption response cannot populate a new company session', asy
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.getByLabel('E-mail', { exact: true })).toBeVisible({ timeout: 15_000 });
     await page.getByLabel('E-mail', { exact: true }).fill('other@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.app-header')).toBeVisible();
     const card = await openUsage(page);

@@ -103,7 +103,9 @@ async function fixture(page: Page, authenticated = true) {
 test('light appearance overrides stored and OS dark preference on login', async ({ page }) => {
   await fixture(page, false);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Que bom te ver de novo', exact: true }),
+  ).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
   await expect(page.locator('.brand-wordmark')).toHaveCSS(
@@ -195,7 +197,7 @@ test('mobile opens a preloaded hidden history at the latest message without hija
   );
   await page.goto('/');
   await page
-    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('navigation', { name: 'Navegação mobile', exact: true })
     .getByRole('link', { name: 'Atendimento', exact: true })
     .click();
   // The detail has loaded while only the conversation list is visible.
@@ -227,16 +229,16 @@ test('clean header has the company name and the design navigation', async ({ pag
   await expect(page.getByText('Painel sincronizado', { exact: true })).toHaveCount(0);
   await expect(
     page
-      .getByRole('navigation', { name: 'Navegação principal' })
+      .getByRole('navigation', { name: 'Navegação principal', exact: true })
       .getByRole('link', { name: 'Oportunidades', exact: true }),
   ).toHaveCount(0);
   const settings = page
-    .getByRole('navigation', { name: 'Navegação principal' })
+    .getByRole('navigation', { name: 'Navegação principal', exact: true })
     .getByRole('link', { name: 'Perfil da empresa', exact: true });
   await expect(settings).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Conta de Bruno' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Conta de Bruno', exact: true })).toBeVisible();
   await settings.click();
-  await expect(page.getByRole('region', { name: 'Perfil da empresa' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Perfil da empresa', exact: true })).toBeVisible();
 });
 
 test('CRM navigation does not reload unrelated panel collections', async ({ page }) => {
@@ -295,7 +297,7 @@ test('settings remains reachable from the real assistant studio', async ({ page 
   ).toBeVisible();
   await expect(
     page
-      .getByRole('navigation', { name: 'Navegação principal' })
+      .getByRole('navigation', { name: 'Navegação principal', exact: true })
       .getByRole('link', { name: 'Perfil da empresa', exact: true }),
   ).toBeVisible();
 });
@@ -309,7 +311,9 @@ test('returning to an expired session in CRM signs out without unrelated collect
   await expect(page.locator('.crm')).toBeVisible();
   await page.route('**/api/me', (route) => route.fulfill({ status: 401, json: {} }));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByRole('heading', { name: 'Que bom te ver de novo' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Que bom te ver de novo', exact: true }),
+  ).toBeVisible();
 });
 
 test('approved navigation groups attendance and lets the customer details reopen', async ({
@@ -318,7 +322,7 @@ test('approved navigation groups attendance and lets the customer details reopen
   await fixture(page);
   await page.goto('/');
   await expect(
-    page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link'),
+    page.getByRole('navigation', { name: 'Navegação principal', exact: true }).getByRole('link'),
   ).toHaveText([
     'Hoje',
     'Atendimento',
@@ -331,7 +335,10 @@ test('approved navigation groups attendance and lets the customer details reopen
   await expect(page.getByRole('button', { name: 'Conversas', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pendências', exact: true })).toBeVisible();
   await page.locator('.conversation-card').click();
-  await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
+  await page
+    .getByRole('button', { name: 'Recolher painel de detalhes ( ] )', exact: true })
+    .first()
+    .click();
   await expect(page.getByLabel('Contexto comercial')).toBeHidden();
   await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
   await expect(page.getByLabel('Contexto comercial')).toBeVisible();
@@ -354,7 +361,10 @@ test('conversation pane fills the collapsed details column at intermediate deskt
   const detailsBox = await details.boundingBox();
   expect(detailsBox!.x + detailsBox!.width).toBeGreaterThan(workspace!.x + workspace!.width - 5);
   const before = await chat.boundingBox();
-  await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
+  await page
+    .getByRole('button', { name: 'Recolher painel de detalhes ( ] )', exact: true })
+    .first()
+    .click();
   await expect(details).toBeHidden();
   await expect
     .poll(async () => (await chat.boundingBox())!.width)
@@ -374,10 +384,10 @@ test('mobile keeps the same names in the more menu', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page
-    .getByRole('navigation', { name: 'Navegação mobile' })
+    .getByRole('navigation', { name: 'Navegação mobile', exact: true })
     .getByRole('button', { name: 'Mais', exact: true })
     .click();
-  const more = page.getByRole('dialog', { name: 'Mais opções' });
+  const more = page.getByRole('dialog', { name: 'Mais opções', exact: true });
   await expect(more.getByRole('heading', { name: 'Mais', exact: true })).toBeVisible();
   await expect(more.getByRole('link')).toHaveText([
     'Perfil da empresa',
@@ -390,7 +400,7 @@ test('mobile keeps the same names in the more menu', async ({ page }) => {
 test('preserves the selected area through reload and browser history', async ({ page }) => {
   await fixture(page, true);
   await page.goto('/');
-  const nav = page.getByRole('navigation', { name: 'Navegação principal' });
+  const nav = page.getByRole('navigation', { name: 'Navegação principal', exact: true });
   await nav.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page).toHaveURL(/#crm$/);
   await page.reload();

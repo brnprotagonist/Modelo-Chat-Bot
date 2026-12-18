@@ -42,6 +42,17 @@ export type DraftFields = {
   companyConfiguration: CompanyConfiguration | null;
 };
 
+/** Chave do editor: muda quando qualquer campo do rascunho muda. */
+export function editorKeyOf(fields: DraftFields): string {
+  return JSON.stringify([
+    fields.assistantName,
+    fields.personality,
+    fields.objectiveText,
+    fields.instructionsText,
+    fields.companyConfiguration,
+  ]);
+}
+
 /** JSON com as chaves em ordem: o servidor devolve o JSONB em outra ordem. */
 export function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
@@ -310,12 +321,24 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   const manualTouched = useRef(false);
   const manualEdits = useRef(false);
   const ownerProtection = useRef(false);
+  const latestEditorKey = useRef('');
   const latestDraft = useRef(settings?.draft);
   latestDraft.current = settings?.draft;
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [clock, setClock] = useState(() => Date.now());
 
   const ownerProtected = () => manualEdits.current || ownerProtection.current;
+
+  // A chave anda na frente do React: se um salvamento em voo volta logo depois
+  // de uma resposta do chat, ele não sobrescreve o campo novo com o antigo.
+  function commitEditor(next: DraftFields) {
+    latestEditorKey.current = editorKeyOf(next);
+    setAssistantName(next.assistantName);
+    setPersonality(next.personality);
+    setObjectiveText(next.objectiveText);
+    setInstructionsText(next.instructionsText);
+    setCompanyConfiguration(next.companyConfiguration);
+  }
 
   function applyConfiguration(
     config: ConfiguratorConfiguration,
@@ -342,11 +365,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
     // Só a ordem das chaves ou a revisão mudou: nada a salvar, e a confirmação de
     // publicação continua marcada.
     if (draftContent(next) === draftContent(current)) return;
-    setAssistantName(next.assistantName);
-    setPersonality(next.personality);
-    setObjectiveText(next.objectiveText);
-    setInstructionsText(next.instructionsText);
-    setCompanyConfiguration(next.companyConfiguration);
+    commitEditor(next);
     setProposals(next.companyConfiguration?.catalogEntries ?? []);
     setPublishApproved(false);
     // A resposta do chat também é salva sozinha; ela não apaga edição manual.
@@ -367,6 +386,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       null,
     );
     // Só quando a página termina de carregar ou a conversa muda de revisão.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyConfiguration e configuratorState mudam a cada edição; incluí-los reexecutaria o efeito a cada tecla e sobrescreveria o rascunho do dono
   }, [loading, settings?.enabled, settings?.canEdit, conversationRevision]);
 
   // A etapa aberta vale também na URL: o tour por etapa e o "voltar" acompanham.
@@ -420,20 +440,33 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
   function applyCatalogEntries(entries: ConfiguratorConfiguration['proposedCatalogEntries']) {
     manualTouched.current = true;
     manualEdits.current = true;
-    setCompanyConfiguration((previous) => ({
-      businessSummary:
-        previous?.businessSummary ?? configuratorState?.configuration.businessSummary ?? '',
-      pricingPolicy: entries.some((item) => item.priceCents !== null) ? 'FIXED' : 'QUOTE_REQUIRED',
-      requiredCustomerData:
-        previous?.requiredCustomerData ??
-        configuratorState?.configuration.requiredCustomerData ??
-        '',
-      handoffRules: previous?.handoffRules ?? configuratorState?.configuration.handoffRules ?? '',
-      commercialPolicy:
-        previous?.commercialPolicy ?? configuratorState?.configuration.commercialPolicy ?? null,
-      configuratorRevision: configurationRevision,
-      catalogEntries: entries,
-    }));
+    commitEditor({
+      assistantName,
+      personality,
+      objectiveText,
+      instructionsText,
+      companyConfiguration: {
+        businessSummary:
+          companyConfiguration?.businessSummary ??
+          configuratorState?.configuration.businessSummary ??
+          '',
+        pricingPolicy: entries.some((item) => item.priceCents !== null)
+          ? 'FIXED'
+          : 'QUOTE_REQUIRED',
+        requiredCustomerData:
+          companyConfiguration?.requiredCustomerData ??
+          configuratorState?.configuration.requiredCustomerData ??
+          '',
+        handoffRules:
+          companyConfiguration?.handoffRules ?? configuratorState?.configuration.handoffRules ?? '',
+        commercialPolicy:
+          companyConfiguration?.commercialPolicy ??
+          configuratorState?.configuration.commercialPolicy ??
+          null,
+        configuratorRevision: configurationRevision,
+        catalogEntries: entries,
+      },
+    });
     setPublishApproved(false);
     setNotice(
       'Serviços preparados no rascunho. Salve para testar e revise para publicar junto do perfil.',
@@ -602,14 +635,13 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
 
   // Campos do editor na renderização atual: um salvamento que volta depois de uma
   // resposta do chat não pode trazer de volta o texto antigo.
-  const editorKey = JSON.stringify([
+  const editorKey = editorKeyOf({
     assistantName,
     personality,
     objectiveText,
     instructionsText,
     companyConfiguration,
-  ]);
-  const latestEditorKey = useRef(editorKey);
+  });
   latestEditorKey.current = editorKey;
 
   async function save(event?: FormEvent<HTMLFormElement>) {
@@ -681,11 +713,13 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
       // texto novo fica e o salvamento automático roda de novo.
       if (latestEditorKey.current === sentKey) {
         manualTouched.current = false;
-        setAssistantName(result.draft.assistantName);
-        setPersonality(result.draft.personality);
-        setObjectiveText(result.draft.objectiveText);
-        setInstructionsText(result.draft.instructionsText ?? '');
-        setCompanyConfiguration(result.draft.companyConfiguration ?? null);
+        commitEditor({
+          assistantName: result.draft.assistantName,
+          personality: result.draft.personality,
+          objectiveText: result.draft.objectiveText,
+          instructionsText: result.draft.instructionsText ?? '',
+          companyConfiguration: result.draft.companyConfiguration ?? null,
+        });
       }
       setSettings((previous) =>
         previous
@@ -1535,11 +1569,13 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                 onBusyChange={setConfiguratorBusy}
                 onReset={() => {
                   if (ownerProtected()) return;
-                  setAssistantName(settings.draft?.assistantName ?? '');
-                  setPersonality(settings.draft?.personality ?? 'FRIENDLY_CLOSE');
-                  setObjectiveText(settings.draft?.objectiveText ?? '');
-                  setInstructionsText(settings.draft?.instructionsText ?? '');
-                  setCompanyConfiguration(settings.draft?.companyConfiguration ?? null);
+                  commitEditor({
+                    assistantName: settings.draft?.assistantName ?? '',
+                    personality: settings.draft?.personality ?? 'FRIENDLY_CLOSE',
+                    objectiveText: settings.draft?.objectiveText ?? '',
+                    instructionsText: settings.draft?.instructionsText ?? '',
+                    companyConfiguration: settings.draft?.companyConfiguration ?? null,
+                  });
                   setNotice('');
                 }}
                 onOpenAdvanced={() => setPanel('advanced')}
@@ -1848,9 +1884,18 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
                                 onClick={() => {
                                   manualTouched.current = true;
                                   manualEdits.current = true;
-                                  setInstructionsText((old) =>
-                                    [old.trim(), item.instructionsText].filter(Boolean).join('\n'),
-                                  );
+                                  commitEditor({
+                                    assistantName,
+                                    personality,
+                                    objectiveText,
+                                    instructionsText: [
+                                      instructionsText.trim(),
+                                      item.instructionsText,
+                                    ]
+                                      .filter(Boolean)
+                                      .join('\n'),
+                                    companyConfiguration,
+                                  });
                                   setNotice('Revise as orientações e salve o rascunho.');
                                 }}
                               >

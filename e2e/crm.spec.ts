@@ -18,7 +18,7 @@ const stages = [
 test('CRM persists contacts through the real API on desktop and mobile', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('other@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'CRM', exact: true })).toBeVisible();
@@ -36,26 +36,26 @@ test('CRM persists contacts through the real API on desktop and mobile', async (
   await settings.getByRole('button', { name: 'Salvar configuração', exact: true }).click();
   expect((await saved).status()).toBe(200);
   await page.getByRole('button', { name: 'Contatos', exact: true }).click();
-  await page.getByRole('button', { name: /Novo contato/ }).click();
+  await page.getByRole('button', { name: /^＋ Novo contato$/ }).click();
   await page
     .getByRole('region', { name: 'Contatos', exact: true })
     .getByLabel('Nome', { exact: true })
     .fill('Cliente CRM');
   await page.getByLabel('Telefone', { exact: true }).fill('5511999998831');
   await page.getByRole('button', { name: 'Criar contato', exact: true }).click();
-  await page.getByRole('button', { name: /Cliente CRM/ }).click();
+  await page.getByRole('button', { name: /^Cliente CRM/ }).click();
   await page.getByLabel('Nome do contato').fill('Cliente CRM atualizado');
   await expect(page.getByLabel('Nome do contato')).toHaveValue('Cliente CRM atualizado');
   await page.getByRole('checkbox', { name: 'Prioritário CRM', exact: true }).check();
   await page.getByRole('button', { name: 'Salvar contato', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Cliente CRM atualizado/ })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'CRM', exact: true }).click();
   await page.getByRole('button', { name: 'Contatos', exact: true }).click();
   await page.getByLabel('Buscar contatos').fill('+55 (11) 99999-8831');
-  await expect(page.getByRole('button', { name: /Cliente CRM atualizado/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Cliente CRM atualizado/ })).toBeVisible();
   await page.getByLabel('Buscar contatos').fill('Prioritário CRM');
-  await page.getByRole('button', { name: /Cliente CRM atualizado/ }).click();
+  await page.getByRole('button', { name: /^Cliente CRM atualizado/ }).click();
   await expect(page.getByRole('checkbox', { name: 'Prioritário CRM', exact: true })).toBeChecked();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { name: 'Contatos', exact: true })).toBeVisible();
@@ -77,7 +77,7 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
   try {
     await page.goto('/');
     await page.getByLabel('E-mail').fill('other@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await page.getByRole('link', { name: 'CRM', exact: true }).click();
     for (const stage of stages)
@@ -91,7 +91,7 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
     await expect(card).toBeVisible();
 
     // O quadro não tem Oportunidade, Ganho, Perdido, funil próprio nem arrastar.
-    await expect(page.getByRole('button', { name: /Mover cartão/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Mover cartão/ })).toHaveCount(0);
     await expect(page.getByText('Gerenciar cartão')).toHaveCount(0);
     await expect(page.getByText(/^(Ganho|Perdido)$/)).toHaveCount(0);
     await expect(page.getByText(/oportunidade/i)).toHaveCount(0);
@@ -108,7 +108,7 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -251,7 +251,7 @@ test('o card do cliente abre em pop-up e salva o nome do contato', async ({ page
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/');
     await page.getByLabel('E-mail').fill('other@example.test');
-    await page.getByLabel('Senha').fill('segredo-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await page.getByRole('link', { name: 'CRM', exact: true }).click();
     const card = page.locator(`.crm [data-card-id="${contact}"]`);
@@ -285,8 +285,12 @@ test('o card do cliente abre em pop-up e salva o nome do contato', async ({ page
     await expect(card).toContainText('Cliente editado no card');
 
     // O botão com o nome também abre o card, e Esc fecha sem salvar.
-    await card.getByRole('button', { name: 'Abrir card de Cliente editado no card' }).click();
-    await expect(page.getByRole('dialog', { name: 'Cliente editado no card' })).toBeVisible();
+    await card
+      .getByRole('button', { name: 'Abrir card de Cliente editado no card', exact: true })
+      .click();
+    await expect(
+      page.getByRole('dialog', { name: 'Cliente editado no card', exact: true }),
+    ).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   } finally {
@@ -314,7 +318,7 @@ test('no celular o funil mostra uma Etapa por vez, sem rolagem horizontal da pá
   expect(columnBox).not.toBeNull();
   expect(Math.abs(columnBox!.width - boardBox!.width)).toBeLessThan(20);
 
-  const tabs = page.getByRole('navigation', { name: 'Etapas do funil' });
+  const tabs = page.getByRole('navigation', { name: 'Etapas do funil', exact: true });
   await expect(tabs.getByRole('tab')).toHaveCount(8);
 
   await expectFlatColumn(page);

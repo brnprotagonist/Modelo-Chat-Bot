@@ -9,13 +9,13 @@ test('saved business, prices and course scope reach the test before one coherent
   // Dedicated existing secondary tenant keeps the primary catalog/publication scenarios isolated.
   await page.goto('/');
   await page.getByLabel('E-mail').fill('other@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
   const before = await (await page.request.get(endpoint)).json();
   const beforeCatalog = await (await page.request.get(endpoint + '/catalog')).json();
-  await page.getByRole('link', { name: 'Assistente' }).click();
-  const chat = page.getByRole('region', { name: 'Configuradora do assistente' });
+  await page.getByRole('link', { name: /^(Meu )?Assistente$/ }).click();
+  const chat = page.getByRole('region', { name: 'Configuradora do assistente', exact: true });
   await chat
     .getByLabel('Mensagem para a configuradora')
     .fill(
@@ -24,7 +24,7 @@ test('saved business, prices and course scope reach the test before one coherent
   const configured = page.waitForResponse(endpoint + '/configurator/messages');
   await chat.getByRole('button', { name: 'Enviar mensagem', exact: true }).click();
   expect((await configured).status()).toBe(200);
-  const simulator = page.getByRole('region', { name: 'Prévia ao vivo' });
+  const simulator = page.getByRole('region', { name: 'Prévia ao vivo', exact: true });
   const saved = page.waitForResponse(
     (response) => response.url() === endpoint && response.request().method() === 'PUT',
   );
@@ -48,7 +48,7 @@ test('saved business, prices and course scope reach the test before one coherent
   expect((await (await page.request.get(endpoint + '/catalog')).json()).entries).toEqual(
     beforeCatalog.entries,
   );
-  await page.getByRole('button', { name: 'Etapa 2: Testar' }).click();
+  await page.getByRole('button', { name: 'Etapa 2: Testar', exact: true }).click();
   await simulator
     .getByRole('textbox', { name: 'Mensagem de teste', exact: true })
     .fill('Quanto custa o treinamento empresarial completo de três dias?');
@@ -60,9 +60,12 @@ test('saved business, prices and course scope reach the test before one coherent
     .locator('.assistant-toolbar')
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
-  const review = page.getByRole('dialog', { name: 'Revisar e publicar' });
+  const review = page.getByRole('dialog', { name: 'Revisar e publicar', exact: true });
   await expect(
-    review.getByRole('region', { name: 'Configuração completa para testar e publicar' }),
+    review.getByRole('region', {
+      name: 'Configuração completa para testar e publicar',
+      exact: true,
+    }),
   ).toContainText('Treinamento empresarial');
   await expect(review).toContainText('550,00');
   await review.getByLabel(/Conferi o rascunho salvo/).check();
@@ -84,7 +87,7 @@ test('saved business, prices and course scope reach the test before one coherent
   const published = page.waitForResponse(endpoint + '/publish');
   await review.getByRole('button', { name: 'Publicar perfil no WhatsApp', exact: true }).click();
   await page
-    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?' })
+    .getByRole('dialog', { name: 'Publicar esta configuração no WhatsApp agora?', exact: true })
     .getByRole('button', { name: 'Publicar', exact: true })
     .click();
   await expect(

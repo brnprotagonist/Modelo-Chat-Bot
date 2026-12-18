@@ -39,30 +39,32 @@ test.afterAll(async () => {
 async function signInOwner(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByRole('heading', { name: seededCompanyName })).toBeVisible();
 }
 
 async function signInPlatform(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('platform-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
 }
 
 async function openFailures(page: Page) {
   const desktop = page
-    .getByRole('navigation', { name: 'Páginas' })
-    .getByRole('link', { name: /Conexões com falha/ })
+    .getByRole('navigation', { name: 'Páginas', exact: true })
+    .getByRole('link', { name: /^Conexões com falha/ })
     .first();
   if (await desktop.isVisible().catch(() => false)) {
     await desktop.click();
   } else {
     await page.locator('.pa-mobile-navigation a').filter({ hasText: 'Conexões' }).first().click();
   }
-  await expect(page.getByRole('heading', { name: 'Conexões com falha' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Conexões com falha', exact: true }),
+  ).toBeVisible();
 }
 
 /** Registra a falha pela rota real, como a volta da Kapso faz pelo painel da empresa. */
@@ -173,7 +175,7 @@ test('Verificar chama a rota real de checagem e mantém a empresa em atenção',
     await expect(row).toContainText('Número cadastrado · verificar conexão');
     await expect(row).toContainText('Daniel Prado');
 
-    const mailto = row.getByRole('link', { name: 'Avisar proprietário' });
+    const mailto = row.getByRole('link', { name: 'Avisar proprietário', exact: true });
     // O e-mail vai codificado no mailto (contrato de platform-falhas.tsx).
     await expect(mailto).toHaveAttribute('href', /^mailto:daniel-e2e%40example\.test\?subject=/);
 
@@ -183,7 +185,7 @@ test('Verificar chama a rota real de checagem e mantém a empresa em atenção',
         response.request().method() === 'POST' &&
         response.status() === 200,
     );
-    await row.getByRole('button', { name: 'Verificar' }).click();
+    await row.getByRole('button', { name: 'Verificar', exact: true }).click();
     const response = await checkResponse;
     const body = (await response.json()) as {
       whatsappState: string;
@@ -206,8 +208,10 @@ test('Verificar chama a rota real de checagem e mantém a empresa em atenção',
 test('a empresa não vê "Conexões com falha" e a API recusa a lista', async ({ page }) => {
   await signInOwner(page);
 
-  await expect(page.getByRole('link', { name: /Conexões com falha/ })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Conexões com falha' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Conexões com falha/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Conexões com falha', exact: true })).toHaveCount(
+    0,
+  );
   await expect(page.getByText('Conexões com falha')).toHaveCount(0);
 
   const denied = await page.request.get(`${apiUrl}/api/platform/whatsapp-connection-failures`);
@@ -247,7 +251,7 @@ test('estado vazio e erro com "Tentar de novo"', async ({ page }) => {
   await expect(page.getByText('Nenhuma falha de conexão registrada.')).toHaveCount(0);
 
   mode = 'empty';
-  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.getByRole('button', { name: 'Tentar de novo', exact: true }).click();
   await expect(page.getByText('Nenhuma falha de conexão registrada.')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
@@ -265,7 +269,9 @@ test('a lista fica legível em 390 px e em 1440 px, sem rolagem horizontal', asy
   await expect(items.first().locator('details')).toHaveAttribute('open', '');
 
   await page.setViewportSize({ width: 390, height: 900 });
-  await expect(page.getByRole('heading', { name: 'Conexões com falha' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Conexões com falha', exact: true }),
+  ).toBeVisible();
   await expect(items.first()).toContainText('Empresa Exemplo');
   await expect(items.first()).toContainText('Limite de portfólios na Meta');
   await expect(items.nth(1)).toContainText('Não informado');

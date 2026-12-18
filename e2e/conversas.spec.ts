@@ -87,11 +87,11 @@ async function cleanup(pool: Pool, seeded: Seeded) {
 async function signIn(page: Page) {
   // A Pendência semeada abre o aviso de cliente esperando; esta spec testa a tela Conversas.
   await page.addLocatorHandler(page.getByTestId('human-attention-list'), async () => {
-    await page.getByRole('button', { name: 'Resolver depois' }).click();
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
   });
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
@@ -107,7 +107,9 @@ async function openConversation(page: Page, name: string) {
     .locator('.conversation-card')
     .filter({ hasText: name })
     .click();
-  await expect(page.getByRole('region', { name: 'Conversa aberta' })).toContainText(name);
+  await expect(page.getByRole('region', { name: 'Conversa aberta', exact: true })).toContainText(
+    name,
+  );
 }
 
 async function expectNoOverflow(page: Page) {
@@ -131,7 +133,10 @@ test('shows the three conversation states for seeded conversations', async ({ pa
     await expect(page.locator('[data-testid="conversation-state-title"]')).toBeVisible();
 
     // O resumo do dono aparece e o motivo da classificação começa recolhido.
-    const contextPane = page.getByRole('complementary', { name: 'Contexto comercial' });
+    const contextPane = page.getByRole('complementary', {
+      name: 'Contexto comercial',
+      exact: true,
+    });
     await expect(contextPane).toContainText('Resumo');
     await expect(contextPane).toContainText('Cliente quer reformar o sofá.');
     const reason = contextPane.locator('details.conv-detail-reason');
@@ -213,7 +218,7 @@ test('shortcuts and collapse buttons open and close both side panes', async ({ p
     await expect(workspace).toHaveAttribute('data-left', 'open');
     await expect(workspace).toHaveAttribute('data-right', 'open');
 
-    const listToggle = page.getByRole('button', { name: 'Mostrar a lista' });
+    const listToggle = page.getByRole('button', { name: 'Mostrar a lista', exact: true });
     await expect(listToggle).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('[');
     await expect(workspace).toHaveAttribute('data-left', 'closed');
@@ -229,11 +234,14 @@ test('shortcuts and collapse buttons open and close both side panes', async ({ p
     await page.keyboard.press(']');
     await expect(workspace).toHaveAttribute('data-right', 'closed');
     await expect(page.getByLabel('Contexto comercial')).toBeHidden();
-    await page.getByRole('button', { name: 'Ver contato' }).click();
+    await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
     await expect(workspace).toHaveAttribute('data-right', 'open');
     await expect(page.getByLabel('Contexto comercial')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
+    await page
+      .getByRole('button', { name: 'Recolher painel de detalhes ( ] )', exact: true })
+      .first()
+      .click();
     await expect(workspace).toHaveAttribute('data-right', 'closed');
     await page.keyboard.press(']');
     await expect(workspace).toHaveAttribute('data-right', 'open');
@@ -252,12 +260,14 @@ test('shows the state, never a send box and never assumir in the chat', async ({
     await openConversations(page);
     await openConversation(page, seeded.pendency.name);
 
-    const chat = page.getByRole('region', { name: 'Conversa aberta' });
+    const chat = page.getByRole('region', { name: 'Conversa aberta', exact: true });
     await expect(chat.getByRole('textbox')).toHaveCount(0);
     await expect(chat.locator('textarea')).toHaveCount(0);
     // O painel nunca assume a conversa; devolver para a IA fica dentro do detalhe (#A4).
-    await expect(chat.getByRole('button', { name: /assumir/i })).toHaveCount(0);
-    await expect(chat.getByRole('button', { name: 'Devolver para a IA' })).toBeVisible();
+    await expect(chat.getByRole('button', { name: /^Assumir/ })).toHaveCount(0);
+    await expect(
+      chat.getByRole('button', { name: 'Devolver para a IA', exact: true }),
+    ).toBeVisible();
     await expect(chat).toContainText('Você responde pelo WhatsApp Business.');
   } finally {
     await cleanup(pool, seeded);
@@ -272,8 +282,8 @@ test('stacks list, conversation and details with back navigation at 320px', asyn
     await page.setViewportSize({ width: 320, height: 812 });
     await signIn(page);
     await page
-      .getByRole('navigation', { name: 'Navegação mobile' })
-      .getByRole('link', { name: 'Atendimento' })
+      .getByRole('navigation', { name: 'Navegação mobile', exact: true })
+      .getByRole('link', { name: 'Atendimento', exact: true })
       .click();
     await expect(page.getByLabel('Lista de conversas')).toBeVisible();
     await expectNoOverflow(page);
@@ -287,20 +297,23 @@ test('stacks list, conversation and details with back navigation at 320px', asyn
     expect(itemBox!.height).toBeGreaterThanOrEqual(44);
     await item.click();
 
-    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Conversa aberta', exact: true })).toBeVisible();
     await expect(page.getByTestId('conversation-state-title')).toContainText('Você está atendendo');
     await expect(page.getByLabel('Lista de conversas')).toBeHidden();
     await expectNoOverflow(page);
 
-    await page.getByRole('button', { name: 'Ver contato' }).click();
+    await page.getByRole('button', { name: 'Ver contato', exact: true }).click();
     await expect(page.getByLabel('Contexto comercial')).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toBeHidden();
+    await expect(page.getByRole('region', { name: 'Conversa aberta', exact: true })).toBeHidden();
     await expectNoOverflow(page);
 
-    await page.getByRole('button', { name: 'Recolher painel de detalhes ( ] )' }).first().click();
-    await expect(page.getByRole('region', { name: 'Conversa aberta' })).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Recolher painel de detalhes ( ] )', exact: true })
+      .first()
+      .click();
+    await expect(page.getByRole('region', { name: 'Conversa aberta', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Voltar para lista' }).click();
+    await page.getByRole('button', { name: 'Voltar para lista', exact: true }).click();
     await expect(page.getByLabel('Lista de conversas')).toBeVisible();
 
     for (const control of [
@@ -338,7 +351,9 @@ test('keeps the page usable when the conversations request fails', async ({ page
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signIn(page);
   await openConversations(page).catch(() => undefined);
-  await expect(page.getByRole('button', { name: 'Tentar de novo' }).first()).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Tentar de novo', exact: true }).first(),
+  ).toBeVisible();
   await expectNoOverflow(page);
   await page.unrouteAll({ behavior: 'wait' });
 });

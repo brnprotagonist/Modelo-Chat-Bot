@@ -51,11 +51,17 @@ async function openNotifications(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
   await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria' })).toBeVisible();
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+  ).toBeVisible();
   await page.goto('/#notificacoes');
-  await expect(page.getByRole('heading', { name: 'Ativar notificações' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ativar notificações' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Ativar notificações', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Ativar notificações', exact: true }),
+  ).toBeVisible();
 }
 
 const IPHONE_CHROME_UA =
@@ -108,7 +114,7 @@ test('no Safari do iPhone o botão abre o Compartilhar e aponta Adicionar à Tel
     });
   });
 
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
 
   const shared = await page.evaluate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -155,14 +161,14 @@ test('no Chrome do iPhone o primeiro passo muda e no iPadOS o fluxo é o de inst
   await page.evaluate(() => {
     Object.defineProperty(window.navigator, 'share', { configurable: true, value: undefined });
   });
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   await expect(guide(page)).toContainText('Toque em Compartilhar, ao lado do endereço.');
   await expect(guide(page)).not.toContainText('Na barra do Safari');
   await page.keyboard.press('Escape');
   await expect(guide(page)).toBeHidden();
 
   await mockIphone(page, false, IPADOS_UA, 5);
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   await expect(guide(page)).toContainText('1 de 3');
   await expect(guide(page)).not.toContainText('Use o Safari no iPhone');
   await guide(page).getByRole('button', { name: 'Pular', exact: true }).click();
@@ -178,7 +184,7 @@ test('sem o Compartilhar, o passo mostra a barra do Safari', async ({ page }) =>
     Object.defineProperty(window.navigator, 'share', { configurable: true, value: undefined });
   });
 
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
 
   await expect(guide(page)).toBeVisible();
   await expect(guide(page)).toContainText('1 de 3');
@@ -193,7 +199,9 @@ test('sem o Compartilhar, o passo mostra a barra do Safari', async ({ page }) =>
 
 test('pela Tela de Início o passo final ativa e o teste chama a rota', async ({ page }) => {
   await openNotifications(page);
-  await expect(page.getByRole('button', { name: 'Enviar notificação de teste' })).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Enviar notificação de teste', exact: true }),
+  ).toBeHidden();
   await mockIphone(page, true);
 
   let testCalls = 0;
@@ -207,7 +215,7 @@ test('pela Tela de Início o passo final ativa e o teste chama a rota', async ({
     });
   });
 
-  await page.getByRole('button', { name: 'Ativar notificações' }).click();
+  await page.getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   await expect(guide(page)).toBeVisible();
   await expect(guide(page)).toContainText('1 de 2');
   await expect(guide(page)).toContainText('Você abriu pelo ícone');
@@ -218,12 +226,12 @@ test('pela Tela de Início o passo final ativa e o teste chama a rota', async ({
     (response) =>
       response.url().includes('/api/push/subscriptions') && response.request().method() === 'POST',
   );
-  await guide(page).getByRole('button', { name: 'Ativar notificações' }).click();
+  await guide(page).getByRole('button', { name: 'Ativar notificações', exact: true }).click();
   expect((await subscribed).status()).toBe(200);
   await expect(guide(page)).toBeHidden();
   await expect(page.getByText('Notificações ativadas neste aparelho.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Enviar notificação de teste' }).click();
+  await page.getByRole('button', { name: 'Enviar notificação de teste', exact: true }).click();
   await expect(page.getByText('Enviada. Olhe a tela de bloqueio.')).toBeVisible();
   expect(testCalls).toBe(1);
 });

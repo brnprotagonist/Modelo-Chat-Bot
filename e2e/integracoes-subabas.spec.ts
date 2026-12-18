@@ -31,8 +31,8 @@ async function expectSteps(page: Page, panelName: string, steps: string[]) {
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
-  await page.getByLabel('Senha').fill('segredo-teste');
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page.locator('.app-header')).toBeVisible();
 }
 
@@ -43,7 +43,7 @@ async function openIntegrations(page: Page) {
     'aria-selected',
     'true',
   );
-  return page.getByRole('tablist', { name: 'Integrações' });
+  return page.getByRole('tablist', { name: 'Integrações', exact: true });
 }
 
 async function resetGoogleCalendar() {
@@ -173,7 +173,7 @@ test('sub-abas navegam por clique e teclado e os dias são blocos separados', as
     'true',
   );
   await expectSteps(page, 'Google Agenda', GOOGLE_STEPS);
-  await expect(page.getByRole('region', { name: 'Google Agenda' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Google Agenda', exact: true })).toBeVisible();
 
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width < 1000 ? 3200 : 2200 });
@@ -186,7 +186,7 @@ test('sub-abas navegam por clique e teclado e os dias são blocos separados', as
     await expectSteps(page, 'Horários', HORARIOS_STEPS);
     await expect(
       page
-        .getByRole('tabpanel', { name: 'Serviços com horário' })
+        .getByRole('tabpanel', { name: 'Serviços com horário', exact: true })
         .locator('ol.integracoes-explicacao'),
     ).toBeHidden();
 
@@ -195,11 +195,13 @@ test('sub-abas navegam por clique e teclado e os dias são blocos separados', as
     expect(await agenda.locator('[data-testid^="agenda-day-"]').count()).toBe(7);
 
     const monday = agenda.getByTestId('agenda-day-1');
-    await monday.getByRole('checkbox', { name: 'Segunda aberto' }).check();
+    await monday.getByRole('checkbox', { name: 'Segunda aberto', exact: true }).check();
 
     // Nome do dia e "Aberto" na mesma linha: as caixas se sobrepõem na vertical.
     const nameBox = await monday.locator('.agenda-weekday-name').boundingBox();
-    const toggleBox = await monday.getByRole('checkbox', { name: 'Segunda aberto' }).boundingBox();
+    const toggleBox = await monday
+      .getByRole('checkbox', { name: 'Segunda aberto', exact: true })
+      .boundingBox();
     expect(nameBox).not.toBeNull();
     expect(toggleBox).not.toBeNull();
     expect(toggleBox!.y).toBeLessThan(nameBox!.y + nameBox!.height);
@@ -222,7 +224,9 @@ test('sub-abas navegam por clique e teclado e os dias são blocos separados', as
     expect(border.borderStyle).toBe('solid');
 
     const dayBox = await monday.boundingBox();
-    const addBox = await monday.getByRole('button', { name: 'Adicionar intervalo' }).boundingBox();
+    const addBox = await monday
+      .getByRole('button', { name: 'Adicionar intervalo', exact: true })
+      .boundingBox();
     expect(dayBox).not.toBeNull();
     expect(addBox).not.toBeNull();
     expect(addBox!.y).toBeGreaterThan(fechaBox!.y);
@@ -232,7 +236,9 @@ test('sub-abas navegam por clique e teclado e os dias são blocos separados', as
     await tablist.getByRole('tab', { name: 'Serviços com horário', exact: true }).click();
     await expectSteps(page, 'Serviços com horário', SERVICOS_STEPS);
     await expect(
-      page.getByRole('tabpanel', { name: 'Horários' }).locator('ol.integracoes-explicacao'),
+      page
+        .getByRole('tabpanel', { name: 'Horários', exact: true })
+        .locator('ol.integracoes-explicacao'),
     ).toBeHidden();
     await expect(agenda.getByTestId('agenda-service').first()).toBeVisible();
 
@@ -281,16 +287,16 @@ test('sem o Google conectado, Horários e Serviços apontam para a aba Google Ag
   const tablist = await openIntegrations(page);
 
   await tablist.getByRole('tab', { name: 'Horários', exact: true }).click();
-  const horariosPanel = page.getByRole('tabpanel', { name: 'Horários' });
+  const horariosPanel = page.getByRole('tabpanel', { name: 'Horários', exact: true });
   await expectSteps(page, 'Horários', HORARIOS_STEPS);
   await expect(horariosPanel.getByText(/Conecte o Google Agenda na aba/)).toBeVisible();
   await expect(page.getByText('Horário de funcionamento')).toHaveCount(0);
 
   await tablist.getByRole('tab', { name: 'Serviços com horário', exact: true }).click();
-  const servicosPanel = page.getByRole('tabpanel', { name: 'Serviços com horário' });
+  const servicosPanel = page.getByRole('tabpanel', { name: 'Serviços com horário', exact: true });
   await expectSteps(page, 'Serviços com horário', SERVICOS_STEPS);
   await expect(servicosPanel.getByText(/Conecte o Google Agenda na aba/)).toBeVisible();
 
   await expect(page.getByRole('region', { name: 'Agenda', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Salvar agenda' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Salvar agenda', exact: true })).toHaveCount(0);
 });

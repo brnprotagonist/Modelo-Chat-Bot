@@ -24,6 +24,21 @@ type Focusable = { focus: () => void };
 /** Duração da saída do pop-up; fica dentro da faixa de 140–220 ms do design. */
 export const popupExitMs = 170;
 
+/** Marca a entrada como concluída: trocar de largura não repete a animação. */
+export function markPopupEntered(element: HTMLElement) {
+  element.dataset.entered = 'true';
+}
+
+/** Nomes das animações de entrada (centro e folha de baixo), não as de saída. */
+export function isPopupEntranceAnimation(animationName: string): boolean {
+  return animationName === 'ui-popup-in' || animationName === 'ui-popup-sheet-in';
+}
+
+/** Reabre a porta da animação de entrada para a próxima abertura. */
+export function clearPopupEntered(element: HTMLElement) {
+  delete element.dataset.entered;
+}
+
 /**
  * Próximo elemento do ciclo de Tab. Sem elemento ativo, entra pela borda; nas
  * pontas, volta para o outro lado. Devolve `null` quando não há o que focar.
@@ -188,6 +203,7 @@ export function Popup({
     const element = dialog.current;
     if (!element || !open) return;
     delete element.dataset.closing;
+    clearPopupEntered(element);
     if (!element.open) {
       returnTo.current = document.activeElement as HTMLElement | null;
       element.showModal();
@@ -195,7 +211,15 @@ export function Popup({
     const frame = requestAnimationFrame(() => {
       if (element.open) focusOnOpen(element);
     });
-    return () => cancelAnimationFrame(frame);
+    const onEnterEnd = (event: AnimationEvent) => {
+      if (event.target === element && isPopupEntranceAnimation(event.animationName))
+        markPopupEntered(element);
+    };
+    element.addEventListener('animationend', onEnterEnd);
+    return () => {
+      cancelAnimationFrame(frame);
+      element.removeEventListener('animationend', onEnterEnd);
+    };
   }, [open]);
 
   // A saída também anima: fecha só depois de tocar o keyframe de saída.

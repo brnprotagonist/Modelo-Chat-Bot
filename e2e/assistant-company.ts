@@ -22,6 +22,22 @@ export const e2eCompleteCompanyConfiguration = {
   commercialPolicy: e2eCommercialPolicy,
 };
 
+/** Configuração publicável no tenant compartilhado, completa ou com perguntas em aberto. */
+export type SharedAssistantCompanyConfiguration = Omit<
+  typeof e2eCompleteCompanyConfiguration,
+  'commercialPolicy'
+> & {
+  commercialPolicy: {
+    discount: { offered: boolean; maxPercentPix: number | null } | null;
+    installments: {
+      offered: boolean;
+      maxInstallments: number | null;
+      withInterest: boolean | null;
+    } | null;
+    deposit: { required: boolean; percent: number | null } | null;
+  };
+};
+
 /**
  * Publica uma versão nova do perfil do tenant compartilhado trocando só a
  * `companyConfiguration` e a ativa. Serve para duas necessidades opostas do
@@ -32,7 +48,7 @@ export const e2eCompleteCompanyConfiguration = {
 export async function publishSharedAssistantConfiguration(
   pool: Pool,
   tenantId: string,
-  companyConfiguration: typeof e2eCompleteCompanyConfiguration | null,
+  companyConfiguration: SharedAssistantCompanyConfiguration | null,
 ) {
   const client = await pool.connect();
   try {
