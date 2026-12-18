@@ -26,6 +26,7 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     operationalStatus: 'ACTIVE',
     billingExempt: false,
     billingExemptChangedAt: null,
+    billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
     whatsappConnected: false,
     whatsappState: 'never',
     owner: { email: 'dono@empresa.com.br', displayName: 'Dona Exemplo' },

@@ -21,15 +21,29 @@ export type PlatformPageKey = 'empresas' | 'kapso' | 'falhas' | 'orcamento';
  */
 export type PlatformWhatsAppState = 'connected' | 'attention' | 'disconnected' | 'never';
 
+/** Estado real da cobrança derivado no servidor para a lista e o detalhe. */
+export type PlatformBillingState =
+  'exempt' | 'trial' | 'active' | 'pending' | 'paused' | 'canceled' | 'normal';
+
+/** Resumo exibível da cobrança de uma empresa (`billing` em GET /api/platform/tenants). */
+export type PlatformBillingSummary = {
+  state: PlatformBillingState;
+  /** Dias restantes; só `trial` e `pending` têm contagem. */
+  daysLeft: number | null;
+  /** Fim da tolerância vigente em `pending`; null nos demais estados. */
+  graceEndsAt: string | null;
+};
+
 /** Empresa em GET /api/platform/tenants (e nas respostas de suspender, reativar e isenção). */
 export type PlatformTenant = {
   id: string;
   slug: string;
   name: string;
   operationalStatus: 'ACTIVE' | 'SUSPENDED';
-  /** Isenção de cobrança: teste grátis sem prazo. */
+  /** Isenção de cobrança da plataforma: a empresa está isenta de cobrança. */
   billingExempt: boolean;
   billingExemptChangedAt: string | null;
+  billing: PlatformBillingSummary;
   whatsappConnected: boolean;
   whatsappState: PlatformWhatsAppState;
   owner: { email: string; displayName: string | null } | null;

@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   billingExemptionView,
+  billingStateView,
   reactivatePlatformTenant,
   resendPlatformInvitation,
   revokePlatformInvitation,
@@ -520,9 +521,15 @@ export function EmpresaModaisContent(props: EmpresaModaisContentProps) {
             }
           />
           <CheckRow
-            ok={tenant.billingExempt ? '0' : '1'}
+            ok={
+              tenant.billing.state === 'paused'
+                ? 'x'
+                : tenant.billing.state === 'pending' || tenant.billing.state === 'canceled'
+                  ? '0'
+                  : '1'
+            }
             title="Cobrança"
-            text={exemption.state + (tenant.billingExempt ? ' · isenta' : '')}
+            text={billingStateView(tenant.billing).label}
           />
         </div>
 
@@ -693,9 +700,7 @@ export function EmpresaModaisContent(props: EmpresaModaisContentProps) {
       },
       {
         label: 'Cobrança',
-        value: (tenant) =>
-          billingExemptionView(tenant.billingExempt).state +
-          (tenant.billingExempt ? ' · isenta' : ''),
+        value: (tenant) => billingStateView(tenant.billing).label,
       },
     ];
     const gridStyle: CSSProperties = {
@@ -813,10 +818,10 @@ export function EmpresaModaisContent(props: EmpresaModaisContentProps) {
 
   function renderExemption(tenant: PlatformTenant) {
     const view = billingExemptionView(tenant.billingExempt);
-    // Textos do legado; remover a isenção vale na hora, sem menção a ciclo (D11).
+    // Isentar vale na hora; remover abre a tolerância paga pelo servidor em 5 dias.
     const text = tenant.billingExempt
-      ? `${tenant.name} volta a depender do teste grátis e da assinatura para a IA responder.`
-      : `${tenant.name} fica com teste grátis sem prazo: a IA continua respondendo mesmo sem assinatura.`;
+      ? `${tenant.name} volta a ter cobrança normal. A empresa ganha 5 dias de tolerância para assinar antes de a IA pausar.`
+      : `${tenant.name} fica isenta de cobrança: a IA continua respondendo mesmo sem assinatura.`;
     return renderShell({
       size: 'sm',
       tone: tenant.billingExempt ? 'warning' : 'brand',
