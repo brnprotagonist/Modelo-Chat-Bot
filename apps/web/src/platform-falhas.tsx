@@ -1,11 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { apiFetch } from './api.js';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type Ref,
+} from 'react';
+import { apiFetch, readApiError } from './api.js';
 import type {
   PlatformConnectionFailure,
+  PlatformOwnerNoticeSent,
   PlatformTenant,
   PlatformWhatsAppState,
 } from './platform-types.js';
-import { Button } from './ui/index.js';
+import { Button, Field } from './ui/index.js';
+import { cycleFocus, focusableItems } from './ui/popup.js';
 
 export type { PlatformConnectionFailure } from './platform-types.js';
 
@@ -13,11 +21,11 @@ export type { PlatformConnectionFailure } from './platform-types.js';
  * Página "Conexões com falha" (desenho novo, híbrida — decisão D1 do
  * R1-map): no topo, as empresas cujo WhatsApp precisa de verificação
  * (`whatsappState` attention|disconnected de GET /api/platform/tenants),
- * com Verificar pela rota real de checagem e Avisar proprietário por
- * `mailto:` (D2, sem endpoint de e-mail); embaixo, os registros reais de
- * falha de conexão que a página legada mostrava, com os mesmos textos e a
- * mesma API, para o diagnóstico não se perder. O selo da navegação soma
- * as empresas a verificar com os registros abertos.
+ * com Verificar pela rota real de checagem e Avisar proprietário pelo
+ * modal que envia o e-mail pela Pulso (POST .../owner-notice); embaixo, os
+ * registros reais de falha de conexão que a página legada mostrava, com os
+ * mesmos textos e a mesma API, para o diagnóstico não se perder. O selo da
+ * navegação soma as empresas a verificar com os registros abertos.
  */
 export const FALHAS_PAGE_META = {
   title: 'Conexões com falha',
@@ -66,7 +74,7 @@ export function connectionFailureParamLines(params: Record<string, string>): str
 }
 
 /** Ícones de traço do desenho, no mesmo conjunto do esqueleto. */
-function FalhasIcon({ name }: { name: 'whatsapp' | 'refresh' | 'check' | 'alert' }) {
+function FalhasIcon({ name }: { name: 'whatsapp' | 'refresh' | 'check' | 'alert' | 'send' | 'x' }) {
   const paths = {
     whatsapp: (
       <>
@@ -87,6 +95,13 @@ function FalhasIcon({ name }: { name: 'whatsapp' | 'refresh' | 'check' | 'alert'
         <path d="M12 10v5M12 18h.01" />
       </>
     ),
+    send: (
+      <>
+        <path d="M22 2 11 13" />
+        <path d="M22 2l-7 20-4-9-9-4 20-7Z" />
+      </>
+    ),
+    x: <path d="M18 6 6 18M6 6l12 12" />,
   } as const;
   return (
     <svg
@@ -212,15 +227,43 @@ export function ownerNoticeEmail(tenant: PlatformTenant): string | null {
   return tenant.owner?.email ?? tenant.pendingOwnerInvite?.email ?? null;
 }
 
-/** Assunto do aviso (mailto, D2): o texto do desenho, sem campo editável. */
-export function ownerNoticeSubject(tenant: Pick<PlatformTenant, 'name'>): string {
-  return `WhatsApp da ${tenant.name} precisa de verificação`;
+/** Textos do modal Avisar proprietário (desenho), fixos num lugar só. */
+export const OWNER_NOTICE_MESSAGES = {
+  empty: 'Escreva a mensagem antes de enviar.',
+  hint: 'Vai por e-mail para o proprietário. Ajuste o texto se quiser.',
+  noRecipient: 'Esta empresa não tem proprietário com e-mail.',
+  emailUnavailable: 'O envio de e-mail não está configurado.',
+  sendFailed: 'Não foi possível enviar o aviso. Tente de novo.',
+} as const;
+
+/** Quem recebe o aviso, como o desenho mostra: nome do dono ou o e-mail dele (ou do convite). */
+export function ownerNoticeOwnerLabel(tenant: PlatformTenant): string | null {
+  const displayName = tenant.owner?.displayName?.trim();
+  if (displayName) return displayName;
+  return tenant.owner?.email ?? tenant.pendingOwnerInvite?.email ?? null;
 }
 
-/** Corpo do aviso, o texto do desenho para o caso "verificar conexão". */
-export function ownerNoticeBody(tenant: PlatformTenant): string {
+/** Subtítulo do modal: `<proprietário> · <empresa>`. */
+export function ownerNoticeSubtitle(tenant: PlatformTenant): string {
+  const owner = ownerNoticeOwnerLabel(tenant);
+  return owner ? `${owner} · ${tenant.name}` : tenant.name;
+}
+
+/**
+ * Mensagem pré-preenchida do modal, por caso: WhatsApp não configurado
+ * (`never`) ganha o texto do QR code; quem precisa de verificação
+ * (`attention`/`disconnected`) ganha o de reconectar o número.
+ */
+export function ownerNoticeDefaultMessage(tenant: PlatformTenant): string {
   const ownerName = tenant.owner?.displayName?.trim();
   const greeting = ownerName ? `Olá, ${ownerName}!` : 'Olá!';
+  if (tenant.whatsappState === 'never') {
+    return (
+      `${greeting} Aqui é o suporte da Pulso. O WhatsApp da ${tenant.name} ainda não está ` +
+      'conectado. Abra o painel em Perfil da empresa > WhatsApp e escaneie o QR code ' +
+      'para a IA começar a atender.'
+    );
+  }
   return (
     `${greeting} Aqui é o suporte da Pulso. Identificamos que a conexão do WhatsApp da ` +
     `${tenant.name} precisa ser verificada. Abra o painel em Perfil da empresa > WhatsApp ` +
@@ -228,13 +271,71 @@ export function ownerNoticeBody(tenant: PlatformTenant): string {
   );
 }
 
-/** Link `mailto:` para o proprietário; `null` quando não há e-mail conhecido. */
-export function buildOwnerMailto(tenant: PlatformTenant): string | null {
-  const email = ownerNoticeEmail(tenant);
-  if (!email) return null;
-  const subject = encodeURIComponent(ownerNoticeSubject(tenant));
-  const body = encodeURIComponent(ownerNoticeBody(tenant));
-  return `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
+/** Validação do campo Mensagem: vazia (só espaços conta como vazia) não envia. */
+export function validateOwnerNoticeMessage(message: string): string | undefined {
+  return message.trim() === '' ? OWNER_NOTICE_MESSAGES.empty : undefined;
+}
+
+/** Toast de sucesso: título do desenho mais quem recebe o aviso. */
+export function ownerNoticeSuccessMessage(tenant: PlatformTenant): string {
+  const who = ownerNoticeOwnerLabel(tenant) ?? 'O proprietário';
+  return `Aviso enviado. ${who} recebe o aviso por e-mail.`;
+}
+
+/** Tradução dos erros do envio para o texto que o modal mostra. */
+export function ownerNoticeSendErrorMessage(status: number, code?: string | null): string {
+  if (status === 409 || code === 'owner_notice_no_recipient') {
+    return OWNER_NOTICE_MESSAGES.noRecipient;
+  }
+  if (status === 503 || code === 'owner_notice_email_unavailable') {
+    return OWNER_NOTICE_MESSAGES.emailUnavailable;
+  }
+  return OWNER_NOTICE_MESSAGES.sendFailed;
+}
+
+/** Montagem do POST do aviso à empresa, com a mensagem aparada. */
+export function buildOwnerNoticeRequest(
+  tenantId: string,
+  message: string,
+): {
+  path: string;
+  init: RequestInit;
+} {
+  return {
+    path: `/api/platform/tenants/${tenantId}/owner-notice`,
+    init: {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: message.trim() }),
+    },
+  };
+}
+
+export type OwnerNoticeSendResult =
+  { ok: true; sent: PlatformOwnerNoticeSent } | { ok: false; error: string };
+
+/**
+ * Envio do aviso pela Pulso: o servidor monta o assunto e responde para o
+ * e-mail do administrador; aqui só o texto digitado vai no corpo.
+ */
+export async function sendOwnerNotice(
+  tenantId: string,
+  message: string,
+): Promise<OwnerNoticeSendResult> {
+  const validationError = validateOwnerNoticeMessage(message);
+  if (validationError) return { ok: false, error: validationError };
+  try {
+    const request = buildOwnerNoticeRequest(tenantId, message);
+    const response = await apiFetch(request.path, request.init);
+    if (!response.ok) {
+      const code = await readApiError(response);
+      return { ok: false, error: ownerNoticeSendErrorMessage(response.status, code) };
+    }
+    const sent = (await response.json()) as PlatformOwnerNoticeSent;
+    return { ok: true, sent };
+  } catch {
+    return { ok: false, error: OWNER_NOTICE_MESSAGES.sendFailed };
+  }
 }
 
 /** Nome do proprietário como o desenho mostra na linha. */
@@ -249,6 +350,8 @@ type WhatsAppCheckListProps = {
   checkingIds?: readonly string[];
   checkedAtById?: Readonly<Record<string, string | null>>;
   onCheck: (tenant: PlatformTenant) => void;
+  /** Abre o modal Avisar proprietário; sem ele, o botão só fica visível/desligado. */
+  onNotify?: (tenant: PlatformTenant) => void;
 };
 
 /** Linhas das empresas a verificar, no padrão `pa-issue` do desenho. */
@@ -257,13 +360,14 @@ export function WhatsAppCheckList({
   checkingIds = [],
   checkedAtById = {},
   onCheck,
+  onNotify,
 }: WhatsAppCheckListProps) {
   return (
     <div className="pa-radar" style={{ overflow: 'hidden' }}>
       <div className="pa-issues">
         {tenants.map((tenant, index) => {
           const checking = checkingIds.includes(tenant.id);
-          const mailto = buildOwnerMailto(tenant);
+          const canNotify = ownerNoticeEmail(tenant) !== null;
           const owner = ownerDisplay(tenant);
           const checkedAt = checkedAtById[tenant.id];
           const sub =
@@ -284,15 +388,14 @@ export function WhatsAppCheckList({
                 <strong>{tenant.name}</strong>
                 <span>{sub}</span>
               </div>
-              {mailto ? (
-                <a className="ui-button" data-variant="ghost" data-size="sm" href={mailto}>
-                  Avisar proprietário
-                </a>
-              ) : (
-                <Button variant="ghost" size="sm" disabled>
-                  Avisar proprietário
-                </Button>
-              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!canNotify}
+                onClick={() => onNotify?.(tenant)}
+              >
+                Avisar proprietário
+              </Button>
               <Button
                 variant="primary"
                 size="sm"
@@ -315,6 +418,230 @@ export function WhatsAppCheckList({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+const OWNER_NOTICE_TITLE_ID = 'pa-avisar-proprietario-title';
+
+export type OwnerNoticeModalContentProps = {
+  tenant: PlatformTenant;
+  message: string;
+  /** Erro de validação do campo Mensagem; substitui a dica como no `Field`. */
+  error?: string;
+  /** Erro do envio (servidor/rede), mostrado como alerta no corpo. */
+  serverError?: string;
+  submitting?: boolean;
+  onMessageChange?: (value: string) => void;
+  onSubmit?: () => void;
+  onClose?: () => void;
+  textareaRef?: Ref<HTMLTextAreaElement>;
+  panelRef?: Ref<HTMLDivElement>;
+  onPanelKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+};
+
+/**
+ * Miolo do modal Avisar proprietário (desenho §1.4), sem estado próprio:
+ * quem guarda texto, foco e envio é `OwnerNoticeModal`.
+ */
+export function OwnerNoticeModalContent({
+  tenant,
+  message,
+  error,
+  serverError = '',
+  submitting = false,
+  onMessageChange,
+  onSubmit,
+  onClose,
+  textareaRef,
+  panelRef,
+  onPanelKeyDown,
+}: OwnerNoticeModalContentProps) {
+  return (
+    <div
+      ref={panelRef}
+      className="pa-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={OWNER_NOTICE_TITLE_ID}
+      tabIndex={-1}
+      onKeyDown={onPanelKeyDown}
+    >
+      <div className="pa-modal-glow" aria-hidden="true" />
+      <div className="pa-modal-head">
+        <span className="pa-modal-icon" aria-hidden="true">
+          <FalhasIcon name="send" />
+        </span>
+        <div className="pa-modal-titles">
+          <h2 id={OWNER_NOTICE_TITLE_ID}>Avisar proprietário</h2>
+          <p>{ownerNoticeSubtitle(tenant)}</p>
+        </div>
+        <button
+          type="button"
+          className="pa-icon-button pa-modal-close"
+          aria-label="Fechar"
+          disabled={submitting}
+          onClick={() => onClose?.()}
+        >
+          <FalhasIcon name="x" />
+        </button>
+      </div>
+      <div className="pa-modal-body">
+        <Field
+          label="Mensagem"
+          hint={OWNER_NOTICE_MESSAGES.hint}
+          error={error}
+          control={(controlProps) => (
+            <textarea
+              {...controlProps}
+              ref={textareaRef}
+              name="ownerNoticeMessage"
+              rows={6}
+              maxLength={2000}
+              value={message}
+              disabled={submitting}
+              onChange={(event) => onMessageChange?.(event.target.value)}
+            />
+          )}
+        />
+        {serverError ? (
+          <p className="ui-field-error" role="alert">
+            {serverError}
+          </p>
+        ) : null}
+      </div>
+      <div className="pa-modal-foot">
+        <Button variant="ghost" type="button" disabled={submitting} onClick={() => onClose?.()}>
+          Cancelar
+        </Button>
+        <Button variant="primary" type="button" disabled={submitting} onClick={() => onSubmit?.()}>
+          {submitting ? 'Enviando…' : 'Enviar aviso'}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export type OwnerNoticeModalProps = {
+  tenant: PlatformTenant;
+  onClose: () => void;
+  /** Chamado uma vez, logo que o envio responde com sucesso. */
+  onSent?: (tenant: PlatformTenant) => void;
+};
+
+/**
+ * Camada do modal: nasce com a mensagem pré-preenchida do caso, foca o
+ * campo ao abrir, prende o Tab, fecha com Esc ou no fundo (nunca durante
+ * o envio) e devolve o foco a quem abriu. Em ≤880px as classes
+ * `.pa-layer`/`.pa-modal` o viram folha inferior, como os demais modais.
+ */
+export function OwnerNoticeModal({ tenant, onClose, onSent }: OwnerNoticeModalProps) {
+  const [message, setMessage] = useState(() => ownerNoticeDefaultMessage(tenant));
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [serverError, setServerError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const submittingRef = useRef(submitting);
+  submittingRef.current = submitting;
+
+  /** Devolve o foco ao botão que abriu o modal, uma única vez. */
+  function restoreOpenerFocus() {
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener && opener.isConnected) opener.focus();
+  }
+
+  function handleClose() {
+    if (submittingRef.current) return;
+    restoreOpenerFocus();
+    closeRef.current();
+  }
+
+  // Na abertura, guarda quem chamou e foca a Mensagem; Esc fecha fora do envio.
+  useEffect(() => {
+    openerRef.current = document.activeElement as HTMLElement | null;
+    textareaRef.current?.focus();
+    function closeOnEscape(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape' || submittingRef.current) return;
+      restoreOpenerFocus();
+      closeRef.current();
+    }
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape);
+      restoreOpenerFocus();
+    };
+  }, []);
+
+  function handlePanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Tab' || !panelRef.current) return;
+    const items = focusableItems(panelRef.current);
+    const next = cycleFocus(items, document.activeElement as HTMLElement | null, event.shiftKey);
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  }
+
+  function handleMessageChange(value: string) {
+    setMessage(value);
+    setError(undefined);
+    setServerError('');
+  }
+
+  async function handleSubmit() {
+    if (submittingRef.current) return;
+    const validationError = validateOwnerNoticeMessage(message);
+    if (validationError) {
+      setError(validationError);
+      textareaRef.current?.focus();
+      return;
+    }
+    setError(undefined);
+    setServerError('');
+    setSubmitting(true);
+    try {
+      const result = await sendOwnerNotice(tenant.id, message);
+      if (!result.ok) {
+        // O modal fica aberto com o texto digitado para tentar de novo.
+        setServerError(result.error);
+        return;
+      }
+      setSubmitting(false);
+      onSent?.(tenant);
+      restoreOpenerFocus();
+      closeRef.current();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="platform-admin pa-layer">
+      <div
+        className="pa-layer-backdrop"
+        aria-hidden="true"
+        onClick={() => {
+          if (!submittingRef.current) handleClose();
+        }}
+      />
+      <OwnerNoticeModalContent
+        tenant={tenant}
+        message={message}
+        error={error}
+        serverError={serverError}
+        submitting={submitting}
+        onMessageChange={handleMessageChange}
+        onSubmit={() => void handleSubmit()}
+        onClose={handleClose}
+        textareaRef={textareaRef}
+        panelRef={panelRef}
+        onPanelKeyDown={handlePanelKeyDown}
+      />
     </div>
   );
 }
@@ -401,6 +728,7 @@ export function FalhasPage({
   const [failuresAttempt, setFailuresAttempt] = useState(0);
   const [checkingIds, setCheckingIds] = useState<string[]>([]);
   const [checkedAtById, setCheckedAtById] = useState<Record<string, string | null>>({});
+  const [noticeTenant, setNoticeTenant] = useState<PlatformTenant | null>(null);
   const [toasts, setToasts] = useState<FalhasToast[]>([]);
   const toastId = useRef(0);
   const badgeCallback = useRef(onBadgeChange);
@@ -541,6 +869,7 @@ export function FalhasPage({
             checkingIds={checkingIds}
             checkedAtById={checkedAtById}
             onCheck={(tenant) => void checkTenant(tenant)}
+            onNotify={(tenant) => setNoticeTenant(tenant)}
           />
         )}
       </section>
@@ -571,6 +900,15 @@ export function FalhasPage({
           <ConnectionFailureList failures={failures} />
         )}
       </section>
+
+      {noticeTenant ? (
+        <OwnerNoticeModal
+          key={noticeTenant.id}
+          tenant={noticeTenant}
+          onClose={() => setNoticeTenant(null)}
+          onSent={(tenant) => showToast(ownerNoticeSuccessMessage(tenant), 'success')}
+        />
+      ) : null}
     </div>
   );
 }

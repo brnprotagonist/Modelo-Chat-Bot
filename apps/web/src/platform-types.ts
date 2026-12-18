@@ -102,6 +102,24 @@ export type PlatformKapsoAccount = {
   updatedAt: string;
 };
 
+/** Aviso enviado ao proprietário, em GET /api/platform/tenants/:tenantId/owner-notices. */
+export type PlatformOwnerNotice = {
+  createdAt: string;
+  excerpt: string;
+  to: string;
+};
+
+/** Resposta da listagem dos últimos avisos ao proprietário (mais novo primeiro, máx. 5). */
+export type PlatformOwnerNoticesResponse = {
+  notices: PlatformOwnerNotice[];
+};
+
+/** Resposta do envio do aviso ao proprietário em POST /api/platform/tenants/:tenantId/owner-notice. */
+export type PlatformOwnerNoticeSent = {
+  sentAt: string;
+  to: string;
+};
+
 /**
  * Falha de conexão do WhatsApp registrada pela empresa e lida só pelo
  * PLATFORM_ADMIN, em GET /api/platform/whatsapp-connection-failures.
