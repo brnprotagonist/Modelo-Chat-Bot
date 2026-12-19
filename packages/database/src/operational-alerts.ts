@@ -811,15 +811,13 @@ export function createOperationalAlertStore(pool: Pool) {
              AND period <> to_char($1::timestamptz AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM')`,
           [now],
         );
-        let resolved = 0;
         for (const row of rows.rows) {
-          const updated = await client.query(
+          await client.query(
             `UPDATE operational_alerts SET resolved_at = $3
              WHERE tenant_id = $1 AND kind = 'ai_budget_limit' AND period = $2
                AND resolved_at IS NULL`,
             [row.tenant_id, row.period, now],
           );
-          resolved += updated.rowCount ?? 0;
         }
         return rows.rows;
       });
