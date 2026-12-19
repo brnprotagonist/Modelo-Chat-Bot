@@ -2,17 +2,25 @@
 --
 -- Cada envio real (POST /api/platform/tenants/:tenantId/owner-notice) grava
 -- uma linha aqui e a auditoria `platform.owner_notice.sent` em audit_events,
--- na mesma transação, depois que o e-mail sai pelo Resend. A tabela guarda só
--- o trecho inicial do texto: a auditoria não tem coluna de corpo, então é daqui
--- que o painel lê os últimos 5 avisos (data e começo do texto). Leitura e
--- escrita são exclusivas do catálogo da plataforma.
+-- na mesma transação, ANTES de o e-mail sair pelo Resend, como `PENDING`:
+-- a chave é o `requestId` que o painel gera ao abrir o modal, e repetir o
+-- mesmo pedido depois do envio responde o mesmo resultado sem reenviar.
+-- Depois que o e-mail sai a linha vira `SENT`; se o envio falha, a auditoria
+-- é apagada e a linha vira `FAILED`, fora da lista do painel. A tabela guarda
+-- só o trecho inicial do texto: a auditoria não tem coluna de corpo, então é
+-- daqui que o painel lê os últimos 5 avisos (data e começo do texto). Leitura
+-- e escrita são exclusivas do catálogo da plataforma.
 CREATE TABLE tenant_owner_notices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   sent_by text NOT NULL REFERENCES admin_identities(auth_subject) ON DELETE RESTRICT,
   recipient_email text NOT NULL,
   body_excerpt text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
+  request_id uuid NOT NULL,
+  send_status text NOT NULL DEFAULT 'PENDING'
+    CHECK (send_status IN ('PENDING', 'SENT', 'FAILED')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT tenant_owner_notices_tenant_request_unique UNIQUE (tenant_id, request_id)
 );
 
 CREATE INDEX tenant_owner_notices_tenant_created_idx
@@ -30,6 +38,21 @@ CREATE POLICY tenant_owner_notices_platform_insert ON tenant_owner_notices
   WITH CHECK (
     app_platform_catalog()
     AND sent_by = current_setting('app.auth_subject', true)
+  );
+
+CREATE POLICY tenant_owner_notices_platform_update ON tenant_owner_notices
+  FOR UPDATE
+  USING (app_platform_catalog())
+  WITH CHECK (app_platform_catalog());
+
+-- Falha do envio: a auditoria do aviso ainda não enviado é apagada pelo
+-- catálogo da plataforma, na mesma transação que marca a linha `FAILED`.
+CREATE POLICY audit_events_platform_catalog_owner_notice_delete ON audit_events
+  FOR DELETE
+  USING (
+    app_platform_catalog()
+    AND action = 'platform.owner_notice.sent'
+    AND target_type = 'TENANT'
   );
 
 -- A auditoria do aviso usa o mesmo log das ações de plataforma, aceita só no

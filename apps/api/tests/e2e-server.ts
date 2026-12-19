@@ -424,7 +424,13 @@ app.get('/__e2e/invites', async () =>
 );
 
 app.get('/__e2e/owner-notices', async () =>
-  capturedOwnerNotices.map(({ to, replyTo, subject, text }) => ({ to, replyTo, subject, text })),
+  capturedOwnerNotices.map(({ to, replyTo, subject, text, idempotencyKey }) => ({
+    to,
+    replyTo,
+    subject,
+    text,
+    idempotencyKey: idempotencyKey ?? null,
+  })),
 );
 
 const e2ePool = new Pool({ connectionString: databaseUrl });

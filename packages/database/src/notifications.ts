@@ -135,6 +135,26 @@ export async function ensureActionablePendency(
  * `KNOWLEDGE_GAP`): pagamento, orçamento e condição abertos não impedem uma
  * pergunta nova de virar item do dono (achado D de 02/12/2026).
  */
+/**
+ * Já nasceu alguma Pendência com esta chave de deduplicação, aberta ou já
+ * fechada? Usado pelo push único do teto de IA: um por empresa e mês, mesmo
+ * que a primeira tenha sido resolvida quando o teto subiu.
+ */
+export async function hasActionablePendencyByDedupeKey(
+  client: PoolClient,
+  tenantId: string,
+  kind: ActionablePendencyKind,
+  dedupeKey: string,
+): Promise<boolean> {
+  const result = await client.query(
+    `SELECT 1 FROM actionable_pendencies
+     WHERE tenant_id = $1 AND kind = $2 AND dedupe_key = $3
+     LIMIT 1`,
+    [tenantId, kind, dedupeKey],
+  );
+  return Boolean(result.rowCount);
+}
+
 export async function hasOpenQuestionPendency(
   client: PoolClient,
   tenantId: string,

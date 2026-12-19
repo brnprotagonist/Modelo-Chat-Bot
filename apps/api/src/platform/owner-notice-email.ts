@@ -4,6 +4,8 @@ export type OwnerNoticeEmailMessage = {
   text: string;
   /** E-mail do administrador da plataforma; a resposta do proprietário vai para ele. */
   replyTo: string;
+  /** Chave de idempotência do Resend (`owner-notice:<requestId>`), quando houver. */
+  idempotencyKey?: string;
 };
 
 export type OwnerNoticeEmailSender = {
@@ -26,6 +28,7 @@ export function createResendOwnerNoticeEmail(input: {
         headers: {
           authorization: `Bearer ${input.apiKey}`,
           'content-type': 'application/json',
+          ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {}),
         },
         body: JSON.stringify({
           from: input.from,

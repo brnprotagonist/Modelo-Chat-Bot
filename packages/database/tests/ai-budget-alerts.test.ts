@@ -263,12 +263,24 @@ describeWithDatabase('alertas do teto de IA por empresa sob RLS', () => {
     const a = await makeTenant('Empresa Virada', 100_000);
     await seedSpend(a.tenantId, 100_000, `'2026-11-01'::date`);
     await database.syncAiBudgetAlerts(a.tenantId, new Date('2026-11-15T12:00:00-03:00'));
-    expect(await database.listTenantAlerts(a.owner, a.tenantId)).toEqual([
-      expect.objectContaining({ kind: 'ai_budget_limit', period: '2026-11' }),
-    ]);
+    expect(
+      await database.listTenantAlerts(
+        a.owner,
+        a.tenantId,
+        'TENANT',
+        new Date('2026-11-20T12:00:00-03:00'),
+      ),
+    ).toEqual([expect.objectContaining({ kind: 'ai_budget_limit', period: '2026-11' })]);
 
     await database.syncAiBudgetAlerts(a.tenantId, new Date('2026-12-05T12:00:00-03:00'));
-    expect(await database.listTenantAlerts(a.owner, a.tenantId)).toEqual([]);
+    expect(
+      await database.listTenantAlerts(
+        a.owner,
+        a.tenantId,
+        'TENANT',
+        new Date('2026-12-05T12:00:00-03:00'),
+      ),
+    ).toEqual([]);
     const rows = await admin.query<{ period: string; resolved_at: Date | null }>(
       `SELECT period, resolved_at FROM operational_alerts
         WHERE tenant_id = $1 AND kind = 'ai_budget_limit'`,
@@ -313,5 +325,95 @@ describeWithDatabase('alertas do teto de IA por empresa sob RLS', () => {
     const aAlerts = await database.listTenantAlerts(a.owner, a.tenantId);
     expect(aAlerts?.map((alert) => alert.kind)).toEqual(['ai_budget_limit']);
     expect(await database.listTenantAlerts(b.owner, b.tenantId)).toEqual([]);
+  });
+
+  it('virada de mês: faixa do dono some da lista antes de qualquer chamada e a varredura resolve', async () => {
+    const a = await makeTenant('Empresa Faixa Velha', 100_000);
+    await seedSpend(a.tenantId, 100_000, `'2026-11-01'::date`);
+    await database.syncAiBudgetAlerts(a.tenantId, new Date('2026-11-15T12:00:00-03:00'));
+    expect(
+      await database.listTenantAlerts(
+        a.owner,
+        a.tenantId,
+        'TENANT',
+        new Date('2026-11-20T12:00:00-03:00'),
+      ),
+    ).toEqual([expect.objectContaining({ kind: 'ai_budget_limit', period: '2026-11' })]);
+
+    // Dezembro chegou e nenhuma chamada nova rodou: a lista já não mostra a
+    // faixa de novembro, mas a linha continua aberta no banco até a varredura.
+    const december = new Date('2026-12-05T12:00:00-03:00');
+    expect(await database.listTenantAlerts(a.owner, a.tenantId, 'TENANT', december)).toEqual([]);
+    const stillOpen = await admin.query<{ resolved_at: Date | null }>(
+      `SELECT resolved_at FROM operational_alerts
+       WHERE tenant_id = $1 AND kind = 'ai_budget_limit'`,
+      [a.tenantId],
+    );
+    expect(stillOpen.rows[0]?.resolved_at).toBeNull();
+
+    await database.resolveStaleAiBudgetLimitAlerts(december);
+    const resolved = await admin.query<{ resolved_at: Date | null }>(
+      `SELECT resolved_at FROM operational_alerts
+       WHERE tenant_id = $1 AND kind = 'ai_budget_limit'`,
+      [a.tenantId],
+    );
+    expect(resolved.rows[0]?.resolved_at).not.toBeNull();
+    const pendency = await admin.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies WHERE tenant_id = $1`,
+      [a.tenantId],
+    );
+    expect(pendency.rows).toEqual([{ status: 'RESOLVED' }]);
+  });
+
+  it('bater no teto de novo no mesmo mês não manda segundo push; no mês seguinte manda', async () => {
+    const a = await makeTenant('Empresa Push Unico', 10_000_000);
+    await database.subscribePush(a.owner, a.tenantId, {
+      endpoint: `https://push.test/${a.tenantId}-unico`,
+      p256dh: 'p256dh-test',
+      auth: 'auth-test',
+      userAgent: 'vitest',
+    });
+    await seedSpend(a.tenantId, 10_000_000);
+    await database.syncAiBudgetAlerts(a.tenantId);
+    expect(await database.claimPushDispatches({ tenantId: a.tenantId })).toHaveLength(1);
+
+    // Teto sobe (resolve faixa e Pendência), o gasto bate nele de novo no
+    // mesmo mês: a faixa volta, mas push novo não.
+    await setCap(a.tenantId, 20_000_000);
+    await seedSpend(a.tenantId, 10_000_000);
+    await database.syncAiBudgetAlerts(a.tenantId);
+    const period = await currentPeriod();
+    const alerts = await database.listTenantAlerts(a.owner, a.tenantId);
+    expect(alerts).toEqual([
+      expect.objectContaining({ kind: 'ai_budget_limit', period, resolvedAt: null }),
+    ]);
+    const pendencies = await admin.query<{ status: string; dedupe_key: string }>(
+      `SELECT status, dedupe_key FROM actionable_pendencies WHERE tenant_id = $1`,
+      [a.tenantId],
+    );
+    expect(pendencies.rows).toEqual([
+      { status: 'RESOLVED', dedupe_key: `ai-budget-limit:${period}` },
+    ]);
+    expect(await database.claimPushDispatches({ tenantId: a.tenantId })).toEqual([]);
+
+    // Mês seguinte: um push novo, da Pendência do mês novo.
+    const [yearText, monthText] = period.split('-');
+    const nextMonth = Number(monthText) === 12 ? 1 : Number(monthText) + 1;
+    const nextYear = Number(monthText) === 12 ? Number(yearText) + 1 : Number(yearText);
+    const nextPeriod = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+    await seedSpend(a.tenantId, 20_000_000, `'${nextPeriod}-01'::date`);
+    await database.syncAiBudgetAlerts(a.tenantId, new Date(`${nextPeriod}-15T15:00:00.000Z`));
+    const all = await admin.query<{ status: string; dedupe_key: string }>(
+      `SELECT status, dedupe_key FROM actionable_pendencies
+       WHERE tenant_id = $1 ORDER BY dedupe_key`,
+      [a.tenantId],
+    );
+    expect(all.rows).toEqual([
+      { status: 'RESOLVED', dedupe_key: `ai-budget-limit:${period}` },
+      { status: 'OPEN', dedupe_key: `ai-budget-limit:${nextPeriod}` },
+    ]);
+    const pushes = await database.claimPushDispatches({ tenantId: a.tenantId });
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatchObject({ tenantId: a.tenantId, reasonCode: 'AI_BUDGET_LIMIT' });
   });
 });
