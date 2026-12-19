@@ -59,7 +59,7 @@ export type TrialSummary = {
   endsAt: string | null;
   active: boolean;
   expired: boolean;
-  /** Isenção de cobrança da plataforma: teste grátis sem prazo. */
+  /** Isenção de cobrança da plataforma: a empresa está isenta de cobrança. */
   exempt: boolean;
 };
 
@@ -280,7 +280,7 @@ export function loadBillingCapability(): Promise<boolean | null> {
 
 /** Texto do teste grátis na aba Assinatura; a isenção nunca mostra contagem. */
 export function trialMessage(trial: TrialSummary, subscription: SubscriptionSummary | null) {
-  if (trial.exempt) return { text: 'Teste grátis sem prazo', ended: false };
+  if (trial.exempt) return { text: 'Isenta de cobrança', ended: false };
   const paid = subscription?.status === 'active' || subscription?.status === 'pending';
   if (paid) return null;
   if (trial.active) {

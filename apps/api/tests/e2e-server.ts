@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { buildApp } from '../src/app.js';
 import type { InvitationEmailMessage } from '../src/invitations.js';
+import type { OwnerNoticeEmailMessage } from '../src/platform/owner-notice-email.js';
 import {
   GOOGLE_CALENDAR_EVENTS_ENDPOINT,
   GOOGLE_CALENDAR_FREEBUSY_ENDPOINT,
@@ -96,6 +97,7 @@ const e2eCommercialPolicy = {
 let messageSequence = 0;
 const sentMessages: Array<{ to: string; body: string; sentAt: string }> = [];
 const capturedInvitations: InvitationEmailMessage[] = [];
+const capturedOwnerNotices: OwnerNoticeEmailMessage[] = [];
 const app = await buildApp({
   databaseUrl,
   // O e2e liga a cobrança pelo mesmo interruptor do servidor de produção.
@@ -403,6 +405,11 @@ const app = await buildApp({
       capturedInvitations.push(message);
     },
   },
+  ownerNoticeEmailSender: {
+    async send(message) {
+      capturedOwnerNotices.push(message);
+    },
+  },
   logger: true,
 });
 
@@ -413,6 +420,16 @@ app.get('/__e2e/invites', async () =>
     tenantName,
     role,
     expiresAt: expiresAt.toISOString(),
+  })),
+);
+
+app.get('/__e2e/owner-notices', async () =>
+  capturedOwnerNotices.map(({ to, replyTo, subject, text, idempotencyKey }) => ({
+    to,
+    replyTo,
+    subject,
+    text,
+    idempotencyKey: idempotencyKey ?? null,
   })),
 );
 

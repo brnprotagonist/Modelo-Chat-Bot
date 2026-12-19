@@ -32,13 +32,17 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     slug: 'empresa-exemplo',
     name: 'Empresa Exemplo',
     operationalStatus: 'ACTIVE',
+    segment: null,
+    ownerWhatsapp: null,
     billingExempt: false,
     billingExemptChangedAt: null,
+    billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
     whatsappConnected: false,
     whatsappState: 'never',
     owner: { email: 'dono@empresa.com.br', displayName: 'Dona Exemplo' },
     pendingOwnerInvite: null,
     activePlaybookVersion: 'v2',
+    ai: { spentMicroUsd: 0, capMicroUsd: 10_000_000, capRevision: 1 },
     ...overrides,
   };
 }
@@ -49,6 +53,7 @@ const blessingActive = makeTenant({
   name: 'Blessing Consultoria',
   billingExempt: true,
   billingExemptChangedAt: '2026-12-01T12:00:00.000Z',
+  billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
   whatsappConnected: true,
   whatsappState: 'attention',
   owner: { email: 'blessing@empresa.com.br', displayName: 'Blessing Consultoria' },
@@ -96,7 +101,7 @@ describe('EMPRESAS_PAGE_META', () => {
   });
 });
 
-describe('billingExemptionView (cobrança mantém os 2 rótulos atuais)', () => {
+describe('billingExemptionView (ação de isentar/remover; rótulo vem do estado)', () => {
   it('empresa sem isenção: cobrança normal e ação de isentar', () => {
     expect(billingExemptionView(false)).toEqual({
       state: 'Cobrança normal',
@@ -105,9 +110,9 @@ describe('billingExemptionView (cobrança mantém os 2 rótulos atuais)', () => 
     });
   });
 
-  it('empresa isenta: teste grátis sem prazo e ação de remover', () => {
+  it('empresa isenta: isenta de cobrança e ação de remover', () => {
     expect(billingExemptionView(true)).toEqual({
-      state: 'Teste grátis sem prazo',
+      state: 'Isenta de cobrança',
       action: 'Remover isenção',
       nextExempt: false,
     });
@@ -147,7 +152,6 @@ describe('problemas, filtros e contagens', () => {
     expect(tenantProblems(blessingActive, tenants).map((problem) => problem.label)).toEqual([
       'WhatsApp a verificar',
       'Informações não publicadas',
-      'Teste sem data para acabar',
       'Nome repetido em outra empresa',
     ]);
   });
@@ -176,6 +180,75 @@ describe('problemas, filtros e contagens', () => {
     });
     expect(tenantFilterCounts([clean, duplicateOnly]).atencao).toBe(0);
     expect(visibleTenants([clean, duplicateOnly], 'atencao', '', 'atencao')).toEqual([]);
+  });
+
+  it('o filtro "Precisam de atenção" inclui pagamento pendente e IA pausada por atraso', () => {
+    const cleanBase = {
+      whatsappState: 'connected' as const,
+      whatsappConnected: true,
+    };
+    const pending = makeTenant({
+      ...cleanBase,
+      id: '66666666-6666-4666-8666-666666666666',
+      billing: { state: 'pending', daysLeft: 2, graceEndsAt: '2026-12-20T00:00:00.000Z' },
+    });
+    const paused = makeTenant({
+      ...cleanBase,
+      id: '77777777-7777-4777-8777-777777777777',
+      billing: { state: 'paused', daysLeft: null, graceEndsAt: null },
+    });
+    const clean = makeTenant({ ...cleanBase, id: '88888888-8888-4888-8888-888888888888' });
+    expect(tenantProblems(pending, [pending]).map((problem) => problem.label)).toEqual([
+      'Pagamento pendente',
+    ]);
+    expect(tenantProblems(paused, [paused]).map((problem) => problem.label)).toEqual([
+      'IA pausada por atraso',
+    ]);
+    expect(tenantFilterCounts([clean, pending, paused]).atencao).toBe(2);
+    expect(
+      visibleTenants([clean, pending, paused], 'atencao', '', 'nome').map((tenant) => tenant.id),
+    ).toEqual(expect.arrayContaining([pending.id, paused.id]));
+    expect(sidebarAttentionCount([clean, pending, paused])).toBe(2);
+  });
+
+  it('o filtro "Precisam de atenção" inclui empresa em 80% do teto de IA e no teto', () => {
+    const cleanBase = {
+      whatsappState: 'connected' as const,
+      whatsappConnected: true,
+    };
+    const at80 = makeTenant({
+      ...cleanBase,
+      id: '66666666-6666-4666-8666-666666666666',
+      ai: { spentMicroUsd: 8_000_000, capMicroUsd: 10_000_000, capRevision: 1 },
+    });
+    const atCap = makeTenant({
+      ...cleanBase,
+      id: '77777777-7777-4777-8777-777777777777',
+      ai: { spentMicroUsd: 12_000_000, capMicroUsd: 10_000_000, capRevision: 1 },
+    });
+    const below = makeTenant({
+      ...cleanBase,
+      id: '88888888-8888-4888-8888-888888888888',
+      ai: { spentMicroUsd: 7_900_000, capMicroUsd: 10_000_000, capRevision: 1 },
+    });
+    const noCap = makeTenant({
+      ...cleanBase,
+      id: '99999999-9999-4999-8999-999999999999',
+      ai: { spentMicroUsd: 99_000_000, capMicroUsd: null, capRevision: 1 },
+    });
+    expect(tenantProblems(at80, [at80])).toEqual([
+      { tone: 'warning', key: 'ia-teto', label: 'IA em 80% do teto' },
+    ]);
+    expect(tenantProblems(atCap, [atCap])).toEqual([
+      { tone: 'danger', key: 'ia-teto', label: 'IA no teto' },
+    ]);
+    expect(tenantFilterCounts([below, noCap, at80, atCap]).atencao).toBe(2);
+    expect(
+      visibleTenants([below, noCap, at80, atCap], 'atencao', '', 'nome')
+        .map((tenant) => tenant.id)
+        .sort(),
+    ).toEqual([at80.id, atCap.id].sort());
+    expect(sidebarAttentionCount([below, noCap, at80, atCap])).toBe(2);
   });
 });
 
@@ -230,13 +303,11 @@ describe('radar "Precisa de você"', () => {
       ['2 números de WhatsApp a verificar', 'Verificar agora', 'verify'],
       ['1 empresa sem proprietário ativo', 'Ver', 'details'],
       ['2 empresas ativas sem informações publicadas', 'Filtrar', 'filter'],
-      ['Teste grátis sem data para acabar', 'Ver', 'details'],
     ]);
     expect(items[0].tenants).toEqual([blessingActive, blessingSuspended]);
     expect(items[0].subtitle).toContain('suspensa e sem proprietário');
     expect(items[1].tenants).toEqual([blessingActive, homolog]);
     expect(items[2].tenants).toEqual([blessingSuspended]);
-    expect(items[4].subtitle).toContain('junto com isenção de cobrança');
   });
 
   it('reserva Kapso vazia ou com uma conta entra no topo; com duas, some', () => {
@@ -266,11 +337,35 @@ describe('radar "Precisa de você"', () => {
     );
   });
 
+  it('reúne pagamento pendente e IA pausada do radar', () => {
+    const pending = makeTenant({
+      id: '66666666-6666-4666-8666-666666666666',
+      billing: { state: 'pending', daysLeft: 2, graceEndsAt: '2026-12-20T00:00:00.000Z' },
+    });
+    const paused = makeTenant({
+      id: '77777777-7777-4777-8777-777777777777',
+      billing: { state: 'paused', daysLeft: null, graceEndsAt: null },
+    });
+    const billingItems = buildRadarItems([pending, paused]).filter(
+      (item) => item.key === 'cobranca',
+    );
+    expect(billingItems).toHaveLength(1);
+    expect(billingItems[0]).toEqual(
+      expect.objectContaining({
+        tone: 'danger',
+        title: '2 empresas com pagamento em atraso',
+        action: 'filter',
+        tenants: [pending, paused],
+      }),
+    );
+    expect(billingItems[0]?.subtitle).toContain('Pagamento pendente');
+    expect(billingItems[0]?.subtitle).toContain('IA pausada por atraso');
+  });
+
   it('respeita os avisos dispensados na sessão', () => {
     expect(buildRadarItems(tenants, ['wa', 'dono']).map((item) => item.key)).toEqual([
       'dup:Blessing Consultoria',
       'info',
-      'prazo',
     ]);
     expect(buildRadarItems([sooskca]).map((item) => item.key)).toEqual(['info']);
   });
@@ -291,6 +386,7 @@ describe('menu da linha (modelo)', () => {
     const suspendedExempt = makeTenant({
       operationalStatus: 'SUSPENDED',
       billingExempt: true,
+      billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
     });
     expect(rowMenuItems(suspendedExempt).map((item) => item.label)).toEqual([
       'Ver detalhes',
@@ -511,18 +607,12 @@ function findButton(buttons: Clickable[], label: string): Clickable {
 
 describe('EmpresasContent (carregado)', () => {
   it('mostra cabeça com busca, saúde, radar, chips, ordenação e tabela do desenho', () => {
-    const { tree } = contentTree({
-      budgetNotice: createElement(
-        'div',
-        { className: 'pa-notice' },
-        'Orçamento de IA não configurado',
-      ),
-    });
+    const { tree } = contentTree();
     const markup = renderToStaticMarkup(tree);
     expect(markup).toContain('Buscar empresa');
     expect(markup).toContain('placeholder="Empresa, proprietário ou ID"');
     expect(markup).toContain('Criar empresa');
-    expect(markup).toContain('Orçamento de IA não configurado');
+    expect(markup).not.toContain('Orçamento de IA não configurado');
     for (const label of [
       'Empresas',
       'Ativas',
@@ -569,8 +659,10 @@ describe('EmpresasContent (carregado)', () => {
     expect(markup).toContain('Publicado');
     expect(markup).toContain('homolog-20261021');
     expect(markup).toContain('Não publicado');
-    expect(markup).toContain('Teste grátis sem prazo');
+    expect(markup).toContain('Isenta de cobrança');
+    expect(markup).not.toContain('Teste grátis sem prazo');
     expect(markup).toContain('Cobrança normal');
+    expect(markup).toContain('data-tone="brand"');
     expect(markup).toContain('Sem proprietário ativo');
     expect(markup).toContain('Convite pendente · convite@empresa.com.br');
     expect(markup).toContain('pa-meta-m');

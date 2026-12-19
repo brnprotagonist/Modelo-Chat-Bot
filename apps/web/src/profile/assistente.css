@@ -209,37 +209,53 @@
   color: var(--ui-text);
 }
 
-.perfil-assistente .ai-usage-form {
-  display: grid;
-  gap: var(--ui-space-3);
-  max-width: 520px;
-  margin-top: var(--ui-space-5);
-  padding-top: var(--ui-space-4);
-  border-top: 1px solid var(--ui-line-soft);
-}
-
-.perfil-assistente .ai-usage-form > label:not(.ai-usage-unlimited) {
-  display: grid;
-  gap: var(--ui-space-1);
+.perfil-assistente .ai-usage-spend {
+  margin: var(--ui-space-4) 0 var(--ui-space-2);
+  color: var(--ui-text);
+  font-size: var(--ui-title-2);
   font-weight: 650;
 }
 
-.perfil-assistente .ai-usage-unlimited {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  min-height: 44px;
-  font-weight: 600;
+.perfil-assistente .ai-usage-progress {
+  height: 10px;
+  margin-top: var(--ui-space-3);
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  overflow: hidden;
 }
 
-.perfil-assistente .ai-usage-unlimited input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--ui-brand);
+.perfil-assistente .ai-usage-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ui-brand);
 }
 
-.perfil-assistente .ai-usage-form .ui-button {
-  justify-self: start;
+.perfil-assistente .ai-usage-progress[data-tone='warning'] > span {
+  background: var(--ui-warning);
+}
+
+.perfil-assistente .ai-usage-progress[data-tone='danger'] > span {
+  background: var(--ui-danger);
+}
+
+.perfil-assistente .ai-usage-percent {
+  margin: var(--ui-space-1) 0 0;
+  font-weight: 650;
+}
+
+.perfil-assistente .ai-usage-card .ai-usage-warning.danger {
+  border-left-color: var(--ui-danger);
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-ink);
+}
+
+.perfil-assistente .ai-usage-period {
+  margin-top: var(--ui-space-3);
+}
+
+.perfil-assistente .ai-usage-cap-note {
+  margin-top: var(--ui-space-1);
 }
 
 /* Consumo técnico recolhido: tokens, custo e limite só para quem abrir. */

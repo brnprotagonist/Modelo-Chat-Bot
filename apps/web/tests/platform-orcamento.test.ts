@@ -6,259 +6,510 @@ const apiFetchMock = vi.hoisted(() => vi.fn());
 vi.mock('../src/api.js', () => ({ apiFetch: apiFetchMock }));
 
 import {
-  AiBudgetNotice,
   ORCAMENTO_PAGE_META,
   OrcamentoPage,
   OrcamentoPageContent,
-  aiBudgetBadgeCount,
-  aiBudgetNotice,
-  loadAiBudget,
+  aiBudgetPercent,
+  aiBudgetTone,
+  countAiCapAttention,
+  formatUsdMicroUsd,
+  loadPlatformAiBudgets,
+  parseUsdInput,
+  setPlatformDefaultAiCap,
+  setPlatformTenantAiCap,
+  usdInputValue,
+  type OrcamentoPageContentProps,
 } from '../src/platform-orcamento';
-import type { PlatformAiBudgetSummary } from '../src/platform-types';
+import type {
+  PlatformAiBudgets,
+  PlatformAiBudgetTenant,
+  PlatformTenant,
+} from '../src/platform-types';
 
-function markup(summary: Parameters<typeof AiBudgetNotice>[0]['summary']) {
-  return renderToStaticMarkup(createElement(AiBudgetNotice, { summary }));
+/* ---------- travessia da árvore (componente sem hooks, como no legado) ---------- */
+
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map((child) => textOf(child)).join('');
+  if (!isValidElement(node)) return '';
+  const children = (node.props as { children?: ReactNode }).children;
+  const list = Array.isArray(children) ? children : [children];
+  return list.map((child) => textOf(child)).join('');
 }
 
-function contentMarkup(props: Parameters<typeof OrcamentoPageContent>[0]) {
-  return renderToStaticMarkup(createElement(OrcamentoPageContent, props));
-}
-
-const dentroDoLimite: PlatformAiBudgetSummary = {
-  budgetUsd: 10,
-  spentUsd: 4.9,
-  percent: 49,
-  level: 'ok',
-};
-const acimaDe50: PlatformAiBudgetSummary = {
-  budgetUsd: 10,
-  spentUsd: 5.5,
-  percent: 55.5,
-  level: 'warn50',
-};
-const acimaDe80: PlatformAiBudgetSummary = {
-  budgetUsd: 10,
-  spentUsd: 8.2,
-  percent: 82,
-  level: 'warn80',
-};
-const naoConfigurado: PlatformAiBudgetSummary = {
-  budgetUsd: null,
-  spentUsd: 3,
-  percent: null,
-  level: 'ok',
-};
-
-describe('aiBudgetNotice (portado do banner legado)', () => {
-  it('avisa em atenção quando o gasto passa de 50% do orçamento do mês', () => {
-    expect(aiBudgetNotice(acimaDe50)).toEqual({
-      tone: 'attention',
-      text: 'Gasto de IA passou de 50% do orçamento do mês (US$ 5,50 de US$ 10,00)',
-    });
-    expect(markup(acimaDe50)).toContain('role="status"');
-  });
-
-  it('usa o estilo de perigo quando o gasto passa de 80% do orçamento do mês', () => {
-    expect(aiBudgetNotice(acimaDe80)).toEqual({
-      tone: 'danger',
-      text: 'Gasto de IA passou de 80% do orçamento do mês (US$ 8,20 de US$ 10,00)',
-    });
-    expect(markup(acimaDe80)).toContain('role="alert"');
-  });
-
-  it('mostra só os números quando o gasto está abaixo do primeiro aviso', () => {
-    expect(aiBudgetNotice(dentroDoLimite)).toEqual({
-      tone: 'quiet',
-      text: 'Gasto de IA no mês: US$ 4,90 de US$ 10,00',
-    });
-  });
-
-  it('diz que o orçamento não está configurado em vez de inventar um limite', () => {
-    expect(aiBudgetNotice(naoConfigurado)).toEqual({
-      tone: 'quiet',
-      text: 'Orçamento de IA não configurado',
-    });
-    expect(markup(naoConfigurado)).toContain('Orçamento de IA não configurado');
-  });
-
-  it('não configurado: cartão âmbar com descrição e sem botão sem navegação', () => {
-    const html = markup(naoConfigurado);
-    expect(html).toContain('pa-notice pa-budget-prev');
-    expect(html).toContain('data-tone="attention"');
-    expect(html).toContain(
-      'Sem um limite mensal, o gasto com a IA das empresas não tem teto nem aviso.',
-    );
-    expect(html).not.toContain('Ver orçamento');
-  });
-
-  it('com navegação, o cartão mostra "Ver orçamento" para a página de orçamento', () => {
-    const html = renderToStaticMarkup(
-      createElement(AiBudgetNotice, { summary: naoConfigurado, onOpenBudget: () => undefined }),
-    );
-    expect(html).toContain('>Ver orçamento</button>');
-  });
-
-  it('não mostra faixa nenhuma antes da primeira leitura', () => {
-    expect(markup(null)).toBe('');
-  });
-});
-
-describe('loadAiBudget', () => {
-  beforeEach(() => {
-    apiFetchMock.mockReset();
-  });
-
-  it('lê o resumo na mesma rota do painel legado', async () => {
-    apiFetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => acimaDe50,
-    });
-    await expect(loadAiBudget()).resolves.toEqual(acimaDe50);
-    expect(apiFetchMock).toHaveBeenCalledTimes(1);
-    expect(apiFetchMock).toHaveBeenCalledWith('/api/platform/ai-budget');
-  });
-
-  it('devolve null quando a leitura falha, sem derrubar quem chama', async () => {
-    apiFetchMock.mockResolvedValue({ ok: false, json: async () => ({}) });
-    await expect(loadAiBudget()).resolves.toBeNull();
-
-    apiFetchMock.mockRejectedValue(new Error('sem rede'));
-    await expect(loadAiBudget()).resolves.toBeNull();
-  });
-});
-
-describe('aiBudgetBadgeCount', () => {
-  it('vale 1 nos níveis de aviso e 0 nos demais estados', () => {
-    expect(aiBudgetBadgeCount(acimaDe50)).toBe(1);
-    expect(aiBudgetBadgeCount(acimaDe80)).toBe(1);
-    expect(aiBudgetBadgeCount(dentroDoLimite)).toBe(0);
-    expect(aiBudgetBadgeCount(naoConfigurado)).toBe(1);
-    expect(aiBudgetBadgeCount(null)).toBe(0);
-  });
-});
-
-describe('OrcamentoPageContent', () => {
-  it('mostra limite, gasto, percentual e nível como a API devolve, sem controle editável', () => {
-    const html = contentMarkup({ summary: dentroDoLimite });
-    expect(html).toContain('>Limite mensal</span>');
-    expect(html).toContain('>US$ 10,00</strong>');
-    expect(html).toContain('>para todas as empresas</small>');
-    expect(html).toContain('>Gasto no mês</span>');
-    expect(html).toContain('>US$ 4,90</strong>');
-    expect(html).toContain('>49% do limite</small>');
-    expect(html).toContain('>Nível do gasto</span>');
-    expect(html).toContain('>Dentro do limite</strong>');
-    expect(html).toContain('>avisos em 50% e 80% do limite</small>');
-    expect(html).toContain('Gasto de IA no mês: US$ 4,90 de US$ 10,00');
-    expectNoEditableControl(html);
-  });
-
-  it('anuncia o nível warn50 com o percentual exato da API', () => {
-    const html = contentMarkup({ summary: acimaDe50 });
-    expect(html).toContain('>55,5% do limite</small>');
-    expect(html).toContain('>Acima de 50%</strong>');
-    expect(html).toContain('role="status"');
-    expect(html).toContain('Gasto de IA passou de 50% do orçamento do mês (US$ 5,50 de US$ 10,00)');
-    expectNoEditableControl(html);
-  });
-
-  it('anuncia o nível warn80 como alerta', () => {
-    const html = contentMarkup({ summary: acimaDe80 });
-    expect(html).toContain('>82% do limite</small>');
-    expect(html).toContain('>Acima de 80%</strong>');
-    expect(html).toContain('role="alert"');
-    expect(html).toContain('Gasto de IA passou de 80% do orçamento do mês (US$ 8,20 de US$ 10,00)');
-    expectNoEditableControl(html);
-  });
-
-  it('mostra "Sem dado" no lugar do percentual quando a API não devolve percentual', () => {
-    const html = contentMarkup({
-      summary: { budgetUsd: 10, spentUsd: 3, percent: null, level: 'ok' },
-    });
-    expect(html).toContain('>Sem dado</small>');
-  });
-
-  it('mostra o estado não configurado sem inventar número e sem botão de configurar', () => {
-    const html = contentMarkup({ summary: naoConfigurado });
-    expect(html).toContain('class="pa-state-card"');
-    expect(html).toContain('>Orçamento de IA não configurado</h2>');
-    expect(html).toContain(
-      'Sem um limite mensal, o gasto com a IA das empresas não tem teto nem aviso.',
-    );
-    expect(html).not.toContain('US$ 3,00');
-    expectNoEditableControl(html);
-  });
-
-  it('mostra o carregando enquanto lê, em vez do erro', () => {
-    const html = contentMarkup({ summary: null, loading: true });
-    expect(html).toContain('Carregando orçamento de IA…');
-    expect(html).toContain('role="status"');
-    expect(html).not.toContain('Não foi possível carregar');
-  });
-
-  it('mostra o erro quando a leitura falha e o botão chama a nova tentativa', () => {
-    const onRetry = vi.fn();
-    const tree = OrcamentoPageContent({ summary: null, onRetry });
-    const html = renderToStaticMarkup(tree);
-    expect(html).toContain('role="alert"');
-    expect(html).toContain('>Não foi possível carregar o orçamento de IA</h2>');
-
-    const buttons = collectButtons(tree);
-    expect(buttons.map((button) => button.text)).toEqual(['Tentar de novo']);
-    buttons[0].onClick();
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-});
-
-/** Nenhum controle de edição na página somente leitura. */
-function expectNoEditableControl(html: string) {
-  for (const tag of ['<button', '<input', '<select', '<textarea']) {
-    expect(html, tag).not.toContain(tag);
-  }
-  for (const text of ['Alterar', 'Configurar orçamento', 'Configurar agora', 'Salvar', 'Pausar']) {
-    expect(html, text).not.toContain(text);
-  }
-}
-
-/** Botões da árvore já renderizada, com o texto visível e o clique. */
-function collectButtons(node: ReactNode): { text: string; onClick: () => void }[] {
+function collectByType(node: ReactNode, type: string): ReactElement<Record<string, unknown>>[] {
+  if (Array.isArray(node)) return node.flatMap((child) => collectByType(child, type));
   if (!isValidElement(node)) return [];
   const element = node as ReactElement<Record<string, unknown>>;
   const children = (element.props as { children?: ReactNode }).children;
   const list = Array.isArray(children) ? children : [children];
-  const own =
-    element.type === 'button' && typeof element.props.onClick === 'function'
-      ? [
-          {
-            text: list.filter((child) => typeof child === 'string').join(''),
-            onClick: element.props.onClick as () => void,
-          },
-        ]
-      : [];
-  return [...own, ...list.flatMap((child) => collectButtons(child))];
+  const own = element.type === type ? [element] : [];
+  return [...own, ...list.flatMap((child) => collectByType(child, type))];
 }
+
+type Clickable = { text: string; ariaLabel?: string; onClick: (event: unknown) => void };
+
+function collectButtons(node: ReactNode): Clickable[] {
+  return collectByType(node, 'button').map((element) => ({
+    text: textOf(element),
+    ariaLabel: element.props['aria-label'] as string | undefined,
+    onClick: element.props.onClick as (event: unknown) => void,
+  }));
+}
+
+function fakeClickEvent() {
+  return { stopPropagation: vi.fn(), preventDefault: vi.fn() };
+}
+
+function findButton(buttons: Clickable[], label: string, byAria = false): Clickable {
+  const found = buttons.find((button) =>
+    byAria ? button.ariaLabel === label : button.text.includes(label),
+  );
+  if (!found) throw new Error(`botão não encontrado: ${label}`);
+  return found;
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 30; i += 1) await Promise.resolve();
+}
+
+/* ---------- fixtures ---------- */
+
+const robinson: PlatformAiBudgetTenant = {
+  tenantId: '11111111-1111-4111-8111-111111111111',
+  name: 'Robinson',
+  spentMicroUsd: 8_500_000,
+  capMicroUsd: 10_000_000,
+  capRevision: 2,
+  percent: 85,
+};
+const outro: PlatformAiBudgetTenant = {
+  tenantId: '22222222-2222-4222-8222-222222222222',
+  name: 'Outro',
+  spentMicroUsd: 2_000_000,
+  capMicroUsd: 10_000_000,
+  capRevision: 1,
+  percent: 20,
+};
+const semTeto: PlatformAiBudgetTenant = {
+  tenantId: '33333333-3333-4333-8333-333333333333',
+  name: 'Sem Teto',
+  spentMicroUsd: 1_230_000,
+  capMicroUsd: null,
+  capRevision: 4,
+  percent: null,
+};
+const noTeto: PlatformAiBudgetTenant = {
+  tenantId: '44444444-4444-4444-8444-444444444444',
+  name: 'Estourada',
+  spentMicroUsd: 10_000_000,
+  capMicroUsd: 10_000_000,
+  capRevision: 1,
+  percent: 100,
+};
+
+const budgets: PlatformAiBudgets = {
+  month: '2026-12',
+  totalSpentMicroUsd: 21_730_000,
+  defaultCapMicroUsd: 10_000_000,
+  tenants: [robinson, outro, semTeto, noTeto],
+};
+
+function contentProps(
+  overrides: Partial<OrcamentoPageContentProps> = {},
+): OrcamentoPageContentProps {
+  return {
+    budgets,
+    onEditCapStart: vi.fn(),
+    onCapDraftChange: vi.fn(),
+    onCapCancel: vi.fn(),
+    onCapSaved: vi.fn(),
+    onCapConflict: vi.fn(),
+    onCapError: vi.fn(),
+    onDefaultCapEditStart: vi.fn(),
+    onDefaultCapDraftChange: vi.fn(),
+    onDefaultCapCancel: vi.fn(),
+    onDefaultCapSaved: vi.fn(),
+    onDefaultCapError: vi.fn(),
+    onSetBusy: vi.fn(),
+    ...overrides,
+  };
+}
+
+function contentTree(overrides: Partial<OrcamentoPageContentProps> = {}) {
+  const props = contentProps(overrides);
+  return { props, tree: OrcamentoPageContent(props) };
+}
+
+describe('dinheiro e percentual', () => {
+  it('formata micro-US$ como US$ pt-BR com duas casas', () => {
+    expect(formatUsdMicroUsd(0)).toBe('US$ 0,00');
+    expect(formatUsdMicroUsd(1_230_000)).toBe('US$ 1,23');
+    expect(formatUsdMicroUsd(1_234_560_000)).toBe('US$ 1.234,56');
+    expect(usdInputValue(10_000_000)).toBe('10,00');
+  });
+
+  it('converte o digitado para micro-US$, vazio é sem teto e o resto é inválido', () => {
+    expect(parseUsdInput('12,34')).toEqual({ ok: true, capMicroUsd: 12_340_000 });
+    expect(parseUsdInput('12.34')).toEqual({ ok: true, capMicroUsd: 12_340_000 });
+    expect(parseUsdInput('1.234,56')).toEqual({ ok: true, capMicroUsd: 1_234_560_000 });
+    expect(parseUsdInput(' US$ 7,5 ')).toEqual({ ok: true, capMicroUsd: 7_500_000 });
+    expect(parseUsdInput('')).toEqual({ ok: true, capMicroUsd: null });
+    expect(parseUsdInput('   ')).toEqual({ ok: true, capMicroUsd: null });
+    expect(parseUsdInput('abc')).toEqual({ ok: false });
+    expect(parseUsdInput('-1')).toEqual({ ok: false });
+    expect(parseUsdInput('1,2,3')).toEqual({ ok: false });
+  });
+
+  it('percentual espelha o servidor e o tom muda aos 80% e no teto', () => {
+    expect(aiBudgetPercent(8_500_000, 10_000_000)).toBe(85);
+    expect(aiBudgetPercent(1, 3)).toBe(33.3);
+    expect(aiBudgetPercent(5, null)).toBeNull();
+    expect(aiBudgetPercent(5, 0)).toBe(100);
+    expect(aiBudgetTone(79.9)).toBe('normal');
+    expect(aiBudgetTone(80)).toBe('warning');
+    expect(aiBudgetTone(100)).toBe('danger');
+    expect(aiBudgetTone(null)).toBe('none');
+  });
+
+  it('countAiCapAttention conta só quem tem teto e está em 80% ou mais', () => {
+    const tenant = (ai: PlatformTenant['ai']): PlatformTenant =>
+      ({
+        ai,
+      }) as PlatformTenant;
+    expect(
+      countAiCapAttention([
+        tenant({ spentMicroUsd: 8_000_000, capMicroUsd: 10_000_000, capRevision: 1 }),
+        tenant({ spentMicroUsd: 7_900_000, capMicroUsd: 10_000_000, capRevision: 1 }),
+        tenant({ spentMicroUsd: 99_000_000, capMicroUsd: null, capRevision: 1 }),
+        tenant({ spentMicroUsd: 0, capMicroUsd: 0, capRevision: 1 }),
+      ]),
+    ).toBe(2);
+  });
+});
+
+describe('chamadas reais', () => {
+  beforeEach(() => {
+    apiFetchMock.mockReset();
+  });
+
+  it('loadPlatformAiBudgets lê /api/platform/ai-budgets e falha vira null', async () => {
+    apiFetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => budgets });
+    await expect(loadPlatformAiBudgets()).resolves.toEqual(budgets);
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/platform/ai-budgets');
+
+    apiFetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    await expect(loadPlatformAiBudgets()).resolves.toBeNull();
+    apiFetchMock.mockRejectedValue(new Error('sem rede'));
+    await expect(loadPlatformAiBudgets()).resolves.toBeNull();
+  });
+
+  it('setPlatformTenantAiCap posta valor e revisão e distingue 409/400', async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ tenantId: robinson.tenantId, capMicroUsd: 12_340_000, capRevision: 3 }),
+    });
+    await expect(setPlatformTenantAiCap(robinson.tenantId, 12_340_000, 2)).resolves.toEqual({
+      status: 'ok',
+      tenantId: robinson.tenantId,
+      capMicroUsd: 12_340_000,
+      capRevision: 3,
+    });
+    expect(apiFetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${robinson.tenantId}/ai-cap`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ capMicroUsd: 12_340_000, revision: 2 }),
+      }),
+    );
+
+    apiFetchMock.mockResolvedValue({ ok: false, status: 409, json: async () => ({}) });
+    await expect(setPlatformTenantAiCap(robinson.tenantId, null, 2)).resolves.toEqual({
+      status: 'conflict',
+    });
+    apiFetchMock.mockResolvedValue({ ok: false, status: 400, json: async () => ({}) });
+    await expect(setPlatformTenantAiCap(robinson.tenantId, -1, 2)).resolves.toEqual({
+      status: 'invalid',
+    });
+  });
+
+  it('setPlatformDefaultAiCap posta o valor e distingue 400', async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ defaultCapMicroUsd: 15_000_000 }),
+    });
+    await expect(setPlatformDefaultAiCap(15_000_000)).resolves.toEqual({
+      status: 'ok',
+      defaultCapMicroUsd: 15_000_000,
+    });
+    expect(apiFetchMock).toHaveBeenCalledWith(
+      '/api/platform/ai-default-cap',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ capMicroUsd: 15_000_000 }),
+      }),
+    );
+    apiFetchMock.mockResolvedValue({ ok: false, status: 400, json: async () => ({}) });
+    await expect(setPlatformDefaultAiCap(-1)).resolves.toEqual({ status: 'invalid' });
+  });
+});
+
+describe('OrcamentoPageContent', () => {
+  it('mostra total, teto padrão e linhas na ordem da API com formatos e tons', () => {
+    const { tree } = contentTree();
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Gasto da plataforma no mês');
+    expect(markup).toContain('US$ 21,73');
+    expect(markup).toContain('Teto padrão para empresas novas');
+    expect(markup).toContain('Vale só para empresas criadas depois.');
+    expect(markup).toContain('Empresa');
+    expect(markup).toContain('Gasto no mês');
+    expect(markup).toContain('>Teto</span>');
+    expect(markup).toContain('Uso do teto');
+    expect(markup).toContain('Robinson');
+    expect(markup).toContain('US$ 8,50');
+    expect(markup).toContain('US$ 10,00');
+    expect(markup).toContain('85%');
+    expect(markup).toContain('data-tone="warning"');
+    expect(markup).toContain('20%');
+    expect(markup).toContain('data-tone="normal"');
+    expect(markup).toContain('Sem Teto');
+    expect(markup).toContain('US$ 1,23');
+    expect(markup).toContain('Sem teto');
+    expect(markup).toContain('data-tone="none"');
+    expect(markup).toContain('Estourada');
+    expect(markup).toContain('No teto');
+    expect(markup).toContain('data-tone="danger"');
+    // A ordem é a da API: a linha renderizada segue a lista recebida.
+    expect(markup.indexOf('Robinson')).toBeLessThan(markup.indexOf('>Outro<'));
+    expect(markup.indexOf('>Outro<')).toBeLessThan(markup.indexOf('Sem Teto'));
+    expect(markup.indexOf('Sem Teto')).toBeLessThan(markup.indexOf('Estourada'));
+    expect(markup).toContain('Alterar teto padrão para empresas novas');
+    expect(markup).toContain('aria-label="Alterar teto de Robinson"');
+  });
+
+  it('mostra o carregando enquanto lê, o erro com retry e o vazio sem empresas', () => {
+    const loading = renderToStaticMarkup(contentTree({ budgets: null, loading: true }).tree);
+    expect(loading).toContain('Carregando orçamento de IA…');
+    expect(loading).toContain('role="status"');
+
+    const onRetry = vi.fn();
+    const error = contentTree({ budgets: null, onRetry });
+    const errorMarkup = renderToStaticMarkup(error.tree);
+    expect(errorMarkup).toContain('role="alert"');
+    expect(errorMarkup).toContain('Não foi possível carregar o orçamento de IA');
+    findButton(collectButtons(error.tree), 'Tentar de novo').onClick(fakeClickEvent());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    const empty = renderToStaticMarkup(contentTree({ budgets: { ...budgets, tenants: [] } }).tree);
+    expect(empty).toContain('Nenhuma empresa cadastrada.');
+    expect(empty).toContain('US$ 21,73');
+  });
+
+  it('começar a editar uma linha e cancelar passam pelo controlador', () => {
+    const viewing = contentTree();
+    findButton(collectButtons(viewing.tree), 'Alterar teto de Robinson', true).onClick(
+      fakeClickEvent(),
+    );
+    expect(viewing.props.onEditCapStart).toHaveBeenCalledWith(robinson);
+
+    const editing = contentTree({ editingTenantId: robinson.tenantId, capDraft: '12,34' });
+    const markup = renderToStaticMarkup(editing.tree);
+    expect(markup).toContain('aria-label="Teto de Robinson em US$"');
+    expect(markup).toContain('value="12,34"');
+    const input = collectByType(editing.tree, 'input').find(
+      (element) => element.props.name === `cap-${robinson.tenantId}`,
+    );
+    expect(input).toBeDefined();
+    (input?.props.onChange as (event: { target: { value: string } }) => void)({
+      target: { value: '15' },
+    });
+    expect(editing.props.onCapDraftChange).toHaveBeenCalledWith('15');
+    findButton(collectButtons(editing.tree), 'Cancelar').onClick(fakeClickEvent());
+    expect(editing.props.onCapCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('salvar converte US$ para micro-US$, manda a revisão e entrega a linha salva', async () => {
+    apiFetchMock.mockReset();
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ tenantId: robinson.tenantId, capMicroUsd: 12_340_000, capRevision: 3 }),
+    });
+    const { props, tree } = contentTree({
+      editingTenantId: robinson.tenantId,
+      capDraft: '12,34',
+    });
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(apiFetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${robinson.tenantId}/ai-cap`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ capMicroUsd: 12_340_000, revision: 2 }),
+      }),
+    );
+    expect(props.onCapSaved).toHaveBeenCalledWith({
+      tenantId: robinson.tenantId,
+      capMicroUsd: 12_340_000,
+      capRevision: 3,
+    });
+    expect(props.onCapError).not.toHaveBeenCalled();
+  });
+
+  it('salvar vazio manda capMicroUsd null (sem teto)', async () => {
+    apiFetchMock.mockReset();
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ tenantId: robinson.tenantId, capMicroUsd: null, capRevision: 3 }),
+    });
+    const { props, tree } = contentTree({
+      editingTenantId: robinson.tenantId,
+      capDraft: '   ',
+    });
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(apiFetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        body: JSON.stringify({ capMicroUsd: null, revision: 2 }),
+      }),
+    );
+    expect(props.onCapSaved).toHaveBeenCalledWith({
+      tenantId: robinson.tenantId,
+      capMicroUsd: null,
+      capRevision: 3,
+    });
+  });
+
+  it('valor inválido não chama a rota e mostra o erro no campo', async () => {
+    apiFetchMock.mockReset();
+    const { props, tree } = contentTree({
+      editingTenantId: robinson.tenantId,
+      capDraft: 'abc',
+    });
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(props.onCapError).toHaveBeenCalledWith(
+      'Informe um valor válido em US$, ou deixe vazio para sem teto.',
+    );
+  });
+
+  it('409 recarrega a lista, entrega a versão nova e mantém a edição para salvar de novo', async () => {
+    apiFetchMock.mockReset();
+    const fresh: PlatformAiBudgets = {
+      ...budgets,
+      tenants: budgets.tenants.map((tenant) =>
+        tenant.tenantId === robinson.tenantId
+          ? { ...tenant, capMicroUsd: 20_000_000, capRevision: 5 }
+          : tenant,
+      ),
+    };
+    apiFetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes('/ai-budgets'))
+        return { ok: true, status: 200, json: async () => fresh };
+      return { ok: false, status: 409, json: async () => ({}) };
+    });
+    const { props, tree } = contentTree({
+      editingTenantId: robinson.tenantId,
+      capDraft: '12,34',
+    });
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(props.onCapConflict).toHaveBeenCalledWith(fresh);
+    expect(props.onCapSaved).not.toHaveBeenCalled();
+  });
+
+  it('400 mostra o erro de salvar no campo, sem entregar linha salva', async () => {
+    apiFetchMock.mockReset();
+    apiFetchMock.mockResolvedValue({ ok: false, status: 400, json: async () => ({}) });
+    const { props, tree } = contentTree({
+      editingTenantId: robinson.tenantId,
+      capDraft: '12,34',
+    });
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(props.onCapError).toHaveBeenCalledWith(
+      'Não foi possível salvar o teto. Confira o valor digitado.',
+    );
+    expect(props.onCapSaved).not.toHaveBeenCalled();
+  });
+
+  it('editar o teto padrão posta o valor e entrega o novo padrão', async () => {
+    apiFetchMock.mockReset();
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ defaultCapMicroUsd: 15_000_000 }),
+    });
+
+    const viewing = contentTree();
+    findButton(
+      collectButtons(viewing.tree),
+      'Alterar teto padrão para empresas novas',
+      true,
+    ).onClick(fakeClickEvent());
+    expect(viewing.props.onDefaultCapEditStart).toHaveBeenCalledTimes(1);
+
+    const editing = contentTree({ defaultCapEditing: true, defaultCapDraft: '15,00' });
+    const markup = renderToStaticMarkup(editing.tree);
+    expect(markup).toContain('aria-label="Teto padrão para empresas novas em US$"');
+    expect(markup).toContain('value="15,00"');
+    expect(markup).toContain('Vale só para empresas criadas depois.');
+
+    findButton(collectButtons(editing.tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+    expect(apiFetchMock).toHaveBeenCalledWith(
+      '/api/platform/ai-default-cap',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ capMicroUsd: 15_000_000 }),
+      }),
+    );
+    expect(editing.props.onDefaultCapSaved).toHaveBeenCalledWith(15_000_000);
+  });
+
+  it('teto padrão vazio não chama a rota e mostra o erro', async () => {
+    apiFetchMock.mockReset();
+    const editing = contentTree({ defaultCapEditing: true, defaultCapDraft: '' });
+    findButton(collectButtons(editing.tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(editing.props.onDefaultCapError).toHaveBeenCalledWith('Informe um valor válido em US$.');
+  });
+});
 
 describe('OrcamentoPage', () => {
   beforeEach(() => {
     apiFetchMock.mockReset();
   });
 
-  it('expõe o título e o subtítulo do desenho para o esqueleto', () => {
+  it('expõe o título e o subtítulo da decisão para o esqueleto', () => {
     expect(ORCAMENTO_PAGE_META).toEqual({
       title: 'Orçamento de IA',
       subtitle:
-        'Quanto a plataforma pode gastar com a IA por mês, e o que acontece perto do limite.',
+        'Quanto cada empresa pode gastar com a IA neste mês. No teto, a IA da empresa pausa até o mês virar ou o teto subir.',
     });
   });
 
-  it('renderiza o resumo recebido sem buscar nada', () => {
-    const html = renderToStaticMarkup(createElement(OrcamentoPage, { summary: acimaDe50 }));
-    expect(html).toContain('>US$ 10,00</strong>');
-    expect(html).toContain('>Acima de 50%</strong>');
+  it('renderiza os orçamentos recebidos sem buscar nada', () => {
+    const html = renderToStaticMarkup(createElement(OrcamentoPage, { budgets }));
+    expect(html).toContain('US$ 21,73');
+    expect(html).toContain('85%');
     expect(apiFetchMock).not.toHaveBeenCalled();
   });
 
-  it('sem resumo pronto, começa no carregando', () => {
+  it('sem orçamentos prontos, começa no carregando', () => {
     const html = renderToStaticMarkup(createElement(OrcamentoPage, {}));
     expect(html).toContain('Carregando orçamento de IA…');
   });

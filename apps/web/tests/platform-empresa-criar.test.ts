@@ -23,8 +23,11 @@ import type { PlatformTenantCreated } from '../src/platform-types';
 
 const values: CriarEmpresaValues = {
   name: 'Clínica Aurora',
+  segment: 'Estética',
+  billingChoice: 'trial',
   ownerName: 'Maria Teste',
   ownerEmail: 'maria@clinica.example.com',
+  ownerWhatsapp: '(11) 99000-0000',
 };
 
 const createdByEmail: PlatformTenantCreated = {
@@ -55,29 +58,52 @@ const createdByManualLink: PlatformTenantCreated = {
 };
 
 describe('buildCreateTenantBody', () => {
-  it('monta só os três campos do schema estrito, já aparados como no legado', () => {
+  it('inclui segmento, WhatsApp e a cobrança escolhida, já aparados', () => {
     const body = buildCreateTenantBody({
       name: '  Clínica Aurora  ',
+      segment: ' Estética ',
+      billingChoice: 'exempt',
       ownerName: '\tMaria Teste ',
       ownerEmail: ' maria@clinica.example.com\n',
+      ownerWhatsapp: ' (11) 90000-0000 ',
     });
     expect(body).toEqual({
       name: 'Clínica Aurora',
       ownerName: 'Maria Teste',
       ownerEmail: 'maria@clinica.example.com',
+      segment: 'Estética',
+      ownerWhatsapp: '(11) 90000-0000',
+      billingChoice: 'exempt',
     });
-    expect(Object.keys(body)).toEqual(['name', 'ownerName', 'ownerEmail']);
+    expect(Object.keys(body)).toEqual([
+      'name',
+      'ownerName',
+      'ownerEmail',
+      'segment',
+      'ownerWhatsapp',
+      'billingChoice',
+    ]);
+  });
+
+  it('segmento e WhatsApp vazios viram null, e a cobrança escolhida vai como está', () => {
+    const body = buildCreateTenantBody({
+      ...values,
+      segment: '   ',
+      ownerWhatsapp: '',
+      billingChoice: 'normal',
+    });
+    expect(body.segment).toBeNull();
+    expect(body.ownerWhatsapp).toBeNull();
+    expect(body.billingChoice).toBe('normal');
   });
 
   it('ignora qualquer campo a mais que venha junto dos valores', () => {
     const body = buildCreateTenantBody({
       ...values,
-      segment: 'Estética',
       whatsapp: '(11) 90000-0000',
     } as CriarEmpresaValues);
-    expect(Object.keys(body)).toEqual(['name', 'ownerName', 'ownerEmail']);
-    expect(body).not.toHaveProperty('segment');
     expect(body).not.toHaveProperty('whatsapp');
+    expect(Object.keys(body)).toHaveLength(6);
   });
 });
 
@@ -95,57 +121,88 @@ describe('validação dos passos (regras do servidor)', () => {
 
   it('passo 2: nome do proprietário segue o mesmo mínimo e máximo', () => {
     const message = 'Informe o nome do proprietário.';
-    expect(validateOwnerStep({ ownerName: '', ownerEmail: values.ownerEmail }).ownerName).toBe(
-      message,
-    );
-    expect(validateOwnerStep({ ownerName: 'M', ownerEmail: values.ownerEmail }).ownerName).toBe(
-      message,
-    );
-    expect(
-      validateOwnerStep({ ownerName: 'x'.repeat(161), ownerEmail: values.ownerEmail }).ownerName,
-    ).toBe(message);
-    expect(validateOwnerStep({ ownerName: 'Maria Teste', ownerEmail: values.ownerEmail })).toEqual(
-      {},
-    );
+    const step = (ownerName: string) =>
+      validateOwnerStep({ ownerName, ownerEmail: values.ownerEmail, ownerWhatsapp: '' });
+    expect(step('').ownerName).toBe(message);
+    expect(step('M').ownerName).toBe(message);
+    expect(step('x'.repeat(161)).ownerName).toBe(message);
+    expect(step('Maria Teste')).toEqual({});
   });
 
   it('passo 2: e-mail inválido ou longo demais é conferido', () => {
     const message = 'Confira o e-mail do proprietário.';
+    const step = (ownerEmail: string) =>
+      validateOwnerStep({ ownerName: 'Maria Teste', ownerEmail, ownerWhatsapp: '' });
     for (const ownerEmail of ['', 'sem-arroba', 'maria@clinica', 'maria @clinica.com']) {
-      expect(validateOwnerStep({ ownerName: 'Maria Teste', ownerEmail }).ownerEmail).toBe(message);
+      expect(step(ownerEmail).ownerEmail).toBe(message);
     }
     const longEmail = `${'a'.repeat(310)}@example.com`; // 322 caracteres
     expect(longEmail.length).toBeGreaterThan(320);
-    expect(validateOwnerStep({ ownerName: 'Maria Teste', ownerEmail: longEmail }).ownerEmail).toBe(
-      message,
-    );
-    expect(validateOwnerStep({ ownerName: 'Maria Teste', ownerEmail: values.ownerEmail })).toEqual(
-      {},
-    );
+    expect(step(longEmail).ownerEmail).toBe(message);
+    expect(step(values.ownerEmail)).toEqual({});
   });
 
-  it('os três campos juntos devolvem o erro de cada um', () => {
-    expect(validateCreateTenant({ name: '', ownerName: '', ownerEmail: 'x' })).toEqual({
+  it('passo 2: WhatsApp obviamente inválido é conferido, e os plausíveis passam', () => {
+    const message = 'Confira o WhatsApp do proprietário.';
+    const step = (ownerWhatsapp: string) =>
+      validateOwnerStep({ ownerName: 'Maria Teste', ownerEmail: values.ownerEmail, ownerWhatsapp });
+    for (const ownerWhatsapp of [
+      '123',
+      '(11) 80000-0000',
+      '(00) 90000-0000',
+      '+01234567890',
+      'sem números',
+    ]) {
+      expect(step(ownerWhatsapp).ownerWhatsapp, ownerWhatsapp).toBe(message);
+    }
+    for (const ownerWhatsapp of [
+      '',
+      '   ',
+      '(11) 90000-0000',
+      '5511900000000',
+      '+55 11 90000-0000',
+      '(11) 3400-0000',
+      '+14155552671',
+    ]) {
+      expect(step(ownerWhatsapp).ownerWhatsapp, ownerWhatsapp).toBeUndefined();
+    }
+  });
+
+  it('todos os campos juntos devolvem o erro de cada um', () => {
+    expect(
+      validateCreateTenant({
+        name: '',
+        segment: '',
+        billingChoice: 'trial',
+        ownerName: '',
+        ownerEmail: 'x',
+        ownerWhatsapp: '123',
+      }),
+    ).toEqual({
       name: 'Dê um nome para a empresa.',
       ownerName: 'Informe o nome do proprietário.',
       ownerEmail: 'Confira o e-mail do proprietário.',
+      ownerWhatsapp: 'Confira o WhatsApp do proprietário.',
     });
     expect(validateCreateTenant(values)).toEqual({});
   });
 });
 
-describe('submitCreateTenant (mesma rota e corpo do legado)', () => {
+describe('submitCreateTenant (mesma rota, corpo com os campos novos)', () => {
   beforeEach(() => {
     apiFetchMock.mockReset();
   });
 
-  it('posta para /api/platform/tenants com o corpo dos três campos', async () => {
+  it('posta para /api/platform/tenants com segmento, WhatsApp e billingChoice do formulário', async () => {
     apiFetchMock.mockResolvedValue({ ok: true, json: async () => createdByEmail });
     await expect(
       submitCreateTenant({
         name: ' Clínica Aurora ',
+        segment: ' Estética ',
+        billingChoice: 'exempt',
         ownerName: ' Maria Teste',
         ownerEmail: 'maria@clinica.example.com ',
+        ownerWhatsapp: '(11) 90000-0000',
       }),
     ).resolves.toEqual({ ok: true, created: createdByEmail });
 
@@ -161,12 +218,30 @@ describe('submitCreateTenant (mesma rota e corpo do legado)', () => {
       name: 'Clínica Aurora',
       ownerName: 'Maria Teste',
       ownerEmail: 'maria@clinica.example.com',
+      segment: 'Estética',
+      ownerWhatsapp: '(11) 90000-0000',
+      billingChoice: 'exempt',
     });
     expect(Object.keys(JSON.parse(init.body) as object)).toEqual([
       'name',
       'ownerName',
       'ownerEmail',
+      'segment',
+      'ownerWhatsapp',
+      'billingChoice',
     ]);
+  });
+
+  it('o 400 do servidor vira a mensagem de conferir o WhatsApp do proprietário', async () => {
+    apiFetchMock.mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: 'invalid_platform_tenant' }),
+    });
+    await expect(submitCreateTenant(values)).resolves.toEqual({
+      ok: false,
+      error: 'Confira o WhatsApp do proprietário.',
+    });
   });
 
   it('resposta fora de 2xx mostra o erro atual do servidor', async () => {
@@ -245,7 +320,7 @@ function collectButtons(node: ReactNode): { text: string; onClick: () => void }[
 }
 
 describe('CriarEmpresaModalContent passo 1', () => {
-  it('mostra título, subtítulo do passo, barra com um passo e só o nome da empresa', () => {
+  it('mostra título, subtítulo do passo, barra com um passo e o nome da empresa', () => {
     const html = contentMarkup();
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
@@ -259,12 +334,60 @@ describe('CriarEmpresaModalContent passo 1', () => {
     expect(html).toContain('maxLength="160"');
   });
 
-  it('não mostra Segmento, Cobrança nem teste grátis (decisão D4)', () => {
+  it('mostra Segmento opcional e os três cartões de cobrança, com o teste pré-selecionado', () => {
     const html = contentMarkup();
-    for (const text of ['Segmento', 'Cobrança', 'Teste de 7 dias', 'Teste grátis', 'Isenta']) {
-      expect(html, text).not.toContain(text);
-    }
-    expect(html).not.toContain('name="segment"');
+    expect(html).toContain('>Segmento<');
+    expect(html).toContain('(opcional)');
+    expect(html).toContain('placeholder="Ex.: Estética, treinamentos, loja"');
+    expect(html).toContain('name="segment"');
+    expect(html).toContain('maxLength="60"');
+    expect(html).toContain('>Cobrança</span>');
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('>Teste de 7 dias</strong>');
+    expect(html).toContain('>Depois, cobrança normal</span>');
+    expect(html).toContain('>Cobrança normal</strong>');
+    expect(html).toContain('>Começa a pagar já</span>');
+    expect(html).toContain('>Isenta</strong>');
+    expect(html).toContain('>Não paga a Pulso</span>');
+    expect(html).toContain('name="billingChoice"');
+    expect(html).toContain('value="trial"');
+    expect(html).toMatch(/checked="" value="trial"/);
+    expect(html).not.toMatch(/checked="" value="exempt"/);
+  });
+
+  it('escolher um cartão chama onBillingChoiceChange com o valor do cartão', () => {
+    const onBillingChoiceChange = vi.fn();
+    const tree = contentTree({ onBillingChoiceChange });
+    const radios: { value: string; onChange: () => void }[] = [];
+    const walk = (node: ReactNode): void => {
+      if (!isValidElement(node)) return;
+      const element = node as ReactElement<Record<string, unknown>>;
+      if (element.type === 'input' && element.props.name === 'billingChoice') {
+        radios.push({
+          value: String(element.props.value),
+          onChange: element.props.onChange as () => void,
+        });
+      }
+      const children = (element.props as { children?: ReactNode }).children;
+      (Array.isArray(children) ? children : [children]).forEach(walk);
+    };
+    walk(tree);
+    expect(radios.map((radio) => radio.value)).toEqual(['trial', 'normal', 'exempt']);
+    radios[2].onChange();
+    expect(onBillingChoiceChange).toHaveBeenCalledWith('exempt');
+  });
+
+  it('nome já existente mostra o aviso não bloqueante, sem nome nada aparece', () => {
+    const warning = 'Já existe uma empresa com esse nome. Confira antes de criar outra.';
+    const html = contentMarkup({ existingNames: ['clínica aurora'] });
+    expect(html).toContain(warning);
+    expect(html).toContain('pa-create-dup-warn');
+
+    const emptyHtml = contentMarkup({
+      existingNames: ['Clínica Aurora'],
+      values: { ...values, name: '' },
+    });
+    expect(emptyHtml).not.toContain(warning);
   });
 
   it('mostra o erro do nome quando ele vem marcado', () => {
@@ -288,7 +411,7 @@ describe('CriarEmpresaModalContent passo 1', () => {
 });
 
 describe('CriarEmpresaModalContent passo 2', () => {
-  it('mostra o passo do proprietário, o lead e só nome e e-mail', () => {
+  it('mostra o passo do proprietário, o lead e a grade com e-mail e WhatsApp opcional', () => {
     const html = contentMarkup({ step: 2 });
     expect(html).toContain('Passo 2 de 2 · O proprietário');
     expect(html.match(/data-on=""/g)).toHaveLength(2);
@@ -296,25 +419,32 @@ describe('CriarEmpresaModalContent passo 2', () => {
     expect(html).toContain('>Nome do proprietário</label>');
     expect(html).toContain('name="ownerName"');
     expect(html).toContain('maxLength="160"');
+    expect(html).toContain('class="pa-grid2"');
     expect(html).toContain('>E-mail</label>');
     expect(html).toContain('name="ownerEmail"');
     expect(html).toContain('type="email"');
     expect(html).toContain('placeholder="nome@empresa.com"');
     expect(html).toContain('maxLength="320"');
-    expect(html).not.toContain('WhatsApp');
+    expect(html).toContain('>WhatsApp<');
+    expect(html).toContain('(opcional)');
+    expect(html).toContain('name="ownerWhatsapp"');
+    expect(html).toContain('type="tel"');
+    expect(html).toContain('placeholder="(11) 90000-0000"');
   });
 
-  it('mostra os erros de validação do proprietário e do e-mail', () => {
+  it('mostra os erros de validação do proprietário, do e-mail e do WhatsApp', () => {
     const html = contentMarkup({
       step: 2,
       errors: {
         ownerName: 'Informe o nome do proprietário.',
         ownerEmail: 'Confira o e-mail do proprietário.',
+        ownerWhatsapp: 'Confira o WhatsApp do proprietário.',
       },
     });
     expect(html).toContain('Informe o nome do proprietário.');
     expect(html).toContain('Confira o e-mail do proprietário.');
-    expect(html.match(/aria-invalid="true"/g)).toHaveLength(2);
+    expect(html).toContain('Confira o WhatsApp do proprietário.');
+    expect(html.match(/aria-invalid="true"/g)).toHaveLength(3);
   });
 
   it('mostra o erro do envio como alerta', () => {

@@ -178,14 +178,14 @@ describe('aba Assinatura sem cobrança e com isenção', () => {
     expect(view.offerSubscribe).toBe(false);
   });
 
-  it('empresa isenta vê o teste sem prazo e nunca o checkout', () => {
+  it('empresa isenta vê que está isenta de cobrança e nunca o checkout', () => {
     const view = subscriptionPanelView({
       billingEnabled: true,
       selfService: true,
       trial: exemptTrial,
       subscription: null,
     });
-    expect(view.trial).toEqual({ text: 'Teste grátis sem prazo', ended: false });
+    expect(view.trial).toEqual({ text: 'Isenta de cobrança', ended: false });
     expect(view.trialMain).toBe(true);
     expect(view.offerSubscribe).toBe(false);
     expect(view.showCheckout).toBe(false);
@@ -220,9 +220,9 @@ describe('Ligar a IA', () => {
     ).toBeNull();
   });
 
-  it('a empresa isenta vê o teste sem prazo', () => {
+  it('a empresa isenta vê que está isenta de cobrança', () => {
     expect(aiStartTrialNote({ selfService: true, facts: { trial: { exempt: true } } })).toBe(
-      'Teste grátis sem prazo',
+      'Isenta de cobrança',
     );
   });
 

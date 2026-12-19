@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
  * Espelha, campo a campo, o que as rotas `/api/platform/*` devolvem hoje:
  * GET tenants (`packages/database/src/platform.ts`), contas Kapso
  * (`kapso/routes.ts`), falhas de conexão (`onboarding/routes.ts`), alertas
- * (`alerts/routes.ts`) e orçamento de IA (`app.ts` + `ai-budget.ts`). Datas
+ * (`alerts/routes.ts`) e orçamento de IA por empresa (`app.ts`). Datas
  * chegam como string ISO, porque os objetos `Date` do banco passam pelo JSON.
  * As páginas legadas (`platform.tsx` e irmãos) ainda declaram os próprios
  * tipos; as tarefas seguintes das quatro páginas passam a importar daqui.
@@ -21,15 +21,33 @@ export type PlatformPageKey = 'empresas' | 'kapso' | 'falhas' | 'orcamento';
  */
 export type PlatformWhatsAppState = 'connected' | 'attention' | 'disconnected' | 'never';
 
+/** Estado real da cobrança derivado no servidor para a lista e o detalhe. */
+export type PlatformBillingState =
+  'exempt' | 'trial' | 'active' | 'pending' | 'paused' | 'canceled' | 'normal';
+
+/** Resumo exibível da cobrança de uma empresa (`billing` em GET /api/platform/tenants). */
+export type PlatformBillingSummary = {
+  state: PlatformBillingState;
+  /** Dias restantes; só `trial` e `pending` têm contagem. */
+  daysLeft: number | null;
+  /** Fim da tolerância vigente em `pending`; null nos demais estados. */
+  graceEndsAt: string | null;
+};
+
 /** Empresa em GET /api/platform/tenants (e nas respostas de suspender, reativar e isenção). */
 export type PlatformTenant = {
   id: string;
   slug: string;
   name: string;
   operationalStatus: 'ACTIVE' | 'SUSPENDED';
-  /** Isenção de cobrança: teste grátis sem prazo. */
+  /** Segmento livre da empresa, só informativo; `null` quando não informado. */
+  segment: string | null;
+  /** WhatsApp do proprietário em `+<dígitos>`; a Pulso nunca envia mensagem para ele. */
+  ownerWhatsapp: string | null;
+  /** Isenção de cobrança da plataforma: a empresa está isenta de cobrança. */
   billingExempt: boolean;
   billingExemptChangedAt: string | null;
+  billing: PlatformBillingSummary;
   whatsappConnected: boolean;
   whatsappState: PlatformWhatsAppState;
   owner: { email: string; displayName: string | null } | null;
@@ -42,6 +60,15 @@ export type PlatformTenant = {
   activePlaybookVersion: string | null;
   /** Só na leitura de uma empresa (`getPlatformTenant`); a lista omite o campo. */
   ownedByActor?: boolean;
+  /** Gasto e teto de IA da empresa neste mês (horário de Brasília); `capMicroUsd: null` é sem teto. */
+  ai: PlatformTenantAi;
+};
+
+/** Gasto e teto de IA de uma empresa no mês, em micro-US$ (US$ 1 = 1 000 000). */
+export type PlatformTenantAi = {
+  spentMicroUsd: number;
+  capMicroUsd: number | null;
+  capRevision: number;
 };
 
 /** Entrega do convite do proprietário na criação da empresa. */
@@ -82,6 +109,24 @@ export type PlatformKapsoAccount = {
   phoneNumberId: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+/** Aviso enviado ao proprietário, em GET /api/platform/tenants/:tenantId/owner-notices. */
+export type PlatformOwnerNotice = {
+  createdAt: string;
+  excerpt: string;
+  to: string;
+};
+
+/** Resposta da listagem dos últimos avisos ao proprietário (mais novo primeiro, máx. 5). */
+export type PlatformOwnerNoticesResponse = {
+  notices: PlatformOwnerNotice[];
+};
+
+/** Resposta do envio do aviso ao proprietário em POST /api/platform/tenants/:tenantId/owner-notice. */
+export type PlatformOwnerNoticeSent = {
+  sentAt: string;
+  to: string;
 };
 
 /**
@@ -134,16 +179,36 @@ export type PlatformAlert = {
 
 export type PlatformAlertsResponse = { alerts: PlatformAlert[] };
 
-/** Resumo do orçamento mensal de IA, em GET /api/platform/ai-budget. */
-export type PlatformAiBudgetLevel = 'ok' | 'warn50' | 'warn80';
-
-export type PlatformAiBudgetSummary = {
-  /** `null` quando nenhum orçamento mensal está configurado. */
-  budgetUsd: number | null;
-  spentUsd: number;
-  /** `null` quando não há orçamento configurado. */
+/** Linha do gasto de IA de uma empresa no mês, em GET /api/platform/ai-budgets. */
+export type PlatformAiBudgetTenant = {
+  tenantId: string;
+  name: string;
+  spentMicroUsd: number;
+  /** `null` é sem teto; a empresa sem policy aparece com o teto padrão vigente. */
+  capMicroUsd: number | null;
+  capRevision: number;
+  /** Percentual do teto já gasto; `null` sem teto. */
   percent: number | null;
-  level: PlatformAiBudgetLevel;
+};
+
+/** Orçamento de IA por empresa, em GET /api/platform/ai-budgets (percentual decrescente, sem teto no fim). */
+export type PlatformAiBudgets = {
+  month: string;
+  totalSpentMicroUsd: number;
+  defaultCapMicroUsd: number;
+  tenants: PlatformAiBudgetTenant[];
+};
+
+/** Resposta de POST /api/platform/tenants/:tenantId/ai-cap. */
+export type PlatformAiCapUpdated = {
+  tenantId: string;
+  capMicroUsd: number | null;
+  capRevision: number;
+};
+
+/** Resposta de POST /api/platform/ai-default-cap. */
+export type PlatformAiDefaultCapUpdated = {
+  defaultCapMicroUsd: number;
 };
 
 /** Pessoa logada no cabeçalho da administração. */

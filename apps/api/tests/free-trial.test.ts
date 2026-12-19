@@ -228,11 +228,13 @@ describeWithDatabase('free trial for the signup company', () => {
       headers: { cookie },
     });
     expect(enabled.statusCode).toBe(200);
-    const stored = await pool.query<{ trial_started_at: Date }>(
-      `SELECT trial_started_at FROM tenants WHERE id = $1`,
+    const stored = await pool.query<{ trial_started_at: Date; trial_eligible: boolean }>(
+      `SELECT trial_started_at, trial_eligible FROM tenants WHERE id = $1`,
       [tenantId],
     );
     expect(stored.rows[0]!.trial_started_at).not.toBeNull();
+    // O cadastro público grava a elegibilidade que sustenta o teste de 7 dias.
+    expect(stored.rows[0]!.trial_eligible).toBe(true);
     const during = await progress(cookie);
     expect(during.json()).toMatchObject({
       step: 'first_conversation',

@@ -9,6 +9,7 @@ import {
 import { apiFetch } from './api.js';
 import { platformInitials } from './platform-shell.js';
 import type {
+  PlatformBillingSummary,
   PlatformInvitationDelivery,
   PlatformPageKey,
   PlatformTenant,
@@ -21,11 +22,48 @@ export const EMPRESAS_PAGE_META = {
   subtitle: 'Contas de clientes, proprietários e acesso de suporte.',
 } as const;
 
-/** Rótulos da isenção de cobrança na empresa (os mesmos do legado). */
+export type BillingStateTone = 'brand' | 'info' | 'success' | 'warning' | 'danger' | 'neutral';
+
+/** Rótulo e tom do estado real da cobrança: a única tradução dos 7 estados. */
+export function billingStateView(billing: PlatformBillingSummary): {
+  label: string;
+  tone: BillingStateTone;
+} {
+  switch (billing.state) {
+    case 'exempt':
+      return { label: 'Isenta de cobrança', tone: 'brand' };
+    case 'trial': {
+      const daysLeft = billing.daysLeft ?? 7;
+      return {
+        label:
+          daysLeft === 1 ? 'Teste grátis · falta 1 dia' : `Teste grátis · faltam ${daysLeft} dias`,
+        tone: 'info',
+      };
+    }
+    case 'active':
+      return { label: 'Em dia', tone: 'success' };
+    case 'pending':
+      return { label: 'Pagamento pendente', tone: 'warning' };
+    case 'paused':
+      return { label: 'IA pausada por atraso', tone: 'danger' };
+    case 'canceled':
+      return { label: 'Cancelada', tone: 'neutral' };
+    case 'normal':
+      return { label: 'Cobrança normal', tone: 'neutral' };
+  }
+}
+
+/** Ação de isentar/remover a partir do booleano legado; o rótulo vem de `billingStateView`. */
 export function billingExemptionView(exempt: boolean) {
-  return exempt
-    ? { state: 'Teste grátis sem prazo', action: 'Remover isenção', nextExempt: false }
-    : { state: 'Cobrança normal', action: 'Isentar de cobrança', nextExempt: true };
+  return {
+    state: billingStateView({
+      state: exempt ? 'exempt' : 'normal',
+      daysLeft: null,
+      graceEndsAt: null,
+    }).label,
+    action: exempt ? 'Remover isenção' : 'Isentar de cobrança',
+    nextExempt: !exempt,
+  };
 }
 
 /** Escreve `text` no clipboard; `false` quando o navegador não deixa. */
@@ -104,6 +142,17 @@ export function sameNameTenants(
 export type TenantProblemTone = 'danger' | 'warning' | 'info';
 export type TenantProblem = { tone: TenantProblemTone; key: string; label: string };
 
+/** Problema do teto de IA da empresa: warning a partir de 80%, danger no teto. */
+export function tenantAiCapProblem(tenant: PlatformTenant): TenantProblem | null {
+  const ai = tenant.ai;
+  if (!ai || ai.capMicroUsd === null) return null;
+  if (ai.capMicroUsd === 0 || ai.spentMicroUsd >= ai.capMicroUsd)
+    return { tone: 'danger', key: 'ia-teto', label: 'IA no teto' };
+  if (ai.spentMicroUsd * 5 >= ai.capMicroUsd * 4)
+    return { tone: 'warning', key: 'ia-teto', label: 'IA em 80% do teto' };
+  return null;
+}
+
 /** Problemas da empresa, do mais grave ao mais leve, como no desenho. */
 export function tenantProblems(
   tenant: PlatformTenant,
@@ -120,8 +169,12 @@ export function tenantProblems(
     problems.push({ tone: 'warning', key: 'wa0', label: 'WhatsApp não configurado' });
   if (!tenant.activePlaybookVersion)
     problems.push({ tone: 'warning', key: 'info', label: 'Informações não publicadas' });
-  if (tenant.billingExempt)
-    problems.push({ tone: 'info', key: 'prazo', label: 'Teste sem data para acabar' });
+  if (tenant.billing.state === 'pending')
+    problems.push({ tone: 'warning', key: 'cobranca-pendente', label: 'Pagamento pendente' });
+  if (tenant.billing.state === 'paused')
+    problems.push({ tone: 'danger', key: 'cobranca-pausada', label: 'IA pausada por atraso' });
+  const aiProblem = tenantAiCapProblem(tenant);
+  if (aiProblem) problems.push(aiProblem);
   if (sameNameTenants(tenant, tenants).length > 1)
     problems.push({ tone: 'info', key: 'dup', label: 'Nome repetido em outra empresa' });
   return problems;
@@ -318,17 +371,21 @@ export function buildRadarItems(
       action: 'filter',
       tenants: noInfo,
     });
-  const exempt = tenants.filter((tenant) => tenant.billingExempt);
-  if (exempt.length > 0)
+  const billingLate = tenants.filter(
+    (tenant) => tenant.billing.state === 'pending' || tenant.billing.state === 'paused',
+  );
+  if (billingLate.length > 0)
     items.push({
-      key: 'prazo',
-      tone: 'info',
+      key: 'cobranca',
+      tone: billingLate.some((tenant) => tenant.billing.state === 'paused') ? 'danger' : 'warning',
       icon: 'clock',
-      title: 'Teste grátis sem data para acabar',
-      subtitle: `${exempt.map((tenant) => tenant.name).join(', ')} · junto com isenção de cobrança`,
-      actionLabel: 'Ver',
-      action: 'details',
-      tenants: exempt,
+      title: `${billingLate.length} ${billingLate.length > 1 ? 'empresas' : 'empresa'} com pagamento em atraso`,
+      subtitle: billingLate
+        .map((tenant) => `${tenant.name} · ${billingStateView(tenant.billing).label}`)
+        .join(', '),
+      actionLabel: 'Filtrar',
+      action: 'filter',
+      tenants: billingLate,
     });
   return items.filter((item) => !dismissedKeys.includes(item.key));
 }
@@ -609,7 +666,6 @@ export type EmpresasContentProps = {
   filter: EmpresasFilter;
   query: string;
   sort: EmpresasSort;
-  budgetNotice?: ReactNode;
   /** Contas livres da reserva Kapso, para o aviso do radar; sem o número, o aviso some. */
   kapsoFreeCount?: number | null;
   manualInviteUrl?: string;
@@ -666,7 +722,6 @@ export function EmpresasContent(props: EmpresasContentProps) {
     filter,
     query,
     sort,
-    budgetNotice,
     kapsoFreeCount,
     manualInviteUrl,
     supportBusyTenantId,
@@ -684,7 +739,7 @@ export function EmpresasContent(props: EmpresasContentProps) {
     const duplicate = sameNameTenants(tenant, tenants).length > 1;
     const hasAttention = tenantProblems(tenant, tenants).some((problem) => problem.tone !== 'info');
     const dotColor = suspended ? '#b34444' : hasAttention ? '#e3a744' : '#1f9d7a';
-    const billing = billingExemptionView(tenant.billingExempt).state;
+    const billing = billingStateView(tenant.billing);
     return (
       <div
         key={tenant.id}
@@ -761,14 +816,18 @@ export function EmpresasContent(props: EmpresasContentProps) {
         ) : (
           <div className="pa-cell pa-cell-muted">Não publicado</div>
         )}
-        <div className="pa-cell">{billing}</div>
+        <div className="pa-cell">
+          <span className="ui-badge" data-tone={billing.tone}>
+            {billing.label}
+          </span>
+        </div>
         <div className="pa-meta-m">
           <span>{ownerName ?? 'Sem proprietário'}</span>
           <span className="pa-wst" data-s={wa.marker}>
             <i />
             {wa.label}
           </span>
-          <span>{billing}</span>
+          <span>{billing.label}</span>
         </div>
         <div className="pa-row-acts">
           <button
@@ -846,8 +905,6 @@ export function EmpresasContent(props: EmpresasContentProps) {
           </button>
         </div>
       </div>
-
-      {budgetNotice}
 
       {manualInviteUrl ? (
         <div className="pa-invite" style={{ marginBottom: 20 }}>
@@ -1058,7 +1115,6 @@ export type EmpresasPageProps = {
   onNavigate?: (page: PlatformPageKey) => void;
   /** Contas livres da reserva Kapso, para o aviso do radar. */
   kapsoFreeCount?: number | null;
-  budgetNotice?: ReactNode;
   reloadKey?: number;
 };
 
@@ -1079,7 +1135,6 @@ export function EmpresasPage({
   onBadgeChange,
   onNavigate,
   kapsoFreeCount,
-  budgetNotice,
   reloadKey,
 }: EmpresasPageProps) {
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
@@ -1322,7 +1377,6 @@ export function EmpresasPage({
         filter={filter}
         query={query}
         sort={sort}
-        budgetNotice={budgetNotice}
         kapsoFreeCount={kapsoFreeCount}
         manualInviteUrl={manualInviteUrl}
         supportBusyTenantId={supportBusyTenantId}

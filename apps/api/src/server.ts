@@ -27,6 +27,7 @@ import { createOpenAISalesDecider } from './sales/openai.js';
 import { createStripeClient } from './billing/stripe-client.js';
 import { createResendBillingAlertEmail } from './billing/alert-email.js';
 import { createResendOperationalAlertEmail } from './alerts/email.js';
+import { createResendOwnerNoticeEmail } from './platform/owner-notice-email.js';
 import type { WhatsAppTransportResolver } from './whatsapp/transport.js';
 
 const env = parseEnv();
@@ -60,6 +61,12 @@ const agenticSalesRuntime = providerEnv
   : false;
 const invitationEmailAdapter = inviteEmailEnv
   ? createResendInvitationEmailAdapter({
+      apiKey: inviteEmailEnv.RESEND_API_KEY,
+      from: inviteEmailEnv.RESEND_FROM,
+    })
+  : null;
+const ownerNoticeEmailSender = inviteEmailEnv
+  ? createResendOwnerNoticeEmail({
       apiKey: inviteEmailEnv.RESEND_API_KEY,
       from: inviteEmailEnv.RESEND_FROM,
     })
@@ -243,6 +250,7 @@ const app = await buildApp({
       }
     : {}),
   ...(invitationEmailAdapter ? { invitationEmailAdapter } : {}),
+  ...(ownerNoticeEmailSender ? { ownerNoticeEmailSender } : {}),
   ...(accessEmailService
     ? { accessEmails: { service: accessEmailService, verifier: neonAuthWebhookVerifier } }
     : {}),
@@ -255,9 +263,6 @@ const app = await buildApp({
   ...(googleCalendar ? { googleCalendar } : {}),
   ...(billingConfig && stripeClient ? { billingConfig, stripeClient, billingAlertEmail } : {}),
   billingEnabled: env.BILLING_ENABLED,
-  ...(env.AI_MONTHLY_BUDGET_USD !== undefined
-    ? { aiMonthlyBudgetUsd: env.AI_MONTHLY_BUDGET_USD }
-    : {}),
   operationalAlerts,
 });
 

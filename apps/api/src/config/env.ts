@@ -71,12 +71,6 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
-  // Orçamento mensal de IA da chave da Vercel AI Gateway, em dólares. Sem ele o
-  // painel da plataforma não alerta e diz que o orçamento não está configurado.
-  AI_MONTHLY_BUDGET_USD: z.preprocess(
-    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-    z.coerce.number().positive().optional(),
-  ),
   KAPSO_KEY_ENCRYPTION_KEY: z.string().min(1).optional(),
   KAPSO_WEBHOOK_URL: z.string().url().optional(),
   GOOGLE_CALENDAR_CLIENT_ID: z.preprocess(

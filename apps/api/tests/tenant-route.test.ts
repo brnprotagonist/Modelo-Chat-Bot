@@ -274,26 +274,21 @@ withDatabase('tenant route helper keeps panel authorization and tenant isolation
     expect(foreign.json().items.map((item: { id: string }) => item.id)).toEqual([foreignContact]);
   });
 
-  it('keeps the AI usage member denial and company context conflict of the previous routes', async () => {
+  it('keeps the AI usage ledger read-only by tenant', async () => {
     const member = await app.inject({
       method: 'PUT',
       url: '/api/settings/ai-usage',
       headers: headers('crm-member'),
-      payload: { monthlyCallLimit: 5, revision: 0, expectedTenantId: tenant },
+      payload: { capMicroUsd: 5, revision: 0, expectedTenantId: tenant },
     });
-    expect(member.statusCode).toBe(403);
-    expect(member.json()).toEqual({ error: 'ai_usage_forbidden' });
+    expect(member.statusCode).toBe(404);
     const foreignContext = await app.inject({
       method: 'PUT',
       url: '/api/settings/ai-usage',
       headers: headers('crm-owner'),
-      payload: { monthlyCallLimit: 5, revision: 0, expectedTenantId: other },
+      payload: { capMicroUsd: 5, revision: 0, expectedTenantId: other },
     });
-    expect(foreignContext.statusCode).toBe(409);
-    expect(foreignContext.json()).toEqual({
-      error: 'ai_usage_context_conflict',
-      message: 'A empresa ativa mudou. Atualize os dados antes de salvar.',
-    });
+    expect(foreignContext.statusCode).toBe(404);
     expect(
       (await app.inject({ url: '/api/settings/ai-usage', headers: headers('crm-owner') })).json()
         .tenantId,

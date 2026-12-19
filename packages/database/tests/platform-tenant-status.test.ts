@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from '../src/index.js';
+import { createBillingStore } from '../src/billing.js';
 import { createPlatformStore } from '../src/platform.js';
 import { createTenantTransaction, type TenantTransaction } from '../src/tenant-transaction.js';
 import { runCatalogSetup } from './helpers/catalog-lock.js';
@@ -259,6 +261,133 @@ describeWithDatabase('platform tenant operational status audit', () => {
     ).resolves.toBe(false);
   });
 
+  it('gives 5 days of grace when the exemption is removed and derives the billing state', async () => {
+    const platform = createPlatformStore(rlsPool);
+    const billing = createBillingStore(admin);
+    const tenantId = suspendedTenantId;
+    const dayMs = 24 * 60 * 60 * 1000;
+    try {
+      await admin.query(`DELETE FROM billing_subscriptions WHERE tenant_id = $1`, [tenantId]);
+      await admin.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_grace_ends_at = NULL,
+             trial_eligible = true, trial_started_at = now() - interval '8 days'
+         WHERE id = $1`,
+        [tenantId],
+      );
+      const now = new Date();
+      // Teste vencido e sem assinatura: o portão fecha antes da isenção.
+      await expect(billing.subscriptionAllowsAi(tenantId, now)).resolves.toBe(false);
+
+      await expect(
+        platform.setTenantBillingExemption(platformAdminSubject, tenantId, true),
+      ).resolves.toBe(true);
+      await expect(billing.subscriptionAllowsAi(tenantId, now)).resolves.toBe(true);
+      const exemptList = await platform.listPlatformTenants(platformAdminSubject);
+      expect(exemptList.find((tenant) => tenant.id === tenantId)?.billing).toEqual({
+        state: 'exempt',
+        daysLeft: null,
+        graceEndsAt: null,
+      });
+
+      const removalWindowStart = Date.now();
+      await expect(
+        platform.setTenantBillingExemption(platformAdminSubject, tenantId, false),
+      ).resolves.toBe(true);
+      const removalWindowEnd = Date.now();
+      const stored = await admin.query<{ billing_exempt_grace_ends_at: Date | null }>(
+        `SELECT billing_exempt_grace_ends_at FROM tenants WHERE id = $1`,
+        [tenantId],
+      );
+      const graceEndsAt = stored.rows[0]!.billing_exempt_grace_ends_at!;
+      expect(graceEndsAt.getTime()).toBeGreaterThanOrEqual(removalWindowStart + 5 * dayMs);
+      expect(graceEndsAt.getTime()).toBeLessThanOrEqual(removalWindowEnd + 5 * dayMs);
+
+      // Dentro da tolerância a IA responde; depois dela, pausa.
+      await expect(
+        billing.subscriptionAllowsAi(tenantId, new Date(graceEndsAt.getTime() - 60_000)),
+      ).resolves.toBe(true);
+      await expect(
+        billing.subscriptionAllowsAi(tenantId, new Date(graceEndsAt.getTime() + 60_000)),
+      ).resolves.toBe(false);
+
+      // Repetir a remoção não estende a tolerância.
+      await expect(
+        platform.setTenantBillingExemption(platformAdminSubject, tenantId, false),
+      ).resolves.toBe(true);
+      const repeated = await admin.query<{ billing_exempt_grace_ends_at: Date }>(
+        `SELECT billing_exempt_grace_ends_at FROM tenants WHERE id = $1`,
+        [tenantId],
+      );
+      expect(repeated.rows[0]!.billing_exempt_grace_ends_at.getTime()).toBe(graceEndsAt.getTime());
+
+      const pendingList = await platform.listPlatformTenants(platformAdminSubject);
+      expect(pendingList.find((tenant) => tenant.id === tenantId)?.billing).toEqual({
+        state: 'pending',
+        daysLeft: 5,
+        graceEndsAt: graceEndsAt.toISOString(),
+      });
+      const detail = await platform.getPlatformTenant(platformAdminSubject, tenantId);
+      expect(detail?.billing).toEqual({
+        state: 'pending',
+        daysLeft: 5,
+        graceEndsAt: graceEndsAt.toISOString(),
+      });
+
+      // Isentar de novo limpa a tolerância.
+      await expect(
+        platform.setTenantBillingExemption(platformAdminSubject, tenantId, true),
+      ).resolves.toBe(true);
+      const cleared = await admin.query<{ billing_exempt_grace_ends_at: Date | null }>(
+        `SELECT billing_exempt_grace_ends_at FROM tenants WHERE id = $1`,
+        [tenantId],
+      );
+      expect(cleared.rows[0]!.billing_exempt_grace_ends_at).toBeNull();
+
+      // Projeção do teste em andamento e da assinatura ativa.
+      await admin.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_grace_ends_at = NULL,
+             trial_started_at = now() - interval '2 days'
+         WHERE id = $1`,
+        [tenantId],
+      );
+      const trialList = await platform.listPlatformTenants(platformAdminSubject);
+      expect(trialList.find((tenant) => tenant.id === tenantId)?.billing).toEqual({
+        state: 'trial',
+        daysLeft: 5,
+        graceEndsAt: null,
+      });
+
+      await admin.query(
+        `UPDATE tenants SET trial_started_at = now() - interval '30 days' WHERE id = $1`,
+        [tenantId],
+      );
+      await admin.query(
+        `INSERT INTO billing_subscriptions (
+           tenant_id, method, status, plan_id, amount_cents, provider_identifier,
+           current_period_end
+         ) VALUES ($1, 'card', 'active', 'plano-mensal', 19700, 'provider-grace-state', now() + interval '10 days')`,
+        [tenantId],
+      );
+      const activeList = await platform.listPlatformTenants(platformAdminSubject);
+      expect(activeList.find((tenant) => tenant.id === tenantId)?.billing).toEqual({
+        state: 'active',
+        daysLeft: null,
+        graceEndsAt: null,
+      });
+    } finally {
+      await admin.query(`DELETE FROM billing_subscriptions WHERE tenant_id = $1`, [tenantId]);
+      await admin.query(
+        `UPDATE tenants
+         SET billing_exempt = false, billing_exempt_grace_ends_at = NULL,
+             trial_eligible = false, trial_started_at = NULL
+         WHERE id = $1`,
+        [tenantId],
+      );
+    }
+  });
+
   it('keeps the billing exemption out of every tenant-writable path', async () => {
     await admin.query(`UPDATE tenants SET billing_exempt = false WHERE id = $1`, [
       suspendedTenantId,
@@ -271,6 +400,19 @@ describeWithDatabase('platform tenant operational status audit', () => {
       tenantTransaction.asTenantActor(
         { authSubject: ownerSubject, tenantId: suspendedTenantId },
         setExemption,
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+
+    // A tolerância pós-isenção tem a mesma guarda: o dono não a zera nem a cria.
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        (client) =>
+          client.query(
+            `UPDATE tenants SET billing_exempt_grace_ends_at = now() + interval '5 days'
+             WHERE id = $1`,
+            [suspendedTenantId],
+          ),
       ),
     ).rejects.toMatchObject({ code: '42501' });
 
@@ -392,6 +534,260 @@ describeWithDatabase('platform tenant operational status audit', () => {
     await expect(
       tenantTransaction.asPulsoSupport(platformAdminSubject, suspendedTenantId, (client) =>
         insertBillingExemptionAudit(client, platformAdminSubject),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('creates tenants with segment, owner whatsapp and each billing choice', async () => {
+    const platform = createPlatformStore(rlsPool);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const input = (name: string, ownerEmail: string) => ({
+      name,
+      ownerName: 'Dono F2',
+      ownerEmail,
+      tokenSha256: `${randomUUID().replaceAll('-', '')}${randomUUID().replaceAll('-', '')}`,
+      expiresAt,
+    });
+
+    const trial = await platform.createPlatformTenantWithOwnerInvitation(platformAdminSubject, {
+      ...input('Tenant Status Criação Teste', 'criacao-teste-f2@example.test'),
+      segment: ' Clínica de estética ',
+      ownerWhatsapp: '(11) 98765-4321',
+      billingChoice: 'trial',
+    });
+    expect(trial).not.toBeNull();
+    expect(trial!.tenant).toMatchObject({
+      segment: 'Clínica de estética',
+      ownerWhatsapp: '+5511987654321',
+      billingExempt: false,
+      billing: { state: 'trial', daysLeft: 7, graceEndsAt: null },
+    });
+    const trialRow = await admin.query<{
+      trial_eligible: boolean;
+      billing_exempt: boolean;
+      segment: string | null;
+      owner_whatsapp: string | null;
+    }>(
+      `SELECT trial_eligible, billing_exempt, segment, owner_whatsapp
+       FROM tenants WHERE id = $1`,
+      [trial!.tenant.id],
+    );
+    expect(trialRow.rows[0]).toEqual({
+      trial_eligible: true,
+      billing_exempt: false,
+      segment: 'Clínica de estética',
+      owner_whatsapp: '+5511987654321',
+    });
+
+    const exempt = await platform.createPlatformTenantWithOwnerInvitation(platformAdminSubject, {
+      ...input('Tenant Status Criação Isenta', 'criacao-isenta-f2@example.test'),
+      billingChoice: 'exempt',
+    });
+    expect(exempt).not.toBeNull();
+    expect(exempt!.tenant).toMatchObject({
+      segment: null,
+      ownerWhatsapp: null,
+      billingExempt: true,
+      billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
+    });
+    const exemptRow = await admin.query<{
+      trial_eligible: boolean;
+      billing_exempt: boolean;
+      billing_exempt_changed_at: Date | null;
+      billing_exempt_changed_by: string | null;
+    }>(
+      `SELECT trial_eligible, billing_exempt, billing_exempt_changed_at, billing_exempt_changed_by
+       FROM tenants WHERE id = $1`,
+      [exempt!.tenant.id],
+    );
+    expect(exemptRow.rows[0]).toMatchObject({
+      trial_eligible: false,
+      billing_exempt: true,
+      billing_exempt_changed_by: platformAdminSubject,
+    });
+    expect(exemptRow.rows[0]!.billing_exempt_changed_at).not.toBeNull();
+    const exemptAudit = await admin.query<{ action: string }>(
+      `SELECT action FROM audit_events WHERE tenant_id = $1`,
+      [exempt!.tenant.id],
+    );
+    expect(exemptAudit.rows).toEqual([{ action: 'tenant.billing_exemption.enabled' }]);
+
+    const normal = await platform.createPlatformTenantWithOwnerInvitation(
+      platformAdminSubject,
+      input('Tenant Status Criação Normal', 'criacao-normal-f2@example.test'),
+    );
+    expect(normal).not.toBeNull();
+    expect(normal!.tenant).toMatchObject({
+      segment: null,
+      ownerWhatsapp: null,
+      billingExempt: false,
+      billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
+    });
+    const normalAudit = await admin.query<{ total: string }>(
+      `SELECT count(*)::text AS total FROM audit_events
+       WHERE tenant_id = $1 AND action LIKE 'tenant.billing_exemption.%'`,
+      [normal!.tenant.id],
+    );
+    expect(normalAudit.rows[0]?.total).toBe('0');
+  });
+
+  it('sets and clears the tenant segment through the platform store', async () => {
+    const platform = createPlatformStore(rlsPool);
+    await expect(
+      platform.setTenantSegment(platformAdminSubject, suspendedTenantId, ' Barbearia '),
+    ).resolves.toBe(true);
+    const updated = await platform.getPlatformTenant(platformAdminSubject, suspendedTenantId);
+    expect(updated?.segment).toBe('Barbearia');
+
+    await expect(
+      platform.setTenantSegment(platformAdminSubject, suspendedTenantId, null),
+    ).resolves.toBe(true);
+    const cleared = await platform.getPlatformTenant(platformAdminSubject, suspendedTenantId);
+    expect(cleared?.segment).toBeNull();
+
+    // Repetir o valor limpo não é erro; empresa inexistente responde false.
+    await expect(
+      platform.setTenantSegment(platformAdminSubject, suspendedTenantId, ''),
+    ).resolves.toBe(true);
+    await expect(
+      platform.setTenantSegment(platformAdminSubject, otherTargetId, 'Barbearia'),
+    ).resolves.toBe(false);
+  });
+
+  it('records owner notices with audit under the platform catalog and lists the last 5', async () => {
+    const platform = createPlatformStore(rlsPool);
+    await admin.query(`DELETE FROM tenant_owner_notices WHERE tenant_id = $1`, [suspendedTenantId]);
+    await admin.query(
+      `DELETE FROM audit_events WHERE tenant_id = $1 AND action = 'platform.owner_notice.sent'`,
+      [suspendedTenantId],
+    );
+
+    // Sem autoridade de plataforma nada é gravado nem lido.
+    await expect(
+      platform.claimOwnerNotice(nonAdminSubject, suspendedTenantId, {
+        recipientEmail: 'status-owner@example.test',
+        body: 'Não deveria gravar.',
+        requestId: randomUUID(),
+      }),
+    ).resolves.toBeNull();
+    await expect(platform.listOwnerNotices(nonAdminSubject, suspendedTenantId)).resolves.toEqual(
+      [],
+    );
+
+    const longBody = 'Aviso importante sobre a sua empresa. '.repeat(5).trim();
+    const firstRequestId = randomUUID();
+    const recorded = await platform.claimOwnerNotice(platformAdminSubject, suspendedTenantId, {
+      recipientEmail: 'status-owner@example.test',
+      body: longBody,
+      requestId: firstRequestId,
+    });
+    expect(recorded).toMatchObject({
+      outcome: 'claimed',
+      excerpt: longBody.slice(0, 120),
+      to: 'status-owner@example.test',
+    });
+    expect(recorded!.createdAt).toBeInstanceOf(Date);
+    // Repetir o mesmo requestId antes do envio responde em andamento; depois
+    // do envio, responde o mesmo aviso sem gravar outro.
+    await expect(
+      platform.claimOwnerNotice(platformAdminSubject, suspendedTenantId, {
+        recipientEmail: 'status-owner@example.test',
+        body: longBody,
+        requestId: firstRequestId,
+      }),
+    ).resolves.toMatchObject({ outcome: 'in_progress' });
+    await expect(
+      platform.completeOwnerNotice(platformAdminSubject, suspendedTenantId, firstRequestId),
+    ).resolves.toBe(true);
+    await expect(
+      platform.claimOwnerNotice(platformAdminSubject, suspendedTenantId, {
+        recipientEmail: 'outro@example.test',
+        body: 'Texto diferente com o mesmo pedido.',
+        requestId: firstRequestId,
+      }),
+    ).resolves.toMatchObject({
+      outcome: 'already_sent',
+      excerpt: longBody.slice(0, 120),
+      to: 'status-owner@example.test',
+    });
+
+    const notices = await admin.query<{
+      sent_by: string;
+      recipient_email: string;
+      body_excerpt: string;
+    }>(
+      `SELECT sent_by, recipient_email, body_excerpt
+       FROM tenant_owner_notices WHERE tenant_id = $1`,
+      [suspendedTenantId],
+    );
+    expect(notices.rows).toEqual([
+      {
+        sent_by: platformAdminSubject,
+        recipient_email: 'status-owner@example.test',
+        body_excerpt: longBody.slice(0, 120),
+      },
+    ]);
+    const audit = await admin.query<{
+      actor_auth_subject: string;
+      actor_scope: string;
+      target_type: string;
+      target_id: string;
+    }>(
+      `SELECT actor_auth_subject, actor_scope, target_type, target_id
+       FROM audit_events
+       WHERE tenant_id = $1 AND action = 'platform.owner_notice.sent'`,
+      [suspendedTenantId],
+    );
+    expect(audit.rows).toEqual([
+      {
+        actor_auth_subject: platformAdminSubject,
+        actor_scope: 'PLATFORM',
+        target_type: 'TENANT',
+        target_id: suspendedTenantId,
+      },
+    ]);
+
+    for (let index = 2; index <= 7; index += 1) {
+      const requestId = randomUUID();
+      await platform.claimOwnerNotice(platformAdminSubject, suspendedTenantId, {
+        recipientEmail: 'status-owner@example.test',
+        body: `Aviso ${index}`,
+        requestId,
+      });
+      await platform.completeOwnerNotice(platformAdminSubject, suspendedTenantId, requestId);
+    }
+    const listed = await platform.listOwnerNotices(platformAdminSubject, suspendedTenantId);
+    expect(listed).toHaveLength(5);
+    expect(listed.map((notice) => notice.excerpt)).toEqual([
+      'Aviso 7',
+      'Aviso 6',
+      'Aviso 5',
+      'Aviso 4',
+      'Aviso 3',
+    ]);
+
+    // Nem a tabela de avisos nem a linha de auditoria são forjáveis pelo dono.
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        (client) =>
+          client.query(
+            `INSERT INTO tenant_owner_notices (
+               tenant_id, sent_by, recipient_email, body_excerpt, request_id
+             ) VALUES ($1, $2, 'status-owner@example.test', 'Forjado', gen_random_uuid())`,
+            [suspendedTenantId, ownerSubject],
+          ),
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(
+      tenantTransaction.asTenantActor(
+        { authSubject: ownerSubject, tenantId: suspendedTenantId },
+        (client) =>
+          client.query(
+            `INSERT INTO audit_events (tenant_id, actor_auth_subject, action, target_type, target_id)
+             VALUES ($1, $2, 'platform.owner_notice.sent', 'TENANT', $1)`,
+            [suspendedTenantId, ownerSubject],
+          ),
       ),
     ).rejects.toMatchObject({ code: '42501' });
   });
