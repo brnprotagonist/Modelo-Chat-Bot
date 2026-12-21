@@ -463,4 +463,129 @@ describeWithDatabase('WhatsApp message ingestion', () => {
     expect(JSON.stringify(conversations.json())).not.toContain('5513888888888');
     await app.close();
   });
+
+  it('ingests inbound messages of the same payload when an echo fails and still answers 500', async () => {
+    const logLines: string[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      logger: {
+        write(message: string) {
+          logLines.push(message);
+        },
+      },
+    });
+    const failingEchoId = 'wamid.echo.isolation.fail';
+    const inboundId = 'wamid.in.isolation.fail';
+    const from = '5513991234700';
+    const now = String(Math.floor(Date.now() / 1000));
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'waba-test',
+          changes: [
+            {
+              field: 'smb_message_echoes',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: {
+                  display_phone_number: '5513000000000',
+                  phone_number_id: 'phone-robinson',
+                },
+                message_echoes: [
+                  {
+                    from: '5513000000000',
+                    to: from,
+                    id: failingEchoId,
+                    timestamp: now,
+                    type: 'text',
+                    text: { body: 'Respondo pelo app segredo-do-eco' },
+                  },
+                ],
+              },
+            },
+            {
+              field: 'messages',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: {
+                  display_phone_number: '5513000000000',
+                  phone_number_id: 'phone-robinson',
+                },
+                contacts: [{ profile: { name: 'Cliente Isolamento' }, wa_id: from }],
+                messages: [
+                  {
+                    from,
+                    id: inboundId,
+                    timestamp: now,
+                    type: 'text',
+                    text: { body: 'Oi, ainda está aí?' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const post = () =>
+      app.inject({
+        method: 'POST',
+        url: '/webhooks/meta/whatsapp',
+        headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature(body) },
+        payload: body,
+      });
+    await pool.query(`DROP TRIGGER IF EXISTS pulso_echo_fail_isolation ON messages`);
+    await pool.query(`DROP FUNCTION IF EXISTS pulso_echo_fail_isolation_fn()`);
+    await pool.query(
+      `CREATE FUNCTION pulso_echo_fail_isolation_fn() RETURNS trigger
+       LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'echo isolation test failure'
+         USING DETAIL = 'Failing row contains (' || NEW.text_body || ')'; END $$`,
+    );
+    await pool.query(
+      `CREATE TRIGGER pulso_echo_fail_isolation BEFORE INSERT ON messages
+       FOR EACH ROW WHEN (NEW.external_message_id = '${failingEchoId}')
+       EXECUTE FUNCTION pulso_echo_fail_isolation_fn()`,
+    );
+    try {
+      const failed = await post();
+      expect(failed.statusCode).toBe(500);
+      const inbound = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM messages WHERE external_message_id = $1`,
+        [inboundId],
+      );
+      expect(inbound.rows[0]!.count).toBe('1');
+      const echo = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM messages WHERE external_message_id = $1`,
+        [failingEchoId],
+      );
+      expect(echo.rows[0]!.count).toBe('0');
+      // O log do eco falho não pode carregar o corpo da mensagem do dono: o
+      // `detail` de um erro do pg traz a linha que falhou, com `text_body`.
+      const echoFailureLog = logLines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .find((entry) => entry.msg === 'failed to ingest WhatsApp app echoes');
+      expect(echoFailureLog).toBeDefined();
+      expect(JSON.stringify(echoFailureLog)).not.toContain('segredo-do-eco');
+      expect(JSON.stringify(echoFailureLog)).not.toContain('Failing row contains');
+      expect(echoFailureLog).not.toHaveProperty('err');
+    } finally {
+      await pool.query(`DROP TRIGGER IF EXISTS pulso_echo_fail_isolation ON messages`);
+      await pool.query(`DROP FUNCTION IF EXISTS pulso_echo_fail_isolation_fn()`);
+    }
+
+    const retried = await post();
+    expect(retried.statusCode).toBe(200);
+    const both = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM messages WHERE external_message_id = ANY($1::text[])`,
+      [[failingEchoId, inboundId]],
+    );
+    expect(both.rows[0]!.count).toBe('2');
+    await app.close();
+  });
 });
