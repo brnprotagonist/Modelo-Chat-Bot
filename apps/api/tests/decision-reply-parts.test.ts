@@ -469,6 +469,27 @@ describe('recusa fora do escopo determinística em português correto', () => {
     expect(joined).not.toContain('é uma empresa');
   });
 
+  it('empresa chamada exatamente como no resumo: "é uma empresa de" também sai', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext('Blessing', 'Blessing é uma empresa de treinamentos.'),
+    );
+
+    expect(expectCleanDecline(parts)).toContain('trabalha com treinamentos.');
+  });
+
+  it('corte de orçamento dentro do parêntese corta antes do "("', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext(
+        'Volt',
+        'Instalação elétrica residencial e predial (norma NR-10 certificação completa para condomínios).',
+      ),
+    );
+
+    const joined = expectCleanDecline(parts);
+    expect(joined).toContain('trabalha com instalação elétrica residencial e predial.');
+    expect(joined).not.toContain('(');
+  });
+
   it('parêntese final do ramo fica balanceado na recusa', () => {
     const parts = outOfScopeDeclineReplyParts(
       declineContext('Elétrica Silva', 'Instalação elétrica residencial (NR-10).'),
