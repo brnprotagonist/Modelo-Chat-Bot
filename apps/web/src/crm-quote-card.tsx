@@ -179,8 +179,8 @@ export function CrmQuoteCard({
           quoteRequestId={quote.id}
           contactName={contactName}
           size="sm"
-          onResolved={() => onResolved?.()}
-          onRetry={() => onResolved?.()}
+          onResolved={onResolved ? () => onResolved() : undefined}
+          onRetry={onResolved ? () => onResolved() : undefined}
         />
       ) : (
         <Button

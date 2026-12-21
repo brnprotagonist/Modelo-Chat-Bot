@@ -98,7 +98,9 @@ export function QuoteSendUncertainActions({
     setBusy(null);
     if (result.kind === 'sent') {
       const message = quoteSendResolutionSuccessText(outcome);
-      setNotice(message);
+      // Quem recebe `onResolved` mostra o aviso na própria tela e recarrega a
+      // lista; sem ele, o aviso fica aqui mesmo para não sumir com o cartão.
+      if (!onResolved) setNotice(message);
       onResolved?.(message);
       return;
     }
