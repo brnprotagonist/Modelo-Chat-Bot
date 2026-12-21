@@ -119,7 +119,7 @@ Quem tem `APROVAR_REJEITAR_ORCAMENTOS` resolve pelo backend (`POST /api/quote-re
 - **Chegou para o cliente** (`outcome: "arrived"`): o dono confere no WhatsApp que o orçamento chegou. O backend apresenta a versão aprovada (`SENT`, com a validade normal de 7 dias), move a solicitação e a Etapa como no envio comum, resolve a pendência sem janela de silêncio e libera o valor para a IA repetir. Nenhuma mensagem é enviada e nenhuma mensagem é inventada no histórico: a auditoria carrega o fato.
 - **Não chegou, reenviar** (`outcome: "resend"`): o backend rearma a **mesma** versão aprovada, com o mesmo valor e as mesmas condições, e envia uma vez pela mesma maquinaria do envio original. Sucesso apresenta a versão, resolve a pendência e libera o valor; qualquer falha devolve a versão para `UNCERTAIN`, mantém a mesma pendência aberta (sem duplicar) e responde o erro de envio incerto.
 
-As duas ações só valem com a versão mais recente incerta e a pendência aberta; clique duplo concorrente faz uma única transição/envio. Resolvida a pendência, **Devolver para a IA** volta a funcionar.
+As duas ações só valem com o pedido ainda `APPROVED`, a versão mais recente incerta e a pendência aberta; clique duplo concorrente faz uma única transição/envio. Se o escopo muda e o pedido sai de `APPROVED` para revalidação, a pendência do envio incerto é substituída e as duas ações recusam (409): o preço antigo não é apresentado nem reenviado. Resolvida a pendência, **Devolver para a IA** volta a funcionar.
 
 ## Ação A — ADM informa somente o valor
 

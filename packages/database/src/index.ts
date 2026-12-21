@@ -1629,7 +1629,10 @@ export function createDatabase(
       // para o ator da transação, e outro membro com a permissão pode
       // reenviar a mesma versão aprovada.
       return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
-        const updated = await client.query<{ conversation_id: string }>(
+        const updated = await client.query<{
+          conversation_id: string;
+          status: QuoteRequestView['status'];
+        }>(
           `UPDATE quote_versions AS versions
            SET send_state = 'UNCERTAIN'
            FROM quote_requests AS requests
@@ -1639,11 +1642,15 @@ export function createDatabase(
              AND versions.send_state = 'SENDING'
              AND requests.tenant_id = versions.tenant_id
              AND requests.id = versions.quote_request_id
-           RETURNING requests.conversation_id`,
+           RETURNING requests.conversation_id, requests.status`,
           [tenantId, requestId, version],
         );
         const conversationId = updated.rows[0]?.conversation_id;
         if (!conversationId) return;
+        // Se o escopo mudou durante o envio e o pedido já saiu de APPROVED, a
+        // versão fica UNCERTAIN como histórico, mas a pendência já encerrada
+        // pela revalidação não reabre: reabrir permitiria reenviar o preço antigo.
+        if (updated.rows[0]?.status !== 'APPROVED') return;
         await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
         await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
         await ensureActionablePendency(client, {
@@ -1661,7 +1668,7 @@ export function createDatabase(
     /**
      * "Chegou para o cliente": o dono confere que o orçamento de envio incerto
      * chegou e apresenta a versão aprovada sem reenviar preço nenhum. Só age
-     * com a versão mais recente `UNCERTAIN` e a Pendência
+     * com o pedido ainda `APPROVED`, a versão mais recente `UNCERTAIN` e a Pendência
      * `QUOTE_SEND_UNCERTAIN` aberta; os locks serializam o clique duplo.
      * Nenhuma mensagem é inventada: não há linha em `messages` nem envio pelo
      * WhatsApp, e a auditoria carrega o fato.
@@ -1683,13 +1690,17 @@ export function createDatabase(
         ) {
           return { status: 'forbidden' as const };
         }
-        const request = await client.query(
-          `SELECT id FROM quote_requests
+        const request = await client.query<{ status: QuoteRequestView['status'] }>(
+          `SELECT status FROM quote_requests
            WHERE tenant_id = $1 AND id = $2
            FOR UPDATE`,
           [tenantId, requestId],
         );
         if (!request.rows[0]) return { status: 'not_found' as const };
+        // Só o pedido ainda APPROVED pode apresentar a versão incerta: se o
+        // escopo mudou e o pedido saiu para revalidação, o valor antigo não
+        // vira alvo de pagamento.
+        if (request.rows[0].status !== 'APPROVED') return { status: 'conflict' as const };
         const latest = await client.query<{
           version: number;
           send_state: 'SENDING' | 'SENT' | 'UNCERTAIN';
@@ -1762,8 +1773,8 @@ export function createDatabase(
     },
     /**
      * "Não chegou, reenviar": rearma a MESMA versão aprovada (mesmo valor e
-     * condições) de `UNCERTAIN` para `SENDING`, uma única vez, só com a
-     * Pendência `QUOTE_SEND_UNCERTAIN` aberta. O envio em si é do outbound;
+     * condições) de `UNCERTAIN` para `SENDING`, uma única vez, só com o pedido
+     * ainda `APPROVED` e a Pendência `QUOTE_SEND_UNCERTAIN` aberta. O envio em si é do outbound;
      * sucesso fecha a Pendência em `completeQuoteSend` e falha volta a
      * `UNCERTAIN` em `markQuoteSendUncertain`, sem duplicar a Pendência.
      */
@@ -1785,11 +1796,12 @@ export function createDatabase(
           return { status: 'forbidden' as const };
         }
         const request = await client.query<{
+          status: QuoteRequestView['status'];
           conversation_id: string;
           phone_number_id: string | null;
           whatsapp_user_id: string;
         }>(
-          `SELECT quote_requests.conversation_id, conversations.phone_number_id,
+          `SELECT quote_requests.status, quote_requests.conversation_id, conversations.phone_number_id,
                   contacts.whatsapp_user_id
            FROM quote_requests
            JOIN conversations
@@ -1829,7 +1841,10 @@ export function createDatabase(
           [tenantId, `quote-send:${requestId}`],
         );
         const versionRow = latest.rows[0];
+        // Só o pedido ainda APPROVED pode reenviar: se o escopo mudou e o
+        // pedido saiu para revalidação, o preço antigo nunca sai de novo.
         if (
+          requestRow.status !== 'APPROVED' ||
           !versionRow ||
           versionRow.send_state !== 'UNCERTAIN' ||
           !pendency.rows[0] ||

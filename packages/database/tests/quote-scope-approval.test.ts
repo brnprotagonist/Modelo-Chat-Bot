@@ -380,6 +380,91 @@ describeWithDatabase('aprovação de orçamento depois de fatos novos no resumo'
     });
   });
 
+  it('encerra a pendência do envio incerto quando o escopo tira o pedido APPROVED de vigor', async () => {
+    await seedOpportunity(pgrSummary);
+    const requestId = randomUUID();
+    await seedQuoteRequest({
+      id: requestId,
+      status: 'APPROVED',
+      sourceExternalMessageId: 'wamid.quote-scope.uncertain-approved',
+      snapshot: scopeFor(pgrSummary, 'PGR · quantidade 1'),
+    });
+    await admin.query(
+      `INSERT INTO quote_versions (
+         tenant_id, quote_request_id, version, value_type, amount_cents,
+         approved_by_auth_subject, send_state
+       ) VALUES ($1, $2, 1, 'FINAL', 150000, $3, 'UNCERTAIN')`,
+      [tenantId, requestId, owner],
+    );
+    await admin.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, 'CRITICAL_BLOCK', $2, 'CONVERSATION', $3, $3, 'ASSUMIR_CHAT', 'QUOTE_SEND_UNCERTAIN')`,
+      [tenantId, `quote-send:${requestId}`, conversationId],
+    );
+
+    // O cliente muda a quantidade: o turno seguinte observa o escopo novo e o
+    // worker tira o pedido APPROVED de vigor.
+    const twoUnits: OpportunitySummary = {
+      ...pgrSummary,
+      facts: [
+        { key: 'item', value: 'PGR' },
+        { key: 'quantidade', value: '2' },
+      ],
+    };
+    await admin.query(
+      `UPDATE opportunities SET summary = $3::jsonb WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, opportunityId, JSON.stringify(twoUnits)],
+    );
+    await seedMessage('wamid.quote-scope.uncertain-new-turn');
+
+    const replacementId = await database.ensureQuoteRequest(
+      jobFor('wamid.quote-scope.uncertain-new-turn'),
+      opportunityId,
+      undefined,
+      'PGR · quantidade 2',
+    );
+
+    expect(replacementId).not.toBeNull();
+    expect(replacementId?.id).not.toBe(requestId);
+    const request = await admin.query<{ status: string }>(
+      `SELECT status FROM quote_requests WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, requestId],
+    );
+    expect(request.rows[0]?.status).toBe('REVALIDATION_REQUIRED');
+    // A versão incerta fica como histórico; a pendência dela é substituída.
+    const version = await admin.query<{ send_state: string }>(
+      `SELECT send_state FROM quote_versions WHERE tenant_id = $1 AND quote_request_id = $2`,
+      [tenantId, requestId],
+    );
+    expect(version.rows.map((row) => row.send_state)).toEqual(['UNCERTAIN']);
+    const pendency = await admin.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND dedupe_key = $2`,
+      [tenantId, `quote-send:${requestId}`],
+    );
+    expect(pendency.rows.map((row) => row.status)).toEqual(['REPLACED']);
+
+    // Nem "chegou" nem "reenviar" valem para o preço do escopo antigo.
+    expect(await database.resolveQuoteSendArrived(owner, tenantId, requestId)).toEqual({
+      status: 'conflict',
+    });
+    expect(await database.prepareQuoteSendResend(owner, tenantId, requestId)).toEqual({
+      status: 'conflict',
+    });
+    const after = await admin.query<{ status: string; send_state: string }>(
+      `SELECT quote_requests.status, quote_versions.send_state
+       FROM quote_requests
+       JOIN quote_versions
+         ON quote_versions.tenant_id = quote_requests.tenant_id
+        AND quote_versions.quote_request_id = quote_requests.id
+       WHERE quote_requests.tenant_id = $1 AND quote_requests.id = $2`,
+      [tenantId, requestId],
+    );
+    expect(after.rows).toEqual([{ status: 'REVALIDATION_REQUIRED', send_state: 'UNCERTAIN' }]);
+  });
+
   it('não aprova o pedido PENDENTE quando a quantidade mudou depois do pedido', async () => {
     await seedOpportunity(pgrSummary);
     const requestId = randomUUID();
