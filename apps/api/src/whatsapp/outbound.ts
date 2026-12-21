@@ -19,10 +19,9 @@ type SalesSendStore = Pick<
   | 'settleSalesJob'
 >;
 
-type QuoteSendStore = Pick<
-  Database,
-  'completeQuoteSend' | 'markQuoteSendUncertain' | 'prepareQuoteApproval'
->;
+type QuoteSendStore = Pick<Database, 'completeQuoteSend' | 'markQuoteSendUncertain'>;
+type QuoteApprovalStore = QuoteSendStore & Pick<Database, 'prepareQuoteApproval'>;
+type QuoteResendStore = QuoteSendStore & Pick<Database, 'prepareQuoteSendResend'>;
 
 type PaymentNotIdentifiedStore = Pick<
   Database,
@@ -332,8 +331,67 @@ export type QuoteOutboundResult =
   | { status: 'sent'; version: number; messageId: string }
   | { status: 'uncertain' };
 
-export async function sendApprovedQuote(input: {
+type PreparedQuoteSend = { version: number; phoneNumberId: string; to: string };
+
+async function deliverPreparedQuote(input: {
   database: QuoteSendStore;
+  sender: WhatsAppTextSender;
+  authSubject: string;
+  tenantId: string;
+  requestId: string;
+  correlationId: string | null;
+  body: string;
+  scope: ActorScope;
+  prepared: PreparedQuoteSend;
+}): Promise<QuoteOutboundResult> {
+  const settled = await deliverOutbound({
+    kind: 'quote',
+    send: () =>
+      input.sender({
+        phoneNumberId: input.prepared.phoneNumberId,
+        to: input.prepared.to,
+        body: input.body,
+      }),
+    settle: async (settlement) => {
+      if (settlement.outcome === 'sent') {
+        const recorded = await input.database.completeQuoteSend(
+          input.authSubject,
+          input.tenantId,
+          input.requestId,
+          input.prepared.version,
+          settlement.messageId,
+          input.body,
+          input.correlationId,
+          input.scope,
+        );
+        if (recorded) return;
+        await input.database.markQuoteSendUncertain(
+          input.authSubject,
+          input.tenantId,
+          input.requestId,
+          input.prepared.version,
+          input.scope,
+        );
+        return { outcome: 'uncertain', reason: 'Quote send could not be recorded' };
+      }
+      await input.database.markQuoteSendUncertain(
+        input.authSubject,
+        input.tenantId,
+        input.requestId,
+        input.prepared.version,
+        input.scope,
+      );
+    },
+  });
+
+  if (settled.outcome === 'sent') {
+    return { status: 'sent', version: input.prepared.version, messageId: settled.messageId };
+  }
+  return { status: 'uncertain' };
+}
+
+export async function sendApprovedQuote(input: {
+  database: QuoteApprovalStore;
   sender: WhatsAppTextSender;
   authSubject: string;
   tenantId: string;
@@ -352,49 +410,43 @@ export async function sendApprovedQuote(input: {
     input.scope,
   );
   if (prepared.status !== 'ok') return { status: prepared.status };
+  return deliverPreparedQuote({ ...input, prepared });
+}
 
-  const settled = await deliverOutbound({
-    kind: 'quote',
-    send: () =>
-      input.sender({
-        phoneNumberId: prepared.phoneNumberId,
-        to: prepared.to,
-        body: input.body,
-      }),
-    settle: async (settlement) => {
-      if (settlement.outcome === 'sent') {
-        const recorded = await input.database.completeQuoteSend(
-          input.authSubject,
-          input.tenantId,
-          input.requestId,
-          prepared.version,
-          settlement.messageId,
-          input.body,
-          input.correlationId,
-          input.scope,
-        );
-        if (recorded) return;
-        await input.database.markQuoteSendUncertain(
-          input.authSubject,
-          input.tenantId,
-          input.requestId,
-          prepared.version,
-          input.scope,
-        );
-        return { outcome: 'uncertain', reason: 'Quote send could not be recorded' };
-      }
-      await input.database.markQuoteSendUncertain(
-        input.authSubject,
-        input.tenantId,
-        input.requestId,
-        prepared.version,
-        input.scope,
-      );
-    },
+/**
+ * Reenvio explícito do dono sobre a MESMA versão aprovada cujo envio ficou
+ * incerto (`UNCERTAIN`): o banco rearma a versão para `SENDING` uma única vez
+ * e este envio usa a mesma maquinaria e a mesma política do envio original.
+ * Sucesso fecha a Pendência em `completeQuoteSend`; qualquer falha volta a
+ * versão para `UNCERTAIN` com a mesma Pendência aberta.
+ */
+export async function resendApprovedQuote(input: {
+  database: QuoteResendStore;
+  sender: WhatsAppTextSender;
+  authSubject: string;
+  tenantId: string;
+  requestId: string;
+  correlationId: string | null;
+  bodyFor: (approval: QuoteApprovalInput) => string;
+  scope: ActorScope;
+}): Promise<QuoteOutboundResult> {
+  const prepared = await input.database.prepareQuoteSendResend(
+    input.authSubject,
+    input.tenantId,
+    input.requestId,
+    input.correlationId,
+    input.scope,
+  );
+  if (prepared.status !== 'ok') return { status: prepared.status };
+  return deliverPreparedQuote({
+    database: input.database,
+    sender: input.sender,
+    authSubject: input.authSubject,
+    tenantId: input.tenantId,
+    requestId: input.requestId,
+    correlationId: input.correlationId,
+    body: input.bodyFor(prepared),
+    scope: input.scope,
+    prepared,
   });
-
-  if (settled.outcome === 'sent') {
-    return { status: 'sent', version: prepared.version, messageId: settled.messageId };
-  }
-  return { status: 'uncertain' };
 }
