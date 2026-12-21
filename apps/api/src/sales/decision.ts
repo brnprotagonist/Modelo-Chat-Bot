@@ -742,7 +742,7 @@ const DECLINE_BRANCH_LEAD_PATTERNS: readonly RegExp[] = [
   /^(?:uma?\s+)?empresa\s+(?:de|em)(?:\s+|$)/i,
   /^especializad[ao]\s+(?:em|na|no)(?:\s+|$)/i,
   /^focad[ao]\s+(?:em|na|no)(?:\s+|$)/i,
-  /^(?:é|e|atua|trabalha|oferece|presta|realiza|vende|executa)\b\s*/i,
+  /^(?:(?:é|e)(?=[\s,;:—]|$)|(?:atua|trabalha|oferece|presta|realiza|vende|executa)(?![\p{L}\p{N}_]))\s*/iu,
 ];
 
 /** Tira as frases verbais do começo, com ou sem o nome da empresa antes delas. */
