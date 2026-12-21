@@ -9,6 +9,7 @@ import { apiFetch } from './api.js';
 import { notifyConversationChanged } from './conversation-events.js';
 import { parseAmountCents } from './crm-quote-card.js';
 import { formatElapsedMinutes } from './duration.js';
+import { QuoteSendUncertainActions } from './quote-send-resolution.js';
 import {
   PENDENCY_LATE_MINUTES,
   pendencyDetail,
@@ -81,6 +82,8 @@ export type HumanItem = {
   kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK';
   conversationId: string | null;
   reasonCode: string | null;
+  /** Pedido do envio incerto de orçamento (`QUOTE_SEND_UNCERTAIN`); `null` nos demais. */
+  quoteRequestId?: string | null;
   openedAt: string;
   /** Mensagem do cliente que abriu a Pendência, para o balão de resposta. */
   requestText?: string | null;
@@ -186,8 +189,11 @@ type QueueItem = {
   late: boolean;
   action: string;
   conversationId: string;
-  /** `return` chama a rota de devolver para a IA sem sair da lista. */
-  actionKind: 'open' | 'return';
+  /**
+   * `return` chama a rota de devolver para a IA sem sair da lista;
+   * `uncertain-quote` resolve o envio incerto do orçamento no próprio cartão.
+   */
+  actionKind: 'open' | 'return' | 'uncertain-quote';
   /** Id do pedido de orçamento, para enviar o valor sem sair da lista. */
   quoteRequestId: string | null;
   /** Id da verificação de pagamento, para confirmar sem sair da lista. */
@@ -464,6 +470,10 @@ export function buildPendencyQueue(
         .filter((item) => !waitingKeys.has(`human:${item.id}`))
         .map((item) => {
           const answerable = Boolean(item.answerable);
+          const uncertainQuote =
+            item.kind === 'CRITICAL_BLOCK' &&
+            item.reasonCode === 'QUOTE_SEND_UNCERTAIN' &&
+            Boolean(item.quoteRequestId);
           return {
             key: `human:${item.id}`,
             kind: 'human' as const,
@@ -480,10 +490,18 @@ export function buildPendencyQueue(
             // Código interno (KNOWLEDGE_GAP) vira rótulo; motivo já escrito para o dono fica como está.
             detail: humanDetail(item),
             at: item.openedAt,
-            action: isAiSideBlock(item) ? 'Devolver para a IA' : 'Responder pelo WhatsApp',
+            action: uncertainQuote
+              ? 'Chegou para o cliente'
+              : isAiSideBlock(item)
+                ? 'Devolver para a IA'
+                : 'Responder pelo WhatsApp',
             conversationId: item.conversationId,
-            actionKind: isAiSideBlock(item) ? ('return' as const) : ('open' as const),
-            quoteRequestId: null,
+            actionKind: uncertainQuote
+              ? ('uncertain-quote' as const)
+              : isAiSideBlock(item)
+                ? ('return' as const)
+                : ('open' as const),
+            quoteRequestId: uncertainQuote ? (item.quoteRequestId ?? null) : null,
             paymentId: null,
             notIdentifiedMessage: null,
             pendencyId: item.id,
@@ -586,6 +604,12 @@ function QueueRow({ item, onOpen, onRetry, onReturnNotice }: { item: QueueItem }
   const { returning, returnError, returnToAi } = useReturnToAi(item, onRetry, onReturnNotice);
   const symbol = item.kind === 'quote' ? 'OR' : item.kind === 'payment' ? 'PG' : '!';
 
+  function resolvedUncertainQuote(message: string) {
+    onReturnNotice(message);
+    notifyConversationChanged(item.conversationId);
+    onRetry();
+  }
+
   return (
     <li className="today-queue-row" data-testid="today-queue-item" data-kind={item.kind}>
       <span className={`today-queue-icon today-queue-${item.kind}`} aria-hidden="true">
@@ -611,17 +635,27 @@ function QueueRow({ item, onOpen, onRetry, onReturnNotice }: { item: QueueItem }
         ) : null}
       </div>
       <span className="today-queue-time">{item.age}</span>
-      <Button
-        className="today-queue-action"
-        variant={item.kind === 'payment' ? 'primary' : 'soft'}
-        aria-label={`${item.action} · ${item.contact}`}
-        disabled={returning}
-        onClick={() =>
-          item.actionKind === 'return' ? void returnToAi() : onOpen(item.conversationId)
-        }
-      >
-        {returning ? 'Devolvendo…' : item.action}
-      </Button>
+      {item.actionKind === 'uncertain-quote' && item.quoteRequestId ? (
+        <QuoteSendUncertainActions
+          quoteRequestId={item.quoteRequestId}
+          contactName={item.contact}
+          size="sm"
+          onResolved={resolvedUncertainQuote}
+          onRetry={onRetry}
+        />
+      ) : (
+        <Button
+          className="today-queue-action"
+          variant={item.kind === 'payment' ? 'primary' : 'soft'}
+          aria-label={`${item.action} · ${item.contact}`}
+          disabled={returning}
+          onClick={() =>
+            item.actionKind === 'return' ? void returnToAi() : onOpen(item.conversationId)
+          }
+        >
+          {returning ? 'Devolvendo…' : item.action}
+        </Button>
+      )}
     </li>
   );
 }
@@ -930,6 +964,12 @@ function PendencyCard({
 }: { item: QueueItem; index: number } & RowActions) {
   const { returning, returnError, returnToAi } = useReturnToAi(item, onRetry, onReturnNotice);
   const look = KIND_BADGE[item.kind];
+
+  function resolvedUncertainQuote(message: string) {
+    onReturnNotice(message);
+    notifyConversationChanged(item.conversationId);
+    onRetry();
+  }
   const hasQuote =
     item.quote !== null && (item.kind === 'quote' || (item.kind === 'human' && item.answerable));
 
@@ -981,6 +1021,18 @@ function PendencyCard({
           <>
             <p className="pend-note">{item.detail}</p>
             <HumanAnswer item={item} onRetry={onRetry} />
+          </>
+        ) : item.actionKind === 'uncertain-quote' && item.quoteRequestId ? (
+          <>
+            <p className="pend-note">{item.detail}</p>
+            <div className="pend-foot">
+              <QuoteSendUncertainActions
+                quoteRequestId={item.quoteRequestId}
+                contactName={item.contact}
+                onResolved={resolvedUncertainQuote}
+                onRetry={onRetry}
+              />
+            </div>
           </>
         ) : (
           <>

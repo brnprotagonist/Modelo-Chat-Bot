@@ -44,12 +44,41 @@ describe('rótulos de pendência', () => {
     expect(pendencyTitle(ownerText, 'CRITICAL_BLOCK')).toBe(ownerText);
   });
 
-  it('sem motivo, explica o silêncio da IA em português', () => {
+  it('sem motivo, o detalhe do bloqueio não promete silêncio da IA', () => {
     expect(pendencyReasonLabel(null)).toBe('A IA está em silêncio até você resolver.');
     expect(pendencyDetail(null, 'CRITICAL_BLOCK')).toBe(
-      'A IA está em silêncio até você resolver a pendência.',
+      'A IA segue atendendo o resto da conversa.',
     );
     expect(pendencyTitle(null, 'HUMAN_REQUEST')).toBe('Pedido de atendimento humano');
+  });
+
+  it('o envio incerto do orçamento diz que a IA segue atendendo e manda conferir', () => {
+    expect(pendencyTitle('QUOTE_SEND_UNCERTAIN', 'CRITICAL_BLOCK')).toBe(
+      'Não deu para confirmar se o orçamento saiu',
+    );
+    expect(pendencyDetail('QUOTE_SEND_UNCERTAIN', 'CRITICAL_BLOCK')).toBe(
+      'A IA segue atendendo o resto da conversa. Confira no WhatsApp se o orçamento chegou para o cliente.',
+    );
+  });
+
+  it('nenhum outro bloqueio promete silêncio: a IA segue atendendo o resto', () => {
+    // No backend nenhum `CRITICAL_BLOCK` põe a conversa em `HUMAN_ACTIVE`
+    // sozinho; só o controle humano silencia a IA.
+    for (const reasonCode of [
+      'KNOWLEDGE_GAP',
+      'KNOWLEDGE_CONFLICT',
+      'SALES_RETRY_BLOCKED',
+      'SALES_DECISION_REJECTED',
+      'SALES_SEND_UNCERTAIN',
+      'AI_USAGE_LIMIT',
+      'WHATSAPP_WINDOW_CLOSED',
+      'WHATSAPP_DELIVERY_FAILED',
+      'CODIGO_NOVO_QUALQUER',
+    ]) {
+      expect(pendencyDetail(reasonCode, 'CRITICAL_BLOCK')).toBe(
+        'A IA segue atendendo o resto da conversa.',
+      );
+    }
   });
 });
 

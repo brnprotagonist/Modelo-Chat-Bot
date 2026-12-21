@@ -395,6 +395,35 @@ describeWithDatabase('devolver para a IA encerra as pendências humanas', () => 
     expect(audit.rowCount).toBe(0);
   });
 
+  it('devolve para a IA depois que o envio incerto do orçamento é resolvido', async () => {
+    const conversationId = await openConversation('HUMAN_ACTIVE');
+    await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');
+    await openPendency(conversationId, 'CRITICAL_BLOCK', 'QUOTE_SEND_UNCERTAIN');
+
+    expect(await database.returnConversationToAi(owner, tenantId, conversationId)).toEqual({
+      status: 'pending_action',
+    });
+
+    // A resolução da pendência (pela ação do dono no envio incerto) é o que
+    // libera a devolução: o sinal some porque o fato foi conferido, não
+    // porque devolver o apagou.
+    await pool.query(
+      `UPDATE actionable_pendencies
+       SET status = 'RESOLVED', closed_at = now(), next_notification_at = now()
+       WHERE tenant_id = $1 AND conversation_id = $2 AND reason_code = 'QUOTE_SEND_UNCERTAIN'`,
+      [tenantId, conversationId],
+    );
+
+    const returned = await database.returnConversationToAi(owner, tenantId, conversationId);
+
+    expect(returned).toEqual({ status: 'ok', controlState: 'AI_ACTIVE', replyQueued: false });
+    expect(await controlState(conversationId)).toBe('AI_ACTIVE');
+    expect(await pendencies(conversationId)).toEqual([
+      { kind: 'CRITICAL_BLOCK', reason_code: 'QUOTE_SEND_UNCERTAIN', status: 'RESOLVED' },
+      { kind: 'HUMAN_REQUEST', reason_code: 'HUMAN_REQUESTED', status: 'RESOLVED' },
+    ]);
+  });
+
   it('não apaga a falha de entrega do WhatsApp ao devolver para a IA', async () => {
     const conversationId = await openConversation('HUMAN_ACTIVE');
     await openPendency(conversationId, 'HUMAN_REQUEST', 'HUMAN_REQUESTED');

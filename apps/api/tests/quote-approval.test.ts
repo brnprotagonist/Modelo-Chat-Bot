@@ -216,6 +216,79 @@ describeWithDatabase('quote approval tracer', () => {
     }
   }
 
+  async function startUncertainQuote(options: {
+    from: string;
+    idPrefix: string;
+    timestamp: string;
+    quoteSender: (
+      call: number,
+      body: string,
+    ) => Promise<{ messageId: string } | { failure: 'permanent'; reason: string }>;
+  }) {
+    const quoteSends: string[] = [];
+    const contexts: ContextPack[] = [];
+    const app = await buildApp({
+      databaseUrl: databaseUrl!,
+      neonAuthBaseUrl: authServer.baseUrl,
+      authCookieSecret: cookieSecret,
+      webOrigin: 'http://127.0.0.1:5173',
+      metaAppSecret: appSecret,
+      metaWebhookVerifyToken: verifyToken,
+      salesAdapters: {
+        decide: async (context) => {
+          contexts.push(context);
+          return quoteReadyDecision;
+        },
+        sendWhatsAppText: async () => ({ messageId: `wamid.ai.${options.idPrefix}.1` }),
+      },
+      whatsappSender: async ({ body }) => {
+        quoteSends.push(body);
+        return options.quoteSender(quoteSends.length, body);
+      },
+    });
+    const daniel = authenticatedSession('auth-quote-owner');
+    const member = authenticatedSession('auth-quote-member');
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            `${options.idPrefix}.1`,
+            options.from,
+            'É 1 sofá de 2 m no Centro, com tecido rasgado. Quero orçamento.',
+            options.timestamp,
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    let requestId = '';
+    let conversationId = '';
+    await waitFor(async () => {
+      const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+      const item = center
+        .json()
+        .quotesAwaitingValue.items.find(
+          (candidate: { contact: { whatsappUserId: string } }) =>
+            candidate.contact.whatsappUserId === options.from,
+        );
+      requestId = item?.id ?? '';
+      conversationId = item?.conversationId ?? '';
+      return Boolean(requestId);
+    });
+
+    const approveResponse = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${requestId}/approve`,
+      headers: { 'content-type': 'application/json' },
+      payload: { valueType: 'ESTIMATE', amountCents: 180_000 },
+    });
+    expect(approveResponse.statusCode).toBe(502);
+    expect(approveResponse.json()).toEqual({ error: 'quote_send_uncertain' });
+    expect(quoteSends).toHaveLength(1);
+    return { app, daniel, member, requestId, conversationId, quoteSends, contexts };
+  }
+
   it('collects Quote Ready context, requires authorized approval, and sends only the approved proposal', async () => {
     const salesSends: Array<{ to: string; body: string }> = [];
     const quoteSends: Array<{ to: string; body: string }> = [];
@@ -964,6 +1037,347 @@ describeWithDatabase('quote approval tracer', () => {
     expect(repeated.statusCode).toBe(409);
     expect(repeated.json()).toEqual({ error: 'quote_not_pending' });
     expect(quoteSends).toHaveLength(1);
+    await app.close();
+  });
+
+  it('"Chegou para o cliente" apresenta a versão incerta sem reenviar e libera o valor para a IA', async () => {
+    const from = '5513995200006';
+    const { app, daniel, member, requestId, conversationId, quoteSends, contexts } =
+      await startUncertainQuote({
+        from,
+        idPrefix: 'wamid.ticket52.arrived',
+        timestamp: '1725005251',
+        quoteSender: async () => ({
+          failure: 'permanent',
+          reason: 'Meta rejected message with HTTP 400',
+        }),
+      });
+    const resolution = (outcome: 'arrived' | 'resend') =>
+      daniel.inject(app, {
+        method: 'POST',
+        url: `/api/quote-requests/${requestId}/send-resolution`,
+        headers: { 'content-type': 'application/json' },
+        payload: { outcome },
+      });
+
+    // Enquanto a pendência está aberta, "Devolver para a IA" continua recusando.
+    const refusedReturn = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversationId}/return-to-ai`,
+    });
+    expect(refusedReturn.statusCode).toBe(409);
+    expect(refusedReturn.json()).toEqual(
+      expect.objectContaining({ error: 'conversation_pending_action' }),
+    );
+
+    // Sem `APROVAR_REJEITAR_ORCAMENTOS` e em outro tenant não resolve nada.
+    const forbidden = await member.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${requestId}/send-resolution`,
+      headers: { 'content-type': 'application/json' },
+      payload: { outcome: 'arrived' },
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json()).toEqual({ error: 'missing_permission' });
+
+    const otherTenantId = '53535353-5353-4353-8353-535353535353';
+    await pool.query(
+      `INSERT INTO admin_identities (auth_subject, email, display_name)
+       VALUES ('auth-quote-other', 'quote-other@example.test', 'Dono Outro Tenant')
+       ON CONFLICT (auth_subject) DO NOTHING`,
+    );
+    await pool.query(
+      `INSERT INTO tenants (id, slug, name, ai_enabled)
+       VALUES ($1, 'ticket-52-quotes-other', 'Tenant Ticket 52 Outro', true)
+       ON CONFLICT (id) DO NOTHING`,
+      [otherTenantId],
+    );
+    await pool.query(
+      `INSERT INTO memberships (tenant_id, auth_subject, role)
+       VALUES ($1, 'auth-quote-other', 'OWNER')
+       ON CONFLICT (tenant_id, auth_subject) DO NOTHING`,
+      [otherTenantId],
+    );
+    const foreign = authenticatedSession('auth-quote-other');
+    const foreignResponse = await foreign.inject(app, {
+      method: 'POST',
+      url: `/api/quote-requests/${requestId}/send-resolution`,
+      headers: { 'content-type': 'application/json' },
+      payload: { outcome: 'arrived' },
+    });
+    expect(foreignResponse.statusCode).toBe(404);
+    expect(foreignResponse.json()).toEqual({ error: 'quote_not_found' });
+    expect(quoteSends).toHaveLength(1);
+
+    const center = await daniel.inject(app, { method: 'GET', url: '/api/action-center' });
+    expect(center.statusCode).toBe(200);
+    expect(center.json().humanAttention.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          conversationId,
+          reasonCode: 'QUOTE_SEND_UNCERTAIN',
+          quoteRequestId: requestId,
+        }),
+      ]),
+    );
+
+    // Clique duplo concorrente: uma única transição, a segunda é conflito.
+    const [first, second] = await Promise.all([resolution('arrived'), resolution('arrived')]);
+    expect([first.statusCode, second.statusCode].sort()).toEqual([200, 409]);
+    const winner = first.statusCode === 200 ? first : second;
+    const loser = first.statusCode === 200 ? second : first;
+    expect(winner.json()).toEqual({ sendState: 'SENT' });
+    expect(loser.json()).toEqual({ error: 'quote_send_not_uncertain' });
+    // "Chegou" nunca envia pelo WhatsApp.
+    expect(quoteSends).toHaveLength(1);
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toEqual(
+      expect.objectContaining({
+        status: 'SENT',
+        versions: [
+          expect.objectContaining({
+            version: 1,
+            amountCents: 180_000,
+            sendState: 'SENT',
+            externalMessageId: null,
+          }),
+        ],
+      }),
+    );
+    const presentedAt = new Date(detail.json().versions[0].presentedAt as string).getTime();
+    const expiresAt = new Date(detail.json().versions[0].expiresAt as string).getTime();
+    expect(expiresAt - presentedAt).toBe(7 * 24 * 60 * 60 * 1000);
+
+    const stage = await pool.query<{ stage: string }>(
+      `SELECT contacts.stage FROM contacts
+       JOIN conversations ON conversations.tenant_id = contacts.tenant_id
+        AND conversations.contact_id = contacts.id
+       WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+      [tenantId, conversationId],
+    );
+    expect(stage.rows[0]?.stage).toBe('Orçamento enviado');
+
+    const pendency = await pool.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND dedupe_key = $2`,
+      [tenantId, `quote-send:${requestId}`],
+    );
+    expect(pendency.rows.map((row) => row.status)).toEqual(['RESOLVED']);
+
+    const audit = await pool.query(
+      `SELECT 1 FROM audit_events
+       WHERE tenant_id = $1 AND target_id = $2
+         AND action = 'QUOTE_SEND_CONFIRMED_ARRIVED' AND actor_auth_subject = $3`,
+      [tenantId, requestId, 'auth-quote-owner'],
+    );
+    expect(audit.rowCount).toBe(1);
+
+    // Nenhuma linha de mensagem é inventada para o envio que já tinha saído.
+    const persisted = await pool.query(
+      `SELECT 1 FROM messages WHERE tenant_id = $1 AND conversation_id = $2 AND text_body = $3`,
+      [tenantId, conversationId, quoteSends[0]!],
+    );
+    expect(persisted.rowCount).toBe(0);
+
+    // Resolvida a pendência, "Devolver para a IA" volta a funcionar.
+    const returned = await daniel.inject(app, {
+      method: 'POST',
+      url: `/api/conversations/${conversationId}/return-to-ai`,
+    });
+    expect(returned.statusCode).toBe(200);
+    expect(returned.json()).toEqual(expect.objectContaining({ controlState: 'AI_ACTIVE' }));
+
+    // E a IA passa a poder repetir o valor aprovado.
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(
+            'wamid.ticket52.arrived.2',
+            from,
+            'E aí, então qual era o valor mesmo?',
+            '1725005252',
+          ),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => contexts.some((context) => context.approved_quote));
+    expect(contexts.at(-1)?.approved_quote).toEqual(
+      expect.objectContaining({ amountCents: 180_000 }),
+    );
+    await app.close();
+  });
+
+  it('"Não chegou, reenviar" reenvia a mesma versão uma vez; nova falha mantém o incerto sem duplicar', async () => {
+    const from = '5513995200007';
+    const { app, daniel, member, requestId, conversationId, quoteSends } =
+      await startUncertainQuote({
+        from,
+        idPrefix: 'wamid.ticket52.resend',
+        timestamp: '1725005261',
+        quoteSender: async (call) =>
+          call <= 2
+            ? { failure: 'permanent' as const, reason: 'Meta rejected message with HTTP 400' }
+            : { messageId: `wamid.quote.ticket52.resend.${call}` },
+      });
+    const resolution = (outcome: 'arrived' | 'resend', session = daniel) =>
+      session.inject(app, {
+        method: 'POST',
+        url: `/api/quote-requests/${requestId}/send-resolution`,
+        headers: { 'content-type': 'application/json' },
+        payload: { outcome },
+      });
+
+    const forbidden = await resolution('resend', member);
+    expect(forbidden.statusCode).toBe(403);
+    expect(quoteSends).toHaveLength(1);
+
+    const failedResend = await resolution('resend');
+    expect(failedResend.statusCode).toBe(502);
+    expect(failedResend.json()).toEqual({ error: 'quote_send_uncertain' });
+    expect(quoteSends).toHaveLength(2);
+    expect(quoteSends[1]).toBe(quoteSends[0]);
+
+    const stillUncertain = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(stillUncertain.json()).toEqual(
+      expect.objectContaining({
+        status: 'APPROVED',
+        versions: [expect.objectContaining({ sendState: 'UNCERTAIN', externalMessageId: null })],
+      }),
+    );
+    const pendency = await pool.query<{ status: string; reason_code: string }>(
+      `SELECT status, reason_code FROM actionable_pendencies
+       WHERE tenant_id = $1 AND dedupe_key = $2`,
+      [tenantId, `quote-send:${requestId}`],
+    );
+    expect(pendency.rows).toEqual([{ status: 'OPEN', reason_code: 'QUOTE_SEND_UNCERTAIN' }]);
+
+    const resent = await resolution('resend');
+    expect(resent.statusCode).toBe(200);
+    expect(resent.json()).toEqual({ sendState: 'SENT' });
+    expect(quoteSends).toHaveLength(3);
+    expect(quoteSends[2]).toBe(quoteSends[0]);
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(detail.json()).toEqual(
+      expect.objectContaining({
+        status: 'SENT',
+        versions: [
+          expect.objectContaining({
+            version: 1,
+            amountCents: 180_000,
+            sendState: 'SENT',
+            externalMessageId: 'wamid.quote.ticket52.resend.3',
+          }),
+        ],
+      }),
+    );
+    const resolvedPendency = await pool.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND dedupe_key = $2`,
+      [tenantId, `quote-send:${requestId}`],
+    );
+    expect(resolvedPendency.rows.map((row) => row.status)).toEqual(['RESOLVED']);
+    const stage = await pool.query<{ stage: string }>(
+      `SELECT contacts.stage FROM contacts
+       JOIN conversations ON conversations.tenant_id = contacts.tenant_id
+        AND conversations.contact_id = contacts.id
+       WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+      [tenantId, conversationId],
+    );
+    expect(stage.rows[0]?.stage).toBe('Orçamento enviado');
+
+    // Depois do reenvio, clicar de novo não manda o preço outra vez.
+    const repeated = await resolution('resend');
+    expect(repeated.statusCode).toBe(409);
+    expect(repeated.json()).toEqual({ error: 'quote_send_not_uncertain' });
+    const arrivedAfterResend = await resolution('arrived');
+    expect(arrivedAfterResend.statusCode).toBe(409);
+    expect(quoteSends).toHaveLength(3);
+    await app.close();
+  });
+
+  it('não reenvia o preço antigo quando o escopo muda durante o reenvio incerto', async () => {
+    let movedRequestId = '';
+    const from = '5513995200008';
+    const { app, daniel, requestId, quoteSends } = await startUncertainQuote({
+      from,
+      idPrefix: 'wamid.ticket52.resend-revalidation',
+      timestamp: '1725005271',
+      quoteSender: async (call) => {
+        if (call === 1) {
+          return { failure: 'permanent' as const, reason: 'Meta rejected message with HTTP 400' };
+        }
+        // Durante o reenvio, o cliente muda o escopo e o worker tira o pedido
+        // de APPROVED, encerrando a pendência do envio incerto. A Meta entrega
+        // a mensagem mesmo assim, então `completeQuoteSend` recusa registrá-la.
+        await pool.query(
+          `UPDATE quote_requests SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, movedRequestId],
+        );
+        await pool.query(
+          `UPDATE actionable_pendencies
+           SET status = 'REPLACED', closed_at = now(), next_notification_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND dedupe_key = $2 AND status = 'OPEN'`,
+          [tenantId, `quote-send:${movedRequestId}`],
+        );
+        return { messageId: `wamid.quote.ticket52.resend-revalidation.${call}` };
+      },
+    });
+    movedRequestId = requestId;
+    const resolution = (outcome: 'arrived' | 'resend') =>
+      daniel.inject(app, {
+        method: 'POST',
+        url: `/api/quote-requests/${requestId}/send-resolution`,
+        headers: { 'content-type': 'application/json' },
+        payload: { outcome },
+      });
+
+    const deliveredButUnrecorded = await resolution('resend');
+    expect(deliveredButUnrecorded.statusCode).toBe(502);
+    expect(deliveredButUnrecorded.json()).toEqual({ error: 'quote_send_uncertain' });
+    expect(quoteSends).toHaveLength(2);
+
+    // O registro recusado não reabre a pendência já substituída pela revalidação.
+    const pendency = await pool.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND dedupe_key = $2 ORDER BY opened_at`,
+      [tenantId, `quote-send:${requestId}`],
+    );
+    expect(pendency.rows.map((row) => row.status)).toEqual(['REPLACED']);
+
+    // Um segundo clique nunca manda o preço do escopo antigo outra vez, e
+    // "chegou" não apresenta esse valor como alvo de pagamento.
+    const secondResend = await resolution('resend');
+    expect(secondResend.statusCode).toBe(409);
+    expect(secondResend.json()).toEqual({ error: 'quote_send_not_uncertain' });
+    const arrived = await resolution('arrived');
+    expect(arrived.statusCode).toBe(409);
+    expect(arrived.json()).toEqual({ error: 'quote_send_not_uncertain' });
+    expect(quoteSends).toHaveLength(2);
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(detail.json()).toEqual(
+      expect.objectContaining({
+        status: 'REVALIDATION_REQUIRED',
+        versions: [expect.objectContaining({ amountCents: 180_000, sendState: 'UNCERTAIN' })],
+      }),
+    );
     await app.close();
   });
 });

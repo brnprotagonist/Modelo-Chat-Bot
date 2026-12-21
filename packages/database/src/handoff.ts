@@ -43,13 +43,16 @@ export const POLICY_EXCEPTION_CODE = 'COMMERCIAL_POLICY_EXCEPTION';
 const POLICY_EXCEPTION_REASON_SQL = POLICY_EXCEPTION_REASON_CODE.replaceAll("'", "''");
 
 /**
- * Assunto de uma Pendencia acionavel aberta. O orcamento e o comprovante tem
- * tipos proprios; os demais motivos fechados de Handoff caem em condicao,
+ * Assunto de uma Pendencia acionavel aberta. O orcamento (inclusive o envio
+ * incerto de um orcamento ja aprovado) e o comprovante tem tipos proprios;
+ * os demais motivos fechados de Handoff caem em condicao,
  * pergunta ou atendimento. O codigo fechado continua reconhecido para linhas
  * antigas; o texto e o que o Handoff grava hoje.
  */
 export const PENDING_SUBJECT_SQL = `CASE
   WHEN actionable_pendencies.kind = 'QUOTE_REQUEST' THEN 'or\u00e7amento'
+  WHEN actionable_pendencies.kind = 'CRITICAL_BLOCK'
+    AND actionable_pendencies.reason_code = 'QUOTE_SEND_UNCERTAIN' THEN 'or\u00e7amento'
   WHEN actionable_pendencies.kind = 'PAYMENT_VERIFICATION' THEN 'comprovante'
   WHEN actionable_pendencies.kind = 'UNANSWERED_QUESTION' THEN 'pergunta'
   WHEN actionable_pendencies.reason_code IN (
@@ -73,12 +76,16 @@ export type OpenPendency = {
  * Pendencia leve "Pergunta sem resposta": avisa o dono e a IA continua a venda.
  * O lembrete de todos eles segue a cadencia normal. Nenhuma delas silencia a
  * IA; o filtro serve ao painel e ao Context Pack.
+ *
+ * `QUOTE_SEND_UNCERTAIN` entra para o painel mostrar a pendência do envio
+ * incerto do orçamento na faixa da conversa, com as ações do dono; ela não
+ * muda `control_state` e a IA segue atendendo o resto.
  */
 export const OPEN_HANDOFF_PENDENCY_SQL = `status = 'OPEN'
   AND kind <> 'UNANSWERED_QUESTION'
   AND (
     kind <> 'CRITICAL_BLOCK'
-    OR reason_code IN ('KNOWLEDGE_CONFLICT', 'KNOWLEDGE_GAP')
+    OR reason_code IN ('KNOWLEDGE_CONFLICT', 'KNOWLEDGE_GAP', 'QUOTE_SEND_UNCERTAIN')
   )`;
 
 /** A pessoa assume a conversa para agir na Pendencia. So volta por Devolver. */

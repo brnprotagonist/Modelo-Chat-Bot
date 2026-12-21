@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
+import { QuoteSendUncertainActions } from './quote-send-resolution.js';
 import { Button } from './ui/index.js';
 import './crm-contact.css';
 
@@ -66,12 +67,13 @@ export function parseAmountCents(raw: string): number | null {
   return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
 }
 
-function sendError(cause: unknown): string {
+/** Texto do erro de envio; no envio incerto, aponta para as duas saídas do dono. */
+export function sendError(cause: unknown): string {
   const status = (cause as { status?: number })?.status;
   if (status === 403) return 'Seu acesso não permite enviar este orçamento.';
   if (status === 409) return 'Este orçamento mudou ou já foi enviado. Atualizando o card.';
   if (status === 502)
-    return 'O envio ficou incerto: o orçamento pode ter sido enviado. Confira a conversa antes de tentar novamente.';
+    return 'O envio ficou incerto: o orçamento pode ter sido enviado. Confira no WhatsApp se o orçamento chegou para o cliente e use "Chegou para o cliente" ou "Não chegou, reenviar" abaixo.';
   if (status === 503) return 'O envio de WhatsApp está indisponível agora.';
   return 'Não foi possível enviar o orçamento. Tente novamente.';
 }
@@ -84,15 +86,22 @@ function sendError(cause: unknown): string {
 export function CrmQuoteCard({
   quote,
   disabled,
+  contactName,
+  onResolved,
   onSend,
 }: {
   quote: CrmQuote;
   disabled?: boolean;
+  /** Nome de quem recebe o orçamento, para a confirmação do reenvio. */
+  contactName?: string | null;
+  /** O envio incerto foi resolvido pelo card; a tela-mãe pode recarregar. */
+  onResolved?: () => void;
   onSend: (quote: CrmQuote, amountCents: number) => Promise<void>;
 }) {
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [uncertain, setUncertain] = useState(false);
   const submitting = useRef(false);
   const inputId = useId();
   const { service, details } = quoteRequestedService(quote.scope);
@@ -113,6 +122,9 @@ export function CrmQuoteCard({
       setAmount('');
     } catch (cause) {
       setError(sendError(cause));
+      // 502: o mesmo valor aprovado já saiu (ou não) uma vez; reaprovar é
+      // recusado. As saídas são confirmar a chegada ou reenviar, abaixo.
+      if ((cause as { status?: number })?.status === 502) setUncertain(true);
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -151,7 +163,7 @@ export function CrmQuoteCard({
             autoComplete="off"
             placeholder="0,00"
             value={amount}
-            disabled={disabled || busy}
+            disabled={disabled || busy || uncertain}
             aria-invalid={amount.length > 0 && amountCents === null}
             onChange={(event) => setAmount(event.target.value)}
           />
@@ -162,15 +174,25 @@ export function CrmQuoteCard({
           {error}
         </p>
       )}
-      <Button
-        type="submit"
-        className="crm-quote-submit"
-        variant="primary"
-        size="sm"
-        disabled={disabled || busy || amountCents === null}
-      >
-        {busy ? 'Enviando...' : 'Enviar orçamento'}
-      </Button>
+      {uncertain ? (
+        <QuoteSendUncertainActions
+          quoteRequestId={quote.id}
+          contactName={contactName}
+          size="sm"
+          onResolved={onResolved ? () => onResolved() : undefined}
+          onRetry={onResolved ? () => onResolved() : undefined}
+        />
+      ) : (
+        <Button
+          type="submit"
+          className="crm-quote-submit"
+          variant="primary"
+          size="sm"
+          disabled={disabled || busy || amountCents === null}
+        >
+          {busy ? 'Enviando...' : 'Enviar orçamento'}
+        </Button>
+      )}
     </form>
   );
 }

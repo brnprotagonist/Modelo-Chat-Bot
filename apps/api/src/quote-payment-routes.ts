@@ -4,7 +4,7 @@ import type { ConfirmReservationForPaymentResult, createDatabase } from '@pulso/
 import type { ConfirmReservationAfterPaymentResult } from './integrations/calendar-reservations.js';
 import { reservationSlotLabel } from './integrations/calendar-reservations.js';
 import type { WhatsAppTextSender } from './sales/contracts.js';
-import { sendApprovedQuote } from './whatsapp/outbound.js';
+import { resendApprovedQuote, sendApprovedQuote } from './whatsapp/outbound.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
 
 const quoteApprovalSchema = z
@@ -14,6 +14,11 @@ const quoteApprovalSchema = z
     conditions: z.string().trim().min(1).max(2_000).nullable().optional(),
     /** Observação opcional do dono no pop-up de orçamento (#463). */
     note: z.string().trim().min(1).max(2_000).nullable().optional(),
+  })
+  .strict();
+const quoteSendResolutionSchema = z
+  .object({
+    outcome: z.enum(['arrived', 'resend']),
   })
   .strict();
 const paymentDecisionSchema = z
@@ -128,6 +133,51 @@ export function registerQuotePaymentRoutes(
             status: 'SENT',
             messageId: result.messageId,
           });
+        throw new TenantRouteError(502, { error: 'quote_send_uncertain' });
+      },
+    }),
+  );
+  app.post(
+    '/api/quote-requests/:requestId/send-resolution',
+    tenantRoute({
+      body: quoteSendResolutionSchema,
+      invalid: 'invalid_quote_send_resolution',
+      handle: async ({ request, reply, actor, params, body }) => {
+        const requestId = (params as { requestId: string }).requestId;
+        if (body.outcome === 'arrived') {
+          const result = await database.resolveQuoteSendArrived(
+            actor.user.id,
+            actor.tenant.id,
+            requestId,
+            request.id,
+            actor.scope,
+          );
+          if (result.status === 'forbidden')
+            throw new TenantRouteError(403, { error: 'missing_permission' });
+          if (result.status === 'not_found')
+            throw new TenantRouteError(404, { error: 'quote_not_found' });
+          if (result.status === 'conflict')
+            throw new TenantRouteError(409, { error: 'quote_send_not_uncertain' });
+          return reply.code(200).send({ sendState: 'SENT' });
+        }
+        if (!sender) throw new TenantRouteError(503, { error: 'whatsapp_sender_unavailable' });
+        const result = await resendApprovedQuote({
+          database,
+          sender,
+          authSubject: actor.user.id,
+          tenantId: actor.tenant.id,
+          requestId,
+          correlationId: request.id,
+          bodyFor: renderQuoteProposal,
+          scope: actor.scope,
+        });
+        if (result.status === 'forbidden')
+          throw new TenantRouteError(403, { error: 'missing_permission' });
+        if (result.status === 'not_found')
+          throw new TenantRouteError(404, { error: 'quote_not_found' });
+        if (result.status === 'conflict' || result.status === 'stale')
+          throw new TenantRouteError(409, { error: 'quote_send_not_uncertain' });
+        if (result.status === 'sent') return reply.code(200).send({ sendState: 'SENT' });
         throw new TenantRouteError(502, { error: 'quote_send_uncertain' });
       },
     }),
