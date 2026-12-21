@@ -1,168 +1,287 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
-import type { PlatformAiBudgetLevel, PlatformAiBudgetSummary } from './platform-types.js';
+import type {
+  PlatformAiBudgets,
+  PlatformAiBudgetTenant,
+  PlatformAiCapUpdated,
+  PlatformTenant,
+} from './platform-types.js';
 
 /**
- * Página "Orçamento de IA" da administração, somente leitura (decisão D3):
- * limite, gasto, percentual e nível são os que o GET /api/platform/ai-budget
- * devolve hoje (valores em US$, níveis fixos de 50% e 80%), sem modal de
- * edição. O arquivo exporta também o aviso (`AiBudgetNotice`) que a página
- * Empresas mostra no topo, portado do banner legado.
+ * Página "Orçamento de IA" da administração: o gasto do mês de cada empresa
+ * contra o seu teto mensal em US$ (1 US$ = 1 000 000 micro-US$), ordenado por
+ * quem está mais perto do teto, com o total da plataforma no topo e a edição
+ * do teto na própria linha e do teto padrão de empresas novas. No teto, a IA
+ * da empresa pausa até o mês virar ou o teto subir; campo vazio é sem teto.
  */
 
-export type AiBudgetLevel = PlatformAiBudgetLevel;
-export type AiBudgetSummary = PlatformAiBudgetSummary;
+export const ORCAMENTO_PAGE_META = {
+  title: 'Orçamento de IA',
+  subtitle:
+    'Quanto cada empresa pode gastar com a IA neste mês. No teto, a IA da empresa pausa até o mês virar ou o teto subir.',
+} as const;
 
-const usd = (value: number) =>
-  `US$ ${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/* ---------- dinheiro e percentual (a única tradução micro-US$ → tela) ---------- */
 
-/** A API já devolve o percentual arredondado a uma casa; aqui é só o formato. */
-const percentText = (percent: number) =>
-  `${percent.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 1 })}%`;
-
-/**
- * Faixa de orçamento de IA no topo da administração da plataforma. Sem
- * orçamento configurado o painel não inventa número: diz que não há orçamento.
- */
-export function aiBudgetNotice(summary: PlatformAiBudgetSummary): {
-  tone: 'quiet' | 'attention' | 'danger';
-  text: string;
-} {
-  if (summary.budgetUsd === null) {
-    return { tone: 'quiet', text: 'Orçamento de IA não configurado' };
-  }
-  const numbers = `${usd(summary.spentUsd)} de ${usd(summary.budgetUsd)}`;
-  if (summary.level === 'warn80') {
-    return {
-      tone: 'danger',
-      text: `Gasto de IA passou de 80% do orçamento do mês (${numbers})`,
-    };
-  }
-  if (summary.level === 'warn50') {
-    return {
-      tone: 'attention',
-      text: `Gasto de IA passou de 50% do orçamento do mês (${numbers})`,
-    };
-  }
-  return { tone: 'quiet', text: `Gasto de IA no mês: ${numbers}` };
+/** `US$ 1,23`: sempre duas casas, separador de milhar em pt-BR. */
+export function formatUsdMicroUsd(microUsd: number): string {
+  return `US$ ${(microUsd / 1_000_000).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
-/**
- * Cartão de aviso de orçamento no topo da página Empresas, no estilo do
- * desenho (`.pa-notice`): sem leitura nenhuma (summary `null`) não mostra
- * faixa; sem orçamento configurado o cartão é âmbar, com título, descrição
- * e o botão "Ver orçamento" (orçamento é somente leitura). Configurado, o
- * texto legado fica no mesmo cartão, com a cor do tom: âmbar em warn50,
- * vermelho em warn80 e neutro dentro do limite. `role="status"` na atenção
- * e `role="alert"` no perigo, como no banner legado. O botão só aparece
- * quando quem monta passa `onOpenBudget` (a página Orçamento não o passa).
- */
-export function AiBudgetNotice({
-  summary,
-  onOpenBudget,
-}: {
-  summary: PlatformAiBudgetSummary | null;
-  onOpenBudget?: () => void;
-}) {
-  if (!summary) return null;
-  const notice = aiBudgetNotice(summary);
-  const unconfigured = summary.budgetUsd === null;
-  const tone = unconfigured ? 'attention' : notice.tone;
-  return (
-    <div
-      className="pa-notice pa-budget-prev"
-      data-tone={tone}
-      role={notice.tone === 'danger' ? 'alert' : notice.tone === 'attention' ? 'status' : undefined}
-    >
-      <span className="pa-notice-icon" aria-hidden="true">
-        <svg
-          className="ui-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <rect x="2" y="6" width="20" height="12" rx="2" />
-          <circle cx="12" cy="12" r="2.5" />
-        </svg>
-      </span>
-      <div className="pa-notice-copy">
-        {unconfigured ? (
-          <>
-            <strong>Orçamento de IA não configurado</strong>
-            <span>Sem um limite mensal, o gasto com a IA das empresas não tem teto nem aviso.</span>
-          </>
-        ) : (
-          <strong>{notice.text}</strong>
-        )}
-      </div>
-      {onOpenBudget ? (
-        <button
-          type="button"
-          className="ui-button pa-notice-action"
-          data-variant="primary"
-          data-size="sm"
-          onClick={() => onOpenBudget()}
-        >
-          Ver orçamento
-        </button>
-      ) : null}
-    </div>
-  );
+/** Valor do campo de edição, sem o prefixo: `10,00` para US$ 10. */
+export function usdInputValue(microUsd: number): string {
+  return (microUsd / 1_000_000).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
+export type ParsedUsdInput = { ok: true; capMicroUsd: number | null } | { ok: false };
+
 /**
- * Leitura separada do orçamento, na mesma rota que o painel legado chamava:
- * uma falha devolve `null` e não derruba o resto da administração — quem
- * chama decide se mostra a faixa (Empresas) ou o erro com nova tentativa
- * (esta página, que distingue a falha do "não configurado" pelo estado).
+ * Lê o que a pessoa digitou (`12,34`, `12.34` ou `1.234,56`): vazio é sem teto
+ * (`null`), válido vira micro-US$ arredondado; o resto é inválido.
  */
-export async function loadAiBudget(): Promise<PlatformAiBudgetSummary | null> {
+export function parseUsdInput(text: string): ParsedUsdInput {
+  const cleaned = text.trim().replace(/^US\$\s*/i, '');
+  if (cleaned === '') return { ok: true, capMicroUsd: null };
+  const normalized = cleaned.includes(',') ? cleaned.replace(/\./g, '').replace(',', '.') : cleaned;
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return { ok: false };
+  const microUsd = Math.round(Number(normalized) * 1_000_000);
+  if (!Number.isSafeInteger(microUsd) || microUsd < 0) return { ok: false };
+  return { ok: true, capMicroUsd: microUsd };
+}
+
+/** Percentual do teto já gasto, com uma casa; sem teto é `null`, teto 0 é 100. */
+export function aiBudgetPercent(spentMicroUsd: number, capMicroUsd: number | null): number | null {
+  if (capMicroUsd === null) return null;
+  if (capMicroUsd === 0) return 100;
+  return Math.round((spentMicroUsd / capMicroUsd) * 1000) / 10;
+}
+
+export type AiBudgetTone = 'normal' | 'warning' | 'danger' | 'none';
+
+/** Tom da linha: normal abaixo de 80%, warning a partir de 80%, danger no teto. */
+export function aiBudgetTone(percent: number | null): AiBudgetTone {
+  if (percent === null) return 'none';
+  if (percent >= 100) return 'danger';
+  if (percent >= 80) return 'warning';
+  return 'normal';
+}
+
+/** A API devolve o percentual arredondado a uma casa; aqui é só o formato. */
+export function percentText(percent: number): string {
+  return `${percent.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 1 })}%`;
+}
+
+/** Empresas em 80% ou mais do teto (com teto), para o selo da navegação e a atenção. */
+export function countAiCapAttention(tenants: readonly PlatformTenant[]): number {
+  return tenants.filter((tenant) => {
+    const ai = tenant.ai;
+    if (!ai || ai.capMicroUsd === null) return false;
+    if (ai.capMicroUsd === 0) return true;
+    return ai.spentMicroUsd * 5 >= ai.capMicroUsd * 4;
+  }).length;
+}
+
+/* ---------- chamadas reais da administração ---------- */
+
+/** GET /api/platform/ai-budgets: total, teto padrão e linhas por empresa. */
+export async function loadPlatformAiBudgets(): Promise<PlatformAiBudgets | null> {
   try {
-    const response = await apiFetch('/api/platform/ai-budget');
+    const response = await apiFetch('/api/platform/ai-budgets');
     if (!response.ok) return null;
-    return (await response.json()) as PlatformAiBudgetSummary;
+    return (await response.json()) as PlatformAiBudgets;
   } catch {
     return null;
   }
 }
 
-/** Selo da navegação: 1 sem orçamento configurado ou com gasto em aviso, senão 0. */
-export function aiBudgetBadgeCount(summary: PlatformAiBudgetSummary | null): number {
-  if (!summary) return 0;
-  return summary.budgetUsd === null || summary.level === 'warn50' || summary.level === 'warn80'
-    ? 1
-    : 0;
+export type SavePlatformAiCapResult =
+  | ({ status: 'ok' } & PlatformAiCapUpdated)
+  | { status: 'conflict' }
+  | { status: 'invalid' }
+  | { status: 'error' };
+
+/** POST /api/platform/tenants/:tenantId/ai-cap com `{ capMicroUsd, revision }`. */
+export async function setPlatformTenantAiCap(
+  tenantId: string,
+  capMicroUsd: number | null,
+  revision: number,
+): Promise<SavePlatformAiCapResult> {
+  let response: Response;
+  try {
+    response = await apiFetch(`/api/platform/tenants/${tenantId}/ai-cap`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ capMicroUsd, revision }),
+    });
+  } catch {
+    return { status: 'error' };
+  }
+  if (response.ok) {
+    const updated = (await response.json().catch(() => null)) as PlatformAiCapUpdated | null;
+    if (updated && typeof updated.capRevision === 'number') return { status: 'ok', ...updated };
+    return { status: 'error' };
+  }
+  if (response.status === 409) return { status: 'conflict' };
+  if (response.status === 400) return { status: 'invalid' };
+  return { status: 'error' };
 }
 
-/** Título e subtítulo que o esqueleto mostra no cabeçalho desta página. */
-export const ORCAMENTO_PAGE_META = {
-  title: 'Orçamento de IA',
-  subtitle: 'Quanto a plataforma pode gastar com a IA por mês, e o que acontece perto do limite.',
-} as const;
+export type SavePlatformAiDefaultCapResult =
+  { status: 'ok'; defaultCapMicroUsd: number } | { status: 'invalid' } | { status: 'error' };
 
-const levelCopy: Record<PlatformAiBudgetLevel, { strong: string; dot: string }> = {
-  ok: { strong: 'Dentro do limite', dot: '#1f9d7a' },
-  warn50: { strong: 'Acima de 50%', dot: '#e3a744' },
-  warn80: { strong: 'Acima de 80%', dot: '#e5484d' },
-};
+/** POST /api/platform/ai-default-cap com `{ capMicroUsd }`; não muda empresas existentes. */
+export async function setPlatformDefaultAiCap(
+  capMicroUsd: number,
+): Promise<SavePlatformAiDefaultCapResult> {
+  let response: Response;
+  try {
+    response = await apiFetch('/api/platform/ai-default-cap', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ capMicroUsd }),
+    });
+  } catch {
+    return { status: 'error' };
+  }
+  if (response.ok) {
+    const updated = (await response.json().catch(() => null)) as {
+      defaultCapMicroUsd?: unknown;
+    } | null;
+    return typeof updated?.defaultCapMicroUsd === 'number'
+      ? { status: 'ok', defaultCapMicroUsd: updated.defaultCapMicroUsd }
+      : { status: 'error' };
+  }
+  if (response.status === 400) return { status: 'invalid' };
+  return { status: 'error' };
+}
+
+/* ---------- conteúdo (sem hooks: o controlador guarda o estado) ---------- */
+
+export const AI_CAP_CONFLICT_MESSAGE =
+  'O teto mudou enquanto você editava. Confira e salve de novo.';
 
 export type OrcamentoPageContentProps = {
-  summary: PlatformAiBudgetSummary | null;
+  budgets: PlatformAiBudgets | null;
   /** Leitura em andamento: mostra o carregando em vez do erro. */
   loading?: boolean;
   /** Nova tentativa da leitura; sem ela, o estado de erro não tem botão. */
   onRetry?: () => void;
+  /** Empresa em edição inline do teto; `null`/ausente = nenhuma linha editando. */
+  editingTenantId?: string | null;
+  capDraft?: string;
+  capError?: string;
+  /** Teto padrão em edição inline no cartão do topo. */
+  defaultCapEditing?: boolean;
+  defaultCapDraft?: string;
+  defaultCapError?: string;
+  /** Chave da edição em salvamento (`cap:<tenantId>` ou `default-cap`); `null` = nada salvando. */
+  busy?: string | null;
+  onEditCapStart?: (tenant: PlatformAiBudgetTenant) => void;
+  onCapDraftChange?: (value: string) => void;
+  onCapCancel?: () => void;
+  onCapSaved?: (updated: PlatformAiCapUpdated) => void;
+  /** 409: a leitura nova chegou; o controlador troca a linha e mantém a edição. */
+  onCapConflict?: (fresh: PlatformAiBudgets) => void;
+  onCapError?: (message: string) => void;
+  onDefaultCapEditStart?: () => void;
+  onDefaultCapDraftChange?: (value: string) => void;
+  onDefaultCapCancel?: () => void;
+  onDefaultCapSaved?: (defaultCapMicroUsd: number) => void;
+  onDefaultCapError?: (message: string) => void;
+  onSetBusy?: (key: string | null) => void;
 };
 
-/**
- * Conteúdo da página, sem buscar nada: com resumo, os três cartões do desenho
- * (limite, gasto e nível, nos valores que a API devolve); sem orçamento
- * configurado, o cartão de estado; sem leitura, o erro ou o carregando.
- */
-export function OrcamentoPageContent({ summary, loading, onRetry }: OrcamentoPageContentProps) {
+function BudgetIcon() {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="2" y="6" width="20" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2.5" />
+    </svg>
+  );
+}
+
+export function OrcamentoPageContent(props: OrcamentoPageContentProps) {
+  const {
+    budgets,
+    loading,
+    editingTenantId,
+    capDraft,
+    capError,
+    defaultCapEditing,
+    defaultCapDraft,
+    defaultCapError,
+    busy,
+  } = props;
+
+  async function saveCap(tenant: PlatformAiBudgetTenant): Promise<void> {
+    if (busy) return;
+    const parsed = parseUsdInput(capDraft ?? '');
+    if (!parsed.ok) {
+      props.onCapError?.('Informe um valor válido em US$, ou deixe vazio para sem teto.');
+      return;
+    }
+    props.onSetBusy?.(`cap:${tenant.tenantId}`);
+    try {
+      const result = await setPlatformTenantAiCap(
+        tenant.tenantId,
+        parsed.capMicroUsd,
+        tenant.capRevision,
+      );
+      if (result.status === 'ok') {
+        props.onCapSaved?.({
+          tenantId: result.tenantId,
+          capMicroUsd: result.capMicroUsd,
+          capRevision: result.capRevision,
+        });
+      } else if (result.status === 'conflict') {
+        const fresh = await loadPlatformAiBudgets();
+        if (fresh) props.onCapConflict?.(fresh);
+        else props.onCapError?.(AI_CAP_CONFLICT_MESSAGE);
+      } else if (result.status === 'invalid') {
+        props.onCapError?.('Não foi possível salvar o teto. Confira o valor digitado.');
+      } else {
+        props.onCapError?.('Não foi possível salvar o teto. Tente de novo.');
+      }
+    } finally {
+      props.onSetBusy?.(null);
+    }
+  }
+
+  async function saveDefaultCap(): Promise<void> {
+    if (busy || !budgets) return;
+    const parsed = parseUsdInput(defaultCapDraft ?? '');
+    if (!parsed.ok || parsed.capMicroUsd === null) {
+      props.onDefaultCapError?.('Informe um valor válido em US$.');
+      return;
+    }
+    props.onSetBusy?.('default-cap');
+    try {
+      const result = await setPlatformDefaultAiCap(parsed.capMicroUsd);
+      if (result.status === 'ok') props.onDefaultCapSaved?.(result.defaultCapMicroUsd);
+      else if (result.status === 'invalid')
+        props.onDefaultCapError?.(
+          'Não foi possível salvar o teto padrão. Confira o valor digitado.',
+        );
+      else props.onDefaultCapError?.('Não foi possível salvar o teto padrão. Tente de novo.');
+    } finally {
+      props.onSetBusy?.(null);
+    }
+  }
+
   if (loading) {
     return (
       <div className="pa-state-card" data-flat>
@@ -174,32 +293,21 @@ export function OrcamentoPageContent({ summary, loading, onRetry }: OrcamentoPag
     );
   }
 
-  if (!summary) {
+  if (!budgets) {
     return (
       <div className="pa-state-card" data-tone="error" role="alert">
         <span className="pa-state-icon" aria-hidden="true">
-          <svg
-            className="ui-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="2" y="6" width="20" height="12" rx="2" />
-            <circle cx="12" cy="12" r="2.5" />
-          </svg>
+          <BudgetIcon />
         </span>
         <h2 className="pa-state-title">Não foi possível carregar o orçamento de IA</h2>
-        {onRetry ? (
+        {props.onRetry ? (
           <div className="pa-state-actions">
             <button
               type="button"
               className="ui-button"
               data-variant="primary"
               data-size="sm"
-              onClick={() => onRetry()}
+              onClick={() => props.onRetry?.()}
             >
               Tentar de novo
             </button>
@@ -209,96 +317,245 @@ export function OrcamentoPageContent({ summary, loading, onRetry }: OrcamentoPag
     );
   }
 
-  if (summary.budgetUsd === null) {
-    return (
-      <div className="pa-state-card">
-        <svg className="pa-illus" viewBox="0 0 140 96" aria-hidden="true">
-          <rect
-            x="34"
-            y="22"
-            width="72"
-            height="50"
-            rx="10"
-            fill="#efeafb"
-            stroke="#6e58a8"
-            strokeWidth="4"
-          />
-          <circle cx="70" cy="47" r="10" fill="none" stroke="#6e58a8" strokeWidth="4" />
-          <path d="M110 20l6-6M116 28h8" stroke="#e3a744" strokeWidth="4" strokeLinecap="round" />
-        </svg>
-        <h2 className="pa-state-title">Orçamento de IA não configurado</h2>
-        <p className="pa-state-description">
-          Sem um limite mensal, o gasto com a IA das empresas não tem teto nem aviso.
-        </p>
-      </div>
-    );
-  }
+  const defaultBusy = busy === 'default-cap';
 
-  const level = levelCopy[summary.level];
   return (
     <div className="pa-page">
-      <div className="pa-health" data-cols="3">
+      <div className="pa-health" data-cols="2">
         <div className="pa-hm" data-static>
           <span>
             <i style={{ background: '#6e58a8' }} />
-            Limite mensal
+            Gasto da plataforma no mês
           </span>
-          <strong>{usd(summary.budgetUsd)}</strong>
-          <small>para todas as empresas</small>
+          <strong>{formatUsdMicroUsd(budgets.totalSpentMicroUsd)}</strong>
+          <small>empresas juntas</small>
         </div>
         <div className="pa-hm" data-static>
           <span>
             <i style={{ background: '#e3a744' }} />
-            Gasto no mês
+            Teto padrão para empresas novas
           </span>
-          <strong>{usd(summary.spentUsd)}</strong>
-          <small>
-            {summary.percent === null ? 'Sem dado' : `${percentText(summary.percent)} do limite`}
-          </small>
-        </div>
-        <div className="pa-hm" data-static>
-          <span>
-            <i style={{ background: level.dot }} />
-            Nível do gasto
-          </span>
-          <strong data-size="sm">{level.strong}</strong>
-          <small>avisos em 50% e 80% do limite</small>
+          {defaultCapEditing ? (
+            <>
+              <span className="pa-budget-cap-edit">
+                <span className="pa-budget-usd-prefix" aria-hidden="true">
+                  US$
+                </span>
+                <input
+                  className="ui-input pa-budget-cap-input"
+                  aria-label="Teto padrão para empresas novas em US$"
+                  name="defaultCap"
+                  autoComplete="off"
+                  autoFocus
+                  inputMode="decimal"
+                  value={defaultCapDraft ?? ''}
+                  disabled={busy != null}
+                  onChange={(event) => props.onDefaultCapDraftChange?.(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') void saveDefaultCap();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="ui-button"
+                  data-variant="primary"
+                  data-size="sm"
+                  disabled={busy != null}
+                  onClick={() => void saveDefaultCap()}
+                >
+                  {defaultBusy ? 'Salvando…' : 'Salvar'}
+                </button>
+                <button
+                  type="button"
+                  className="ui-button"
+                  data-variant="ghost"
+                  data-size="sm"
+                  disabled={busy != null}
+                  onClick={() => props.onDefaultCapCancel?.()}
+                >
+                  Cancelar
+                </button>
+              </span>
+              {defaultCapError ? (
+                <small className="ui-field-error" role="alert">
+                  {defaultCapError}
+                </small>
+              ) : null}
+            </>
+          ) : (
+            <strong>
+              {formatUsdMicroUsd(budgets.defaultCapMicroUsd)}{' '}
+              <button
+                type="button"
+                className="ui-button"
+                data-variant="soft"
+                data-size="sm"
+                aria-label="Alterar teto padrão para empresas novas"
+                disabled={busy != null}
+                onClick={() => props.onDefaultCapEditStart?.()}
+              >
+                Alterar
+              </button>
+            </strong>
+          )}
+          <small>Vale só para empresas criadas depois.</small>
         </div>
       </div>
-      <AiBudgetNotice summary={summary} />
+
+      <div
+        className="pa-table pa-budget-table"
+        role="table"
+        aria-label="Orçamento de IA por empresa"
+      >
+        <div className="pa-thead" role="row">
+          <span>Empresa</span>
+          <span>Gasto no mês</span>
+          <span>Teto</span>
+          <span>Uso do teto</span>
+        </div>
+        {budgets.tenants.length === 0 ? (
+          <div className="pa-empty-row">
+            <strong>Nenhuma empresa cadastrada.</strong>
+            <span>Crie a primeira empresa para ver o gasto dela aqui.</span>
+          </div>
+        ) : (
+          budgets.tenants.map((tenant) => {
+            const tone = aiBudgetTone(tenant.percent);
+            const editing = editingTenantId === tenant.tenantId;
+            const rowBusy = busy === `cap:${tenant.tenantId}`;
+            const usage =
+              tenant.percent === null
+                ? 'Sem teto'
+                : tenant.percent >= 100
+                  ? 'No teto'
+                  : percentText(tenant.percent);
+            return (
+              <div
+                key={tenant.tenantId}
+                className="pa-trow pa-budget-row"
+                role="row"
+                data-tone={tone}
+                data-tenant-id={tenant.tenantId}
+              >
+                <span className="pa-budget-name">{tenant.name}</span>
+                <span className="pa-cell">{formatUsdMicroUsd(tenant.spentMicroUsd)}</span>
+                <span className="pa-cell">
+                  {editing ? (
+                    <>
+                      <span className="pa-budget-cap-edit">
+                        <span className="pa-budget-usd-prefix" aria-hidden="true">
+                          US$
+                        </span>
+                        <input
+                          className="ui-input pa-budget-cap-input"
+                          aria-label={`Teto de ${tenant.name} em US$`}
+                          name={`cap-${tenant.tenantId}`}
+                          autoComplete="off"
+                          autoFocus
+                          inputMode="decimal"
+                          placeholder="Sem teto"
+                          value={capDraft ?? ''}
+                          disabled={busy != null}
+                          onChange={(event) => props.onCapDraftChange?.(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') void saveCap(tenant);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="ui-button"
+                          data-variant="primary"
+                          data-size="sm"
+                          disabled={busy != null}
+                          onClick={() => void saveCap(tenant)}
+                        >
+                          {rowBusy ? 'Salvando…' : 'Salvar'}
+                        </button>
+                        <button
+                          type="button"
+                          className="ui-button"
+                          data-variant="ghost"
+                          data-size="sm"
+                          disabled={busy != null}
+                          onClick={() => props.onCapCancel?.()}
+                        >
+                          Cancelar
+                        </button>
+                      </span>
+                      {capError ? (
+                        <span className="ui-field-error" role="alert">
+                          {capError}
+                        </span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      {tenant.capMicroUsd === null
+                        ? 'Sem teto'
+                        : formatUsdMicroUsd(tenant.capMicroUsd)}{' '}
+                      <button
+                        type="button"
+                        className="ui-button pa-budget-change"
+                        data-variant="soft"
+                        data-size="sm"
+                        aria-label={`Alterar teto de ${tenant.name}`}
+                        disabled={busy != null}
+                        onClick={() => props.onEditCapStart?.(tenant)}
+                      >
+                        Alterar
+                      </button>
+                    </>
+                  )}
+                </span>
+                <span className="pa-cell pa-budget-usage">
+                  <span className="pa-budget-usage-label" data-tone={tone}>
+                    {usage}
+                  </span>
+                  <span className="pa-budget-bar" data-tone={tone} aria-hidden="true">
+                    <b
+                      style={{
+                        width: `${tenant.percent === null ? 0 : Math.min(100, tenant.percent)}%`,
+                      }}
+                    />
+                  </span>
+                </span>
+              </div>
+            );
+          })
+        )}
+      </div>
     </div>
   );
 }
 
+/* ---------- página: busca, guarda estado e liga as edições reais ---------- */
+
 export type OrcamentoPageProps = {
-  /** Avisa o esqueleto: 1 quando o nível é warn50/warn80, 0 nos demais casos. */
-  onBadgeChange?: (count: number) => void;
-  /**
-   * Resumo já lido por quem monta a página; sem ele, a página lê o próprio
-   * orçamento em GET /api/platform/ai-budget.
-   */
-  summary?: PlatformAiBudgetSummary | null;
+  /** Orçamentos já lidos por quem monta a página; sem eles, a página lê GET /api/platform/ai-budgets. */
+  budgets?: PlatformAiBudgets | null;
 };
 
-/**
- * Página Orçamento de IA (somente conteúdo; o cabeçalho é do esqueleto).
- * Lê o orçamento quando nenhum resumo vem pronto e reporta o selo da
- * navegação uma vez por mudança de nível.
- */
-export function OrcamentoPage({ onBadgeChange, summary: summaryProp }: OrcamentoPageProps) {
-  const [ownSummary, setOwnSummary] = useState<PlatformAiBudgetSummary | null>(null);
+export function OrcamentoPage({ budgets: budgetsProp }: OrcamentoPageProps) {
+  const [ownBudgets, setOwnBudgets] = useState<PlatformAiBudgets | null>(null);
   const [phase, setPhase] = useState<'loading' | 'failed' | 'loaded'>('loading');
   const [attempt, setAttempt] = useState(0);
-  const fetchingOwn = summaryProp === undefined;
+  const [editingTenantId, setEditingTenantId] = useState<string | null>(null);
+  const [capDraft, setCapDraft] = useState('');
+  const [capError, setCapError] = useState('');
+  const [defaultCapEditing, setDefaultCapEditing] = useState(false);
+  const [defaultCapDraft, setDefaultCapDraft] = useState('');
+  const [defaultCapError, setDefaultCapError] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const fetchingOwn = budgetsProp === undefined;
 
   useEffect(() => {
     if (!fetchingOwn) return;
     let active = true;
     setPhase('loading');
-    void loadAiBudget().then((loaded) => {
+    void loadPlatformAiBudgets().then((loaded) => {
       if (!active) return;
       if (loaded) {
-        setOwnSummary(loaded);
+        setOwnBudgets(loaded);
         setPhase('loaded');
       } else {
         setPhase('failed');
@@ -309,22 +566,90 @@ export function OrcamentoPage({ onBadgeChange, summary: summaryProp }: Orcamento
     };
   }, [attempt, fetchingOwn]);
 
-  const summary = fetchingOwn ? ownSummary : summaryProp;
+  const budgets = fetchingOwn ? ownBudgets : budgetsProp;
   const loading = fetchingOwn && phase === 'loading';
-  const badgeCount = aiBudgetBadgeCount(summary);
-  const reportedRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (loading || reportedRef.current === badgeCount) return;
-    reportedRef.current = badgeCount;
-    onBadgeChange?.(badgeCount);
-  }, [badgeCount, loading, onBadgeChange]);
+  const startCapEdit = (tenant: PlatformAiBudgetTenant) => {
+    setCapError('');
+    setEditingTenantId(tenant.tenantId);
+    setCapDraft(tenant.capMicroUsd === null ? '' : usdInputValue(tenant.capMicroUsd));
+  };
+
+  const handleCapSaved = (updated: PlatformAiCapUpdated) => {
+    setOwnBudgets((current) =>
+      current
+        ? {
+            ...current,
+            tenants: current.tenants.map((tenant) =>
+              tenant.tenantId === updated.tenantId
+                ? {
+                    ...tenant,
+                    capMicroUsd: updated.capMicroUsd,
+                    capRevision: updated.capRevision,
+                    percent: aiBudgetPercent(tenant.spentMicroUsd, updated.capMicroUsd),
+                  }
+                : tenant,
+            ),
+          }
+        : current,
+    );
+    setEditingTenantId(null);
+    setCapDraft('');
+    setCapError('');
+  };
+
+  const handleCapConflict = (fresh: PlatformAiBudgets) => {
+    setOwnBudgets((current) => (fetchingOwn ? fresh : current));
+    setCapError(AI_CAP_CONFLICT_MESSAGE);
+  };
 
   return (
     <OrcamentoPageContent
-      summary={summary}
+      budgets={budgets}
       loading={loading}
       onRetry={fetchingOwn ? () => setAttempt((value) => value + 1) : undefined}
+      editingTenantId={editingTenantId}
+      capDraft={capDraft}
+      capError={capError || undefined}
+      defaultCapEditing={defaultCapEditing}
+      defaultCapDraft={defaultCapDraft}
+      defaultCapError={defaultCapError || undefined}
+      busy={busy}
+      onEditCapStart={startCapEdit}
+      onCapDraftChange={(value) => {
+        setCapDraft(value);
+        setCapError('');
+      }}
+      onCapCancel={() => {
+        setEditingTenantId(null);
+        setCapDraft('');
+        setCapError('');
+      }}
+      onCapSaved={handleCapSaved}
+      onCapConflict={handleCapConflict}
+      onCapError={setCapError}
+      onDefaultCapEditStart={() => {
+        setDefaultCapError('');
+        setDefaultCapDraft(budgets ? usdInputValue(budgets.defaultCapMicroUsd) : '');
+        setDefaultCapEditing(true);
+      }}
+      onDefaultCapDraftChange={(value) => {
+        setDefaultCapDraft(value);
+        setDefaultCapError('');
+      }}
+      onDefaultCapCancel={() => {
+        setDefaultCapEditing(false);
+        setDefaultCapDraft('');
+        setDefaultCapError('');
+      }}
+      onDefaultCapSaved={(defaultCapMicroUsd) => {
+        setOwnBudgets((current) => (current ? { ...current, defaultCapMicroUsd } : current));
+        setDefaultCapEditing(false);
+        setDefaultCapDraft('');
+        setDefaultCapError('');
+      }}
+      onDefaultCapError={setDefaultCapError}
+      onSetBusy={setBusy}
     />
   );
 }

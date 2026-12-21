@@ -102,6 +102,23 @@ export function buildAlertEmail(
     };
   }
 
+  // 80% do teto de IA: e-mail só da plataforma, um por empresa por mês. A
+  // mensagem gravada no alerta já traz gasto e teto em US$.
+  if (alert.kind === 'ai_budget_warn80') {
+    const to = context.platformAlertEmail;
+    if (!to) return null;
+    return {
+      to,
+      subject: context.tenantName
+        ? `Empresa ${context.tenantName} chegou a 80% do teto de IA`
+        : 'Uma empresa chegou a 80% do teto de IA',
+      text: [alert.message, `Mês: ${alert.period}.`].join('\n'),
+    };
+  }
+
+  // No teto, o dono é avisado pela faixa do painel e pelo push único.
+  if (alert.kind === 'ai_budget_limit') return null;
+
   if (alert.kind === 'account_message_limit_reached') {
     if (!context.tenantName) return null;
     return {

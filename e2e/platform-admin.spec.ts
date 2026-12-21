@@ -356,6 +356,71 @@ test('criação com link manual mostra o link do convite para copiar', async ({ 
     .click();
 });
 
+test('criar empresa com segmento, WhatsApp do dono e cobrança escolhida', async ({ page }) => {
+  await signInPlatform(page);
+
+  // Isenta, com segmento e WhatsApp brasileiro do proprietário.
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).first().click();
+  const exemptDialog = page.getByRole('dialog', { name: 'Criar empresa', exact: true });
+  await expect(exemptDialog).toBeVisible();
+  await exemptDialog.getByLabel('Nome da empresa').fill('Empresa Segmento E2E');
+  await exemptDialog.getByLabel(/^Segmento/).fill('Estética');
+  await exemptDialog.locator('label').filter({ hasText: 'Não paga a Pulso' }).click();
+  await expect(exemptDialog.getByRole('radio', { name: /^Isenta/ })).toBeChecked();
+  await exemptDialog.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await expect(exemptDialog).toContainText('Passo 2 de 2 · O proprietário');
+  await exemptDialog.getByLabel('Nome do proprietário').fill('Dona Segmento');
+  await exemptDialog.getByLabel('E-mail').fill('segmento-e2e@example.test');
+  await exemptDialog.getByLabel(/^WhatsApp/).fill('(11) 99000-1234');
+  await exemptDialog.getByRole('button', { name: 'Criar empresa', exact: true }).click();
+  await expect(
+    exemptDialog.getByText('Empresa criada e convite do proprietário enviado.'),
+  ).toBeVisible();
+  await exemptDialog
+    .locator('.pa-modal-foot')
+    .getByRole('button', { name: 'Fechar', exact: true })
+    .click();
+
+  await expect(tenantRow(page, 'Empresa Segmento E2E')).toContainText('Isenta de cobrança');
+
+  await tenantRow(page, 'Empresa Segmento E2E').click();
+  const details = page.getByRole('dialog', { name: 'Detalhes da empresa', exact: true });
+  await expect(details).toBeVisible();
+  await expect(details).toContainText('Estética');
+  await expect(details).toContainText('WhatsApp do proprietário');
+  await expect(details).toContainText('+55 (11) 99000-1234');
+  const conversa = details.getByRole('link', { name: 'Abrir conversa', exact: true });
+  await expect(conversa).toHaveAttribute('href', 'https://wa.me/5511990001234');
+  await expect(conversa).toHaveAttribute('target', '_blank');
+
+  // O segmento é editável inline no detalhe e o valor novo fica na tela.
+  await details.getByRole('button', { name: 'Editar segmento', exact: true }).click();
+  await details.getByLabel('Segmento', { exact: true }).fill('Estética e bem-estar');
+  await details.getByRole('button', { name: 'Salvar', exact: true }).click();
+  await expect(details).toContainText('Estética e bem-estar');
+  await details.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await expect(details).toHaveCount(0);
+
+  // Teste de 7 dias é a pré-seleção: sem tocar nos cartões, a lista já mostra a contagem.
+  await page.getByRole('button', { name: 'Criar empresa', exact: true }).first().click();
+  const trialDialog = page.getByRole('dialog', { name: 'Criar empresa', exact: true });
+  await trialDialog.getByLabel('Nome da empresa').fill('Empresa Teste E2E');
+  await expect(trialDialog.getByRole('radio', { name: /^Teste de 7 dias/ })).toBeChecked();
+  await trialDialog.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await trialDialog.getByLabel('Nome do proprietário').fill('Dono Teste');
+  await trialDialog.getByLabel('E-mail').fill('teste-gratis-e2e@example.test');
+  await trialDialog.getByRole('button', { name: 'Criar empresa', exact: true }).click();
+  await expect(
+    trialDialog.getByText('Empresa criada e convite do proprietário enviado.'),
+  ).toBeVisible();
+  await trialDialog
+    .locator('.pa-modal-foot')
+    .getByRole('button', { name: 'Fechar', exact: true })
+    .click();
+
+  await expect(tenantRow(page, 'Empresa Teste E2E')).toContainText('Teste grátis · faltam 7 dias');
+});
+
 test('renovar e revogar o convite pendente do proprietário', async ({ page }) => {
   await signInPlatform(page);
 
@@ -492,7 +557,7 @@ test('support entry is exclusive while tenant validation is pending', async ({ p
     .not.toBeNull();
 });
 
-test('platform admin grants and removes an unlimited free trial for a company', async ({
+test('platform admin exempts a company and removing the exemption opens the 5-day grace', async ({
   page,
 }) => {
   await signInPlatform(page);
@@ -510,6 +575,9 @@ test('platform admin grants and removes an unlimited free trial for a company', 
     await expect(
       tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
     ).toBeVisible();
+    await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText(
+      'Isenta de cobrança',
+    );
 
     await page.context().clearCookies();
     await page.goto('/');
@@ -519,9 +587,8 @@ test('platform admin grants and removes an unlimited free trial for a company', 
     await expect(page.locator('.app-header')).toBeVisible();
     await page.goto('/#perfil/assinatura');
     const panel = page.getByRole('region', { name: 'Assinatura', exact: true });
-    await expect(panel.getByTestId('trial-status')).toContainText('Teste grátis sem prazo');
-    await expect(panel.getByTestId('trial-status')).not.toContainText('Teste grátis até');
-    await expect(panel.getByTestId('trial-status')).not.toContainText('Seu teste grátis acabou');
+    await expect(panel.getByTestId('trial-status')).toContainText('Isenta de cobrança');
+    await expect(panel.getByTestId('trial-status')).not.toContainText('Teste grátis');
     await expect(panel.getByRole('button', { name: /^Assinar/ })).toHaveCount(0);
 
     await page.context().clearCookies();
@@ -530,6 +597,9 @@ test('platform admin grants and removes an unlimited free trial for a company', 
     await page.getByRole('menuitem', { name: 'Remover isenção', exact: true }).click();
     const removeDialog = page.getByRole('dialog', { name: 'Remover a isenção?', exact: true });
     await expect(removeDialog).toBeVisible();
+    await expect(removeDialog).toContainText(
+      'Robinson & Robinson Tapeçaria volta a ter cobrança normal. A empresa ganha 5 dias de tolerância para assinar antes de a IA pausar.',
+    );
     await removeDialog.getByRole('button', { name: 'Remover isenção', exact: true }).click();
     await expect(
       page.getByText('Robinson & Robinson Tapeçaria não está mais isenta de cobrança.'),
@@ -537,6 +607,20 @@ test('platform admin grants and removes an unlimited free trial for a company', 
     await expect(
       tenantRow(page, 'Robinson & Robinson Tapeçaria').getByText('Isenta', { exact: true }),
     ).toHaveCount(0);
+    await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toContainText(
+      'Pagamento pendente',
+    );
+
+    // Na tolerância dos 5 dias a empresa continua usando o painel normalmente.
+    await page.context().clearCookies();
+    await page.goto('/');
+    await page.getByLabel('E-mail').fill('daniel-e2e@example.test');
+    await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Robinson & Robinson Tapeçaria', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('.app-header')).toBeVisible();
   } finally {
     // Isenção esquecida muda o comportamento dos testes de assinatura
     // seguintes: desliga no banco mesmo se uma asserção falhar no meio.
@@ -544,7 +628,7 @@ test('platform admin grants and removes an unlimited free trial for a company', 
       await pool.query(
         `UPDATE tenants
          SET billing_exempt = false, billing_exempt_changed_at = NULL,
-             billing_exempt_changed_by = NULL
+             billing_exempt_changed_by = NULL, billing_exempt_grace_ends_at = NULL
          WHERE id = $1`,
         [robinsonTenantId],
       );
@@ -554,44 +638,267 @@ test('platform admin grants and removes an unlimited free trial for a company', 
   }
 });
 
-test('platform admin sees the monthly AI budget warning and the read-only budget page', async ({
+test('a coluna Cobrança mostra o estado real e a atenção inclui a cobrança atrasada', async ({
   page,
 }) => {
-  await signInPlatform(page);
-  await expect(page.locator('.pa-budget-prev')).toContainText('Orçamento de IA não configurado');
+  const billingTenants = [
+    {
+      id: '60606060-6060-4060-8060-6060606060b1',
+      slug: 'cobranca-teste-e2e',
+      name: 'Empresa Cobrança Teste E2E',
+    },
+    {
+      id: '60606060-6060-4060-8060-6060606060b2',
+      slug: 'cobranca-pendente-e2e',
+      name: 'Empresa Cobrança Pendente E2E',
+    },
+    {
+      id: '60606060-6060-4060-8060-6060606060b3',
+      slug: 'cobranca-pausada-e2e',
+      name: 'Empresa Cobrança Pausada E2E',
+    },
+  ];
+  const billingIds = billingTenants.map((tenant) => tenant.id);
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
 
-  await openPlatformPage(page, 'Orçamento de IA', 'Orçamento');
-  await expect(
-    page.getByRole('heading', { name: 'Orçamento de IA', exact: true, level: 1 }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'Orçamento de IA não configurado', exact: true }),
-  ).toBeVisible();
-  await openPlatformPage(page, 'Empresas');
+  async function cleanupBillingTenants() {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Playbook publicado é imutável: o trigger sai só dentro desta limpeza.
+      await client.query(
+        'ALTER TABLE playbook_versions DISABLE TRIGGER playbook_versions_immutable',
+      );
+      await client.query(`DELETE FROM billing_subscriptions WHERE tenant_id = ANY($1::uuid[])`, [
+        billingIds,
+      ]);
+      await client.query(`DELETE FROM whatsapp_integrations WHERE tenant_id = ANY($1::uuid[])`, [
+        billingIds,
+      ]);
+      await client.query(`DELETE FROM active_playbooks WHERE tenant_id = ANY($1::uuid[])`, [
+        billingIds,
+      ]);
+      await client.query(`DELETE FROM playbook_versions WHERE tenant_id = ANY($1::uuid[])`, [
+        billingIds,
+      ]);
+      await client.query(`DELETE FROM memberships WHERE tenant_id = ANY($1::uuid[])`, [billingIds]);
+      await client.query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [billingIds]);
+      await client.query(
+        'ALTER TABLE playbook_versions ENABLE TRIGGER playbook_versions_immutable',
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
 
-  await page.route('**/api/platform/ai-budget', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ budgetUsd: 10, spentUsd: 8.2, percent: 82, level: 'warn80' }),
-    }),
-  );
-  await page.reload();
+  try {
+    await cleanupBillingTenants();
+    // Empresas sem nenhum outro problema: só a cobrança decide a atenção.
+    // Um identity só pode ser dono ativo de uma empresa, então cada uma ganha o seu.
+    for (const tenant of billingTenants) {
+      await pool.query(
+        `INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name`,
+        [tenant.id, tenant.slug, tenant.name],
+      );
+      await pool.query(
+        `INSERT INTO admin_identities (auth_subject, email, display_name)
+         VALUES ($1, $2, 'Dono Cobrança E2E') ON CONFLICT (auth_subject) DO NOTHING`,
+        [`auth-${tenant.slug}`, `${tenant.slug}@example.test`],
+      );
+      await pool.query(
+        `INSERT INTO memberships (tenant_id, auth_subject, role, is_active)
+         VALUES ($1, $2, 'OWNER', true)
+         ON CONFLICT (tenant_id, auth_subject) DO UPDATE SET role = 'OWNER', is_active = true`,
+        [tenant.id, `auth-${tenant.slug}`],
+      );
+      await pool.query(
+        `INSERT INTO whatsapp_integrations (tenant_id, phone_number_id)
+         VALUES ($1, $2) ON CONFLICT (phone_number_id) DO NOTHING`,
+        [tenant.id, `phone-${tenant.slug}`],
+      );
+      const playbook = await pool.query<{ id: string }>(
+        `INSERT INTO playbook_versions (tenant_id, version, content_markdown, content_sha256, source_refs, published_by)
+         VALUES ($1, 'v-cobranca-e2e', '# Playbook E2E', $2, '["catalogo-aprovado"]'::jsonb, 'pulso-e2e')
+         ON CONFLICT (tenant_id, version) DO NOTHING RETURNING id`,
+        [tenant.id, `hash-${tenant.slug}`],
+      );
+      const playbookId =
+        playbook.rows[0]?.id ??
+        (
+          await pool.query<{ id: string }>(
+            `SELECT id FROM playbook_versions WHERE tenant_id = $1 AND version = 'v-cobranca-e2e'`,
+            [tenant.id],
+          )
+        ).rows[0]!.id;
+      await pool.query(
+        `INSERT INTO active_playbooks (tenant_id, playbook_version_id) VALUES ($1, $2)
+         ON CONFLICT (tenant_id) DO UPDATE SET playbook_version_id = EXCLUDED.playbook_version_id`,
+        [tenant.id, playbookId],
+      );
+    }
+    // Teste grátis começado há 2 dias: faltam 5.
+    await pool.query(
+      `UPDATE tenants SET trial_eligible = true, trial_started_at = now() - interval '2 days'
+       WHERE id = $1`,
+      [billingTenants[0].id],
+    );
+    // Período vencido há 2 dias, ainda na tolerância: pagamento pendente.
+    await pool.query(
+      `INSERT INTO billing_subscriptions (tenant_id, method, status, plan_id, amount_cents, provider_identifier, current_period_end)
+       VALUES ($1, 'pix', 'pending', 'plano-mensal', 19900, 'cobranca-e2e-pendente', now() - interval '2 days')`,
+      [billingTenants[1].id],
+    );
+    // Assinatura pausada pelo atraso além da tolerância.
+    await pool.query(
+      `INSERT INTO billing_subscriptions (tenant_id, method, status, plan_id, amount_cents, provider_identifier, current_period_end)
+       VALUES ($1, 'pix', 'paused', 'plano-mensal', 19900, 'cobranca-e2e-pausada', now() - interval '10 days')`,
+      [billingTenants[2].id],
+    );
 
-  await expect(page.locator('.pa-budget-prev')).toContainText(
-    'Gasto de IA passou de 80% do orçamento do mês (US$ 8,20 de US$ 10,00)',
-  );
-  await expect(page.getByRole('heading', { name: 'Empresas', exact: true })).toBeVisible();
+    await signInPlatform(page);
+    await expect(tenantRow(page, billingTenants[0].name)).toContainText(
+      /Teste grátis · faltam \d+ dias/,
+    );
+    await expect(tenantRow(page, billingTenants[1].name)).toContainText('Pagamento pendente');
+    await expect(tenantRow(page, billingTenants[2].name)).toContainText('IA pausada por atraso');
+    await expect(
+      tenantRow(page, billingTenants[1].name).locator('.ui-badge[data-tone="warning"]'),
+    ).toContainText('Pagamento pendente');
+    await expect(
+      tenantRow(page, billingTenants[2].name).locator('.ui-badge[data-tone="danger"]'),
+    ).toContainText('IA pausada por atraso');
 
-  await openPlatformPage(page, 'Orçamento de IA', 'Orçamento');
-  await expect(page.getByText('Limite mensal')).toBeVisible();
-  await expect(page.getByText('US$ 10,00', { exact: true })).toBeVisible();
-  await expect(page.getByText('Gasto no mês')).toBeVisible();
-  await expect(page.getByText('US$ 8,20', { exact: true })).toBeVisible();
-  await expect(page.getByText('82% do limite')).toBeVisible();
-  await expect(page.getByText('Acima de 80%')).toBeVisible();
-  // Página somente leitura: nenhum botão de edição ou salvamento.
-  await expect(page.getByRole('button', { name: /^(Alterar|Configurar|Salvar)/ })).toHaveCount(0);
+    await page
+      .getByRole('group', { name: 'Filtrar', exact: true })
+      .getByRole('button', { name: /^Precisam de atenção/ })
+      .click();
+    await expect(tenantRow(page, billingTenants[1].name)).toBeVisible();
+    await expect(tenantRow(page, billingTenants[2].name)).toBeVisible();
+    await expect(tenantRow(page, billingTenants[0].name)).toHaveCount(0);
+  } finally {
+    try {
+      await cleanupBillingTenants();
+      await pool.query(`DELETE FROM admin_identities WHERE auth_subject LIKE 'auth-cobranca-%'`);
+    } finally {
+      await pool.end();
+    }
+  }
+});
+
+test('orçamento de IA lista empresas por uso do teto e edita teto e padrão', async ({ page }) => {
+  const outroTenantId = '60606060-6060-4060-8060-606060606061';
+  const budgetTenantIds = [robinsonTenantId, outroTenantId];
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+
+  async function cleanupBudgetSeed() {
+    await pool.query(`DELETE FROM ai_usage_calls WHERE tenant_id = ANY($1::uuid[])`, [
+      budgetTenantIds,
+    ]);
+    await pool.query(`DELETE FROM ai_usage_policies WHERE tenant_id = ANY($1::uuid[])`, [
+      budgetTenantIds,
+    ]);
+    await pool.query(
+      `UPDATE platform_settings SET value_micro_usd = 10000000
+       WHERE key = 'ai_default_cap_micro_usd'`,
+    );
+  }
+
+  try {
+    await cleanupBudgetSeed();
+    // Robinson gastou US$ 8,50 de um teto de US$ 10 (85%); Outro, US$ 2 de US$ 10 (20%).
+    await pool.query(
+      `INSERT INTO ai_usage_policies (tenant_id, monthly_cap_micro_usd, revision)
+       VALUES ($1, 10000000, 1), ($2, 10000000, 1)
+       ON CONFLICT (tenant_id) DO UPDATE
+         SET monthly_cap_micro_usd = EXCLUDED.monthly_cap_micro_usd,
+             revision = EXCLUDED.revision`,
+      budgetTenantIds,
+    );
+    await pool.query(
+      `INSERT INTO ai_usage_calls
+         (id, tenant_id, period_start, source, model, status, started_at, finished_at, cost_micro_usd)
+       VALUES
+         (gen_random_uuid(), $1,
+          (date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo'))::date,
+          'SALES', 'e2e-model', 'SUCCEEDED', now(), now(), 8500000),
+         (gen_random_uuid(), $2,
+          (date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo'))::date,
+          'SALES', 'e2e-model', 'SUCCEEDED', now(), now(), 2000000)`,
+      budgetTenantIds,
+    );
+
+    await signInPlatform(page);
+    await expect(page.locator('.pa-budget-prev')).toHaveCount(0);
+    await openPlatformPage(page, 'Orçamento de IA', 'Orçamento');
+    await expect(
+      page.getByRole('heading', { name: 'Orçamento de IA', exact: true, level: 1 }),
+    ).toBeVisible();
+    await expect(page.getByText('Gasto da plataforma no mês', { exact: true })).toBeVisible();
+    await expect(page.locator('.pa-health')).toContainText('Teto padrão para empresas novas');
+    await expect(page.locator('.pa-health')).toContainText('US$ 10,00');
+
+    const robinsonBudgetRow = page
+      .locator('.pa-budget-row')
+      .filter({ hasText: 'Robinson & Robinson Tapeçaria' });
+    const outroBudgetRow = page.locator('.pa-budget-row').filter({ hasText: 'Outro Tenant' });
+    await expect(robinsonBudgetRow).toContainText('US$ 8,50');
+    await expect(robinsonBudgetRow).toContainText('US$ 10,00');
+    await expect(robinsonBudgetRow).toContainText('85%');
+    await expect(outroBudgetRow).toContainText('US$ 2,00');
+    await expect(outroBudgetRow).toContainText('20%');
+    // Ordenado por quem está mais perto do teto: Robinson (85%) antes de Outro (20%).
+    await expect
+      .poll(async () =>
+        page.locator('.pa-budget-row').evaluateAll((rows) => {
+          const texts = rows.map((row) => row.textContent ?? '');
+          const robinsonIndex = texts.findIndex((text) =>
+            text.includes('Robinson & Robinson Tapeçaria'),
+          );
+          const outroIndex = texts.findIndex((text) => text.includes('Outro Tenant'));
+          return robinsonIndex >= 0 && outroIndex >= 0 && robinsonIndex < outroIndex;
+        }),
+      )
+      .toBe(true);
+
+    // Edição inline do teto de Outro: US$ 10 → US$ 4, e o percentual vira 50%.
+    await outroBudgetRow
+      .getByRole('button', { name: 'Alterar teto de Outro Tenant', exact: true })
+      .click();
+    await outroBudgetRow.getByLabel('Teto de Outro Tenant em US$', { exact: true }).fill('4,00');
+    await outroBudgetRow.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(outroBudgetRow).toContainText('US$ 4,00');
+    await expect(outroBudgetRow).toContainText('50%');
+
+    // Teto padrão editável no cartão do topo.
+    await page
+      .getByRole('button', { name: 'Alterar teto padrão para empresas novas', exact: true })
+      .click();
+    await page.getByLabel('Teto padrão para empresas novas em US$', { exact: true }).fill('15,00');
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(page.locator('.pa-health')).toContainText('US$ 15,00');
+    await expect(
+      page.getByText('Vale só para empresas criadas depois.', { exact: true }),
+    ).toBeVisible();
+
+    // Robinson segue em 85% do teto: aparece em Precisam de atenção.
+    await openPlatformPage(page, 'Empresas');
+    await page
+      .getByRole('group', { name: 'Filtrar', exact: true })
+      .getByRole('button', { name: /^Precisam de atenção/ })
+      .click();
+    await expect(tenantRow(page, 'Robinson & Robinson Tapeçaria')).toBeVisible();
+  } finally {
+    try {
+      await cleanupBudgetSeed();
+    } finally {
+      await pool.end();
+    }
+  }
 });
 
 test('expired platform session cannot be restored by delayed support validation', async ({

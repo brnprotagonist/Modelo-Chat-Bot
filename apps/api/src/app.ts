@@ -1,10 +1,9 @@
 import { backupHealth } from './ops/backup-health.js';
 import { registerAiUsageRoutes } from './ai-usage-routes.js';
-import { buildAiBudgetSummary } from './ai-budget.js';
 import cors from '@fastify/cors';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { createDatabase, type DatabasePoolOptions } from '@pulso/database';
+import { createDatabase, normalizeOwnerWhatsapp, type DatabasePoolOptions } from '@pulso/database';
 import { getAuthenticatedIdentity, proxyNeonAuth } from './auth/neon.js';
 import { createAccessGuard } from './auth/access-guard.js';
 import { createTurnstileVerifier, turnstileSecretFromEnv } from './auth/turnstile.js';
@@ -78,6 +77,7 @@ import { startBillingLifecycleWorker } from './billing/worker.js';
 import type { StripeBillingClient } from './billing/stripe-client.js';
 import { startMediaRetentionWorker, type MediaExternalAdapters } from './media.js';
 import { createInvitationService, type InvitationEmailAdapter } from './invitations.js';
+import type { OwnerNoticeEmailSender } from './platform/owner-notice-email.js';
 import { registerAccessEmailWebhook } from './access-emails/routes.js';
 import type { NeonAuthWebhookVerifier } from './access-emails/neon-webhook.js';
 import type { AccessEmailService } from './access-emails/service.js';
@@ -134,6 +134,8 @@ export type BuildAppOptions = {
     kapsoProxyBaseUrl?: string;
   };
   invitationEmailAdapter?: InvitationEmailAdapter;
+  /** Envio do aviso ao proprietário pela Administração; `null`/ausente mantém o canal desligado. */
+  ownerNoticeEmailSender?: OwnerNoticeEmailSender | null;
   accessEmails?: {
     service: AccessEmailService;
     verifier: NeonAuthWebhookVerifier;
@@ -169,8 +171,6 @@ export type BuildAppOptions = {
   supportWhatsAppUrl?: string | null;
   billingConfig?: BillingConfig;
   billingEnabled?: boolean;
-  /** Orçamento mensal de IA em dólares; `null`/ausente desliga o alerta. */
-  aiMonthlyBudgetUsd?: number | null;
   stripeClient?: StripeBillingClient;
   billingAlertEmail?: BillingAlertEmailSender | null;
   releaseKapsoAccount?: (tenantId: string) => Promise<KapsoReleaseResult>;
@@ -987,8 +987,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       name: z.string().trim().min(2).max(160),
       ownerName: z.string().trim().min(2).max(160),
       ownerEmail: z.string().trim().email().max(320),
+      segment: z.string().nullable().optional(),
+      ownerWhatsapp: z.string().nullable().optional(),
+      billingChoice: z.enum(['trial', 'normal', 'exempt']).optional(),
     })
     .strict();
+  /** `undefined` sinaliza segmento inválido (mais de 60 caracteres aparados). */
+  function parsePlatformSegment(value: string | null | undefined): string | null | undefined {
+    if (value == null) return null;
+    const segment = value.trim();
+    if (segment.length > 60) return undefined;
+    return segment === '' ? null : segment;
+  }
   const invitationTokenSchema = z.object({ token: z.string().min(20).max(512) }).strict();
 
   app.post('/api/invitations/inspect', async (request, reply) => {
@@ -1043,9 +1053,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (!user) return;
     const parsed = platformTenantCreateSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_platform_tenant' });
+    const segment = parsePlatformSegment(parsed.data.segment);
+    if (segment === undefined) return reply.code(400).send({ error: 'invalid_platform_tenant' });
+    let ownerWhatsapp: string | null = null;
+    if (parsed.data.ownerWhatsapp != null && parsed.data.ownerWhatsapp.trim() !== '') {
+      ownerWhatsapp = normalizeOwnerWhatsapp(parsed.data.ownerWhatsapp);
+      if (!ownerWhatsapp) return reply.code(400).send({ error: 'invalid_platform_tenant' });
+    }
     const created = await invitationService.createPlatformTenant({
       authSubject: user.id,
-      ...parsed.data,
+      name: parsed.data.name,
+      ownerName: parsed.data.ownerName,
+      ownerEmail: parsed.data.ownerEmail,
+      segment,
+      ownerWhatsapp,
+      billingChoice: parsed.data.billingChoice ?? 'normal',
     });
     return reply.code(201).send(created);
   });
@@ -1056,17 +1078,61 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return database.listPlatformTenants(user.id);
   });
 
-  app.get('/api/platform/ai-budget', async (request, reply) => {
+  app.get('/api/platform/ai-budgets', async (request, reply) => {
     const user = await requirePlatformAdmin(request, reply);
     if (!user) return;
-    const spentMicroUsd = await database.getPlatformAiMonthlySpendMicroUsd(user.id);
-    if (spentMicroUsd === null) {
+    const budgets = await database.listPlatformAiBudgets(user.id);
+    if (!budgets) {
       return reply.code(403).send({ error: 'platform_admin_required' });
     }
-    return buildAiBudgetSummary({
-      budgetUsd: options.aiMonthlyBudgetUsd ?? null,
-      spentMicroUsd,
-    });
+    return budgets;
+  });
+
+  const platformAiCapSchema = z
+    .object({
+      capMicroUsd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
+      revision: z.number().int().min(0).max(2_147_483_646),
+    })
+    .strict();
+
+  app.post('/api/platform/tenants/:tenantId/ai-cap', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformAiCapSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_ai_cap' });
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId)) {
+      return reply.code(404).send({ error: 'tenant_not_found' });
+    }
+    const result = await database.setPlatformTenantAiCap(user.id, tenantId, parsed.data);
+    if (result === null) {
+      return reply.code(403).send({ error: 'platform_admin_required' });
+    }
+    if (result.status === 'invalid') return reply.code(400).send({ error: 'invalid_ai_cap' });
+    if (result.status === 'conflict') return reply.code(409).send({ error: 'ai_cap_conflict' });
+    if (result.status === 'not_found') return reply.code(404).send({ error: 'tenant_not_found' });
+    return {
+      tenantId: result.tenantId,
+      capMicroUsd: result.capMicroUsd,
+      capRevision: result.capRevision,
+    };
+  });
+
+  const platformAiDefaultCapSchema = z
+    .object({ capMicroUsd: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) })
+    .strict();
+
+  app.post('/api/platform/ai-default-cap', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformAiDefaultCapSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_ai_cap' });
+    const result = await database.setPlatformDefaultAiCap(user.id, parsed.data.capMicroUsd);
+    if (result === null) {
+      return reply.code(403).send({ error: 'platform_admin_required' });
+    }
+    if (result.status === 'invalid') return reply.code(400).send({ error: 'invalid_ai_cap' });
+    return { defaultCapMicroUsd: result.defaultCapMicroUsd };
   });
 
   async function setPlatformTenantStatus(
@@ -1109,6 +1175,24 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return tenant;
   });
 
+  const platformSegmentSchema = z.object({ segment: z.string().nullable() }).strict();
+
+  app.post('/api/platform/tenants/:tenantId/segment', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformSegmentSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_segment' });
+    const segment = parsePlatformSegment(parsed.data.segment);
+    if (segment === undefined) return reply.code(400).send({ error: 'invalid_segment' });
+    const tenantId = (request.params as { tenantId: string }).tenantId;
+    if (!(await database.setTenantSegment(user.id, tenantId, segment))) {
+      return reply.code(404).send({ error: 'tenant_not_found' });
+    }
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    return tenant;
+  });
+
   const platformTenantIdSchema = z.object({ tenantId: z.string().uuid() }).strict();
 
   app.post('/api/platform/tenants/:tenantId/whatsapp/check', async (request, reply) => {
@@ -1132,6 +1216,86 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       whatsappState: connection.state,
       whatsappConnected: connection.state === 'connected' || connection.state === 'attention',
       checkedAt: connection.checkedAt,
+    };
+  });
+
+  const platformOwnerNoticeSchema = z
+    .object({
+      message: z.string().trim().min(1).max(2000),
+      requestId: z.string().uuid(),
+    })
+    .strict();
+
+  app.post('/api/platform/tenants/:tenantId/owner-notice', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const parsed = platformOwnerNoticeSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_owner_notice' });
+    const params = platformTenantIdSchema.safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: 'invalid_tenant_id' });
+    const tenantId = params.data.tenantId;
+    const tenant = await database.getPlatformTenant(user.id, tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    const recipient = tenant.owner?.email ?? tenant.pendingOwnerInvite?.email ?? null;
+    if (!recipient) return reply.code(409).send({ error: 'owner_notice_no_recipient' });
+    const sender = options.ownerNoticeEmailSender ?? null;
+    if (!sender) return reply.code(503).send({ error: 'owner_notice_email_unavailable' });
+    const message = parsed.data.message;
+    const requestId = parsed.data.requestId;
+    // A reserva (aviso + auditoria) nasce antes do envio, com o requestId do
+    // painel: repetir o mesmo pedido depois do sucesso responde o mesmo
+    // resultado sem mandar o e-mail de novo.
+    const claimed = await database.claimOwnerNotice(user.id, tenantId, {
+      recipientEmail: recipient,
+      body: message,
+      requestId,
+    });
+    if (!claimed) return reply.code(403).send({ error: 'platform_admin_required' });
+    if (claimed.outcome === 'already_sent') {
+      return reply.code(201).send({ sentAt: claimed.createdAt.toISOString(), to: claimed.to });
+    }
+    if (claimed.outcome === 'in_progress') {
+      return reply.code(409).send({ error: 'owner_notice_in_progress' });
+    }
+    try {
+      await sender.send({
+        to: recipient,
+        subject: `Aviso da Pulso sobre a ${tenant.name}`,
+        text: message,
+        replyTo: user.email,
+        idempotencyKey: `owner-notice:${requestId}`,
+      });
+    } catch {
+      await database.failOwnerNotice(user.id, tenantId, requestId).catch(() => false);
+      return reply.code(502).send({ error: 'owner_notice_send_failed' });
+    }
+    try {
+      await database.completeOwnerNotice(user.id, tenantId, requestId);
+    } catch (error) {
+      // O e-mail já saiu; a chave de idempotência do Resend cobre a nova
+      // tentativa com o mesmo requestId.
+      app.log.error(
+        { err: error instanceof Error ? error.message : 'unknown error' },
+        'owner notice completion failed after send',
+      );
+    }
+    return reply.code(201).send({ sentAt: claimed.createdAt.toISOString(), to: recipient });
+  });
+
+  app.get('/api/platform/tenants/:tenantId/owner-notices', async (request, reply) => {
+    const user = await requirePlatformAdmin(request, reply);
+    if (!user) return;
+    const params = platformTenantIdSchema.safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: 'invalid_tenant_id' });
+    const tenant = await database.getPlatformTenant(user.id, params.data.tenantId);
+    if (!tenant) return reply.code(404).send({ error: 'tenant_not_found' });
+    const notices = await database.listOwnerNotices(user.id, params.data.tenantId);
+    return {
+      notices: notices.map((notice) => ({
+        createdAt: notice.createdAt.toISOString(),
+        excerpt: notice.excerpt,
+        to: notice.to,
+      })),
     };
   });
 

@@ -11,33 +11,29 @@ const tenantB = 'd2000000-0000-4000-8000-000000000002';
 const platformCookie = fakeNeonSessionCookie('auth-platform-admin');
 /** Identidade comum do e2e de API: existe no servidor falso e não é admin. */
 const ownerCookie = fakeNeonSessionCookie('auth-daniel');
-const budgetUsd = 100;
+const brtMonth =
+  "date_trunc('month', transaction_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date";
 
-/** Custo somado de todas as empresas, em micro-USD, no mês corrente em UTC. */
-async function seedMonthlySpend(pool: Pool, microUdsPerTenant: number[]) {
-  await pool.query('DELETE FROM ai_usage_calls WHERE tenant_id IN ($1,$2)', [tenantA, tenantB]);
-  for (const [index, micros] of microUdsPerTenant.entries()) {
-    await pool.query(
-      `INSERT INTO ai_usage_calls (
-         id, tenant_id, period_start, source, model, status,
-         started_at, finished_at, cost_micro_usd
-       ) VALUES (
-         gen_random_uuid(), $1,
-         date_trunc('month', transaction_timestamp() AT TIME ZONE 'UTC')::date,
-         'SALES', 'eve-budget-test', 'SUCCEEDED',
-         now(), now(), $2
-       )`,
-      [index % 2 === 0 ? tenantA : tenantB, micros],
-    );
-  }
+/** Gasto do mês corrente (bucket de Brasília) de uma empresa. */
+async function seedMonthlySpend(pool: Pool, tenantId: string, micros: number) {
+  await pool.query(
+    `INSERT INTO ai_usage_calls (
+       id, tenant_id, period_start, source, model, status,
+       started_at, finished_at, cost_micro_usd
+     ) VALUES (
+       gen_random_uuid(), $1, ${brtMonth},
+       'SALES', 'eve-budget-test', 'SUCCEEDED',
+       now(), now(), $2
+     )`,
+    [tenantId, micros],
+  );
 }
 
-describeWithDatabase('orçamento mensal de IA da plataforma', () => {
+describeWithDatabase('orçamento de IA por empresa da plataforma', () => {
   const cookieSecret = 'test-cookie-secret-that-is-longer-than-32-bytes';
   let pool: Pool;
   let authServer: Awaited<ReturnType<typeof startFakeNeonAuth>>;
-  let appWithBudget: Awaited<ReturnType<typeof buildApp>>;
-  let appWithoutBudget: Awaited<ReturnType<typeof buildApp>>;
+  let app: Awaited<ReturnType<typeof buildApp>>;
 
   beforeAll(async () => {
     if (!databaseUrl) return;
@@ -61,105 +57,212 @@ describeWithDatabase('orçamento mensal de IA da plataforma', () => {
        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, operational_status = 'ACTIVE'`,
       [tenantA, tenantB],
     );
+    await pool.query('DELETE FROM ai_usage_calls WHERE tenant_id IN ($1,$2)', [tenantA, tenantB]);
     authServer = await startFakeNeonAuth();
-    const shared = {
+    app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
       authCookieSecret: cookieSecret,
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: 'test-meta-app-secret',
       metaWebhookVerifyToken: 'test-meta-verify-token',
-    };
-    appWithBudget = await buildApp({ ...shared, aiMonthlyBudgetUsd: budgetUsd });
-    appWithoutBudget = await buildApp(shared);
+    });
   });
 
   afterAll(async () => {
     if (!databaseUrl) return;
     await pool.query('DELETE FROM ai_usage_calls WHERE tenant_id IN ($1,$2)', [tenantA, tenantB]);
-    await appWithBudget.close();
-    await appWithoutBudget.close();
+    await app.close();
     await authServer.close();
     await pool.end();
   });
 
-  it('soma todas as empresas e fica em ok com 49% do orçamento do mês', async () => {
-    // 30 + 19 = 49 US$ de 100: um centavo antes do primeiro aviso.
-    await seedMonthlySpend(pool, [30_000_000, 19_000_000]);
-    const response = await appWithBudget.inject({
-      method: 'GET',
-      url: '/api/platform/ai-budget',
-      headers: { cookie: platformCookie },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
-      budgetUsd: 100,
-      spentUsd: 49,
-      percent: 49,
-      level: 'ok',
-    });
-  });
-
-  it('acende o aviso de 50% e ignora o gasto do mês anterior', async () => {
-    await seedMonthlySpend(pool, [30_000_000, 20_000_000]);
+  it('lista gasto e teto por empresa ordenado pelo percentual, sem teto por último', async () => {
+    await seedMonthlySpend(pool, tenantA, 8_000_000);
+    await seedMonthlySpend(pool, tenantB, 5_000_000);
     await pool.query(
       `INSERT INTO ai_usage_calls (
          id, tenant_id, period_start, source, model, status,
          started_at, finished_at, cost_micro_usd
        ) VALUES (
          gen_random_uuid(), $1,
-         (date_trunc('month', transaction_timestamp() AT TIME ZONE 'UTC')::date - interval '1 month')::date,
+         (${brtMonth} - interval '1 month')::date,
          'SALES', 'eve-budget-last-month', 'SUCCEEDED',
          now(), now(), 500000000
        )`,
       [tenantA],
     );
-    const response = await appWithBudget.inject({
+    const capB = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantB}/ai-cap`,
+      headers: { cookie: platformCookie },
+      payload: { capMicroUsd: null, revision: 0 },
+    });
+    expect(capB.statusCode, capB.body).toBe(200);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/platform/ai-budgets',
+      headers: { cookie: platformCookie },
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const body = response.json();
+    expect(body.month).toMatch(/^\d{4}-\d{2}$/);
+    expect(body.defaultCapMicroUsd).toBe(10_000_000);
+    expect(body.totalSpentMicroUsd).toBe(
+      body.tenants.reduce(
+        (total: number, t: { spentMicroUsd: number }) => total + t.spentMicroUsd,
+        0,
+      ),
+    );
+    const mine = body.tenants.filter(
+      (t: { tenantId: string }) => t.tenantId === tenantA || t.tenantId === tenantB,
+    );
+    expect(mine).toEqual([
+      expect.objectContaining({
+        tenantId: tenantA,
+        name: 'Orçamento Empresa A',
+        spentMicroUsd: 8_000_000,
+        capMicroUsd: 10_000_000,
+        percent: 80,
+      }),
+      expect.objectContaining({
+        tenantId: tenantB,
+        name: 'Orçamento Empresa B',
+        spentMicroUsd: 5_000_000,
+        capMicroUsd: null,
+        percent: null,
+      }),
+    ]);
+  });
+
+  it('edita o teto pela plataforma com revisão otimista e auditoria', async () => {
+    const current = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/platform/ai-budgets',
+        headers: { cookie: platformCookie },
+      })
+    )
+      .json()
+      .tenants.find((t: { tenantId: string }) => t.tenantId === tenantA);
+    const saved = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/ai-cap`,
+      headers: { cookie: platformCookie },
+      payload: { capMicroUsd: 20_000_000, revision: current.capRevision },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toEqual({
+      tenantId: tenantA,
+      capMicroUsd: 20_000_000,
+      capRevision: current.capRevision + 1,
+    });
+    const stale = await app.inject({
+      method: 'POST',
+      url: `/api/platform/tenants/${tenantA}/ai-cap`,
+      headers: { cookie: platformCookie },
+      payload: { capMicroUsd: 1, revision: current.capRevision },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toEqual({ error: 'ai_cap_conflict' });
+    expect(
+      (
+        await pool.query(
+          "SELECT count(*)::int AS n FROM audit_events WHERE tenant_id=$1 AND action='tenant.ai_cap.changed'",
+          [tenantA],
+        )
+      ).rows[0].n,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('valida o teto e recusa empresa inexistente', async () => {
+    for (const capMicroUsd of [-1, 1.5, '10']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/platform/tenants/${tenantA}/ai-cap`,
+        headers: { cookie: platformCookie },
+        payload: { capMicroUsd, revision: 1 },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: 'invalid_ai_cap' });
+    }
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/api/platform/tenants/d9000000-0000-4000-8000-000000000009/ai-cap',
+      headers: { cookie: platformCookie },
+      payload: { capMicroUsd: 100, revision: 0 },
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toEqual({ error: 'tenant_not_found' });
+  });
+
+  it('muda o teto padrão sem alterar empresas existentes e audita', async () => {
+    const before = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/platform/ai-budgets',
+        headers: { cookie: platformCookie },
+      })
+    ).json();
+    const capA = before.tenants.find(
+      (t: { tenantId: string }) => t.tenantId === tenantA,
+    ).capMicroUsd;
+    const saved = await app.inject({
+      method: 'POST',
+      url: '/api/platform/ai-default-cap',
+      headers: { cookie: platformCookie },
+      payload: { capMicroUsd: 15_000_000 },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toEqual({ defaultCapMicroUsd: 15_000_000 });
+    const after = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/platform/ai-budgets',
+        headers: { cookie: platformCookie },
+      })
+    ).json();
+    expect(after.defaultCapMicroUsd).toBe(15_000_000);
+    expect(
+      after.tenants.find((t: { tenantId: string }) => t.tenantId === tenantA).capMicroUsd,
+    ).toBe(capA);
+    expect(
+      (
+        await pool.query(
+          "SELECT count(*)::int AS n FROM audit_events WHERE action='platform.ai_default_cap.changed' AND tenant_id IS NULL",
+        )
+      ).rows[0].n,
+    ).toBeGreaterThanOrEqual(1);
+    await app.inject({
+      method: 'POST',
+      url: '/api/platform/ai-default-cap',
+      headers: { cookie: platformCookie },
+      payload: { capMicroUsd: before.defaultCapMicroUsd },
+    });
+  });
+
+  it('recusa quem não é PLATFORM_ADMIN nas três rotas', async () => {
+    for (const request of [
+      { method: 'GET' as const, url: '/api/platform/ai-budgets' },
+      {
+        method: 'POST' as const,
+        url: `/api/platform/tenants/${tenantA}/ai-cap`,
+        payload: { capMicroUsd: 1, revision: 0 },
+      },
+      { method: 'POST' as const, url: '/api/platform/ai-default-cap', payload: { capMicroUsd: 1 } },
+    ]) {
+      const owner = await app.inject({ ...request, headers: { cookie: ownerCookie } });
+      expect(owner.statusCode).toBe(403);
+      expect(owner.json()).toEqual({ error: 'platform_admin_required' });
+      const anonymous = await app.inject(request);
+      expect(anonymous.statusCode).toBe(401);
+    }
+    const legacy = await app.inject({
       method: 'GET',
       url: '/api/platform/ai-budget',
       headers: { cookie: platformCookie },
     });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
-      budgetUsd: 100,
-      spentUsd: 50,
-      percent: 50,
-      level: 'warn50',
-    });
-  });
-
-  it('acende o aviso de 80% quando o gasto chega a 80% do orçamento', async () => {
-    await seedMonthlySpend(pool, [55_000_000, 25_000_000]);
-    const response = await appWithBudget.inject({
-      method: 'GET',
-      url: '/api/platform/ai-budget',
-      headers: { cookie: platformCookie },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ spentUsd: 80, percent: 80, level: 'warn80' });
-  });
-
-  it('sem AI_MONTHLY_BUDGET_USD não há nível nem alerta, mas o gasto continua visível', async () => {
-    await seedMonthlySpend(pool, [55_000_000, 25_000_000]);
-    const response = await appWithoutBudget.inject({
-      method: 'GET',
-      url: '/api/platform/ai-budget',
-      headers: { cookie: platformCookie },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ budgetUsd: null, spentUsd: 80, percent: null, level: 'ok' });
-  });
-
-  it('recusa quem não é PLATFORM_ADMIN', async () => {
-    const owner = await appWithBudget.inject({
-      method: 'GET',
-      url: '/api/platform/ai-budget',
-      headers: { cookie: ownerCookie },
-    });
-    expect(owner.statusCode).toBe(403);
-    expect(owner.json()).toEqual({ error: 'platform_admin_required' });
-
-    const anonymous = await appWithBudget.inject({ method: 'GET', url: '/api/platform/ai-budget' });
-    expect(anonymous.statusCode).toBe(401);
+    expect(legacy.statusCode).toBe(404);
   });
 });

@@ -392,7 +392,7 @@ withDatabase('assistant isolated simulation API', () => {
       [tenant],
     );
     await pool.query(
-      'INSERT INTO ai_usage_policies(tenant_id,monthly_call_limit) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_call_limit=0',
+      'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,0) ON CONFLICT(tenant_id) DO UPDATE SET monthly_cap_micro_usd=0',
       [tenant],
     );
     const before = callCount;
@@ -415,9 +415,10 @@ withDatabase('assistant isolated simulation API', () => {
         ),
       ).toBe(recorded);
     } finally {
-      await pool.query('UPDATE ai_usage_policies SET monthly_call_limit=NULL WHERE tenant_id=$1', [
-        tenant,
-      ]);
+      await pool.query(
+        'UPDATE ai_usage_policies SET monthly_cap_micro_usd=NULL WHERE tenant_id=$1',
+        [tenant],
+      );
     }
   });
 });

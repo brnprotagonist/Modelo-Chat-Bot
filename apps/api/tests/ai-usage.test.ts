@@ -20,7 +20,7 @@ withDatabase('metering at the external consultation boundary', () => {
     await admin?.end();
   });
 
-  async function tenant(limit: number | null = 1) {
+  async function tenant(capMicroUsd: number | null = null) {
     const tenantId = randomUUID(),
       owner = 'meter-' + tenantId;
     await admin.query("INSERT INTO tenants(id,slug,name) VALUES ($1,$2,'Medição teste')", [
@@ -35,7 +35,11 @@ withDatabase('metering at the external consultation boundary', () => {
       "INSERT INTO memberships(tenant_id,auth_subject,role) VALUES ($1,$2,'OWNER')",
       [tenantId, owner],
     );
-    await database.setAiUsageLimit(owner, tenantId, { monthlyCallLimit: limit, revision: 0 });
+    if (capMicroUsd !== null)
+      await admin.query(
+        'INSERT INTO ai_usage_policies(tenant_id,monthly_cap_micro_usd) VALUES ($1,$2) ON CONFLICT (tenant_id) DO UPDATE SET monthly_cap_micro_usd=EXCLUDED.monthly_cap_micro_usd',
+        [tenantId, capMicroUsd],
+      );
     return { tenantId, owner };
   }
 
@@ -58,8 +62,8 @@ withDatabase('metering at the external consultation boundary', () => {
     expect(await database.getAiUsage(a.owner, a.tenantId)).toMatchObject({ usedCalls: 0 });
   });
 
-  it('records a successful reported zero without starting another consultation above the ceiling', async () => {
-    const a = await tenant();
+  it('blocks the next consultation once recorded spend reaches the cap', async () => {
+    const a = await tenant(100);
     let externalCalls = 0;
     const consult = () =>
       runMeteredAiCall({
@@ -69,7 +73,7 @@ withDatabase('metering at the external consultation boundary', () => {
         model: 'direct:test',
         run: async (report) => {
           externalCalls++;
-          report({ inputTokens: 0, outputTokens: 0, costMicroUsd: 0, providerCalls: 1 });
+          report({ inputTokens: 0, outputTokens: 0, costMicroUsd: 100, providerCalls: 1 });
           return 'valid reply';
         },
       });
@@ -79,7 +83,8 @@ withDatabase('metering at the external consultation boundary', () => {
     expect(await database.getAiUsage(a.owner, a.tenantId)).toMatchObject({
       usedCalls: 1,
       succeededCalls: 1,
-      usage: { costMicroUsd: 0, unmeasuredCostCalls: 0 },
+      spentMicroUsd: 100,
+      usage: { costMicroUsd: 100, unmeasuredCostCalls: 0 },
     });
   });
 
@@ -190,8 +195,8 @@ withDatabase('metering at the external consultation boundary', () => {
     expect(externalCalls).toBe(0);
   });
 
-  it('keeps uncertain capacity when the provider finishes but recording its result fails', async () => {
-    const a = await tenant();
+  it('keeps an unrecorded consultation started and unmeasured when recording its result fails', async () => {
+    const a = await tenant(10);
     let externalCalls = 0;
     const unavailable = {
       ...database,
@@ -216,11 +221,14 @@ withDatabase('metering at the external consultation boundary', () => {
     expect(await database.getAiUsage(a.owner, a.tenantId)).toMatchObject({
       usedCalls: 1,
       startedCalls: 1,
+      spentMicroUsd: 0,
       usage: { costMicroUsd: null, unmeasuredCostCalls: 1 },
     });
+    // Sem custo gravado, o gasto registrado continua zero: o desvio de uma
+    // chamada em andamento é aceito pelo desenho do teto em US$.
     expect(
       await database.reserveAiCall({ tenantId: a.tenantId, source: 'SALES', model: 'eve:test' }),
-    ).toMatchObject({ status: 'limit' });
+    ).toMatchObject({ status: 'reserved' });
   });
 
   it('treats invalid measurements as unknown instead of inventing zero', async () => {

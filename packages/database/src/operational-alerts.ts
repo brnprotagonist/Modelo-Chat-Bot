@@ -1,5 +1,10 @@
 import type { Pool, PoolClient } from 'pg';
 import type { ActorScope } from './principal.js';
+import {
+  closeActionablePendencies,
+  ensureActionablePendency,
+  hasActionablePendencyByDedupeKey,
+} from './notifications.js';
 import { createTenantTransaction, readMembershipAccess } from './tenant-transaction.js';
 
 export const OPERATIONAL_ALERT_KINDS = [
@@ -11,6 +16,8 @@ export const OPERATIONAL_ALERT_KINDS = [
   'reserve_low',
   'reserve_empty',
   'ai_paused',
+  'ai_budget_warn80',
+  'ai_budget_limit',
 ] as const;
 
 export type OperationalAlertKind = (typeof OPERATIONAL_ALERT_KINDS)[number];
@@ -20,6 +27,15 @@ export type OperationalAlertKind = (typeof OPERATIONAL_ALERT_KINDS)[number];
  * 01/12/2026, achado #1). É o mesmo texto no painel e no e-mail.
  */
 export const AI_PAUSED_BILLING_MESSAGE = 'IA pausada: a assinatura ou o teste grátis venceu';
+
+/** Faixa do dono quando o gasto do mês atinge o teto de IA da empresa. */
+export const AI_BUDGET_LIMIT_MESSAGE =
+  'A IA atingiu o limite de uso deste mês. Fale com a Pulso para liberar.';
+
+/** Micro-USD em valor legível para o e-mail da plataforma, ex.: `US$ 8.00`. */
+function formatMicroUsd(microUsd: bigint): string {
+  return `US$ ${(Number(microUsd) / 1_000_000).toFixed(2)}`;
+}
 
 export type OperationalAlert = {
   id: string;
@@ -344,14 +360,17 @@ export function createOperationalAlertStore(pool: Pool) {
       });
     },
 
-    /** Alertas ainda não enviados, do mais antigo para o mais novo. */
+    /**
+     * Alertas ainda não enviados, do mais antigo para o mais novo.
+     * `ai_budget_limit` é só faixa no painel e push único: sem e-mail.
+     */
     async listPendingAlerts(limit = 50): Promise<OperationalAlert[]> {
       return transactions.asWorker('alerts', null, async (client) => {
         const result = await client.query<AlertRow>(
           `SELECT ${projection}, health.reason_code AS reason_code
            FROM operational_alerts
            ${tenantReasonJoin}
-           WHERE emailed_at IS NULL
+           WHERE emailed_at IS NULL AND kind <> 'ai_budget_limit'
            ORDER BY created_at, id
            LIMIT $1`,
           [limit],
@@ -621,11 +640,217 @@ export function createOperationalAlertStore(pool: Pool) {
       });
     },
 
-    /** Alertas ativos da empresa da sessão. */
+    /**
+     * Espelha o teto mensal de IA da empresa nos avisos automáticos.
+     *
+     * Aos 80% do teto (não nulo) existe um `ai_budget_warn80` por empresa e
+     * por mês de Brasília — é o alerta que o worker de alertas e-maila uma
+     * única vez à plataforma. No teto existe um `ai_budget_limit` aberto com
+     * a faixa do dono; ele resolve quando o teto sobe ou é removido, ou
+     * quando o mês vira e o gasto do mês novo fica abaixo do teto. Na
+     * primeira abertura do limite nasce a Pendência `AI_BUDGET_LIMIT` do
+     * push único (transação própria do worker `notifications`): a chave de
+     * deduplicação garante uma por empresa e mês. A leitura do gasto roda
+     * sob o worker `alerts` com o tenant fixado, pelas políticas da 0080.
+     */
+    async syncAiBudgetAlerts(tenantId: string, now: Date = new Date()): Promise<void> {
+      const synced: { limitOpened: boolean; period: string | null; resolvedLimit: boolean } =
+        await transactions.asWorker('alerts', tenantId, async (client) => {
+          // O lock serializa dois syncs da mesma empresa cruzando o teto.
+          await client.query(
+            `SELECT pg_advisory_xact_lock(hashtext('ai-budget-alerts'), hashtext($1))`,
+            [tenantId],
+          );
+          const facts = await client.query<{
+            tenant_name: string;
+            has_policy: boolean;
+            cap_micro_usd: string | null;
+            default_cap_micro_usd: string | null;
+            spent_micro_usd: string;
+            period: string;
+          }>(
+            `SELECT tenants.name AS tenant_name,
+                    policy.tenant_id IS NOT NULL AS has_policy,
+                    policy.monthly_cap_micro_usd::text AS cap_micro_usd,
+                    (SELECT value_micro_usd::text FROM platform_settings
+                      WHERE key = 'ai_default_cap_micro_usd') AS default_cap_micro_usd,
+                    COALESCE((SELECT sum(cost_micro_usd)::text FROM ai_usage_calls
+                               WHERE ai_usage_calls.tenant_id = $1
+                                 AND ai_usage_calls.period_start =
+                                   date_trunc('month', ($2::timestamptz AT TIME ZONE 'America/Sao_Paulo'))::date
+                                 AND ai_usage_calls.status <> 'CANCELLED'), '0') AS spent_micro_usd,
+                    to_char($2::timestamptz AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS period
+             FROM tenants
+             LEFT JOIN ai_usage_policies policy ON policy.tenant_id = tenants.id
+             WHERE tenants.id = $1`,
+            [tenantId, now],
+          );
+          const row = facts.rows[0];
+          if (!row) return { limitOpened: false, period: null, resolvedLimit: false };
+          const period = row.period;
+          // Sem policy vale o teto padrão, como na lista da plataforma; com
+          // policy, o NULL dela é sem teto de verdade.
+          const capText = row.has_policy ? row.cap_micro_usd : row.default_cap_micro_usd;
+          const cap = capText === null ? null : BigInt(capText);
+          const spent = BigInt(row.spent_micro_usd || '0');
+          const scope = alertScope({ tenantId, kapsoAccountId: null });
+
+          if (cap !== null && spent * 100n >= cap * 80n) {
+            await client.query(
+              `INSERT INTO operational_alerts (
+                 kind, scope, tenant_id, kapso_account_id, period, occurrence,
+                 message, action_url, created_at
+               ) VALUES (
+                 'ai_budget_warn80', $1, $2, NULL, $3, 'ai_budget_warn80', $4, NULL, $5
+               )
+               ON CONFLICT (kind, scope, period, occurrence) DO NOTHING`,
+              [
+                scope,
+                tenantId,
+                period,
+                `${row.tenant_name} atingiu pelo menos 80% do teto de IA neste mês: ` +
+                  `gasto de ${formatMicroUsd(spent)} em um teto de ${formatMicroUsd(cap)}.`,
+                now,
+              ],
+            );
+          }
+
+          if (cap === null || spent < cap) {
+            const resolved = await client.query(
+              `UPDATE operational_alerts SET resolved_at = $2
+                WHERE tenant_id = $1 AND kind = 'ai_budget_limit' AND resolved_at IS NULL`,
+              [tenantId, now],
+            );
+            return { limitOpened: false, period, resolvedLimit: (resolved.rowCount ?? 0) > 0 };
+          }
+
+          // O mês virou: o limite do mês anterior termina antes do novo abrir.
+          const resolvedOld = await client.query(
+            `UPDATE operational_alerts SET resolved_at = $2
+              WHERE tenant_id = $1 AND kind = 'ai_budget_limit'
+                AND resolved_at IS NULL AND period <> $3`,
+            [tenantId, now, period],
+          );
+          const open = await client.query(
+            `SELECT 1 FROM operational_alerts
+              WHERE tenant_id = $1 AND kind = 'ai_budget_limit'
+                AND period = $2 AND resolved_at IS NULL
+              LIMIT 1`,
+            [tenantId, period],
+          );
+          if ((open.rowCount ?? 0) > 0)
+            return { limitOpened: false, period, resolvedLimit: (resolvedOld.rowCount ?? 0) > 0 };
+          const inserted = await client.query<{ id: string }>(
+            `INSERT INTO operational_alerts (
+               kind, scope, tenant_id, kapso_account_id, period, occurrence,
+               message, action_url, created_at
+             ) VALUES (
+               'ai_budget_limit', $1, $2, NULL, $3, 'ai_budget_limit', $4, NULL, $5
+             )
+             ON CONFLICT (kind, scope, period, occurrence) DO UPDATE
+               SET resolved_at = NULL, message = EXCLUDED.message
+               WHERE operational_alerts.resolved_at IS NOT NULL
+             RETURNING id`,
+            [scope, tenantId, period, AI_BUDGET_LIMIT_MESSAGE, now],
+          );
+          return {
+            limitOpened: inserted.rows.length > 0,
+            period,
+            resolvedLimit: (resolvedOld.rowCount ?? 0) > 0,
+          };
+        });
+
+      // Limite resolvido (teto subiu/saiu ou o mês virou) fecha a Pendência
+      // do push junto; fechamento do sistema, sem janela de silêncio.
+      if (synced.resolvedLimit) {
+        await transactions.asWorker('notifications', tenantId, async (client) => {
+          await closeActionablePendencies(client, {
+            tenantId,
+            status: 'RESOLVED',
+            kind: 'CRITICAL_BLOCK',
+            reasonCodes: ['AI_BUDGET_LIMIT'],
+            targetId: tenantId,
+            startHumanWindow: false,
+          });
+        });
+      }
+      if (!synced.limitOpened || !synced.period) return;
+      await transactions.asWorker('notifications', tenantId, async (client) => {
+        // Push único por empresa e mês: se a Pendência do mês já nasceu e foi
+        // resolvida (teto subiu e o gasto bateu de novo), não nasce outra.
+        const dedupeKey = `ai-budget-limit:${synced.period}`;
+        if (await hasActionablePendencyByDedupeKey(client, tenantId, 'CRITICAL_BLOCK', dedupeKey)) {
+          return;
+        }
+        await ensureActionablePendency(client, {
+          tenantId,
+          kind: 'CRITICAL_BLOCK',
+          dedupeKey: `ai-budget-limit:${synced.period}`,
+          targetType: 'TENANT',
+          targetId: tenantId,
+          conversationId: null,
+          requiredPermission: 'ASSUMIR_CHAT',
+          reasonCode: 'AI_BUDGET_LIMIT',
+          requestText: AI_BUDGET_LIMIT_MESSAGE,
+        });
+      });
+    },
+
+    /**
+     * Varredura do ciclo periódico de alertas: resolve os `ai_budget_limit`
+     * abertos de meses passados (Brasília) e fecha a Pendência do push deles.
+     * Sem ela, a faixa do mês anterior esperaria a primeira chamada do mês
+     * novo terminar para sumir do painel.
+     */
+    async resolveStaleAiBudgetLimitAlerts(now: Date = new Date()): Promise<number> {
+      const stale = await transactions.asWorker('alerts', null, async (client) => {
+        const rows = await client.query<{ tenant_id: string; period: string }>(
+          `SELECT DISTINCT tenant_id, period FROM operational_alerts
+           WHERE kind = 'ai_budget_limit' AND resolved_at IS NULL
+             AND tenant_id IS NOT NULL
+             AND period <> to_char($1::timestamptz AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM')`,
+          [now],
+        );
+        for (const row of rows.rows) {
+          await client.query(
+            `UPDATE operational_alerts SET resolved_at = $3
+             WHERE tenant_id = $1 AND kind = 'ai_budget_limit' AND period = $2
+               AND resolved_at IS NULL`,
+            [row.tenant_id, row.period, now],
+          );
+        }
+        return rows.rows;
+      });
+      for (const row of stale) {
+        await transactions.asWorker('notifications', row.tenant_id, async (client) => {
+          const pendencies = await client.query<{ id: string }>(
+            `SELECT id FROM actionable_pendencies
+             WHERE tenant_id = $1 AND status = 'OPEN'
+               AND reason_code = 'AI_BUDGET_LIMIT' AND dedupe_key = $2`,
+            [row.tenant_id, `ai-budget-limit:${row.period}`],
+          );
+          if (pendencies.rows.length === 0) return;
+          await closeActionablePendencies(client, {
+            tenantId: row.tenant_id,
+            status: 'RESOLVED',
+            startHumanWindow: false,
+            pendencyIds: pendencies.rows.map((pendency) => pendency.id),
+          });
+        });
+      }
+      return stale.length;
+    },
+
+    /**
+     * Alertas ativos da empresa da sessão. O `ai_budget_warn80` fica fora:
+     * é e-mail da plataforma, não faixa do dono. O `ai_budget_limit` só
+     * aparece no mês dele: mês passado não é mais limite deste mês.
+     */
     async listTenantAlerts(
       authSubject: string,
       tenantId: string,
       scope: ActorScope = 'TENANT',
+      now: Date = new Date(),
     ): Promise<OperationalAlert[] | null> {
       return transactions.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const access = await readMembershipAccess(client, { authSubject, tenantId, scope });
@@ -635,8 +860,14 @@ export function createOperationalAlertStore(pool: Pool) {
            FROM operational_alerts
            ${tenantReasonJoin}
            WHERE operational_alerts.tenant_id = $1 AND resolved_at IS NULL
+             AND operational_alerts.kind <> 'ai_budget_warn80'
+             AND (
+               operational_alerts.kind <> 'ai_budget_limit'
+               OR operational_alerts.period =
+                 to_char($2::timestamptz AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM')
+             )
            ORDER BY created_at DESC, id DESC`,
-          [tenantId],
+          [tenantId, now],
         );
         return result.rows.map(mapAlert);
       });

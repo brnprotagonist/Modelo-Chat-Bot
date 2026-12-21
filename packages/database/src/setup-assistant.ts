@@ -110,6 +110,8 @@ export function assistantExplainedDone(facts: AssistantGateFacts): boolean {
 export type SetupProgress = {
   /** Empresa criada pelo cadastro público; só ela abre o Assistente de configuração. */
   selfService: boolean;
+  /** Direito aos 7 dias de teste, inclusive para empresa de convite com teste. */
+  trialEligible: boolean;
   step: SetupStep;
   facts: SetupFacts;
   billingEnabled: boolean;
@@ -168,6 +170,9 @@ async function readProgress(
     self_service: boolean;
     name: string;
     billing_exempt: boolean;
+    trial_eligible: boolean;
+    billing_exempt_grace_ends_at: Date | null;
+    subscription_cancel_at_period_end: boolean | null;
     trial_started_at: Date | null;
     published: boolean;
     tested: number;
@@ -187,6 +192,9 @@ async function readProgress(
             t.created_by_auth_subject IS NOT NULL AS self_service,
             t.name,
             t.billing_exempt,
+            (t.trial_eligible OR t.created_by_auth_subject IS NOT NULL) AS trial_eligible,
+            t.billing_exempt_grace_ends_at,
+            b.cancel_at_period_end AS subscription_cancel_at_period_end,
             t.trial_started_at,
             EXISTS (SELECT 1 FROM assistant_profile_active a WHERE a.tenant_id = t.id) AS published,
             GREATEST(
@@ -233,9 +241,12 @@ async function readProgress(
   const access = {
     selfService: row.self_service,
     billingExempt: row.billing_exempt,
+    trialEligible: row.trial_eligible,
+    billingExemptGraceEndsAt: row.billing_exempt_grace_ends_at,
     trialStartedAt: row.trial_started_at,
     status,
     currentPeriodEnd: row.current_period_end,
+    cancelAtPeriodEnd: row.subscription_cancel_at_period_end ?? false,
   };
   // Mesma regra do worker (`subscriptionAllowsAi`): fora do cadastro público,
   // empresa sem assinatura continua liberada. Sem isso o painel dizia "IA
@@ -267,6 +278,7 @@ async function readProgress(
   };
   return {
     selfService: row.self_service,
+    trialEligible: row.trial_eligible,
     step: setupStepFromFacts(facts, billingEnabled),
     facts,
     billingEnabled,
@@ -314,8 +326,8 @@ export function createSetupAssistantStore(pool: Pool, options: { billingEnabled?
 
         const tenantId = randomUUID();
         await client.query(
-          `INSERT INTO tenants (id, slug, name, operational_status, created_by_auth_subject)
-           VALUES ($1, $2, $3, 'ACTIVE', $4)`,
+          `INSERT INTO tenants (id, slug, name, operational_status, created_by_auth_subject, trial_eligible)
+           VALUES ($1, $2, $3, 'ACTIVE', $4, true)`,
           [tenantId, companySlug(name), name, authSubject],
         );
         await client.query(

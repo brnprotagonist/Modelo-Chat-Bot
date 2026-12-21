@@ -69,6 +69,15 @@ export function pushPayloadFor(dispatch: PushNotificationDispatch): PushPayload 
   // O lembrete substitui o aviso anterior no aparelho, não vira uma pilha.
   const tag = dispatch.pendencyId;
   // O bloqueio é da plataforma inteira e a ação é responder os clientes pelo WhatsApp.
+  if (dispatch.reasonCode === 'AI_BUDGET_LIMIT') {
+    return {
+      title: 'A IA atingiu o limite do mês',
+      body: 'Fale com a Pulso para liberar o atendimento da IA.',
+      url,
+      tag,
+    };
+  }
+
   if (dispatch.reasonCode === 'AI_PROVIDER_BUDGET') {
     return {
       title: 'A IA parou de responder ⚠️',

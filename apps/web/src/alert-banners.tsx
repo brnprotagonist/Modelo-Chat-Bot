@@ -9,7 +9,7 @@ import {
 import { loadBillingCapability, subscriptionUpdatedEvent } from './subscription-panel.js';
 import './alerts.css';
 
-type TenantAlert = {
+export type TenantAlert = {
   id: string;
   kind: string;
   message: string;
@@ -34,7 +34,7 @@ type BannerStyle = {
   action?: { label: string; newTab?: boolean };
 };
 
-const bannerStyles: Record<string, BannerStyle> = {
+export const bannerStyles: Record<string, BannerStyle> = {
   connection_down: { tone: 'danger', action: { label: 'Reconectar' } },
   connection_attention: { tone: 'warning' },
   number_message_limit: {
@@ -42,6 +42,7 @@ const bannerStyles: Record<string, BannerStyle> = {
     action: { label: 'Cadastrar cartão na Meta', newTab: true },
   },
   account_message_limit_reached: { tone: 'danger' },
+  ai_budget_limit: { tone: 'danger' },
 };
 
 export function AlertBanners() {
@@ -141,6 +142,30 @@ export function AlertBanners() {
     };
   }, [attempt]);
 
+  return (
+    <AlertBannersView
+      alerts={alerts}
+      trialExpired={trialExpired}
+      billingEnabled={billingEnabled}
+      loadFailed={loadFailed}
+      onRetry={() => setAttempt((n) => n + 1)}
+    />
+  );
+}
+
+export function AlertBannersView({
+  alerts,
+  trialExpired,
+  billingEnabled,
+  loadFailed,
+  onRetry,
+}: {
+  alerts: TenantAlert[];
+  trialExpired: boolean;
+  billingEnabled: boolean | null;
+  loadFailed: boolean;
+  onRetry: () => void;
+}) {
   const banners = alerts.filter((alert) => bannerStyles[alert.kind]);
   if (banners.length === 0 && !trialExpired && !loadFailed) return null;
 
@@ -149,7 +174,7 @@ export function AlertBanners() {
       {loadFailed ? (
         <div className="subscription-alert danger" role="alert" data-testid="alert-banners-error">
           <span>Não foi possível carregar os avisos da empresa.</span>
-          <button className="secondary" type="button" onClick={() => setAttempt((n) => n + 1)}>
+          <button className="secondary" type="button" onClick={onRetry}>
             Tentar de novo
           </button>
         </div>

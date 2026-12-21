@@ -983,6 +983,10 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.platform-admin .pa-health[data-cols='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .platform-admin .pa-hm {
   position: relative;
   display: grid;
@@ -1619,6 +1623,14 @@
   gap: 12px;
 }
 
+/* Aviso não bloqueante de nome repetido no passo 1 de "Criar empresa". */
+.platform-admin .pa-create-dup-warn {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--pa-amber-ink);
+}
+
 .platform-admin .pa-invite {
   display: flex;
   align-items: center;
@@ -1725,6 +1737,99 @@
 .platform-admin .pa-notice[data-tone='danger'] .pa-notice-icon {
   background: var(--ui-danger-soft);
   color: var(--ui-danger-ink);
+}
+
+/* ---------- orçamento de IA por empresa ---------- */
+
+.platform-admin .pa-budget-table .pa-thead,
+.platform-admin .pa-budget-table .pa-budget-row {
+  grid-template-columns: minmax(180px, 1.4fr) minmax(120px, 0.9fr) minmax(220px, 1.2fr) minmax(
+      150px,
+      1fr
+    );
+  cursor: default;
+}
+
+.platform-admin .pa-budget-row:hover {
+  background: #fff;
+}
+
+.platform-admin .pa-budget-name {
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.platform-admin .pa-budget-cap-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.platform-admin .pa-budget-usd-prefix {
+  color: var(--ui-muted-strong);
+  font-weight: 700;
+}
+
+.platform-admin .pa-budget-cap-input {
+  width: 110px;
+}
+
+.platform-admin .pa-budget-change {
+  margin-left: 4px;
+}
+
+.platform-admin .pa-budget-usage {
+  display: grid;
+  gap: 6px;
+}
+
+.platform-admin .pa-budget-usage-label {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.platform-admin .pa-budget-usage-label[data-tone='normal'] {
+  color: var(--ui-text);
+}
+
+.platform-admin .pa-budget-usage-label[data-tone='warning'] {
+  color: var(--ui-warning-ink);
+}
+
+.platform-admin .pa-budget-usage-label[data-tone='danger'] {
+  color: var(--ui-danger-ink);
+}
+
+.platform-admin .pa-budget-usage-label[data-tone='none'] {
+  color: var(--ui-muted);
+  font-weight: 400;
+}
+
+.platform-admin .pa-budget-bar[data-tone='warning'] b {
+  background: #e3a744;
+}
+
+.platform-admin .pa-budget-bar[data-tone='danger'] b {
+  background: var(--ui-danger);
+}
+
+@media (max-width: 760px) {
+  .platform-admin .pa-budget-table .pa-thead {
+    display: none;
+  }
+
+  .platform-admin .pa-budget-table .pa-budget-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+
+  .platform-admin .pa-health[data-cols='2'] {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---------- reserva Kapso ---------- */

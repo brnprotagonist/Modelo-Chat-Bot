@@ -66,7 +66,7 @@ export type {
   OperationalAlertKind,
   PlatformOperationalAlert,
 } from './operational-alerts.js';
-export { AI_PAUSED_BILLING_MESSAGE } from './operational-alerts.js';
+export { AI_BUDGET_LIMIT_MESSAGE, AI_PAUSED_BILLING_MESSAGE } from './operational-alerts.js';
 import {
   APP_REPLY_AI_PAUSE_MS,
   APP_REPLY_PAUSE_REASON,
@@ -156,12 +156,20 @@ export {
 } from './setup-assistant.js';
 export type {
   BillingAccess,
+  BillingState,
+  BillingStateFacts,
+  BillingStateSummary,
   BillingSubscriptionSummary,
   BillingTrial,
   SubscriptionMethod,
   SubscriptionState,
 } from './billing.js';
-export { billingAllowsAi, billingTrial, subscriptionPeriodAllowsAi } from './billing.js';
+export {
+  billingAllowsAi,
+  billingTrial,
+  deriveBillingState,
+  subscriptionPeriodAllowsAi,
+} from './billing.js';
 export {
   CANCEL_AFTER_MS,
   GRACE_PERIOD_MS,
@@ -2726,7 +2734,12 @@ export type {
   InvitationStatus,
   ManagedInvitation,
 } from './invitations.js';
-export type { PlatformTenantSummary } from './platform.js';
+export { normalizeOwnerWhatsapp } from './platform.js';
+export type {
+  PlatformOwnerNotice,
+  PlatformTenantBillingChoice,
+  PlatformTenantSummary,
+} from './platform.js';
 export type { MetricPeriod, PilotMetrics } from './metrics.js';
 export type { TodayPeriod, TodaySummary } from './today.js';
 export { TEAM_PERMISSIONS } from './settings.js';

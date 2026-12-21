@@ -43,13 +43,44 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Fatos de cobrança de uma empresa: teste grátis e a assinatura, se houver. */
 export type BillingAccess = {
-  /** Empresa criada pelo cadastro público; só ela tem teste grátis. */
+  /** Empresa criada pelo cadastro público; segue dirigindo o onboarding. */
   selfService: boolean;
   /** Isenção da plataforma: teste grátis sem prazo, independente da assinatura. */
   billingExempt: boolean;
+  /**
+   * Direito aos 7 dias de teste. A leitura inclui as empresas do cadastro
+   * público criadas antes da coluna (mesmo fato do backfill da 0076).
+   */
+  trialEligible: boolean;
+  /** Fim da tolerância de 5 dias aberta ao remover a isenção; null fora dela. */
+  billingExemptGraceEndsAt: Date | null;
   trialStartedAt: Date | null;
   status: SubscriptionState | null;
   currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+};
+
+export type BillingState =
+  'exempt' | 'trial' | 'active' | 'pending' | 'paused' | 'canceled' | 'normal';
+
+/** Estado exibível de cobrança, derivado no servidor para lista e detalhe. */
+export type BillingStateSummary = {
+  state: BillingState;
+  /** Dias restantes; só `trial` e `pending` têm contagem. */
+  daysLeft: number | null;
+  /** Fim da tolerância vigente em `pending`; null nos demais estados. */
+  graceEndsAt: string | null;
+};
+
+/** Fatos crus dos quais `deriveBillingState` calcula o estado exibível. */
+export type BillingStateFacts = {
+  billingExempt: boolean;
+  trialEligible: boolean;
+  trialStartedAt: Date | null;
+  billingExemptGraceEndsAt: Date | null;
+  status: SubscriptionState | null;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
 };
 
 export type BillingTrial = {
@@ -86,10 +117,11 @@ export function subscriptionPeriodAllowsAi(
 
 /**
  * Regra única de cobrança para a IA. A empresa isenta pela plataforma responde
- * sem prazo, antes de qualquer recorte de teste ou assinatura. A empresa do
- * cadastro responde durante o teste grátis, ainda não iniciado ou dentro dos 7
- * dias, ou com assinatura válida. Fora do cadastro vale a resposta legada de
- * cada ponto.
+ * sem prazo, antes de qualquer recorte de teste ou assinatura. Logo depois de
+ * removida a isenção, a tolerância pós-isenção libera a IA como a tolerância
+ * da assinatura. A empresa elegível ao teste responde nele — ainda não
+ * iniciado ou dentro dos 7 dias — ou com assinatura válida; quem não é
+ * elegível segue a resposta legada de cada ponto.
  */
 export function billingAllowsAi(
   access: BillingAccess,
@@ -97,10 +129,105 @@ export function billingAllowsAi(
   legacyAllowsAi: boolean,
 ): boolean {
   if (access.billingExempt) return true;
-  if (!access.selfService) return legacyAllowsAi;
+  if (access.billingExemptGraceEndsAt && now.getTime() < access.billingExemptGraceEndsAt.getTime())
+    return true;
+  if (!access.trialEligible) {
+    // A tolerância pós-isenção vencida com o fim marcado: sem assinatura
+    // válida a IA pausa, como promete o modal ao remover a isenção. Quem
+    // nunca teve a janela segue exatamente a resposta legada.
+    if (
+      access.billingExemptGraceEndsAt &&
+      !subscriptionPeriodAllowsAi(access.status, access.currentPeriodEnd, now)
+    ) {
+      return false;
+    }
+    return legacyAllowsAi;
+  }
   if (access.trialStartedAt === null) return true;
   if (now.getTime() < access.trialStartedAt.getTime() + TRIAL_PERIOD_MS) return true;
   return subscriptionPeriodAllowsAi(access.status, access.currentPeriodEnd, now);
+}
+
+/**
+ * Deriva o estado exibível da cobrança dos fatos guardados e do relógio.
+ * Usa as datas, não só o status gravado, porque o worker de tempo roda em
+ * ciclo e a leitura da plataforma não pode mostrar "em dia" um período já
+ * vencido. A tolerância pós-isenção conta como `pending`, com os dias que
+ * faltam até o fim dela.
+ */
+export function deriveBillingState(facts: BillingStateFacts, now: Date): BillingStateSummary {
+  if (facts.billingExempt) return { state: 'exempt', daysLeft: null, graceEndsAt: null };
+
+  if (facts.trialEligible) {
+    if (!facts.trialStartedAt) return { state: 'trial', daysLeft: 7, graceEndsAt: null };
+    const trialEndsAt = facts.trialStartedAt.getTime() + TRIAL_PERIOD_MS;
+    if (now.getTime() < trialEndsAt) {
+      return {
+        state: 'trial',
+        daysLeft: Math.ceil((trialEndsAt - now.getTime()) / DAY_MS),
+        graceEndsAt: null,
+      };
+    }
+  }
+
+  const periodEnd = facts.currentPeriodEnd;
+  const subscriptionGraceEndsAt = periodEnd
+    ? new Date(periodEnd.getTime() + GRACE_PERIOD_MS)
+    : null;
+
+  // Período pago ainda vale, inclusive para o cancelamento agendado que só
+  // encerra no fim dele.
+  if (
+    periodEnd &&
+    now.getTime() < periodEnd.getTime() &&
+    (facts.status === 'active' ||
+      facts.status === 'pending' ||
+      facts.status === 'canceled' ||
+      facts.cancelAtPeriodEnd)
+  ) {
+    return { state: 'active', daysLeft: null, graceEndsAt: null };
+  }
+
+  if (facts.billingExemptGraceEndsAt && now.getTime() < facts.billingExemptGraceEndsAt.getTime()) {
+    return {
+      state: 'pending',
+      daysLeft: Math.ceil((facts.billingExemptGraceEndsAt.getTime() - now.getTime()) / DAY_MS),
+      graceEndsAt: facts.billingExemptGraceEndsAt.toISOString(),
+    };
+  }
+
+  // Vencido o período pago, o cancelamento agendado já é cancelamento, mesmo
+  // antes de o worker de tempo gravar o status.
+  if (facts.status === 'canceled' || facts.cancelAtPeriodEnd) {
+    return { state: 'canceled', daysLeft: null, graceEndsAt: null };
+  }
+
+  if (
+    (facts.status === 'active' || facts.status === 'pending') &&
+    subscriptionGraceEndsAt &&
+    now.getTime() < subscriptionGraceEndsAt.getTime()
+  ) {
+    return {
+      state: 'pending',
+      daysLeft: Math.ceil((subscriptionGraceEndsAt.getTime() - now.getTime()) / DAY_MS),
+      graceEndsAt: subscriptionGraceEndsAt.toISOString(),
+    };
+  }
+
+  if (
+    facts.status === 'paused' ||
+    ((facts.status === 'active' || facts.status === 'pending') &&
+      subscriptionGraceEndsAt &&
+      now.getTime() >= subscriptionGraceEndsAt.getTime()) ||
+    // Tolerância pós-isenção vencida sem assinatura válida (as válidas já
+    // saíram acima como ativa ou pendente): a IA pausa, como promete o modal.
+    (facts.billingExemptGraceEndsAt !== null &&
+      now.getTime() >= facts.billingExemptGraceEndsAt.getTime())
+  ) {
+    return { state: 'paused', daysLeft: null, graceEndsAt: null };
+  }
+
+  return { state: 'normal', daysLeft: null, graceEndsAt: null };
 }
 
 /**
@@ -213,15 +340,21 @@ export function createBillingStore(pool: Pool) {
     const result = await client.query<{
       self_service: boolean;
       billing_exempt: boolean;
+      trial_eligible: boolean;
+      billing_exempt_grace_ends_at: Date | null;
       trial_started_at: Date | null;
       status: SubscriptionState | null;
       current_period_end: Date | null;
+      cancel_at_period_end: boolean | null;
     }>(
       `SELECT t.created_by_auth_subject IS NOT NULL AS self_service,
               t.billing_exempt,
+              (t.trial_eligible OR t.created_by_auth_subject IS NOT NULL) AS trial_eligible,
+              t.billing_exempt_grace_ends_at,
               t.trial_started_at,
               b.status,
-              b.current_period_end
+              b.current_period_end,
+              b.cancel_at_period_end
        FROM tenants t
        LEFT JOIN billing_subscriptions b ON b.tenant_id = t.id
        WHERE t.id = $1`,
@@ -232,9 +365,12 @@ export function createBillingStore(pool: Pool) {
     return {
       selfService: row.self_service,
       billingExempt: row.billing_exempt,
+      trialEligible: row.trial_eligible,
+      billingExemptGraceEndsAt: row.billing_exempt_grace_ends_at,
       trialStartedAt: row.trial_started_at,
       status: row.status,
       currentPeriodEnd: row.current_period_end,
+      cancelAtPeriodEnd: row.cancel_at_period_end ?? false,
     };
   }
 

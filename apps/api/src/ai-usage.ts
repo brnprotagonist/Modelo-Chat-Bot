@@ -4,7 +4,11 @@ type Database = ReturnType<typeof createDatabase>;
 type UsageDatabase = Pick<
   Database,
   'reserveAiCall' | 'startAiCall' | 'cancelAiCall' | 'finishAiCall'
->;
+> & {
+  // Opcional para os dublês de teste sem banco; no banco real o sync roda
+  // depois de cada fim gravado e nunca derruba a chamada por falhar.
+  syncAiBudgetAlerts?: Database['syncAiBudgetAlerts'];
+};
 type CallInput = { tenantId: string; source: AiCallSource; model: string };
 export type AiUsageReporter = (usage: AiUsageMeasurement) => void;
 
@@ -149,10 +153,19 @@ export async function runMeteredAiCall<T>(input: {
   }
   // A lost completion record leaves STARTED counted; never return capacity after dispatch.
   const call = { tenantId: input.tenantId, id };
+  const recording = recordFinish(
+    input.database,
+    call,
+    outcome,
+    measurement,
+    input.deferRecording ? 3 : 1,
+  ).then(async () => {
+    await input.database.syncAiBudgetAlerts?.(input.tenantId).catch(() => null);
+  });
   if (input.deferRecording) {
-    input.deferRecording(recordFinish(input.database, call, outcome, measurement, 3));
+    input.deferRecording(recording);
   } else {
-    await recordFinish(input.database, call, outcome, measurement, 1);
+    await recording;
   }
   if (outcome === 'FAILED') throw failure;
   return result;

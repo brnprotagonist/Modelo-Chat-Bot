@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EmpresaModais,
   EmpresaModaisContent,
+  fetchPlatformOwnerNotices,
+  formatOwnerNoticeDate,
+  formatOwnerWhatsapp,
+  ownerWhatsappLink,
   type EmpresaModaisContentProps,
   type EmpresaModaisState,
 } from '../src/platform-empresa-modais';
@@ -15,13 +19,17 @@ function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTenant {
     slug: 'empresa-exemplo',
     name: 'Empresa Exemplo',
     operationalStatus: 'ACTIVE',
+    segment: null,
+    ownerWhatsapp: null,
     billingExempt: false,
     billingExemptChangedAt: null,
+    billing: { state: 'normal', daysLeft: null, graceEndsAt: null },
     whatsappConnected: true,
     whatsappState: 'connected',
     owner: { email: 'dono@empresa.com.br', displayName: 'Dona Exemplo' },
     pendingOwnerInvite: null,
     activePlaybookVersion: 'v2',
+    ai: { spentMicroUsd: 1_230_000, capMicroUsd: 10_000_000, capRevision: 3 },
     ...overrides,
   };
 }
@@ -35,6 +43,7 @@ const blessingActive = makeTenant({
   name: 'Blessing Consultoria',
   billingExempt: true,
   billingExemptChangedAt: '2026-12-01T12:00:00.000Z',
+  billing: { state: 'exempt', daysLeft: null, graceEndsAt: null },
   whatsappState: 'attention',
   owner: { email: 'blessing@empresa.com.br', displayName: 'Blessing Consultoria' },
   activePlaybookVersion: null,
@@ -63,10 +72,10 @@ afterEach(() => {
 });
 
 /** `apiFetch` lê `window.sessionStorage` (api.ts:20-22): o nó pede o stub. */
-function stubFetch(response: { ok: boolean; json?: () => Promise<unknown> }) {
+function stubFetch(response: { ok: boolean; status?: number; json?: () => Promise<unknown> }) {
   const fetchMock = vi.fn(async () => ({
     ok: response.ok,
-    status: response.ok ? 200 : 500,
+    status: response.status ?? (response.ok ? 200 : 500),
     json: response.json ?? (async () => ({})),
   }));
   vi.stubGlobal('fetch', fetchMock);
@@ -103,11 +112,12 @@ function collectByType(node: ReactNode, type: string): ReactElement<Record<strin
   return [...own, ...list.flatMap((child) => collectByType(child, type))];
 }
 
-type Clickable = { text: string; onClick: (event: unknown) => void };
+type Clickable = { text: string; ariaLabel?: string; onClick: (event: unknown) => void };
 
 function collectButtons(node: ReactNode): Clickable[] {
   return collectByType(node, 'button').map((element) => ({
     text: textOf(element),
+    ariaLabel: element.props['aria-label'] as string | undefined,
     onClick: element.props.onClick as (event: unknown) => void,
   }));
 }
@@ -116,8 +126,10 @@ function fakeClickEvent() {
   return { stopPropagation: vi.fn(), preventDefault: vi.fn() };
 }
 
-function findButton(buttons: Clickable[], label: string): Clickable {
-  const found = buttons.find((button) => button.text.includes(label));
+function findButton(buttons: Clickable[], label: string, byAria = false): Clickable {
+  const found = buttons.find((button) =>
+    byAria ? button.ariaLabel === label : button.text.includes(label),
+  );
   if (!found) throw new Error(`botão não encontrado: ${label}`);
   return found;
 }
@@ -189,8 +201,19 @@ describe('Detalhes da empresa', () => {
     expect(markup).toContain('Quase pronta');
     expect(markup).toContain('Número cadastrado · verificar conexão');
     expect(markup).toContain('Não publicadas');
-    expect(markup).toContain('Teste grátis sem prazo · isenta');
     expect(markup).toContain('Isenta de cobrança');
+    expect(markup).not.toContain('Teste grátis sem prazo');
+  });
+
+  it('a checagem Cobrança mostra o estado real vindo do servidor', () => {
+    const late = makeTenant({
+      id: '55555555-5555-4555-8555-555555555555',
+      billing: { state: 'pending', daysLeft: 2, graceEndsAt: '2026-12-20T00:00:00.000Z' },
+    });
+    const { tree } = contentTree({ kind: 'details', tenant: late });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Pagamento pendente');
+    expect(markup).not.toContain('Cobrança normal');
   });
 
   it('suspender, isentar e acessar painel navegam para os modais certos', () => {
@@ -220,6 +243,243 @@ describe('Detalhes da empresa', () => {
 
     const lonely = contentTree({ kind: 'details', tenant: blessingActive });
     expect(renderToStaticMarkup(lonely.tree)).not.toContain('Existe outra empresa');
+  });
+});
+
+describe('segmento e WhatsApp do proprietário no Detalhes', () => {
+  const withContacts = makeTenant({
+    segment: 'Estética',
+    ownerWhatsapp: '+5511990000000',
+  });
+
+  it('mostra o segmento e a linha do WhatsApp formatado com o link wa.me só quando há número', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: withContacts });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('>Segmento</strong>');
+    expect(markup).toContain('>Estética</span>');
+    expect(markup).toContain('Editar segmento');
+    expect(markup).toContain('>WhatsApp do proprietário</strong>');
+    expect(markup).toContain('+55 (11) 99000-0000');
+    expect(markup).toContain('href="https://wa.me/5511990000000"');
+    expect(markup).toContain('target="_blank"');
+    expect(markup).toContain('rel="noopener noreferrer"');
+    expect(markup).toContain('>Abrir conversa</a>');
+
+    const bare = contentTree({ kind: 'details', tenant: complete });
+    const bareMarkup = renderToStaticMarkup(bare.tree);
+    expect(bareMarkup).toContain('>Segmento</strong>');
+    expect(bareMarkup).toContain('>Não informado</span>');
+    expect(bareMarkup).not.toContain('WhatsApp do proprietário');
+    expect(bareMarkup).not.toContain('Abrir conversa');
+    expect(bareMarkup).not.toContain('wa.me/');
+  });
+
+  it('formatOwnerWhatsapp e ownerWhatsappLink montam o número como as pessoas escrevem uma vez só', () => {
+    expect(formatOwnerWhatsapp('+5511990000000')).toBe('+55 (11) 99000-0000');
+    expect(formatOwnerWhatsapp('+551134000000')).toBe('+55 (11) 3400-0000');
+    expect(formatOwnerWhatsapp('+14155552671')).toBe('+14155552671');
+    expect(ownerWhatsappLink('+5511990000000')).toBe('https://wa.me/5511990000000');
+  });
+
+  it('editar abre o campo com o valor atual e digitar avisa o controlador', () => {
+    const onSegmentDraftChange = vi.fn();
+    const { tree } = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: 'Estética', onSegmentDraftChange },
+    );
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('name="segment"');
+    expect(markup).toContain('value="Estética"');
+    expect(markup).toContain('maxLength="60"');
+
+    const input = collectByType(tree, 'input').find((element) => element.props.name === 'segment');
+    expect(input).toBeDefined();
+    (input?.props.onChange as (event: { target: { value: string } }) => void)({
+      target: { value: 'Beleza' },
+    });
+    expect(onSegmentDraftChange).toHaveBeenCalledWith('Beleza');
+  });
+
+  it('começar a editar e cancelar passam pelo controlador, sem chamar a rota', () => {
+    const onSegmentEditStart = vi.fn();
+    const onSegmentCancel = vi.fn();
+    const viewing = contentTree({ kind: 'details', tenant: withContacts }, { onSegmentEditStart });
+    findButton(collectButtons(viewing.tree), 'Editar segmento').onClick(fakeClickEvent());
+    expect(onSegmentEditStart).toHaveBeenCalledWith('Estética');
+
+    const editing = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: 'Rascunho', onSegmentCancel },
+    );
+    findButton(collectButtons(editing.tree), 'Cancelar').onClick(fakeClickEvent());
+    expect(onSegmentCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('salvar posta o segmento aparado na rota, recarrega e entrega a empresa salva', async () => {
+    const updated: PlatformTenant = { ...withContacts, segment: 'Novo segmento' };
+    const fetchMock = stubFetch({ ok: true, json: async () => updated });
+    const onSegmentSaved = vi.fn();
+    const { props, tree } = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: ' Novo segmento ', onSegmentSaved },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${withContacts.id}/segment`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ segment: 'Novo segmento' }),
+      }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+    expect(onSegmentSaved).toHaveBeenCalledWith(updated);
+  });
+
+  it('salvar vazio limpa o segmento com segment null na rota', async () => {
+    const updated: PlatformTenant = { ...withContacts, segment: null };
+    const fetchMock = stubFetch({ ok: true, json: async () => updated });
+    const { tree } = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: '   ' },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${withContacts.id}/segment`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ segment: null }) }),
+    );
+  });
+
+  it('falha ao salvar mostra o erro no campo e não entrega empresa salva', async () => {
+    stubFetch({ ok: false });
+    const onSegmentSaved = vi.fn();
+    const onSegmentError = vi.fn();
+    const { props, tree } = contentTree(
+      { kind: 'details', tenant: withContacts },
+      { segmentDraft: 'Novo segmento', onSegmentSaved, onSegmentError },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(onSegmentError).toHaveBeenCalledWith('Não foi possível salvar o segmento.');
+    expect(onSegmentSaved).not.toHaveBeenCalled();
+    expect(props.onChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe('teto de IA no Detalhes', () => {
+  const withCap = makeTenant({
+    ai: { spentMicroUsd: 1_230_000, capMicroUsd: 10_000_000, capRevision: 3 },
+  });
+
+  it('mostra gasto de teto, ou o gasto com Sem teto quando não há teto', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: withCap });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('>Teto de IA no mês</strong>');
+    expect(markup).toContain('US$ 1,23 de US$ 10,00');
+    expect(markup).toContain('aria-label="Alterar teto de IA no mês"');
+
+    const noCap = makeTenant({
+      ai: { spentMicroUsd: 1_230_000, capMicroUsd: null, capRevision: 1 },
+    });
+    const bareMarkup = renderToStaticMarkup(contentTree({ kind: 'details', tenant: noCap }).tree);
+    expect(bareMarkup).toContain('US$ 1,23 · Sem teto');
+  });
+
+  it('editar abre o campo com o valor atual e digitar avisa o controlador', () => {
+    const onAiCapDraftChange = vi.fn();
+    const onAiCapEditStart = vi.fn();
+    const viewing = contentTree({ kind: 'details', tenant: withCap }, { onAiCapEditStart });
+    findButton(collectButtons(viewing.tree), 'Alterar teto de IA no mês', true).onClick(
+      fakeClickEvent(),
+    );
+    expect(onAiCapEditStart).toHaveBeenCalledWith('10,00');
+
+    const editing = contentTree(
+      { kind: 'details', tenant: withCap },
+      { aiCapDraft: '10,00', onAiCapDraftChange },
+    );
+    const markup = renderToStaticMarkup(editing.tree);
+    expect(markup).toContain('name="aiCap"');
+    expect(markup).toContain('value="10,00"');
+    const input = collectByType(editing.tree, 'input').find(
+      (element) => element.props.name === 'aiCap',
+    );
+    (input?.props.onChange as (event: { target: { value: string } }) => void)({
+      target: { value: '15' },
+    });
+    expect(onAiCapDraftChange).toHaveBeenCalledWith('15');
+  });
+
+  it('salvar posta o teto convertido com a revisão e entrega a empresa com o teto novo', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: async () => ({
+        tenantId: withCap.id,
+        capMicroUsd: 15_000_000,
+        capRevision: 4,
+      }),
+    });
+    const onAiCapSaved = vi.fn();
+    const { props, tree } = contentTree(
+      { kind: 'details', tenant: withCap },
+      { aiCapDraft: '15,00', onAiCapSaved },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${withCap.id}/ai-cap`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ capMicroUsd: 15_000_000, revision: 3 }),
+      }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+    expect(onAiCapSaved).toHaveBeenCalledWith({
+      ...withCap,
+      ai: { spentMicroUsd: 1_230_000, capMicroUsd: 15_000_000, capRevision: 4 },
+    });
+  });
+
+  it('salvar vazio manda sem teto (null) com a revisão atual', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: async () => ({ tenantId: withCap.id, capMicroUsd: null, capRevision: 4 }),
+    });
+    const { props, tree } = contentTree({ kind: 'details', tenant: withCap }, { aiCapDraft: '  ' });
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/platform/tenants/${withCap.id}/ai-cap`,
+      expect.objectContaining({
+        body: JSON.stringify({ capMicroUsd: null, revision: 3 }),
+      }),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('409 mostra o aviso de conflito no campo e não entrega empresa salva', async () => {
+    const fetchMock = stubFetch({ ok: false, status: 409 });
+    // A releitura da lista também falha neste stub: o aviso sozinho fica no campo.
+    const onAiCapSaved = vi.fn();
+    const onAiCapError = vi.fn();
+    const { tree } = contentTree(
+      { kind: 'details', tenant: withCap },
+      { aiCapDraft: '15,00', onAiCapSaved, onAiCapError },
+    );
+    findButton(collectButtons(tree), 'Salvar').onClick(fakeClickEvent());
+    await flush();
+
+    expect(fetchMock).toHaveBeenCalled();
+    expect(onAiCapError).toHaveBeenCalledWith(
+      'O teto mudou enquanto você editava. Confira e salve de novo.',
+    );
+    expect(onAiCapSaved).not.toHaveBeenCalled();
   });
 });
 
@@ -358,7 +618,7 @@ describe('isenção de cobrança (D11)', () => {
     const markup = renderToStaticMarkup(tree);
     expect(markup).toContain('Isentar de cobrança?');
     expect(markup).toContain(
-      `${complete.name} fica com teste grátis sem prazo: a IA continua respondendo mesmo sem assinatura.`,
+      `${complete.name} fica isenta de cobrança: a IA continua respondendo mesmo sem assinatura.`,
     );
 
     findButton(collectButtons(tree), 'Isentar de cobrança').onClick(fakeClickEvent());
@@ -380,13 +640,13 @@ describe('isenção de cobrança (D11)', () => {
     );
   });
 
-  it('remover vale na hora: sem "próximo ciclo" e com o texto do legado', async () => {
+  it('remover explica a tolerância de 5 dias antes de a IA pausar', async () => {
     const fetchMock = stubFetch({ ok: true });
     const { props, tree } = contentTree({ kind: 'exemption', tenant: blessingActive });
     const markup = renderToStaticMarkup(tree);
     expect(markup).toContain('Remover a isenção?');
     expect(markup).toContain(
-      `${blessingActive.name} volta a depender do teste grátis e da assinatura para a IA responder.`,
+      `${blessingActive.name} volta a ter cobrança normal. A empresa ganha 5 dias de tolerância para assinar antes de a IA pausar.`,
     );
     expect(markup).not.toContain('próximo ciclo');
 
@@ -459,7 +719,9 @@ describe('Comparar empresas com o mesmo nome', () => {
     expect(markup).toContain('Sem proprietário');
     expect(markup).toContain('Verificar conexão');
     expect(markup).toContain('Não configurado');
-    expect(markup).toContain('Teste grátis sem prazo · isenta');
+    expect(markup).toContain('Isenta de cobrança');
+    expect(markup).toContain('Cobrança normal');
+    expect(markup).not.toContain('Teste grátis sem prazo');
     expect(markup).toContain('Em negrito, o que é diferente entre elas.');
     expect(markup).toContain('pa-compare-diff');
     expect(markup).toContain('data-size="xl"');
@@ -469,6 +731,70 @@ describe('Comparar empresas com o mesmo nome', () => {
 
     findButton(collectButtons(tree), 'Fechar').onClick(fakeClickEvent());
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('últimos avisos ao proprietário no Detalhes', () => {
+  const notices = [
+    {
+      createdAt: '2026-12-18T15:30:00.000Z',
+      excerpt: 'Olá, Dona Exemplo! Reconecte o WhatsApp da Empresa Exemplo, por favor.',
+      to: 'dono@empresa.com.br',
+    },
+    {
+      createdAt: '2026-12-17T12:00:00.000Z',
+      excerpt: 'O WhatsApp da Empresa Exemplo ainda não está conectado.',
+      to: 'dono@empresa.com.br',
+    },
+  ];
+
+  it('lista data em Brasília e o começo do texto de cada aviso enviado', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: complete }, { ownerNotices: notices });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Últimos avisos ao proprietário');
+    // 15:30 UTC vira 12:30 em America/Sao_Paulo.
+    expect(markup).toContain('18/12/2026 12:30');
+    expect(markup).toContain('17/12/2026 09:00');
+    expect(markup).toContain('Reconecte o WhatsApp da Empresa Exemplo, por favor.');
+    expect(markup).toContain('ainda não está conectado.');
+    expect(markup).not.toContain('Nenhum aviso enviado.');
+  });
+
+  it('sem avisos, mostra o estado vazio', () => {
+    const { tree } = contentTree({ kind: 'details', tenant: complete }, { ownerNotices: [] });
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Últimos avisos ao proprietário');
+    expect(markup).toContain('Nenhum aviso enviado.');
+  });
+
+  it('falha na busca mostra o erro curto e o resto do detalhe continua', () => {
+    const { tree } = contentTree(
+      { kind: 'details', tenant: complete },
+      { ownerNoticesFailed: true },
+    );
+    const markup = renderToStaticMarkup(tree);
+    expect(markup).toContain('Não foi possível carregar os últimos avisos.');
+    expect(markup).toContain('Detalhes da empresa');
+    expect(markup).toContain('Suspender empresa');
+    expect(markup).toContain('Acessar painel');
+  });
+
+  it('formatOwnerNoticeDate converte para Brasília e não inventa data', () => {
+    expect(formatOwnerNoticeDate('2026-12-18T15:30:00.000Z')).toBe('18/12/2026 12:30');
+    expect(formatOwnerNoticeDate('ontem')).toBe('Data não informada');
+  });
+
+  it('fetchPlatformOwnerNotices lê a rota dos últimos 5 da empresa', async () => {
+    const fetchMock = stubFetch({ ok: true, json: async () => ({ notices }) });
+    await expect(fetchPlatformOwnerNotices(complete.id)).resolves.toEqual(notices);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`/api/platform/tenants/${complete.id}/owner-notices`);
+  });
+
+  it('fetchPlatformOwnerNotices com erro da rota não devolve lista inventada', async () => {
+    stubFetch({ ok: false });
+    await expect(fetchPlatformOwnerNotices(complete.id)).rejects.toThrow(
+      'Não foi possível carregar os últimos avisos.',
+    );
   });
 });
 
