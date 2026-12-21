@@ -455,6 +455,60 @@ describe('recusa fora do escopo determinística em português correto', () => {
     expect(expectCleanDecline(parts)).toContain('trabalha com EPI');
   });
 
+  it('nome seguido de "é uma empresa de" sai inteiro, sem repetir o nome', () => {
+    // O nome do resumo é mais curto que o nome da empresa, então quem tira o
+    // nome é o lookahead de verbo em `stripLeadingDeclineVerbPhrase` — onde o
+    // `\b` ASCII não casava depois do "é" acentuado.
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext('Blessing Consultoria', 'Blessing é uma empresa de treinamentos.'),
+    );
+
+    const joined = expectCleanDecline(parts);
+    expect(joined).toContain('trabalha com treinamentos.');
+    expect(joined).not.toContain('blessing é');
+    expect(joined).not.toContain('é uma empresa');
+  });
+
+  it('empresa chamada exatamente como no resumo: "é uma empresa de" também sai', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext('Blessing', 'Blessing é uma empresa de treinamentos.'),
+    );
+
+    expect(expectCleanDecline(parts)).toContain('trabalha com treinamentos.');
+  });
+
+  it('corte de orçamento dentro do parêntese corta antes do "("', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext(
+        'Volt',
+        'Instalação elétrica residencial e predial (norma NR-10 certificação completa para condomínios).',
+      ),
+    );
+
+    const joined = expectCleanDecline(parts);
+    expect(joined).toContain('trabalha com instalação elétrica residencial e predial.');
+    expect(joined).not.toContain('(');
+  });
+
+  it('parêntese final do ramo fica balanceado na recusa', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext('Elétrica Silva', 'Instalação elétrica residencial (NR-10).'),
+    );
+
+    const joined = expectCleanDecline(parts);
+    expect(joined).toContain('trabalha com instalação elétrica residencial (NR-10).');
+  });
+
+  it('"E-commerce" inicial não perde o "e-" ao tirar o verbo', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext('Loja Fit', 'E-commerce de roupas femininas.'),
+    );
+
+    const joined = expectCleanDecline(parts);
+    expect(joined).toContain('trabalha com e-commerce de roupas femininas.');
+    expect(joined).not.toContain('trabalha com commerce');
+  });
+
   it('ramo vazio depois da limpeza cai na recusa só com o nome', () => {
     const parts = outOfScopeDeclineReplyParts(
       declineContext('Blessing Consultoria', 'Atua no ramo de.'),

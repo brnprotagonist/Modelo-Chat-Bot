@@ -742,7 +742,7 @@ const DECLINE_BRANCH_LEAD_PATTERNS: readonly RegExp[] = [
   /^(?:uma?\s+)?empresa\s+(?:de|em)(?:\s+|$)/i,
   /^especializad[ao]\s+(?:em|na|no)(?:\s+|$)/i,
   /^focad[ao]\s+(?:em|na|no)(?:\s+|$)/i,
-  /^(?:é|e|atua|trabalha|oferece|presta|realiza|vende|executa)\b\s*/i,
+  /^(?:(?:é|e)(?=[\s,;:—]|$)|(?:atua|trabalha|oferece|presta|realiza|vende|executa)(?![\p{L}\p{N}_]))\s*/iu,
 ];
 
 /** Tira as frases verbais do começo, com ou sem o nome da empresa antes delas. */
@@ -750,8 +750,14 @@ function stripLeadingDeclineVerbPhrase(sentence: string): string {
   let rest = sentence.replace(/^[\s:,—-]+/, '').trim();
   for (let round = 0; round < 4; round += 1) {
     const subject = rest
-      .replace(/^(?:a|o)\s+[^\s,;:]{1,30}\s+(?=(?:atua|trabalha|é|oferece|presta)\b)/i, '')
-      .replace(/^(?:[A-ZÀ-Þ][^\s,;:]*\s+){1,5}(?=(?:atua|trabalha|é|oferece|presta)\b)/u, '')
+      .replace(
+        /^(?:a|o)\s+[^\s,;:]{1,30}\s+(?=(?:atua|trabalha|é|oferece|presta)(?![\p{L}\p{N}_]))/iu,
+        '',
+      )
+      .replace(
+        /^(?:[A-ZÀ-Þ][^\s,;:]*\s+){1,5}(?=(?:atua|trabalha|é|oferece|presta)(?![\p{L}\p{N}_]))/u,
+        '',
+      )
       .trim();
     if (subject !== rest) {
       rest = subject;
@@ -806,17 +812,45 @@ const DECLINE_TRAILING_WORDS = new Set([
   'executa',
 ]);
 
+/** Índice do primeiro "(" sem ")" correspondente, ou -1 quando está tudo fechado. */
+function firstUnclosedParenIndex(value: string): number {
+  const open: number[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] === '(') open.push(index);
+    else if (value[index] === ')' && open.length > 0) open.pop();
+  }
+  return open[0] ?? -1;
+}
+
 /** Tira pontuação e palavra de ligação penduradas no fim, para o ponto final fechar a frase. */
 function cleanDeclineBranchEnd(value: string): string {
   let rest = value.trim();
   for (;;) {
-    const withoutPunctuation = rest.replace(/[\s,;:.\-—–!?…)\]}>"'»]+$/u, '').trim();
-    const lastWord = /([^\s]+)$/u.exec(withoutPunctuation);
-    if (lastWord && DECLINE_TRAILING_WORDS.has(lastWord[1]!.toLowerCase())) {
-      rest = withoutPunctuation.slice(0, lastWord.index).trim();
+    // A pontuação final sai, mas um ")" que fecha um "(" do ramo fica: tirá-lo
+    // deixaria o parêntese aberto pendurado na frase.
+    for (;;) {
+      rest = rest.trim();
+      const last = rest.charAt(rest.length - 1);
+      if (!last || !/[\s,;:.\-—–!?…)\]}>"'»]/u.test(last)) break;
+      if (last === ')') {
+        const opens = rest.split('(').length - 1;
+        const closes = rest.split(')').length - 1;
+        if (opens >= closes) break;
+      }
+      rest = rest.slice(0, -1);
+    }
+    rest = rest.trim();
+    const unclosed = firstUnclosedParenIndex(rest);
+    if (unclosed >= 0) {
+      rest = rest.slice(0, unclosed).trim();
       continue;
     }
-    return withoutPunctuation;
+    const lastWord = /([^\s]+)$/u.exec(rest);
+    if (lastWord && DECLINE_TRAILING_WORDS.has(lastWord[1]!.toLowerCase())) {
+      rest = rest.slice(0, lastWord.index).trim();
+      continue;
+    }
+    return rest;
   }
 }
 
@@ -829,7 +863,9 @@ function shortDeclineBranch(branch: string, budget: number): string {
   if (!cleaned) return '';
   if (cleaned.length <= budget) return cleaned;
   const beforeVerbClause =
-    /\s+(?:e\s+)?(?:oferece|presta|atua|trabalha|realiza|vende|executa)\b/i.exec(cleaned);
+    /\s+(?:e\s+)?(?:oferece|presta|atua|trabalha|realiza|vende|executa)(?![\p{L}\p{N}_])/iu.exec(
+      cleaned,
+    );
   if (beforeVerbClause) {
     const clause = cleanDeclineBranchEnd(cleaned.slice(0, beforeVerbClause.index));
     if (clause.length >= 10 && clause.length <= budget) return clause;
@@ -852,7 +888,7 @@ function businessBranchForDecline(context: ContextPack): string | null {
   const name = context.tenant.name.trim();
   if (name) {
     const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const namedStart = new RegExp(`^(?:a|o)\\s+${escapedName}\\b`, 'i');
+    const namedStart = new RegExp(`^(?:a|o)\\s+${escapedName}(?![\\p{L}\\p{N}_])`, 'iu');
     const startsWithName =
       sentence.toLowerCase().startsWith(name.toLowerCase()) || namedStart.test(sentence);
     if (startsWithName) {
