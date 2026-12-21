@@ -750,8 +750,14 @@ function stripLeadingDeclineVerbPhrase(sentence: string): string {
   let rest = sentence.replace(/^[\s:,—-]+/, '').trim();
   for (let round = 0; round < 4; round += 1) {
     const subject = rest
-      .replace(/^(?:a|o)\s+[^\s,;:]{1,30}\s+(?=(?:atua|trabalha|é|oferece|presta)\b)/i, '')
-      .replace(/^(?:[A-ZÀ-Þ][^\s,;:]*\s+){1,5}(?=(?:atua|trabalha|é|oferece|presta)\b)/u, '')
+      .replace(
+        /^(?:a|o)\s+[^\s,;:]{1,30}\s+(?=(?:atua|trabalha|é|oferece|presta)(?![\p{L}\p{N}_]))/iu,
+        '',
+      )
+      .replace(
+        /^(?:[A-ZÀ-Þ][^\s,;:]*\s+){1,5}(?=(?:atua|trabalha|é|oferece|presta)(?![\p{L}\p{N}_]))/u,
+        '',
+      )
       .trim();
     if (subject !== rest) {
       rest = subject;
@@ -829,7 +835,9 @@ function shortDeclineBranch(branch: string, budget: number): string {
   if (!cleaned) return '';
   if (cleaned.length <= budget) return cleaned;
   const beforeVerbClause =
-    /\s+(?:e\s+)?(?:oferece|presta|atua|trabalha|realiza|vende|executa)\b/i.exec(cleaned);
+    /\s+(?:e\s+)?(?:oferece|presta|atua|trabalha|realiza|vende|executa)(?![\p{L}\p{N}_])/iu.exec(
+      cleaned,
+    );
   if (beforeVerbClause) {
     const clause = cleanDeclineBranchEnd(cleaned.slice(0, beforeVerbClause.index));
     if (clause.length >= 10 && clause.length <= budget) return clause;
@@ -852,7 +860,7 @@ function businessBranchForDecline(context: ContextPack): string | null {
   const name = context.tenant.name.trim();
   if (name) {
     const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const namedStart = new RegExp(`^(?:a|o)\\s+${escapedName}\\b`, 'i');
+    const namedStart = new RegExp(`^(?:a|o)\\s+${escapedName}(?![\\p{L}\\p{N}_])`, 'iu');
     const startsWithName =
       sentence.toLowerCase().startsWith(name.toLowerCase()) || namedStart.test(sentence);
     if (startsWithName) {
