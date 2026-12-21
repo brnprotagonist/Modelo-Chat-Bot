@@ -733,6 +733,110 @@ function shortCustomerLine(value: string, maxChars: number): string {
   return (boundary > 0 ? cut.slice(0, boundary) : cut).trim();
 }
 
+/** Frases verbais iniciais do resumo que a recusa reconstrói como "trabalha com <ramo>". */
+const DECLINE_BRANCH_LEAD_PATTERNS: readonly RegExp[] = [
+  /^(?:atua|trabalha)\s+(?:no\s+ramo|na\s+área|no\s+setor)\s+(?:de|da|do|das|dos)(?:\s+|$)/i,
+  /^é\s+(?:uma?\s+)?(?:empresa\s+)?(?:de|em|com|na|no|da|do)(?:\s+|$)/i,
+  /^presta\s+serviços?\s+(?:de|em|com|na|no|para)(?:\s+|$)/i,
+  /^(?:atua|trabalha)\s+(?:em|com|na|no|para)(?:\s+|$)/i,
+  /^(?:uma?\s+)?empresa\s+(?:de|em)(?:\s+|$)/i,
+  /^especializad[ao]\s+(?:em|na|no)(?:\s+|$)/i,
+  /^focad[ao]\s+(?:em|na|no)(?:\s+|$)/i,
+  /^(?:é|e|atua|trabalha|oferece|presta|realiza|vende|executa)\b\s*/i,
+];
+
+/** Tira as frases verbais do começo, com ou sem o nome da empresa antes delas. */
+function stripLeadingDeclineVerbPhrase(sentence: string): string {
+  let rest = sentence.replace(/^[\s:,—-]+/, '').trim();
+  for (let round = 0; round < 4; round += 1) {
+    const subject = rest
+      .replace(/^(?:a|o)\s+[^\s,;:]{1,30}\s+(?=(?:atua|trabalha|é|oferece|presta)\b)/i, '')
+      .replace(/^(?:[A-ZÀ-Þ][^\s,;:]*\s+){1,5}(?=(?:atua|trabalha|é|oferece|presta)\b)/u, '')
+      .trim();
+    if (subject !== rest) {
+      rest = subject;
+      continue;
+    }
+    const matched = DECLINE_BRANCH_LEAD_PATTERNS.map((pattern) => rest.replace(pattern, ''));
+    const next = matched.find((candidate) => candidate !== rest);
+    if (next === undefined) break;
+    rest = next.replace(/^[\s:,—-]+/, '').trim();
+  }
+  return rest.trim();
+}
+
+const DECLINE_TRAILING_WORDS = new Set([
+  'e',
+  'ou',
+  'de',
+  'da',
+  'do',
+  'das',
+  'dos',
+  'em',
+  'na',
+  'no',
+  'nas',
+  'nos',
+  'com',
+  'para',
+  'por',
+  'a',
+  'o',
+  'as',
+  'os',
+  'um',
+  'uma',
+  'ao',
+  'aos',
+  'à',
+  'às',
+  'que',
+  'também',
+  'é',
+  'são',
+  'está',
+  'estão',
+  'oferece',
+  'presta',
+  'atua',
+  'trabalha',
+  'realiza',
+  'vende',
+  'executa',
+]);
+
+/** Tira pontuação e palavra de ligação penduradas no fim, para o ponto final fechar a frase. */
+function cleanDeclineBranchEnd(value: string): string {
+  let rest = value.trim();
+  for (;;) {
+    const withoutPunctuation = rest.replace(/[\s,;:.\-—–!?…)\]}>"'»]+$/u, '').trim();
+    const lastWord = /([^\s]+)$/u.exec(withoutPunctuation);
+    if (lastWord && DECLINE_TRAILING_WORDS.has(lastWord[1]!.toLowerCase())) {
+      rest = withoutPunctuation.slice(0, lastWord.index).trim();
+      continue;
+    }
+    return withoutPunctuation;
+  }
+}
+
+/**
+ * Encurta o ramo no orçamento da recusa: corta antes de uma segunda cláusula
+ * verbal ("… e oferece …") quando ela existe; senão, na última palavra inteira.
+ */
+function shortDeclineBranch(branch: string, budget: number): string {
+  const cleaned = cleanDeclineBranchEnd(branch);
+  if (!cleaned) return '';
+  if (cleaned.length <= budget) return cleaned;
+  const beforeVerbClause =
+    /\s+(?:e\s+)?(?:oferece|presta|atua|trabalha|realiza|vende|executa)\b/i.exec(cleaned);
+  if (beforeVerbClause) {
+    const clause = cleanDeclineBranchEnd(cleaned.slice(0, beforeVerbClause.index));
+    if (clause.length >= 10 && clause.length <= budget) return clause;
+  }
+  return cleanDeclineBranchEnd(shortCustomerLine(cleaned, budget));
+}
+
 /**
  * Ramo curto da empresa para a recusa fora do escopo: a primeira frase do
  * `businessSummary` do Context Pack, sem preço nem a repetição do nome.
@@ -747,24 +851,19 @@ function businessBranchForDecline(context: ContextPack): string | null {
   if (!sentence || /r\$|%/i.test(sentence)) return null;
   const name = context.tenant.name.trim();
   if (name) {
-    const namedStart = new RegExp(
-      `^(?:a|o)\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`,
-      'i',
-    );
+    const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const namedStart = new RegExp(`^(?:a|o)\\s+${escapedName}\\b`, 'i');
     const startsWithName =
       sentence.toLowerCase().startsWith(name.toLowerCase()) || namedStart.test(sentence);
     if (startsWithName) {
       sentence = sentence
         .replace(namedStart, '')
-        .replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'), '')
-        .replace(/^[\s:,—-]+/, '')
-        .replace(/^(?:é|e|trabalha|atua)\b\s*/i, '')
-        .replace(/^(?:uma?\s+)?(?:empresa\s+)?(?:de|em|com|na|no)\s+/i, '')
+        .replace(new RegExp(`^${escapedName}`, 'i'), '')
         .trim();
     }
   }
-  sentence = sentence.replace(/^empresa\s+de\s+/i, '').trim();
-  if (!sentence) return null;
+  sentence = stripLeadingDeclineVerbPhrase(sentence);
+  if (!sentence.replace(/[^\p{L}\p{N}]/gu, '')) return null;
   // "Consultoria..." vira "consultoria...", mas sigla ("EPI...") fica intacta.
   return /^[A-ZÀ-Þ]{2}/u.test(sentence)
     ? sentence
@@ -785,7 +884,7 @@ export function outOfScopeDeclineReplyParts(context: ContextPack): string[] {
   if (name && branch) {
     const prefix = `Esse serviço a gente não faz por aqui. A ${name} trabalha com `;
     const budget = 140 - prefix.length - 1;
-    const shortBranch = budget >= 10 ? shortCustomerLine(branch, budget) : '';
+    const shortBranch = budget >= 10 ? shortDeclineBranch(branch, budget) : '';
     decline = shortBranch ? `${prefix}${shortBranch}.` : `Esse serviço a ${name} não faz.`;
   } else if (name) {
     decline = `Esse serviço a ${name} não faz.`;
