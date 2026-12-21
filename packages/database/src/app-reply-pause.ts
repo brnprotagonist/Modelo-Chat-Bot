@@ -55,6 +55,10 @@ export function createAppReplyPauseStore(pool: Pool) {
           );
           if (known.rowCount) continue;
 
+          // Contato e Conversa entram como `ingest`, igual ao inbound: sob
+          // `sales` o contato novo não tem policy de INSERT e o UPDATE de um
+          // contato `Comprou` viola a policy que impede a IA de marcar a Etapa.
+          await client.query(`SELECT set_config('app.worker', 'ingest', true)`);
           const contact = await client.query<{ id: string }>(
             `INSERT INTO contacts (tenant_id, whatsapp_user_id)
              VALUES ($1, $2)
@@ -69,6 +73,7 @@ export function createAppReplyPauseStore(pool: Pool) {
              RETURNING id`,
             [tenantId, contact.rows[0]!.id, phoneNumberId],
           );
+          await client.query(`SELECT set_config('app.worker', 'sales', true)`);
           const conversationId = conversation.rows[0]!.id;
           const inserted = await client.query(
             `INSERT INTO messages (

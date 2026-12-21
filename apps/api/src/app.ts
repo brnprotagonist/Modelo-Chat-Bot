@@ -711,22 +711,30 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         items.push(echo);
         echoesByPhone.set(echo.phoneNumberId, items);
       }
+      let echoIngestionFailed = false;
       for (const [phoneNumberId, items] of echoesByPhone) {
-        if (!(await database.ingestWhatsAppAppEchoes(phoneNumberId, items))) {
-          return reply.code(422).send('Unknown phone number integration');
-        }
-        // O eco do app do dono alimenta o lembrete de inatividade do canal.
-        const tenantId = await database.getWhatsAppIntegrationOwner(phoneNumberId);
-        if (tenantId) {
-          for (const echo of items) {
-            await database.recordAppEcho({
-              tenantId,
-              integrationId: phoneNumberId,
-              at: echo.sentAt,
-            });
-            // O eco reinicia o ciclo do lembrete de 10 dias sem tocar no banco.
-            connectionMonitor?.noteAppEcho(tenantId, phoneNumberId, echo.sentAt);
+        try {
+          if (!(await database.ingestWhatsAppAppEchoes(phoneNumberId, items))) {
+            return reply.code(422).send('Unknown phone number integration');
           }
+          // O eco do app do dono alimenta o lembrete de inatividade do canal.
+          const tenantId = await database.getWhatsAppIntegrationOwner(phoneNumberId);
+          if (tenantId) {
+            for (const echo of items) {
+              await database.recordAppEcho({
+                tenantId,
+                integrationId: phoneNumberId,
+                at: echo.sentAt,
+              });
+              // O eco reinicia o ciclo do lembrete de 10 dias sem tocar no banco.
+              connectionMonitor?.noteAppEcho(tenantId, phoneNumberId, echo.sentAt);
+            }
+          }
+        } catch (error) {
+          // Um eco falho não pode travar o inbound do mesmo payload: o resto é
+          // processado e o 500 no fim faz a Meta reentregar (tudo é idempotente).
+          echoIngestionFailed = true;
+          request.log.error({ err: error, phoneNumberId }, 'failed to ingest WhatsApp app echoes');
         }
       }
       if (echoes.length > 0) {
@@ -742,6 +750,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         }
         // Only wake after commit; PostgreSQL remains the durable source of truth.
         if (messages.length > 0) salesWorker?.wake(BURST_WINDOW_MS + 50);
+      }
+      if (echoIngestionFailed) {
+        return reply.code(500).send('Echo ingestion failed');
       }
       return reply.code(200).send('EVENT_RECEIVED');
     });
