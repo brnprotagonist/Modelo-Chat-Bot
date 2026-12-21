@@ -465,6 +465,7 @@ describeWithDatabase('WhatsApp message ingestion', () => {
   });
 
   it('ingests inbound messages of the same payload when an echo fails and still answers 500', async () => {
+    const logLines: string[] = [];
     const app = await buildApp({
       databaseUrl: databaseUrl!,
       neonAuthBaseUrl: authServer.baseUrl,
@@ -472,6 +473,11 @@ describeWithDatabase('WhatsApp message ingestion', () => {
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
+      logger: {
+        write(message: string) {
+          logLines.push(message);
+        },
+      },
     });
     const failingEchoId = 'wamid.echo.isolation.fail';
     const inboundId = 'wamid.in.isolation.fail';
@@ -498,7 +504,7 @@ describeWithDatabase('WhatsApp message ingestion', () => {
                     id: failingEchoId,
                     timestamp: now,
                     type: 'text',
-                    text: { body: 'Respondo pelo app' },
+                    text: { body: 'Respondo pelo app segredo-do-eco' },
                   },
                 ],
               },
@@ -538,7 +544,8 @@ describeWithDatabase('WhatsApp message ingestion', () => {
     await pool.query(`DROP FUNCTION IF EXISTS pulso_echo_fail_isolation_fn()`);
     await pool.query(
       `CREATE FUNCTION pulso_echo_fail_isolation_fn() RETURNS trigger
-       LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'echo isolation test failure'; END $$`,
+       LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'echo isolation test failure'
+         USING DETAIL = 'Failing row contains (' || NEW.text_body || ')'; END $$`,
     );
     await pool.query(
       `CREATE TRIGGER pulso_echo_fail_isolation BEFORE INSERT ON messages
@@ -558,6 +565,15 @@ describeWithDatabase('WhatsApp message ingestion', () => {
         [failingEchoId],
       );
       expect(echo.rows[0]!.count).toBe('0');
+      // O log do eco falho não pode carregar o corpo da mensagem do dono: o
+      // `detail` de um erro do pg traz a linha que falhou, com `text_body`.
+      const echoFailureLog = logLines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .find((entry) => entry.msg === 'failed to ingest WhatsApp app echoes');
+      expect(echoFailureLog).toBeDefined();
+      expect(JSON.stringify(echoFailureLog)).not.toContain('segredo-do-eco');
+      expect(JSON.stringify(echoFailureLog)).not.toContain('Failing row contains');
+      expect(echoFailureLog).not.toHaveProperty('err');
     } finally {
       await pool.query(`DROP TRIGGER IF EXISTS pulso_echo_fail_isolation ON messages`);
       await pool.query(`DROP FUNCTION IF EXISTS pulso_echo_fail_isolation_fn()`);
