@@ -66,7 +66,13 @@ export function pendencyTitle(
   return 'A IA parou nesta conversa';
 }
 
-/** Detalhe da linha: para Handoff de humano, o motivo; para bloqueio, o silêncio. */
+/**
+ * Detalhe da linha: para Handoff de humano, o motivo; para bloqueio, quem
+ * segue atendendo. Nenhum bloqueio (`CRITICAL_BLOCK`) põe a conversa em
+ * `HUMAN_ACTIVE` sozinho — no backend só o controle humano silencia a IA
+ * (`packages/database/src/handoff.ts`) — então o detalhe nunca promete
+ * silêncio: a IA segue atendendo o resto da conversa.
+ */
 export function pendencyDetail(
   reasonCode: string | null,
   kind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK',
@@ -77,5 +83,8 @@ export function pendencyDetail(
   if (reasonCode === 'AI_PROVIDER_BUDGET') {
     return 'Responda os clientes pelo WhatsApp até o crédito voltar.';
   }
-  return 'A IA está em silêncio até você resolver a pendência.';
+  if (reasonCode === 'QUOTE_SEND_UNCERTAIN') {
+    return 'A IA segue atendendo o resto da conversa. Confira no WhatsApp se o orçamento chegou para o cliente.';
+  }
+  return 'A IA segue atendendo o resto da conversa.';
 }

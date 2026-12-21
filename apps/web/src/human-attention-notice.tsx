@@ -137,7 +137,10 @@ function errorForStatus(status: number, action: 'quote' | 'condition' | 'answer'
   if (status === 403) return 'Seu acesso não permite responder por este cliente.';
   if (status === 409)
     return 'Este item já foi resolvido ou está sendo enviado. Atualizando a lista.';
-  if (status === 502) return 'O envio ficou incerto. Confira a conversa antes de tentar de novo.';
+  if (status === 502)
+    return action === 'quote'
+      ? 'O envio do orçamento ficou incerto. Confira no WhatsApp se chegou para o cliente; em Pendências ou no topo da conversa, use "Chegou para o cliente" ou "Não chegou, reenviar".'
+      : 'O envio ficou incerto. Confira a conversa antes de tentar de novo.';
   if (status === 503) return 'O envio de WhatsApp está indisponível agora.';
   return action === 'quote'
     ? 'Não foi possível enviar o valor. Tente de novo.'

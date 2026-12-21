@@ -15,6 +15,7 @@ import {
 import { apiFetch, fetchProtectedMedia, getSessionGeneration } from './api.js';
 import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { formatElapsedMinutes } from './duration.js';
+import { QuoteSendUncertainActions } from './quote-send-resolution.js';
 import { formatDate } from './format-date.js';
 import type { StageTone } from './ui/badge.js';
 import { ReturnToAiNotice, returnToAiNotice, type ReturnToAiResponse } from './return-to-ai.js';
@@ -68,12 +69,26 @@ type ConversationControl = {
   conversationId: string;
   controlState: ControlState;
   controlUpdatedAt: string;
-  openPendency: { kind: string; openedAt: string } | null;
+  openPendency: {
+    kind: string;
+    /** Motivo da pendência aberta; `QUOTE_SEND_UNCERTAIN` é o envio incerto. */
+    reasonCode?: string | null;
+    /** Pedido do envio incerto de orçamento; `null` nos demais motivos. */
+    quoteRequestId?: string | null;
+    openedAt: string;
+  } | null;
 };
 
 type ConversationStateView =
   | { kind: 'ia' }
-  | { kind: 'pendencia'; waitingMinutes: number }
+  | {
+      kind: 'pendencia';
+      waitingMinutes: number;
+      /** Motivo da pendência aberta, quando a origem o informa. */
+      reasonCode?: string | null;
+      /** Pedido do envio incerto de orçamento (`QUOTE_SEND_UNCERTAIN`). */
+      quoteRequestId?: string | null;
+    }
   | { kind: 'humano'; remainingMs: number };
 
 /** Os 15 minutos do Handoff (`HANDOFF_RESUME_DELAY_MS` no backend). */
@@ -444,7 +459,12 @@ export function conversationStateView(
       0,
       Math.floor((now - Date.parse(control.openPendency.openedAt)) / 60_000),
     );
-    return { kind: 'pendencia', waitingMinutes };
+    return {
+      kind: 'pendencia',
+      waitingMinutes,
+      reasonCode: control.openPendency.reasonCode ?? null,
+      quoteRequestId: control.openPendency.quoteRequestId ?? null,
+    };
   }
   if ((control?.controlState ?? fallbackState) !== 'HUMAN_ACTIVE') return { kind: 'ia' };
   if (!control) return { kind: 'humano', remainingMs: HANDOFF_WINDOW_MS };
@@ -769,6 +789,12 @@ export function ConversationChat({
   }, [conversationId, view]);
 
   const name = detail ? contactLabel(detail.contact) : '';
+  // Envio incerto de orçamento: a IA segue atendendo, o assunto em espera é o
+  // orçamento e "Devolver para a IA" não resolve esse sinal — quem resolve é
+  // confirmar a chegada ou reenviar o mesmo valor aprovado.
+  const uncertainQuote = state.kind === 'pendencia' && state.reasonCode === 'QUOTE_SEND_UNCERTAIN';
+  const uncertainQuoteRequestId = uncertainQuote ? (state.quoteRequestId ?? null) : null;
+  const iaTitle = aiGateText(gate) ?? 'IA atendendo';
 
   return (
     <section
@@ -832,7 +858,7 @@ export function ConversationChat({
                 />
               </svg>
             </span>
-          ) : state.kind === 'pendencia' ? (
+          ) : state.kind === 'pendencia' && !uncertainQuote ? (
             <span className="conv-attn-dot" aria-hidden="true" />
           ) : (
             <span className="conv-live-pulse" aria-hidden="true" />
@@ -844,11 +870,17 @@ export function ConversationChat({
                   Você está atendendo · a IA volta em{' '}
                   <span data-testid="conversation-state-side">{copy.side}</span>
                 </>
+              ) : uncertainQuote ? (
+                iaTitle
               ) : (
                 copy.title
               )}
             </strong>
-            {state.kind === 'pendencia' || copy.text ? (
+            {uncertainQuote ? (
+              <span data-testid="conversation-state-side">
+                Orçamento em espera: confirme se chegou para o cliente.
+              </span>
+            ) : state.kind === 'pendencia' || copy.text ? (
               <span
                 data-testid={state.kind === 'pendencia' ? 'conversation-state-side' : undefined}
               >
@@ -856,7 +888,20 @@ export function ConversationChat({
               </span>
             ) : null}
           </div>
-          {state.kind !== 'ia' || hasOpenPendency ? (
+          {uncertainQuoteRequestId ? (
+            <QuoteSendUncertainActions
+              quoteRequestId={uncertainQuoteRequestId}
+              contactName={name}
+              size="sm"
+              onResolved={(message) => {
+                setReturnNotice(message);
+                if (conversationId) notifyConversationChanged(conversationId);
+              }}
+              onRetry={() => {
+                if (conversationId) notifyConversationChanged(conversationId);
+              }}
+            />
+          ) : !uncertainQuote && (state.kind !== 'ia' || hasOpenPendency) ? (
             <Button
               className="conv-return-action"
               size="sm"
