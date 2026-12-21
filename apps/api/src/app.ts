@@ -734,7 +734,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           // Um eco falho não pode travar o inbound do mesmo payload: o resto é
           // processado e o 500 no fim faz a Meta reentregar (tudo é idempotente).
           echoIngestionFailed = true;
-          request.log.error({ err: error, phoneNumberId }, 'failed to ingest WhatsApp app echoes');
+          // Só campos seguros do erro: o objeto inteiro carrega `detail`/`where`
+          // do pg, que trazem a linha que falhou — inclusive o `text_body` do dono.
+          const pgError = error as { code?: unknown; constraint?: unknown; table?: unknown } | null;
+          request.log.error(
+            {
+              phoneNumberId,
+              errCode: typeof pgError?.code === 'string' ? pgError.code : undefined,
+              errMessage: error instanceof Error ? error.message : undefined,
+              constraint: typeof pgError?.constraint === 'string' ? pgError.constraint : undefined,
+              table: typeof pgError?.table === 'string' ? pgError.table : undefined,
+            },
+            'failed to ingest WhatsApp app echoes',
+          );
         }
       }
       if (echoes.length > 0) {
