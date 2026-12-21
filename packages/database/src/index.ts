@@ -298,7 +298,13 @@ export type ConversationControlView = {
   conversationId: string;
   controlState: ConversationControlState;
   controlUpdatedAt: Date;
-  openPendency: { kind: string; openedAt: Date } | null;
+  openPendency: {
+    kind: string;
+    reasonCode: string | null;
+    /** Solicitação do envio incerto de orçamento; `null` nos demais motivos. */
+    quoteRequestId: string | null;
+    openedAt: Date;
+  } | null;
 };
 
 export type ConversationListItem = {
@@ -407,6 +413,8 @@ export type HumanAttentionItem = {
   conversationId: string | null;
   targetId: string;
   reasonCode: string | null;
+  /** Solicitação do envio incerto de orçamento (`QUOTE_SEND_UNCERTAIN`); `null` nos demais motivos. */
+  quoteRequestId: string | null;
   openedAt: Date;
   /** Quem está esperando: o painel avisa pelo nome, ou pelo número sem nome. */
   contact: { name: string | null; whatsappUserId: string } | null;
@@ -1013,16 +1021,25 @@ export function createDatabase(
           control_state: ConversationControlState;
           control_updated_at: Date;
           pendency_kind: string | null;
+          pendency_reason_code: string | null;
+          pendency_quote_request_id: string | null;
           pendency_opened_at: Date | null;
         }>(
           `SELECT conversations.id,
                   conversations.control_state,
                   conversations.control_updated_at,
                   pendency.kind AS pendency_kind,
+                  pendency.reason_code AS pendency_reason_code,
+                  CASE
+                    WHEN pendency.reason_code = 'QUOTE_SEND_UNCERTAIN'
+                      AND pendency.dedupe_key LIKE 'quote-send:%'
+                    THEN substring(pendency.dedupe_key FROM length('quote-send:') + 1)
+                  END AS pendency_quote_request_id,
                   pendency.opened_at AS pendency_opened_at
            FROM conversations
            LEFT JOIN LATERAL (
-             SELECT actionable_pendencies.kind, actionable_pendencies.opened_at
+             SELECT actionable_pendencies.kind, actionable_pendencies.reason_code,
+                    actionable_pendencies.dedupe_key, actionable_pendencies.opened_at
              FROM actionable_pendencies
              WHERE actionable_pendencies.tenant_id = conversations.tenant_id
                AND actionable_pendencies.conversation_id = conversations.id
@@ -1040,7 +1057,12 @@ export function createDatabase(
           controlUpdatedAt: row.control_updated_at,
           openPendency:
             row.pendency_kind && row.pendency_opened_at
-              ? { kind: row.pendency_kind, openedAt: row.pendency_opened_at }
+              ? {
+                  kind: row.pendency_kind,
+                  reasonCode: row.pendency_reason_code,
+                  quoteRequestId: row.pendency_quote_request_id,
+                  openedAt: row.pendency_opened_at,
+                }
               : null,
         }));
       });
@@ -1230,13 +1252,14 @@ export function createDatabase(
           conversation_id: string | null;
           target_id: string;
           reason_code: string | null;
+          dedupe_key: string;
           opened_at: Date;
           request_text: string | null;
           display_name: string | null;
           whatsapp_user_id: string | null;
         }>(
           `SELECT pendency.id, pendency.kind, pendency.conversation_id, pendency.target_id,
-                  pendency.reason_code, pendency.opened_at, pendency.request_text,
+                  pendency.reason_code, pendency.dedupe_key, pendency.opened_at, pendency.request_text,
                   contacts.display_name, contacts.whatsapp_user_id
            FROM actionable_pendencies AS pendency
            LEFT JOIN conversations
@@ -1256,6 +1279,10 @@ export function createDatabase(
           conversationId: row.conversation_id,
           targetId: row.target_id,
           reasonCode: row.reason_code,
+          quoteRequestId:
+            row.reason_code === 'QUOTE_SEND_UNCERTAIN' && row.dedupe_key.startsWith('quote-send:')
+              ? row.dedupe_key.slice('quote-send:'.length)
+              : null,
           openedAt: row.opened_at,
           contact: row.whatsapp_user_id
             ? { name: row.display_name, whatsappUserId: row.whatsapp_user_id }
@@ -1513,6 +1540,8 @@ export function createDatabase(
       scope: ActorScope = 'TENANT',
     ) {
       return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        // Sem trava no autor da aprovação, pelo mesmo motivo de
+        // `markQuoteSendUncertain`: a preparação do envio já autorizou o ator.
         const prepared = await client.query<{ conversation_id: string }>(
           `SELECT quote_requests.conversation_id
            FROM quote_requests
@@ -1523,9 +1552,8 @@ export function createDatabase(
              AND quote_requests.status = 'APPROVED'
              AND quote_versions.version = $3
              AND quote_versions.send_state = 'SENDING'
-             AND quote_versions.approved_by_auth_subject = $4
            FOR UPDATE OF quote_requests, quote_versions`,
-          [tenantId, requestId, version, authSubject],
+          [tenantId, requestId, version],
         );
         const row = prepared.rows[0];
         if (!row) return false;
@@ -1567,6 +1595,19 @@ export function createDatabase(
         // respondeu o assunto em espera e a IA segue a venda na hora (#461). Se
         // a conversa já estava em HUMAN_ACTIVE por uma mensagem humana ou um
         // Assumir conversa, esse estado é preservado intacto.
+        // Um reenvio que deu certo encerra o envio incerto da mesma solicitação
+        // na mesma transação, sem janela de silêncio: a pendência sai e o valor
+        // fica repetível pela IA (`approved_quote` exige versão `SENT`).
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        await client.query(
+          `UPDATE actionable_pendencies
+           SET status = 'RESOLVED', closed_at = now(), next_notification_at = now(),
+               updated_at = now()
+           WHERE tenant_id = $1 AND status = 'OPEN'
+             AND kind = 'CRITICAL_BLOCK' AND reason_code = 'QUOTE_SEND_UNCERTAIN'
+             AND dedupe_key = $2`,
+          [tenantId, `quote-send:${requestId}`],
+        );
         await client.query(
           `INSERT INTO audit_events (
              tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
@@ -1583,6 +1624,10 @@ export function createDatabase(
       version: number,
       scope: ActorScope = 'TENANT',
     ) {
+      // Sem trava no autor da aprovação: quem prepara o envio (aprovação ou
+      // reenvio do envio incerto) já conferiu `APROVAR_REJEITAR_ORCAMENTOS`
+      // para o ator da transação, e outro membro com a permissão pode
+      // reenviar a mesma versão aprovada.
       return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
         const updated = await client.query<{ conversation_id: string }>(
           `UPDATE quote_versions AS versions
@@ -1591,12 +1636,11 @@ export function createDatabase(
            WHERE versions.tenant_id = $1
              AND versions.quote_request_id = $2
              AND versions.version = $3
-             AND versions.approved_by_auth_subject = $4
              AND versions.send_state = 'SENDING'
              AND requests.tenant_id = versions.tenant_id
              AND requests.id = versions.quote_request_id
            RETURNING requests.conversation_id`,
-          [tenantId, requestId, version, authSubject],
+          [tenantId, requestId, version],
         );
         const conversationId = updated.rows[0]?.conversation_id;
         if (!conversationId) return;
@@ -1612,6 +1656,210 @@ export function createDatabase(
           requiredPermission: 'ASSUMIR_CHAT',
           reasonCode: 'QUOTE_SEND_UNCERTAIN',
         });
+      });
+    },
+    /**
+     * "Chegou para o cliente": o dono confere que o orçamento de envio incerto
+     * chegou e apresenta a versão aprovada sem reenviar preço nenhum. Só age
+     * com a versão mais recente `UNCERTAIN` e a Pendência
+     * `QUOTE_SEND_UNCERTAIN` aberta; os locks serializam o clique duplo.
+     * Nenhuma mensagem é inventada: não há linha em `messages` nem envio pelo
+     * WhatsApp, e a auditoria carrega o fato.
+     */
+    async resolveQuoteSendArrived(
+      authSubject: string,
+      tenantId: string,
+      requestId: string,
+      correlationId: string | null = null,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(
+            client,
+            { authSubject, tenantId, scope },
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ))
+        ) {
+          return { status: 'forbidden' as const };
+        }
+        const request = await client.query(
+          `SELECT id FROM quote_requests
+           WHERE tenant_id = $1 AND id = $2
+           FOR UPDATE`,
+          [tenantId, requestId],
+        );
+        if (!request.rows[0]) return { status: 'not_found' as const };
+        const latest = await client.query<{
+          version: number;
+          send_state: 'SENDING' | 'SENT' | 'UNCERTAIN';
+        }>(
+          `SELECT version, send_state
+           FROM quote_versions
+           WHERE tenant_id = $1 AND quote_request_id = $2
+           ORDER BY version DESC
+           LIMIT 1
+           FOR UPDATE`,
+          [tenantId, requestId],
+        );
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        const pendency = await client.query<{ id: string }>(
+          `SELECT id FROM actionable_pendencies
+           WHERE tenant_id = $1 AND status = 'OPEN'
+             AND kind = 'CRITICAL_BLOCK' AND reason_code = 'QUOTE_SEND_UNCERTAIN'
+             AND dedupe_key = $2
+           FOR UPDATE`,
+          [tenantId, `quote-send:${requestId}`],
+        );
+        const versionRow = latest.rows[0];
+        const pendencyRow = pendency.rows[0];
+        if (!versionRow || versionRow.send_state !== 'UNCERTAIN' || !pendencyRow) {
+          return { status: 'conflict' as const };
+        }
+        await client.query(
+          `UPDATE quote_versions
+           SET send_state = 'SENT', presented_at = now(),
+               expires_at = now() + interval '7 days'
+           WHERE tenant_id = $1 AND quote_request_id = $2 AND version = $3`,
+          [tenantId, requestId, versionRow.version],
+        );
+        await client.query(
+          `UPDATE quote_requests SET status = 'SENT', updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, requestId],
+        );
+        // A Etapa anda como em `completeQuoteSend`: a RLS de contatos só
+        // permite mudar a Etapa pelo worker.
+        await client.query(`SELECT set_config('app.worker', 'sales', true)`);
+        await client.query(
+          `UPDATE contacts
+           SET stage = 'Orçamento enviado', updated_at = now()
+           WHERE tenant_id = $1
+             AND id = (
+               SELECT contact_id FROM quote_requests WHERE tenant_id = $1 AND id = $2
+             )`,
+          [tenantId, requestId],
+        );
+        await client.query(`SELECT set_config('app.worker', '', true)`);
+        // Sem janela de silêncio: confirmar o envio é o desfecho do assunto em
+        // espera, e a IA volta a poder repetir o valor aprovado na hora.
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        await client.query(
+          `UPDATE actionable_pendencies
+           SET status = 'RESOLVED', closed_at = now(), next_notification_at = now(),
+               updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, pendencyRow.id],
+        );
+        await client.query(
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'QUOTE_SEND_CONFIRMED_ARRIVED', 'QUOTE_REQUEST', $3, $4)`,
+          [tenantId, authSubject, requestId, correlationId],
+        );
+        return { status: 'ok' as const, version: versionRow.version };
+      });
+    },
+    /**
+     * "Não chegou, reenviar": rearma a MESMA versão aprovada (mesmo valor e
+     * condições) de `UNCERTAIN` para `SENDING`, uma única vez, só com a
+     * Pendência `QUOTE_SEND_UNCERTAIN` aberta. O envio em si é do outbound;
+     * sucesso fecha a Pendência em `completeQuoteSend` e falha volta a
+     * `UNCERTAIN` em `markQuoteSendUncertain`, sem duplicar a Pendência.
+     */
+    async prepareQuoteSendResend(
+      authSubject: string,
+      tenantId: string,
+      requestId: string,
+      correlationId: string | null = null,
+      scope: ActorScope = 'TENANT',
+    ) {
+      return tenantTransaction.asTenantActor({ authSubject, tenantId, scope }, async (client) => {
+        if (
+          !(await hasPermission(
+            client,
+            { authSubject, tenantId, scope },
+            'APROVAR_REJEITAR_ORCAMENTOS',
+          ))
+        ) {
+          return { status: 'forbidden' as const };
+        }
+        const request = await client.query<{
+          conversation_id: string;
+          phone_number_id: string | null;
+          whatsapp_user_id: string;
+        }>(
+          `SELECT quote_requests.conversation_id, conversations.phone_number_id,
+                  contacts.whatsapp_user_id
+           FROM quote_requests
+           JOIN conversations
+             ON conversations.tenant_id = quote_requests.tenant_id
+            AND conversations.id = quote_requests.conversation_id
+           JOIN contacts
+             ON contacts.tenant_id = quote_requests.tenant_id
+            AND contacts.id = quote_requests.contact_id
+           WHERE quote_requests.tenant_id = $1 AND quote_requests.id = $2
+           FOR UPDATE OF quote_requests`,
+          [tenantId, requestId],
+        );
+        const requestRow = request.rows[0];
+        if (!requestRow) return { status: 'not_found' as const };
+        const latest = await client.query<{
+          version: number;
+          value_type: QuoteApprovalInput['valueType'];
+          amount_cents: string;
+          conditions: string | null;
+          send_state: 'SENDING' | 'SENT' | 'UNCERTAIN';
+        }>(
+          `SELECT version, value_type, amount_cents, conditions, send_state
+           FROM quote_versions
+           WHERE tenant_id = $1 AND quote_request_id = $2
+           ORDER BY version DESC
+           LIMIT 1
+           FOR UPDATE`,
+          [tenantId, requestId],
+        );
+        await client.query(`SELECT set_config('app.worker', 'notifications', true)`);
+        const pendency = await client.query<{ id: string }>(
+          `SELECT id FROM actionable_pendencies
+           WHERE tenant_id = $1 AND status = 'OPEN'
+             AND kind = 'CRITICAL_BLOCK' AND reason_code = 'QUOTE_SEND_UNCERTAIN'
+             AND dedupe_key = $2
+           FOR UPDATE`,
+          [tenantId, `quote-send:${requestId}`],
+        );
+        const versionRow = latest.rows[0];
+        if (
+          !versionRow ||
+          versionRow.send_state !== 'UNCERTAIN' ||
+          !pendency.rows[0] ||
+          !requestRow.phone_number_id
+        ) {
+          return { status: 'conflict' as const };
+        }
+        await client.query(
+          `UPDATE quote_versions
+           SET send_state = 'SENDING', external_message_id = NULL,
+               presented_at = NULL, expires_at = NULL
+           WHERE tenant_id = $1 AND quote_request_id = $2 AND version = $3`,
+          [tenantId, requestId, versionRow.version],
+        );
+        await client.query(
+          `INSERT INTO audit_events (
+             tenant_id, actor_auth_subject, action, target_type, target_id, correlation_id
+           ) VALUES ($1, $2, 'QUOTE_SEND_RESEND_REQUESTED', 'QUOTE_REQUEST', $3, $4)`,
+          [tenantId, authSubject, requestId, correlationId],
+        );
+        return {
+          status: 'ok' as const,
+          version: versionRow.version,
+          conversationId: requestRow.conversation_id,
+          phoneNumberId: requestRow.phone_number_id,
+          to: requestRow.whatsapp_user_id,
+          valueType: versionRow.value_type,
+          amountCents: Number(versionRow.amount_cents),
+          conditions: versionRow.conditions,
+        };
       });
     },
 

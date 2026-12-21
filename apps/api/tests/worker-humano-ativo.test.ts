@@ -326,6 +326,16 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     );
   }
 
+  async function openQuoteSendUncertainPendency(conversationId: string) {
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code
+       ) VALUES ($1, 'CRITICAL_BLOCK', $2, 'CONVERSATION', $3, $3, 'ASSUMIR_CHAT', 'QUOTE_SEND_UNCERTAIN')`,
+      [tenantId, `quote-send:${conversationId}`, conversationId],
+    );
+  }
+
   async function ingestImage(from: string, externalMessageId: string, caption: string | null) {
     const ingested = await database.ingestWhatsAppMessages(phoneNumberId, [
       {
@@ -805,6 +815,39 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     });
     expect(fourthOutcome.outcome).toBe('delivered');
     expect(fourthSends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
+  });
+
+  it('trata o envio incerto do orçamento como assunto orçamento sem calar a IA', async () => {
+    const from = '5513997700041';
+    await ingest(from, 'wamid.worker-incerto.1', 'Quais horários vocês atendem?');
+    const conversationId = await conversationIdForWhatsappUser(from);
+    await openQuoteSendUncertainPendency(conversationId);
+
+    await ingest(from, 'wamid.worker-incerto.2', 'E o valor do orçamento?');
+    const job = await claimJobFor(conversationId);
+    const sends: string[] = [];
+    let context: ContextPack | null = null;
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async (current) => {
+          context = current;
+          return validDecision({
+            reply_parts: ['Já te falo o valor do orçamento.'],
+            chasing_pending_subject: true,
+          });
+        },
+        sendWhatsAppText: async ({ body }) => {
+          sends.push(body);
+          return { messageId: 'sent-waiting-uncertain-quote' };
+        },
+      },
+    });
+    expect(outcome.outcome).toBe('delivered');
+    expect(context!.open_pendencies?.[0]).toMatchObject({ subject: 'orçamento' });
+    expect(sends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
   });
 
   it('não consome a espera quando um inbound mais novo supera o turno (#R1)', async () => {

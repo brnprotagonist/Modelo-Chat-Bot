@@ -12,6 +12,8 @@ const aiConversation = 'c3850000-0000-4000-8000-000000000001';
 const humanConversation = 'c3850000-0000-4000-8000-000000000002';
 const pendencyConversation = 'c3850000-0000-4000-8000-000000000003';
 const foreignConversation = 'c3850000-0000-4000-8000-000000000004';
+const uncertainConversation = 'c3850000-0000-4000-8000-000000000005';
+const uncertainQuoteRequest = 'e3850000-0000-4000-8000-000000000001';
 const owner = { cookie: fakeNeonSessionCookie('auth-assistant-owner') };
 const foreign = { cookie: fakeNeonSessionCookie('auth-assistant-other') };
 
@@ -42,6 +44,7 @@ withDatabase('Conversation control API (#385)', () => {
       humanConversation,
       pendencyConversation,
       foreignConversation,
+      uncertainConversation,
     ].entries()) {
       const contact = `d3850000-0000-4000-8000-00000000000${index + 1}`;
       const tenantId = conversation === foreignConversation ? other : tenant;
@@ -67,6 +70,13 @@ withDatabase('Conversation control API (#385)', () => {
          required_permission, opened_at
        ) VALUES ($1,'HUMAN_REQUEST','control-385',$2,$3,$4,'ASSUMIR_CHAT', now() - interval '3 minutes')`,
       [tenant, 'CONVERSATION', pendencyConversation, pendencyConversation],
+    );
+    await pool.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code, opened_at
+       ) VALUES ($1,'CRITICAL_BLOCK',$2,'CONVERSATION',$3,$4,'ASSUMIR_CHAT','QUOTE_SEND_UNCERTAIN', now() - interval '2 minutes')`,
+      [tenant, `quote-send:${uncertainQuoteRequest}`, uncertainConversation, uncertainConversation],
     );
     auth = await startFakeNeonAuth();
     app = await buildApp({
@@ -98,11 +108,16 @@ withDatabase('Conversation control API (#385)', () => {
       conversationId: string;
       controlState: string;
       controlUpdatedAt: string;
-      openPendency: { kind: string; openedAt: string } | null;
+      openPendency: {
+        kind: string;
+        reasonCode: string | null;
+        quoteRequestId: string | null;
+        openedAt: string;
+      } | null;
     }>;
 
     expect(items.map((item) => item.conversationId).sort()).toEqual(
-      [aiConversation, humanConversation, pendencyConversation].sort(),
+      [aiConversation, humanConversation, pendencyConversation, uncertainConversation].sort(),
     );
     const byId = new Map(items.map((item) => [item.conversationId, item]));
     expect(byId.get(aiConversation)?.controlState).toBe('AI_ACTIVE');
@@ -110,6 +125,18 @@ withDatabase('Conversation control API (#385)', () => {
     expect(byId.get(humanConversation)?.controlState).toBe('HUMAN_ACTIVE');
     expect(byId.get(humanConversation)?.openPendency).toBeNull();
     expect(byId.get(pendencyConversation)?.openPendency?.kind).toBe('HUMAN_REQUEST');
+    expect(byId.get(pendencyConversation)?.openPendency?.reasonCode).toBeNull();
+    expect(byId.get(pendencyConversation)?.openPendency?.quoteRequestId).toBeNull();
+    // O envio incerto aparece na faixa com motivo e solicitação, sem mudar o
+    // controle: a IA segue atendendo o resto da conversa.
+    expect(byId.get(uncertainConversation)?.controlState).toBe('AI_ACTIVE');
+    expect(byId.get(uncertainConversation)?.openPendency).toEqual(
+      expect.objectContaining({
+        kind: 'CRITICAL_BLOCK',
+        reasonCode: 'QUOTE_SEND_UNCERTAIN',
+        quoteRequestId: uncertainQuoteRequest,
+      }),
+    );
     const remainingMs =
       Date.parse(byId.get(humanConversation)!.controlUpdatedAt) + 15 * 60_000 - Date.now();
     expect(remainingMs).toBeGreaterThan(2 * 60_000);

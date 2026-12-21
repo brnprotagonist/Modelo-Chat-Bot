@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyOutboundSend,
   OUTBOUND_FAILURE_POLICY,
+  resendApprovedQuote,
   sendApprovedQuote,
   type OutboundSendKind,
 } from '../src/whatsapp/outbound.js';
@@ -138,5 +139,86 @@ describe('outbound send failure policy', () => {
       }),
     ).toEqual({ status: 'uncertain' });
     expect(recorded).toEqual(['sent:wamid.quote.sent', 'uncertain', 'uncertain']);
+  });
+
+  it('resends the same approved quote version once through the outbound machinery', async () => {
+    const recorded: string[] = [];
+    const bodies: string[] = [];
+    let prepareStatus: 'ok' | 'conflict' = 'ok';
+    const database = {
+      prepareQuoteSendResend: async () =>
+        prepareStatus === 'ok'
+          ? {
+              status: 'ok' as const,
+              version: 2,
+              conversationId: 'conversation-1',
+              phoneNumberId: 'phone-1',
+              to: '5511999999999',
+              valueType: 'ESTIMATE' as const,
+              amountCents: 180_000,
+              conditions: '50% de entrada',
+            }
+          : { status: 'conflict' as const },
+      completeQuoteSend: async (
+        _authSubject: string,
+        _tenantId: string,
+        _requestId: string,
+        version: number,
+        messageId: string,
+      ) => {
+        recorded.push(`sent:v${version}:${messageId}`);
+        return true;
+      },
+      markQuoteSendUncertain: async (
+        _authSubject: string,
+        _tenantId: string,
+        _requestId: string,
+        version: number,
+      ) => {
+        recorded.push(`uncertain:v${version}`);
+      },
+    };
+    const input = {
+      database,
+      authSubject: 'auth-owner',
+      tenantId: 'tenant-1',
+      requestId: 'quote-1',
+      correlationId: null,
+      bodyFor: (approval: { amountCents: number; conditions: string | null }) =>
+        `valor ${approval.amountCents} ${approval.conditions ?? ''}`,
+      scope: 'TENANT' as const,
+    };
+
+    expect(
+      await resendApprovedQuote({
+        ...input,
+        sender: async ({ body }) => {
+          bodies.push(body);
+          return { messageId: 'wamid.quote.resent' };
+        },
+      }),
+    ).toEqual({ status: 'sent', version: 2, messageId: 'wamid.quote.resent' });
+    expect(
+      await resendApprovedQuote({
+        ...input,
+        sender: async ({ body }) => {
+          bodies.push(body);
+          return { failure: 'permanent', reason: 'Meta rejected message' };
+        },
+      }),
+    ).toEqual({ status: 'uncertain' });
+    prepareStatus = 'conflict';
+    expect(
+      await resendApprovedQuote({
+        ...input,
+        sender: async ({ body }) => {
+          bodies.push(body);
+          return { messageId: 'wamid.quote.should-not-send' };
+        },
+      }),
+    ).toEqual({ status: 'conflict' });
+
+    expect(bodies).toEqual(['valor 180000 50% de entrada', 'valor 180000 50% de entrada']);
+    expect(recorded).toEqual(['sent:v2:wamid.quote.resent', 'uncertain:v2']);
   });
 });

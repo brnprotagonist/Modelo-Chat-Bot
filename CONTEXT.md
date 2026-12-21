@@ -222,6 +222,8 @@ A Pendência **Pergunta sem resposta** é leve: avisa o dono e não cala a IA, q
 
 A Pendência de conhecimento `KNOWLEDGE_CONFLICT` continua bloqueante. Ela é resolvida pela resposta do dono pelo app depois da coexistência. O dono também pode resolvê-la no aviso de cliente esperando do painel, com **Devolver para a IA**: a IA volta na hora e responde a última mensagem que ficou sem resposta. Orçamento, pagamento e condição fora da política abertos continuam com as próprias ações; eles não bloqueiam a devolução e continuam abertos, porque devolver não define valor, não confirma dinheiro nem decide a condição.
 
+O envio incerto de um orçamento aprovado (`QUOTE_SEND_UNCERTAIN`) é a exceção: ele bloqueia **Devolver para a IA** até o dono conferir a entrega, com **Chegou para o cliente** (apresenta a versão aprovada, sem reenviar) ou **Não chegou, reenviar** (reenvia a mesma versão aprovada uma vez); resolvido, a devolução volta a funcionar.
+
 ## Pendência acionável
 
 Situação que bloqueia o avanço do cliente porque depende de uma ação humana, como orçamento, pagamento, pedido de humano, garantia/conflito ou knowledge gap bloqueante.
