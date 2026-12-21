@@ -812,17 +812,45 @@ const DECLINE_TRAILING_WORDS = new Set([
   'executa',
 ]);
 
+/** Índice do primeiro "(" sem ")" correspondente, ou -1 quando está tudo fechado. */
+function firstUnclosedParenIndex(value: string): number {
+  const open: number[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] === '(') open.push(index);
+    else if (value[index] === ')' && open.length > 0) open.pop();
+  }
+  return open[0] ?? -1;
+}
+
 /** Tira pontuação e palavra de ligação penduradas no fim, para o ponto final fechar a frase. */
 function cleanDeclineBranchEnd(value: string): string {
   let rest = value.trim();
   for (;;) {
-    const withoutPunctuation = rest.replace(/[\s,;:.\-—–!?…)\]}>"'»]+$/u, '').trim();
-    const lastWord = /([^\s]+)$/u.exec(withoutPunctuation);
-    if (lastWord && DECLINE_TRAILING_WORDS.has(lastWord[1]!.toLowerCase())) {
-      rest = withoutPunctuation.slice(0, lastWord.index).trim();
+    // A pontuação final sai, mas um ")" que fecha um "(" do ramo fica: tirá-lo
+    // deixaria o parêntese aberto pendurado na frase.
+    for (;;) {
+      rest = rest.trim();
+      const last = rest.charAt(rest.length - 1);
+      if (!last || !/[\s,;:.\-—–!?…)\]}>"'»]/u.test(last)) break;
+      if (last === ')') {
+        const opens = rest.split('(').length - 1;
+        const closes = rest.split(')').length - 1;
+        if (opens >= closes) break;
+      }
+      rest = rest.slice(0, -1);
+    }
+    rest = rest.trim();
+    const unclosed = firstUnclosedParenIndex(rest);
+    if (unclosed >= 0) {
+      rest = rest.slice(0, unclosed).trim();
       continue;
     }
-    return withoutPunctuation;
+    const lastWord = /([^\s]+)$/u.exec(rest);
+    if (lastWord && DECLINE_TRAILING_WORDS.has(lastWord[1]!.toLowerCase())) {
+      rest = rest.slice(0, lastWord.index).trim();
+      continue;
+    }
+    return rest;
   }
 }
 
