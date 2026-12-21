@@ -1574,6 +1574,19 @@ export function createSalesStore(pool: Pool) {
               kind: 'QUOTE_REQUEST',
               targetId,
             });
+            // Pedido que saiu de vigor não pode mais apresentar nem reenviar a
+            // versão incerta: a pendência do envio incerto é substituída junto,
+            // pela chave dela (`quote-send:<pedido>`), não pelo alvo, que é a
+            // conversa. A versão fica UNCERTAIN como histórico.
+            await client.query(
+              `UPDATE actionable_pendencies
+               SET status = 'REPLACED', closed_at = now(), next_notification_at = now(),
+                   updated_at = now()
+               WHERE tenant_id = $1 AND status = 'OPEN'
+                 AND kind = 'CRITICAL_BLOCK' AND reason_code = 'QUOTE_SEND_UNCERTAIN'
+                 AND dedupe_key = $2`,
+              [job.tenantId, `quote-send:${targetId}`],
+            );
           }
 
           const existing = await client.query<{

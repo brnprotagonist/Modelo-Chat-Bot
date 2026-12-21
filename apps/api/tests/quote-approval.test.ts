@@ -1307,4 +1307,77 @@ describeWithDatabase('quote approval tracer', () => {
     expect(quoteSends).toHaveLength(3);
     await app.close();
   });
+
+  it('não reenvia o preço antigo quando o escopo muda durante o reenvio incerto', async () => {
+    let movedRequestId = '';
+    const from = '5513995200008';
+    const { app, daniel, requestId, quoteSends } = await startUncertainQuote({
+      from,
+      idPrefix: 'wamid.ticket52.resend-revalidation',
+      timestamp: '1725005271',
+      quoteSender: async (call) => {
+        if (call === 1) {
+          return { failure: 'permanent' as const, reason: 'Meta rejected message with HTTP 400' };
+        }
+        // Durante o reenvio, o cliente muda o escopo e o worker tira o pedido
+        // de APPROVED, encerrando a pendência do envio incerto. A Meta entrega
+        // a mensagem mesmo assim, então `completeQuoteSend` recusa registrá-la.
+        await pool.query(
+          `UPDATE quote_requests SET status = 'REVALIDATION_REQUIRED', updated_at = now()
+           WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, movedRequestId],
+        );
+        await pool.query(
+          `UPDATE actionable_pendencies
+           SET status = 'REPLACED', closed_at = now(), next_notification_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND dedupe_key = $2 AND status = 'OPEN'`,
+          [tenantId, `quote-send:${movedRequestId}`],
+        );
+        return { messageId: `wamid.quote.ticket52.resend-revalidation.${call}` };
+      },
+    });
+    movedRequestId = requestId;
+    const resolution = (outcome: 'arrived' | 'resend') =>
+      daniel.inject(app, {
+        method: 'POST',
+        url: `/api/quote-requests/${requestId}/send-resolution`,
+        headers: { 'content-type': 'application/json' },
+        payload: { outcome },
+      });
+
+    const deliveredButUnrecorded = await resolution('resend');
+    expect(deliveredButUnrecorded.statusCode).toBe(502);
+    expect(deliveredButUnrecorded.json()).toEqual({ error: 'quote_send_uncertain' });
+    expect(quoteSends).toHaveLength(2);
+
+    // O registro recusado não reabre a pendência já substituída pela revalidação.
+    const pendency = await pool.query<{ status: string }>(
+      `SELECT status FROM actionable_pendencies
+       WHERE tenant_id = $1 AND dedupe_key = $2 ORDER BY opened_at`,
+      [tenantId, `quote-send:${requestId}`],
+    );
+    expect(pendency.rows.map((row) => row.status)).toEqual(['REPLACED']);
+
+    // Um segundo clique nunca manda o preço do escopo antigo outra vez, e
+    // "chegou" não apresenta esse valor como alvo de pagamento.
+    const secondResend = await resolution('resend');
+    expect(secondResend.statusCode).toBe(409);
+    expect(secondResend.json()).toEqual({ error: 'quote_send_not_uncertain' });
+    const arrived = await resolution('arrived');
+    expect(arrived.statusCode).toBe(409);
+    expect(arrived.json()).toEqual({ error: 'quote_send_not_uncertain' });
+    expect(quoteSends).toHaveLength(2);
+
+    const detail = await daniel.inject(app, {
+      method: 'GET',
+      url: `/api/quote-requests/${requestId}`,
+    });
+    expect(detail.json()).toEqual(
+      expect.objectContaining({
+        status: 'REVALIDATION_REQUIRED',
+        versions: [expect.objectContaining({ amountCents: 180_000, sendState: 'UNCERTAIN' })],
+      }),
+    );
+    await app.close();
+  });
 });
