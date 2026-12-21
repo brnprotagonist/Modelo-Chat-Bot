@@ -121,6 +121,7 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let admin: Pool;
   let database: ReturnType<typeof createDatabase>;
+  let restrictedDatabase: ReturnType<typeof createDatabase>;
 
   async function post(body: string) {
     return app.inject({
@@ -235,10 +236,31 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
       metaWebhookVerifyToken: verifyToken,
     });
     database = createDatabase(databaseUrl!);
+    // O papel de teste abaixo roda sob RLS de verdade: o superusuário local
+    // ignora as policies e nunca veria o 42501 de produção.
+    await admin.query(
+      `DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='pulso_echo_rls_test') THEN CREATE ROLE pulso_echo_rls_test NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$`,
+    );
+    const schema = (await admin.query('SELECT quote_ident(current_schema()) AS name')).rows[0]!
+      .name as string;
+    await admin.query(`GRANT USAGE ON SCHEMA ${schema} TO pulso_echo_rls_test`);
+    await admin.query(
+      `GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA ${schema} TO pulso_echo_rls_test`,
+    );
+    await admin.query(
+      `GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO pulso_echo_rls_test`,
+    );
+    const restrictedUrl = new URL(databaseUrl!);
+    restrictedUrl.searchParams.set(
+      'options',
+      (restrictedUrl.searchParams.get('options') ?? '') + ' -c role=pulso_echo_rls_test',
+    );
+    restrictedDatabase = createDatabase(restrictedUrl.toString());
   });
 
   afterAll(async () => {
     if (!databaseUrl) return;
+    await restrictedDatabase.close();
     await database.close();
     await app.close();
     await admin.end();
@@ -463,5 +485,80 @@ describeWithDatabase('WhatsApp Business App reply pause', () => {
       text_body: 'Vou te atender por aqui',
     });
     expect((await lastAppEchoAt(conversationId!))!.getTime()).toBe((now - 120) * 1000);
+  });
+
+  it('records an echo for a Comprou contact under RLS and pauses the AI without touching the stage', async () => {
+    const contact = '5513997000201';
+    const contactRow = await admin.query<{ id: string }>(
+      `INSERT INTO contacts (tenant_id, whatsapp_user_id, stage)
+       VALUES ($1, $2, 'Comprou') RETURNING id`,
+      [tenantA, contact],
+    );
+    const contactId = contactRow.rows[0]!.id;
+    const conversationRow = await admin.query<{ id: string }>(
+      `INSERT INTO conversations (tenant_id, contact_id, phone_number_id)
+       VALUES ($1, $2, $3) RETURNING id`,
+      [tenantA, contactId, phoneA],
+    );
+    const conversationId = conversationRow.rows[0]!.id;
+    const echo = {
+      externalMessageId: 'wamid.echo.comprou.rls',
+      to: contact,
+      messageType: 'text',
+      textBody: 'Obrigado, cliente antigo!',
+      sentAt: new Date(),
+    };
+    expect(await restrictedDatabase.ingestWhatsAppAppEchoes(phoneA, [echo])).toBe(true);
+    expect(await restrictedDatabase.ingestWhatsAppAppEchoes(phoneA, [echo])).toBe(true);
+
+    const messages = await admin.query<{ direction: string; text_body: string }>(
+      `SELECT direction, text_body FROM messages
+       WHERE tenant_id = $1 AND external_message_id = 'wamid.echo.comprou.rls'`,
+      [tenantA],
+    );
+    expect(messages.rows).toEqual([
+      { direction: 'OUTBOUND', text_body: 'Obrigado, cliente antigo!' },
+    ]);
+    const stage = await admin.query<{ stage: string }>(`SELECT stage FROM contacts WHERE id = $1`, [
+      contactId,
+    ]);
+    expect(stage.rows[0]!.stage).toBe('Comprou');
+    expect(await restrictedDatabase.conversationAppReplyPaused(tenantA, conversationId)).toBe(true);
+  });
+
+  it('creates contact, conversation and outbound message for an unseen echo recipient under RLS', async () => {
+    const contact = '5513997000202';
+    expect(
+      await restrictedDatabase.ingestWhatsAppAppEchoes(phoneA, [
+        {
+          externalMessageId: 'wamid.echo.unseen.rls',
+          to: contact,
+          messageType: 'text',
+          textBody: 'Primeiro contato pelo app',
+          sentAt: new Date(),
+        },
+      ]),
+    ).toBe(true);
+
+    const found = await admin.query<{
+      conversation_id: string;
+      stage: string;
+      direction: string;
+    }>(
+      `SELECT conversations.id AS conversation_id, contacts.stage, messages.direction
+       FROM contacts
+       JOIN conversations ON conversations.tenant_id = contacts.tenant_id
+         AND conversations.contact_id = contacts.id
+       JOIN messages ON messages.tenant_id = contacts.tenant_id
+         AND messages.conversation_id = conversations.id
+       WHERE contacts.tenant_id = $1 AND contacts.whatsapp_user_id = $2
+         AND messages.external_message_id = 'wamid.echo.unseen.rls'`,
+      [tenantA, contact],
+    );
+    expect(found.rows).toHaveLength(1);
+    expect(found.rows[0]).toMatchObject({ stage: 'Novo', direction: 'OUTBOUND' });
+    expect(
+      await restrictedDatabase.conversationAppReplyPaused(tenantA, found.rows[0]!.conversation_id),
+    ).toBe(true);
   });
 });
