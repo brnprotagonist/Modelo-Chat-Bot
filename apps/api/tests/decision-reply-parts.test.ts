@@ -10,6 +10,7 @@ import {
 } from '../src/sales/contracts.js';
 import {
   HANDOFF_CUSTOMER_MESSAGES,
+  outOfScopeDeclineReplyParts,
   RejectedDecisionError,
   validateSalesDecision,
 } from '../src/sales/decision.js';
@@ -385,5 +386,81 @@ describe('reply_parts acima dos limites do schema estrito', () => {
       contextWithAgenda(),
     );
     expect(withEmpty.reply_parts).toEqual(['Consigo sim, qual horário fica melhor?']);
+  });
+});
+
+describe('recusa fora do escopo determinística em português correto', () => {
+  function declineContext(name: string, businessSummary: string): ContextPack {
+    return {
+      tenant: { id: tenantId, name },
+      company_configuration: { businessSummary },
+    } as unknown as ContextPack;
+  }
+
+  function expectCleanDecline(parts: string[]): string {
+    const joined = parts.join(' ');
+    expect(joined).not.toMatch(/[,;:]\./);
+    expect(joined).not.toMatch(/\s(?:e|ou|de|da|do|em|com|para|na|no)\./i);
+    expect(joined).not.toMatch(/[,;:]$/m);
+    for (const part of parts) expect(part.length).toBeLessThanOrEqual(140);
+    return joined;
+  }
+
+  it('resumo sem o nome no começo: "atua no ramo de" sai e o corte não deixa vírgula antes do ponto', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext(
+        'Blessing Consultoria',
+        'Atua no ramo de segurança do trabalho e oferece treinamentos, consultorias e laudos.',
+      ),
+    );
+
+    const joined = expectCleanDecline(parts);
+    expect(joined).not.toContain('atua');
+    expect(joined).toContain('trabalha com segurança do trabalho');
+  });
+
+  it('resumo com o nome no começo: mesma saída limpa, sem "atua" depois de "trabalha com"', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext(
+        'Blessing Consultoria',
+        'A Blessing Consultoria atua no ramo de segurança do trabalho e oferece treinamentos, consultorias e laudos.',
+      ),
+    );
+
+    const joined = expectCleanDecline(parts);
+    expect(joined).not.toContain('atua');
+    expect(joined).toContain('trabalha com segurança do trabalho');
+  });
+
+  it('corte dentro de uma lista termina em palavra inteira, sem pontuação pendurada', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext(
+        'Blessing Consultoria',
+        'Oferece treinamentos, consultorias, laudos, perícias, auditorias e programas de prevenção para empresas de todos os portes.',
+      ),
+    );
+
+    const joined = expectCleanDecline(parts);
+    expect(joined).toContain('trabalha com treinamentos');
+  });
+
+  it('sigla inicial do ramo continua em maiúsculas depois de tirar o verbo', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext(
+        'Blessing Consultoria',
+        'Oferece EPI e treinamentos de segurança do trabalho para empresas.',
+      ),
+    );
+
+    expect(expectCleanDecline(parts)).toContain('trabalha com EPI');
+  });
+
+  it('ramo vazio depois da limpeza cai na recusa só com o nome', () => {
+    const parts = outOfScopeDeclineReplyParts(
+      declineContext('Blessing Consultoria', 'Atua no ramo de.'),
+    );
+
+    expect(parts.join(' ')).toContain('Esse serviço a Blessing Consultoria não faz.');
+    expect(parts.join(' ')).not.toContain('trabalha com');
   });
 });
