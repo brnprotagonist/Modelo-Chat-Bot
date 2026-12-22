@@ -192,7 +192,7 @@ def cutover():
     shutil.copy2(CONFIG, BACKUP)
     BACKUP.chmod(0o600)
     updates = {'ASSISTANT_CONFIGURATOR_ENABLED': 'true', 'ASSISTANT_CONFIGURATOR_API_KEY': key,
-               'ASSISTANT_CONFIGURATOR_MODEL': 'openai/gpt-6-luna',
+               'ASSISTANT_CONFIGURATOR_MODEL': 'deepseek/deepseek-v4.1-flash-1214',
                'ASSISTANT_CONFIGURATOR_BASE_URL': 'https://ai-gateway.vercel.sh/v1',
                'ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL': 'google/gemini-3.5-transcribe'}
     if env.get('ASSISTANT_DRAFT_ENABLED') != 'true':

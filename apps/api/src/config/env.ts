@@ -163,7 +163,7 @@ const salesProviderEnvSchema = z
   .object({
     AI_GATEWAY_API_KEY: z.string().min(1),
     AI_GATEWAY_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
-    AI_GATEWAY_MODEL: z.string().min(1).default('openai/gpt-5.6-luna'),
+    AI_GATEWAY_MODEL: z.string().min(1).default('deepseek/deepseek-v4.1-flash-1214'),
     AI_GATEWAY_TRANSCRIPTION_MODEL: z.string().min(1).default('google/gemini-3.5-transcribe'),
     SALES_AGENT_RUNTIME: z.enum(['legacy', 'eve']).default('legacy'),
     ALLOW_AGENTIC_SALES_RUNTIME: z.enum(['0', '1']).default('0'),
@@ -262,7 +262,9 @@ export function requireStripeEnv(
 const configuratorEnvSchema = z.object({
   ASSISTANT_CONFIGURATOR_API_KEY: z.string().min(1),
   ASSISTANT_CONFIGURATOR_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
-  ASSISTANT_CONFIGURATOR_MODEL: z.literal('openai/gpt-6-luna').default('openai/gpt-6-luna'),
+  ASSISTANT_CONFIGURATOR_MODEL: z
+    .literal('deepseek/deepseek-v4.1-flash-1214')
+    .default('deepseek/deepseek-v4.1-flash-1214'),
   ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL: z
     .literal('google/gemini-3.5-transcribe')
     .default('google/gemini-3.5-transcribe'),
