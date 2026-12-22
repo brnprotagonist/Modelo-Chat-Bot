@@ -24,6 +24,7 @@ import {
   useCompanyProfile,
   type WhatsAppSummary,
 } from './shared.js';
+import { WhatsAppLinkCard } from './whatsapp-link-card.js';
 
 const connectionErrors: Record<string, string> = {
   subscription_required: 'Assine a Pulso na aba Assinatura para conectar o WhatsApp.',
@@ -134,78 +135,86 @@ export function WhatsAppTab({ whatsapp }: { whatsapp: WhatsAppSummary }) {
   }[view.state];
   const number = whatsappNumberLabel(view.state, profile.whatsapp.number);
   return (
-    <Section title="Conexão do WhatsApp">
-      <div className="status-big" data-state={view.state} data-tour="whatsapp-status">
-        <span className="status-icon" data-tone={tone} aria-hidden="true">
-          <Icon name="chat" />
-        </span>
-        <div className="whatsapp-status-copy">
-          <strong>{headline}</strong>
-          <span data-testid="whatsapp-checked-at">
-            {number}
-            {checked ? ` · ${checked}` : ''}
+    <>
+      <Section title="Conexão do WhatsApp">
+        <div className="status-big" data-state={view.state} data-tour="whatsapp-status">
+          <span className="status-icon" data-tone={tone} aria-hidden="true">
+            <Icon name="chat" />
           </span>
+          <div className="whatsapp-status-copy">
+            <strong>{headline}</strong>
+            <span data-testid="whatsapp-checked-at">
+              {number}
+              {checked ? ` · ${checked}` : ''}
+            </span>
+          </div>
+          <Badge tone={tone}>{label}</Badge>
         </div>
-        <Badge tone={tone}>{label}</Badge>
-      </div>
-      {showProblem ? (
-        <div
-          className="whatsapp-connection-reason"
-          data-testid="whatsapp-connection-reason"
-          role="status"
-        >
-          <strong>{view.reason?.title ?? 'A conexão precisa de atenção.'}</strong>
-          {view.reason?.step ? <span>{view.reason.step}</span> : null}
-        </div>
-      ) : null}
-      {view.state === 'disconnected' ? <p className="profile-hint">{hint}</p> : null}
-      {error ? <Feedback tone="error">{error}</Feedback> : null}
-      {setupError ? (
-        <Feedback tone="error">
-          {setupError}{' '}
-          <Button variant="ghost" size="sm" onClick={() => setSetupAttempt((n) => n + 1)}>
-            Tentar de novo
-          </Button>
-        </Feedback>
-      ) : null}
-      <div className="profile-form-actions" data-tour="whatsapp-actions">
-        {view.state === 'connected' && setupBilling?.facts.aiEnabled === false ? (
-          <a className="ui-button" data-variant="primary" href={panelHref('/ligar-ia')}>
-            Continuar: ligar a IA
-          </a>
+        {showProblem ? (
+          <div
+            className="whatsapp-connection-reason"
+            data-testid="whatsapp-connection-reason"
+            role="status"
+          >
+            <strong>{view.reason?.title ?? 'A conexão precisa de atenção.'}</strong>
+            {view.reason?.step ? <span>{view.reason.step}</span> : null}
+          </div>
         ) : null}
-        {profile.canEdit ? (
-          <Button variant={view.state === 'connected' ? 'default' : 'primary'} onClick={openBefore}>
-            {connectActionLabel(view.state)}
-          </Button>
-        ) : (
-          <p className="profile-hint">Somente o proprietário pode reconectar o WhatsApp.</p>
-        )}
-        {canSwap ? <Button onClick={() => setSwap(true)}>Trocar número</Button> : null}
-      </div>
-      <p className="profile-hint whatsapp-card-tip" data-tour="whatsapp-tip">
-        Responder clientes não tem custo na Meta. A Meta só cobra conversas que a empresa inicia, e
-        a Pulso não inicia conversas.
-      </p>
-      {view.state === 'never' ? null : <MetaTasksNotice collapsed />}
-      {before ? (
-        <ConnectBeforeDialog
-          onClose={() => setBefore(false)}
-          onError={setError}
-          describeError={(code) => connectionErrorMessage(code, setupBilling)}
-        />
+        {view.state === 'disconnected' ? <p className="profile-hint">{hint}</p> : null}
+        {error ? <Feedback tone="error">{error}</Feedback> : null}
+        {setupError ? (
+          <Feedback tone="error">
+            {setupError}{' '}
+            <Button variant="ghost" size="sm" onClick={() => setSetupAttempt((n) => n + 1)}>
+              Tentar de novo
+            </Button>
+          </Feedback>
+        ) : null}
+        <div className="profile-form-actions" data-tour="whatsapp-actions">
+          {view.state === 'connected' && setupBilling?.facts.aiEnabled === false ? (
+            <a className="ui-button" data-variant="primary" href={panelHref('/ligar-ia')}>
+              Continuar: ligar a IA
+            </a>
+          ) : null}
+          {profile.canEdit ? (
+            <Button
+              variant={view.state === 'connected' ? 'default' : 'primary'}
+              onClick={openBefore}
+            >
+              {connectActionLabel(view.state)}
+            </Button>
+          ) : (
+            <p className="profile-hint">Somente o proprietário pode reconectar o WhatsApp.</p>
+          )}
+          {canSwap ? <Button onClick={() => setSwap(true)}>Trocar número</Button> : null}
+        </div>
+        <p className="profile-hint whatsapp-card-tip" data-tour="whatsapp-tip">
+          Responder clientes não tem custo na Meta. A Meta só cobra conversas que a empresa inicia,
+          e a Pulso não inicia conversas.
+        </p>
+        {view.state === 'never' ? null : <MetaTasksNotice collapsed />}
+        {before ? (
+          <ConnectBeforeDialog
+            onClose={() => setBefore(false)}
+            onError={setError}
+            describeError={(code) => connectionErrorMessage(code, setupBilling)}
+          />
+        ) : null}
+        {swap ? (
+          <ConfirmDialog
+            title={swapNumberConfirmation.title}
+            text={swapNumberConfirmation.text}
+            confirmLabel={swapNumberConfirmation.confirmLabel}
+            cancelLabel={swapNumberConfirmation.cancelLabel}
+            tone="danger"
+            onConfirm={swapNumber}
+            onClose={() => setSwap(false)}
+          />
+        ) : null}
+      </Section>
+      {view.state === 'connected' && profile.whatsapp.number ? (
+        <WhatsAppLinkCard number={profile.whatsapp.number} />
       ) : null}
-      {swap ? (
-        <ConfirmDialog
-          title={swapNumberConfirmation.title}
-          text={swapNumberConfirmation.text}
-          confirmLabel={swapNumberConfirmation.confirmLabel}
-          cancelLabel={swapNumberConfirmation.cancelLabel}
-          tone="danger"
-          onConfirm={swapNumber}
-          onClose={() => setSwap(false)}
-        />
-      ) : null}
-    </Section>
+    </>
   );
 }
