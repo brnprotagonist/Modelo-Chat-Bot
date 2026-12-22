@@ -284,7 +284,7 @@ withDb('OWNER configurator API, quotas, persistence and audio', () => {
     expect(configure).toHaveBeenCalledTimes(calls + 1);
     expect((await app.inject({ url: endpoint, headers: owner })).json()).toEqual(before);
   });
-  it('enforces duration from the container, separates transcription from the configurator and never logs audio', async () => {
+  it('enforces duration from the container, separates transcription from Luna and never logs audio', async () => {
     await clearThrottle();
     const buffer = wav();
     transcribe.mockResolvedValueOnce({

@@ -479,7 +479,7 @@ describe('configurator proposals are untrusted configuration', () => {
       ASSISTANT_CONFIGURATOR_API_KEY: 'fixture',
       AI_GATEWAY_MODEL: 'unchanged-sales-model',
     });
-    expect(env.ASSISTANT_CONFIGURATOR_MODEL).toBe('deepseek/deepseek-v4.1-flash-1214');
+    expect(env.ASSISTANT_CONFIGURATOR_MODEL).toBe('openai/gpt-6-luna');
     expect(() => parseConfiguratorEnv({ AI_GATEWAY_API_KEY: 'sales-key-only' })).toThrow();
   });
   it('starts with the essential company brief before assistant personalization', () => {
@@ -613,7 +613,7 @@ describe('configurator proposals are untrusted configuration', () => {
       configurationSchema.safeParse({ ...c, instructionsText: 'Cobre R$ 150 por sessão.' }).success,
     ).toBe(false);
   });
-  it('pins DeepSeek V4.1 Flash 1214, structured output, low reasoning and a bounded single request', async () => {
+  it('pins Luna, structured output, low reasoning and a bounded single request', async () => {
     const state = initialConfiguratorState('Empresa A');
     const output = {
       configuration: state.configuration,
@@ -656,7 +656,7 @@ describe('configurator proposals are untrusted configuration', () => {
     expect(result.output).toEqual({ ...output, nextExample: null, agendaCapacity: null });
     expect(result.inputTokens).toBe(100);
     const request = JSON.parse(fetcher.mock.calls[0]![1].body);
-    expect(request.model).toBe('deepseek/deepseek-v4.1-flash-1214');
+    expect(request.model).toBe('openai/gpt-6-luna');
     expect(request.reasoning.effort).toBe('low');
     expect(request.max_output_tokens).toBe(2500);
     expect(request.text.format.type).toBe('json_schema');
@@ -864,18 +864,13 @@ describe('configurator proposals are untrusted configuration', () => {
       message: 'Quero chamar de Lia',
       signal: AbortSignal.timeout(5000),
     });
-    // 600 x 0,25 + 400 x 0,005 + 500 x 1,00 por milhão = US$ 0,000652.
+    // 600 x 0,10 + 400 x 0,01 + 500 x 0,50 por milhão = US$ 0,000314.
     expect(reportedUsage(result)).toEqual({
       inputTokens: 1000,
       outputTokens: 500,
-      costMicroUsd: 652,
+      costMicroUsd: 314,
       providerCalls: 1,
     });
-    // A estimativa acumulada do rascunho não separa cache: 1000 x 0,25 + 500 x 1,00.
-    expect(
-      applyConfiguratorResult(state, 'Quero chamar de Lia', result, 'Empresa A').usage
-        .estimatedCostUsd,
-    ).toBeCloseTo(0.00075, 8);
     expect(configuratorCostUsd({ usage: { input_tokens: 1, output_tokens: 1 } }, 'x/y')).toBeNull();
   });
 

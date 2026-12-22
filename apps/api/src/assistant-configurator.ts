@@ -12,18 +12,19 @@ import { buildSiteDataBlock, type ReadSiteResult } from './site-reader/index.js'
 import type { ConfiguratorAgendaContext } from './assistant-configurator-agenda.js';
 import { generalExamples, segmentExample } from './business-segments.js';
 
-export const CONFIGURATOR_MODEL = 'deepseek/deepseek-v4.1-flash-1214';
+export const CONFIGURATOR_MODEL = 'openai/gpt-6-luna';
 
 /**
  * Preço por milhão de tokens em USD, por modelo da configuradora. É só o
  * fallback: quando o AI Gateway informa o custo da geração, esse valor manda.
- * Fonte: preço de lista em `GET https://ai-gateway.vercel.sh/v1/models`
- * (consultado em 22/12/2026): entrada US$ 0,25; entrada em cache US$ 0,005;
- * saída US$ 1,00.
+ * Fonte: página do modelo `gpt-6-luna` na OpenAI (consultada em 08/12/2026):
+ * entrada US$ 0,10; entrada em cache US$ 0,01; saída US$ 0,50.
  */
-const configuratorPrice = { input: 0.25, cachedInput: 0.005, output: 1 };
-const configuratorPricesUsdPerMillion: Record<string, typeof configuratorPrice> = {
-  [CONFIGURATOR_MODEL]: configuratorPrice,
+const configuratorPricesUsdPerMillion: Record<
+  string,
+  { input: number; cachedInput: number; output: number }
+> = {
+  'openai/gpt-6-luna': { input: 0.1, cachedInput: 0.01, output: 0.5 },
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -767,9 +768,7 @@ export function applySiteResult(
       inputTokens: state.usage.inputTokens + inputTokens,
       outputTokens: state.usage.outputTokens + outputTokens,
       estimatedCostUsd:
-        state.usage.estimatedCostUsd +
-        (inputTokens * configuratorPrice.input + outputTokens * configuratorPrice.output) /
-          1_000_000,
+        state.usage.estimatedCostUsd + (inputTokens * 0.1 + outputTokens * 0.5) / 1_000_000,
     },
   };
 }
@@ -1103,9 +1102,7 @@ export function applyConfiguratorResult(
       inputTokens: state.usage.inputTokens + inputTokens,
       outputTokens: state.usage.outputTokens + outputTokens,
       estimatedCostUsd:
-        state.usage.estimatedCostUsd +
-        (inputTokens * configuratorPrice.input + outputTokens * configuratorPrice.output) /
-          1_000_000,
+        state.usage.estimatedCostUsd + (inputTokens * 0.1 + outputTokens * 0.5) / 1_000_000,
       actualCostUsd:
         result.actualCostUsd == null || state.usage.actualCostUsd === null
           ? null

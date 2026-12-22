@@ -262,9 +262,7 @@ export function requireStripeEnv(
 const configuratorEnvSchema = z.object({
   ASSISTANT_CONFIGURATOR_API_KEY: z.string().min(1),
   ASSISTANT_CONFIGURATOR_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
-  ASSISTANT_CONFIGURATOR_MODEL: z
-    .literal('deepseek/deepseek-v4.1-flash-1214')
-    .default('deepseek/deepseek-v4.1-flash-1214'),
+  ASSISTANT_CONFIGURATOR_MODEL: z.literal('openai/gpt-6-luna').default('openai/gpt-6-luna'),
   ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL: z
     .literal('google/gemini-3.5-transcribe')
     .default('google/gemini-3.5-transcribe'),
