@@ -17,7 +17,8 @@
  *     --runs 2 --out "$HOME/model-compare"
  *
  * Opções: `--models a,b`, `--runs N` (padrão 2), `--out <pasta>` (padrão
- * `test-results/`). Fora da VM, compile a Eve antes:
+ * `test-results/`), `--dump-decisions` (grava no JSON a saída bruta do modelo e
+ * a decisão final de cada turno). Fora da VM, compile a Eve antes:
  * `pnpm --filter @pulso/eve-agent build`.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -294,6 +295,10 @@ export type TurnRecord = {
   factPassed: boolean | null;
   latencyMs: number;
   usage: TurnUsage;
+  /** Só com `--dump-decisions`. */
+  rawOutput?: unknown;
+  /** Só com `--dump-decisions`: a decisão aceita ou a do fallback. */
+  decision?: SalesTurnDecision | null;
 };
 
 function pendingSubject(pendency: { kind: string; reasonCode: string }): PendingSubject {
@@ -315,6 +320,7 @@ export async function runConversation(
   model: string,
   runner: Pick<ModelRunner, 'decide'>,
   fixture: Fixture,
+  dumpDecisions = false,
 ): Promise<TurnRecord[]> {
   const messages: Array<{ direction: 'INBOUND' | 'OUTBOUND'; body: string; sentAt: Date }> = [];
   const pendencies = new Map<PendingSubject, Date>();
@@ -444,6 +450,7 @@ export async function runConversation(
       factPassed: checkFact(index + 1, reply.join('\n'), decision),
       latencyMs,
       usage: turnUsage(model, call.steps),
+      ...(dumpDecisions ? { rawOutput: call.raw ?? null, decision } : {}),
     });
   }
   return records;
@@ -678,6 +685,7 @@ export async function main(
     .filter(Boolean);
   const runs = Number(option(argv, '--runs') ?? 2);
   if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs exige um inteiro positivo');
+  const dumpDecisions = argv.includes('--dump-decisions');
   const outDir = resolve(option(argv, '--out') ?? join(root, 'test-results'));
   // Antes de pagar qualquer chamada: a pasta do relatório precisa existir.
   await mkdir(outDir, { recursive: true });
@@ -692,7 +700,7 @@ export async function main(
       runner = await openModel(model);
       for (let run = 0; run < runs; run += 1) {
         console.error(`${model}: conversa ${run + 1}/${runs}`);
-        result.runs.push(await runConversation(model, runner, fixture));
+        result.runs.push(await runConversation(model, runner, fixture, dumpDecisions));
       }
     } catch (error) {
       result.error = errorText(error);

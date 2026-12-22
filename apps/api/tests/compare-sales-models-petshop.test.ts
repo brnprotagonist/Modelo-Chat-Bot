@@ -176,6 +176,8 @@ describe('execução', () => {
     expect(summary[1]).toMatchObject({ schemaValidPercent: 0 });
     expect(results[1].runs[0][0].rawSchemaIssues).toContain('reply_parts:invalid_type');
     expect(results[1].runs[0][0]).toMatchObject({ accepted: false, outcome: 'fallback' });
+    expect(results[1].runs[0][0]).not.toHaveProperty('rawOutput');
+    expect(results[1].runs[0][0]).not.toHaveProperty('decision');
 
     // O Context Pack de cada turno vê a conversa anterior, o catálogo e a
     // Pendência aberta pelo Handoff, como no worker.
@@ -187,5 +189,34 @@ describe('execução', () => {
     ]);
     expect(last.approved_catalog?.length).toBeGreaterThan(0);
     expect(last.open_pendencies?.map((item) => item.subject)).toContain('atendimento');
+  });
+
+  it('--dump-decisions grava a saída bruta e a decisão final de cada turno', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const outDir = await mkdtemp(join(tmpdir(), 'pulso-compare-'));
+    dirs.push(outDir);
+    const open: OpenModel = async () => ({
+      close: async () => undefined,
+      decide: async (context) => ({
+        raw: reply(context, { texto: 'chave segredo-do-teste' }),
+        steps: [],
+      }),
+    });
+
+    const { jsonPath } = await main(
+      ['--models', 'fake/b', '--runs', '1', '--dump-decisions', '--out', outDir],
+      { ALLOW_BILLABLE_EVALS: '1', AI_GATEWAY_API_KEY: 'segredo-do-teste' },
+      open,
+    );
+
+    const json = await readFile(jsonPath, 'utf8');
+    const turns = JSON.parse(json).results[0].runs[0];
+    expect(turns).toHaveLength(11);
+    expect(turns[1].rawOutput.reply_parts).toEqual({ texto: 'chave [redacted]' });
+    expect(turns[1].decision).toMatchObject({
+      proposed_action: 'REPLY_ONLY',
+      reply_parts: ['Banho porte pequeno custa R$\u00a050,00 por banho. Quer seguir?'],
+    });
   });
 });
