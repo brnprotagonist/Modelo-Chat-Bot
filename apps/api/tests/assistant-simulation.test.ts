@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
 import { ASSISTANT_BASE_PLAYBOOK, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
@@ -86,6 +86,17 @@ describe('assistant simulation price fallback', () => {
     await expect(simulate('quanto custa o treinamento?')).resolves.toEqual([
       expect.stringMatching(/^Treinamento custa R\$\s150,00 por curso completo\. Quer seguir\?$/),
     ]);
+  });
+
+  it('logs the rejection reason without message text or customer data', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await simulate('quanto custa o treinamento? meu nome é Ana');
+    const events = warn.mock.calls.map(([line]) => JSON.parse(String(line)));
+    warn.mockRestore();
+    expect(events).toContainEqual({
+      event: 'sales_decision_simulation_rejected',
+      reason: 'AI reply attempted to state an unapproved price or discount',
+    });
   });
 
   it('shows the handoff fallback when the customer asks about a discount', async () => {
