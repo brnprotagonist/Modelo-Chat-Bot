@@ -1,0 +1,11 @@
+/* Cartão "Link para seus clientes" da aba WhatsApp. O link quebra em qualquer
+ * ponto para caber no celular, inclusive com a mensagem inicial codificada. */
+.whatsapp-link-url {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-surface-soft);
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
