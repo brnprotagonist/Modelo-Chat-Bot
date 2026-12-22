@@ -501,13 +501,13 @@ async function runSalesJob(
       firstContactSince,
       ...(agendaDeps
         ? {
-            loadAgenda: async (context) =>
+            loadAgenda: async (context, catalog) =>
               (
                 await loadSalesAgenda({
                   deps: agendaDeps,
                   tenantId: job.tenantId,
                   conversationId: job.conversationId,
-                  catalog: context.approved_catalog ?? [],
+                  catalog,
                   paymentPix: context.payment.pix,
                   recentMessages: context.recent_messages,
                 })

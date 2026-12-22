@@ -21,6 +21,85 @@ export function itemNameWords(name: string): string[] {
 }
 
 /**
+ * Palavras que só dão nome à dimensão ("porte pequeno"): o cliente diz
+ * "cachorro pequeno" e continua pedindo o mesmo item.
+ */
+const ATTRIBUTE_LABELS = ['porte', 'tamanho'];
+
+/**
+ * Palavras que o texto precisa trazer para citar o item. O nome da dimensão é
+ * dispensável quando sobram ao menos duas palavras; com uma só ("Banho tamanho
+ * G" vira "banho"), ele continua obrigatório.
+ */
+export function withoutAttributeLabel(words: readonly string[]): string[] {
+  const rest = words.filter((word) => !ATTRIBUTE_LABELS.includes(word));
+  return rest.length >= 2 ? rest : [...words];
+}
+
+/** Nome da dimensão que falta para escolher entre os itens; `null` sem dimensão comum. */
+export function missingAttribute(text: string, items: readonly NamedItem[]): string | null {
+  const said = new Set(commercialWords(text));
+  for (const attribute of ATTRIBUTE_LABELS) {
+    const values = items.map((item) => {
+      const words = commercialWords(item.name);
+      const index = words.indexOf(attribute);
+      return index < 0 ? undefined : words[index + 1];
+    });
+    if (
+      new Set(values).size >= 2 &&
+      values.every((value) => value !== undefined && !said.has(value))
+    ) {
+      return attribute;
+    }
+  }
+  return null;
+}
+
+const BENEFICIARY_PATTERN =
+  /\b(?:(?:pra|para|pro)(?:\s+(?:o|a|um|uma|meu|minha))?|(?:do|da|de)\s+(?:meu|minha))\s+([\p{L}]+)/gu;
+
+/** Para quem é o pedido: "cachorro" em "banho pra um cachorro pequeno". */
+export function beneficiaryWords(text: string): string[] {
+  return [...commercialWords(text).join(' ').matchAll(BENEFICIARY_PATTERN)].map(
+    (match) => match[1]!,
+  );
+}
+
+function sameWord(left: string, right: string): boolean {
+  if (left === right) return true;
+  return left.length >= 5 && right.length >= 5 && left.slice(0, 5) === right.slice(0, 5);
+}
+
+/**
+ * Itens ligados à conversa, os mais próximos da mensagem atual primeiro. Basta
+ * uma palavra do nome: quem pergunta "quanto é o banho?" precisa que a IA veja
+ * todos os banhos para dizer o preço ou perguntar o porte.
+ */
+export function relatedItems<T extends NamedItem>(
+  catalog: readonly T[],
+  currentTurn: string,
+  conversation: string,
+): T[] {
+  const turnWords = commercialWords(currentTurn);
+  const conversationWords = commercialWords(conversation);
+  return catalog
+    .map((item) => {
+      const words = commercialWords(item.name).filter(
+        (word) =>
+          (word.length >= 3 || /\d/u.test(word)) &&
+          !NAME_CONNECTIVES.has(word) &&
+          !ATTRIBUTE_LABELS.includes(word),
+      );
+      const hits = (said: readonly string[]) =>
+        words.filter((word) => said.some((other) => sameWord(word, other))).length;
+      return { item, now: hits(turnWords), before: hits(conversationWords) };
+    })
+    .filter(({ now, before }) => now + before > 0)
+    .sort((left, right) => right.now - left.now || right.before - left.before)
+    .map(({ item }) => item);
+}
+
+/**
  * Entre os itens citados no texto, o único que contém todos os outros: "banho e
  * tosa porte grande" também contém as palavras de "Banho porte grande", mas o
  * pedido é de um item só. Se sobra no texto uma palavra do item menor depois de

@@ -166,7 +166,7 @@ export async function simulateAssistantTurn(
       ],
       ...(simulationAgenda
         ? {
-            loadAgenda: (context) => simulationAgenda.loadAgenda(context),
+            loadAgenda: (context, catalog) => simulationAgenda.loadAgenda(context, catalog),
             onAgendaUnavailable: () => undefined,
           }
         : {}),
