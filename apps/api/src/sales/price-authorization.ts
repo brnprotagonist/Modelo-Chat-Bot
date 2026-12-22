@@ -1073,11 +1073,17 @@ function requestedItemAuthorizes(
   const foreignWords = new Set(
     catalog.flatMap((other) => itemNameWords(other.name)).filter((word) => !ownWords.has(word)),
   );
-  if (commercialWords(`${head} ${tail}`).some((word) => foreignWords.has(word))) return false;
-  const subjects = [namedSubjectWords(head), namedSubjectAfterValue(tail)].flatMap(
-    (subject) => subject ?? [],
-  );
-  if (!subjects.every((word) => ownWords.has(word))) return false;
+  const statedWords = commercialWords(`${head} ${tail}`);
+  const statesOtherTerm = (word: string) =>
+    foreignWords.has(word) || (/\d/u.test(word) && !ownWords.has(word));
+  if (statedWords.some(statesOtherTerm)) return false;
+  const subject = namedSubjectWords(head) ?? [];
+  const tailSubject = namedSubjectAfterValue(tail) ?? [];
+  if (![...subject, ...tailSubject].every((word) => ownWords.has(word))) return false;
+  // "Banho fica R$ 160" para quem pediu banho e tosa atribui o preço a outro
+  // serviço; só um complemento ("pra porte grande fica") dispensa o nome inteiro.
+  const complement = /(?:^|[,:])\s*(?:pra|para|pro)\b/u.test(plain(head).trim());
+  if (subject.length > 0 && source !== head && !complement) return false;
   return itemTermsCover(
     item,
     label(head),

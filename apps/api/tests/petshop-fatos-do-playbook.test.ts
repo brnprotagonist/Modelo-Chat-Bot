@@ -187,6 +187,7 @@ describe('preço publicado sem o nome exato do item', () => {
   it.each([
     [PRICE_QUESTION, 'Banho e tosa pra porte grande sai R$ 160'],
     [PRICE_QUESTION, 'Pra porte grande, fica R$ 160,00'],
+    [PRICE_QUESTION, 'Pra porte grande fica R$ 160'],
     ['Quanto fica banho e tosa pra porte grande?', 'Fica R$ 160 por atendimento'],
     ['Vocês fazem leva e traz? Quanto custa?', 'Sim! Leva e traz em Santos fica R$ 20'],
     ['Vocês fazem leva e traz? Quanto custa?', 'Fazemos sim, são R$ 20 ida e volta'],
@@ -203,6 +204,7 @@ describe('preço publicado sem o nome exato do item', () => {
     [PRICE_QUESTION, 'Fica R$ 95'],
     [PRICE_QUESTION, 'Pra porte médio, fica R$ 160'],
     [PRICE_QUESTION, 'O laudo fica R$ 160'],
+    [PRICE_QUESTION, 'O banho fica R$ 160'],
     [PRICE_QUESTION, 'A consulta fica R$ 160'],
     [PRICE_QUESTION, 'Fica R$ 160 por mês'],
     [PRICE_QUESTION, 'O sinal fica R$ 160'],

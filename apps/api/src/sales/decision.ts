@@ -1984,22 +1984,26 @@ function logDecisionSchemaIssues(
     JSON.stringify({
       event: 'sales_decision_schema_rejected',
       issues: issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code })),
-      ...(isDecisionRecord(input) && issues.some((issue) => issue.path[0] === 'reply_parts')
-        ? { replyShape: replyShapeLogFields(input) }
+      ...(issues.some((issue) => issue.path[0] === 'reply_parts')
+        ? replyShapeLogFields(input)
         : {}),
     }),
   );
 }
 
-/** Tipo de `reply_parts` e nomes de chave desconhecidos, nunca o valor recebido. */
-function replyShapeLogFields(input: Record<string, unknown>): Record<string, unknown> {
+/**
+ * Tipo de `reply_parts` e nomes de chave desconhecidos, nunca o valor recebido.
+ * Sem `replyShape` no log, o modelo só omitiu o campo.
+ */
+function replyShapeLogFields(input: unknown): Record<string, unknown> {
+  if (!isDecisionRecord(input)) return {};
   const value = input.reply_parts;
-  return {
-    type: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value,
-    unknownKeys: Object.keys(input)
-      .filter((key) => !DECISION_KEYS.includes(key) && /^[a-z_]{1,40}$/i.test(key))
-      .slice(0, 8),
-  };
+  const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  const unknownKeys = Object.keys(input)
+    .filter((key) => !DECISION_KEYS.includes(key) && /^[a-z_]{1,40}$/i.test(key))
+    .slice(0, 8);
+  if (type === 'undefined' && unknownKeys.length === 0) return {};
+  return { replyShape: { type, unknownKeys } };
 }
 
 /**

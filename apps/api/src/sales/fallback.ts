@@ -227,15 +227,18 @@ export function catalogPriceForRequest(
   if (!priceRequestPattern.test(lastInbound)) return null;
   if (humanPricingWordsPattern.test(lastInbound) || humanPricingQuantityPattern.test(lastInbound))
     return null;
+  // "Vocês abrem no sábado?" cita um dia, mas a empresa já respondeu a isso por
+  // escrito: a pergunta anterior não põe condição no preço pedido agora.
+  const earlierCondition = inbound
+    .slice(1)
+    .some(
+      (text) =>
+        humanPricingWordsPattern.test(text) && businessFactForRequest(context, text) === null,
+    );
+  if (earlierCondition) return null;
 
   const catalog = catalogFor(context);
   const namedNow = catalogItemsNamedIn(catalog, lastInbound);
-  if (
-    namedNow.length === 0 &&
-    inbound.slice(1).some((text) => humanPricingWordsPattern.test(text))
-  ) {
-    return null;
-  }
   let item = mostSpecificItem(lastInbound, namedNow);
   if (namedNow.length === 0) {
     const bare = isBarePriceQuestion(lastInbound);
