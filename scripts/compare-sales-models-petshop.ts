@@ -100,6 +100,16 @@ export function stepUsagesFromEvents(events: readonly unknown[]): StepUsage[] {
   return [...steps.values()];
 }
 
+export function failureDetail(events: readonly unknown[]): string | undefined {
+  for (const event of events) {
+    const { type, data } = (event ?? {}) as { type?: string; data?: { message?: unknown } };
+    if (type?.endsWith('.failed') && typeof data?.message === 'string') {
+      return data.message.slice(0, 300);
+    }
+  }
+  return undefined;
+}
+
 /**
  * Soma o turno. O custo informado pelo gateway vale quando todo passo o traz;
  * senão vale o preço de tabela, que cobra o token em cache como entrada cheia.
@@ -248,7 +258,13 @@ export function checkFact(
 
 // ------------------------------------------------------------------ conversa
 
-export type ModelCall = { raw?: unknown; error?: unknown; steps: StepUsage[] };
+export type ModelCall = {
+  raw?: unknown;
+  error?: unknown;
+  /** Mensagem do passo que falhou, quando a Eve a informa. */
+  detail?: string | undefined;
+  steps: StepUsage[];
+};
 export type ModelRunner = {
   decide: (context: ContextPack) => Promise<ModelCall>;
   close: () => Promise<void>;
@@ -357,7 +373,7 @@ export async function runConversation(
       if (receipt) reason = 'o backend trocou a resposta pela conferência de comprovante';
       decision = receipt ?? accepted.decision;
     } catch (error) {
-      reason = errorText(error);
+      reason = [errorText(error), call.detail].filter(Boolean).join(': ');
       rejection = error;
       // Os mesmos ramos do worker; outra falha termina sem resposta (retry).
       if (error instanceof AgendaTimeRejectedError) {
@@ -616,7 +632,7 @@ export async function openEveModel(model: string, apiKey: string): Promise<Model
         const raw = await decide(context);
         return { raw, steps: stepUsagesFromEvents(events) };
       } catch (error) {
-        return { error, steps: stepUsagesFromEvents(events) };
+        return { error, detail: failureDetail(events), steps: stepUsagesFromEvents(events) };
       }
     },
   };
