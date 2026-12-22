@@ -4,6 +4,7 @@ import type {
   QuoteRequestDetails,
   SalesTurnDecision,
 } from './contracts.js';
+import { commercialWords, itemNameWords, mostSpecificItem } from './catalog-specificity.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -952,6 +953,34 @@ function textStatesPhrase(text: string, phrase: string): boolean {
   );
 }
 
+/** A base de cobrança e a duração ditas são as que o dono publicou para o item. */
+function itemTermsCover(
+  item: { chargedBy?: string | undefined; durationDays?: number | null | undefined },
+  clause: string,
+  priceTail: string,
+): boolean {
+  const basis = plain(item.chargedBy ?? '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const unsupportedCovered = [
+    ...priceTail.matchAll(new RegExp(unsupportedCatalogUnit.source, 'gu')),
+  ].every((mention) => basisCovers(basis, mention[0]));
+  const knownBasesCovered = ['por sessao', 'por unidade', 'por curso'].every(
+    (phrase) => !textStatesPhrase(priceTail, phrase) || basisCovers(basis, phrase),
+  );
+  const inventedBasis =
+    !basis && /\bpor\s+(?:aula|atendimento|visita|projeto|item|servico)\b/u.test(priceTail);
+  return (
+    unsupportedCovered &&
+    knownBasesCovered &&
+    !inventedBasis &&
+    (!basisWords(basis).includes('curso') ||
+      [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
+        (duration) => Number(duration[1]) === item.durationDays,
+      ))
+  );
+}
+
 /** O preço precisa do item aprovado na mesma oração, com unidade e duração do catálogo. */
 function catalogAuthorizes(
   text: string,
@@ -983,17 +1012,6 @@ function catalogAuthorizes(
     if (!named) return false;
     const predicate = clause.slice(named.position + named.variant.length).trim();
     const name = variants[0] ?? label(item.name);
-    const basis = plain(item.chargedBy ?? '')
-      .replace(/\s+/gu, ' ')
-      .trim();
-    const unsupportedCovered = [
-      ...priceTail.matchAll(new RegExp(unsupportedCatalogUnit.source, 'gu')),
-    ].every((mention) => basisCovers(basis, mention[0]));
-    const knownBasesCovered = ['por sessao', 'por unidade', 'por curso'].every(
-      (phrase) => !textStatesPhrase(priceTail, phrase) || basisCovers(basis, phrase),
-    );
-    const inventedBasis =
-      !basis && /\bpor\s+(?:aula|atendimento|visita|projeto|item|servico)\b/u.test(priceTail);
     return (
       item.priceCents === cents &&
       /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
@@ -1007,15 +1025,64 @@ function catalogAuthorizes(
         );
         return otherName !== name && Math.max(...otherPositions) > named.position;
       }) &&
-      unsupportedCovered &&
-      knownBasesCovered &&
-      !inventedBasis &&
-      (!basisWords(basis).includes('curso') ||
-        [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
-          (duration) => Number(duration[1]) === item.durationDays,
-        ))
+      itemTermsCover(item, clause, priceTail)
     );
   });
+}
+
+/** Termos que transformam o valor em outra coisa que não o preço do item. */
+const notItemPrice =
+  /\b(?:nao|nem|sem|sinal|entrada|taxa|multa|juros|parcel\w*|descont\w*|cada|total|tudo)\b/u;
+
+/**
+ * Preço do item que o cliente acabou de pedir quando a resposta não repete o
+ * nome publicado ("Pra porte grande, fica R$ 160"). Só vale com um único item
+ * identificado, o preço publicado exato e nenhuma palavra que aponte para outro
+ * item ou assunto. Quantidade pedida e orçamento em jogo ficam na regra estrita.
+ */
+function requestedItemAuthorizes(
+  text: string,
+  mentions: readonly PriceMention[],
+  index: number,
+  context: ContextPack,
+): boolean {
+  const mention = mentions[index]!;
+  if (mention.cents === null || mention.count !== undefined || context.approved_quote) return false;
+  const request = currentCustomerTurnText(context);
+  if (customerCountValues(request).some((value) => value !== 1)) return false;
+  const head =
+    text
+      .slice(mentions[index - 1]?.end ?? 0, mention.start)
+      .split(/[.!?;\n]/u)
+      .at(-1) ?? '';
+  const tail = valueScopeTail(text, mention.end, mentions[index + 1]?.start ?? text.length);
+  if (notItemPrice.test(plain(`${head} ${tail}`))) return false;
+
+  const catalog = catalogFor(context);
+  const sources = [head, request, `${head} ${request}`];
+  const source = sources.find((candidate) => catalogItemsNamedIn(candidate, context).length > 0);
+  if (source === undefined) return false;
+  const item = mostSpecificItem(source, catalogItemsNamedIn(source, context));
+  if (!item || item.priceCents !== mention.cents) return false;
+
+  const ownWords = new Set([
+    ...commercialWords(item.name),
+    ...commercialWords(item.scope ?? ''),
+    ...commercialWords(item.chargedBy ?? ''),
+  ]);
+  const foreignWords = new Set(
+    catalog.flatMap((other) => itemNameWords(other.name)).filter((word) => !ownWords.has(word)),
+  );
+  if (commercialWords(`${head} ${tail}`).some((word) => foreignWords.has(word))) return false;
+  const subjects = [namedSubjectWords(head), namedSubjectAfterValue(tail)].flatMap(
+    (subject) => subject ?? [],
+  );
+  if (!subjects.every((word) => ownWords.has(word))) return false;
+  return itemTermsCover(
+    item,
+    label(head),
+    plain(`${text.slice(mention.start, mention.end)}${tail}`),
+  );
 }
 
 const priceQuestion = /\b(?:quanto|preco|valores?|custa|custam|custo|orcamento)\b/u;
@@ -1034,9 +1101,8 @@ export function catalogPriceAnswerForInbound(context: ContextPack): string | nul
     .find((message) => message.direction === 'INBOUND');
   const text = plain(lastInbound?.body ?? '');
   if (!text || !priceQuestion.test(text)) return null;
-  const named = catalogItemsNamedIn(text, context);
-  if (named.length !== 1) return null;
-  const item = named[0]!;
+  const item = mostSpecificItem(text, catalogItemsNamedIn(text, context));
+  if (!item) return null;
   if (item.priceCents === null || !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0) {
     return null;
   }
@@ -1089,6 +1155,8 @@ export function checkCommercialValues(
     // autorizado pelo valor de outro orçamento.
     if (catalogAllowed && catalogAuthorizes(text, mentions, index, context)) fromCatalog += 1;
     else if (quoteAuthorizes(text, mentions, index, quote, context)) fromQuote += 1;
+    else if (catalogAllowed && requestedItemAuthorizes(text, mentions, index, context))
+      fromCatalog += 1;
     else unauthorized += 1;
     remainder += text.slice(cursor, mention.start) + ' ';
     cursor = mention.end;
