@@ -1562,6 +1562,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             {settings.canEdit && studio ? (
               <AssistantConfigurator
                 key={getSessionGeneration()}
+                unsaved={dirty}
                 canSave={valid && !saving && !loading && !conflicted}
                 saveNotice={error || (saving ? 'Salvando rascunho…' : '')}
                 onConfiguration={applyConfiguration}
@@ -1803,6 +1804,7 @@ export function AssistantSettingsCard({ companyName }: { companyName?: string | 
             {panel === 'company' ? (
               <PopupSection title="Resumo do que a IA já sabe" icon="sparkles">
                 <AssistantConfigurationSummary
+                  unsaved={dirty}
                   state={configuratorState}
                   companyName={companyName}
                   draft={settings.draft}

@@ -2,9 +2,12 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
+  AssistantConfigurationSummary,
   MissingAssistantQuestions,
   assistantQuestionHref,
   assistantQuestionLabels,
+  configuratorMessageText,
+  type ConfiguratorState,
 } from '../src/assistant-configurator';
 
 describe('perguntas obrigatórias do Meu Assistente no painel', () => {
@@ -35,5 +38,40 @@ describe('perguntas obrigatórias do Meu Assistente no painel', () => {
     expect(assistantQuestionLabels.installments).toBe('Parcela?');
     expect(assistantQuestionLabels.deposit).toBe('Pede sinal ou entrada?');
     expect(assistantQuestionHref('installments')).toBe('/?pergunta=installments#assistente');
+  });
+});
+
+describe('aviso de salvar o rascunho na conversa', () => {
+  const reply = {
+    role: 'assistant' as const,
+    content:
+      'Atualizei a proposta de serviços e preços. Salve o rascunho para testar; publique após revisar.\nParcela?',
+  };
+  const state = {
+    configuration: {
+      proposedCatalogEntries: [
+        { name: 'Banho', priceCents: null, currency: 'BRL', chargedBy: '', kind: 'SERVICE' },
+      ],
+    },
+  } as unknown as ConfiguratorState;
+
+  it('mostra o aviso só com alterações não salvas', () => {
+    expect(configuratorMessageText(reply, true)).toBe(reply.content);
+    expect(configuratorMessageText(reply, false)).toBe(
+      'Atualizei a proposta de serviços e preços. Publique após revisar.\nParcela?',
+    );
+  });
+
+  it('não altera o texto digitado pelo dono', () => {
+    const typed = { role: 'user' as const, content: reply.content };
+    expect(configuratorMessageText(typed, false)).toBe(reply.content);
+  });
+
+  it('só pede para salvar no resumo quando há alterações não salvas', () => {
+    const summary = (unsaved: boolean) =>
+      renderToStaticMarkup(createElement(AssistantConfigurationSummary, { state, unsaved }));
+    expect(summary(true)).toContain('Salve para testar e revise antes de publicar.');
+    expect(summary(false)).not.toContain('Salve');
+    expect(summary(false)).toContain('Revise antes de publicar.');
   });
 });

@@ -177,7 +177,17 @@ export function MissingAssistantQuestions({ keys }: { keys: readonly string[] })
   );
 }
 
+/** O servidor não sabe se o rascunho já foi salvo: a tela decide se pede para salvar. */
+export function configuratorMessageText(
+  message: { role: 'user' | 'assistant'; content: string },
+  unsaved: boolean,
+) {
+  if (unsaved || message.role === 'user') return message.content;
+  return message.content.replace('Salve o rascunho para testar; publique', 'Publique');
+}
+
 export function AssistantConfigurator(props: {
+  unsaved: boolean;
   canSave: boolean;
   saveNotice: string;
   onConfiguration: (
@@ -791,7 +801,7 @@ export function AssistantConfigurator(props: {
               ) : (
                 <>
                   <span className="sr-only">{m.role === 'user' ? 'Você' : 'Configuradora'}</span>
-                  <p>{m.content}</p>
+                  <p>{configuratorMessageText(m, props.unsaved)}</p>
                 </>
               )}
             </div>
@@ -1043,7 +1053,9 @@ export function AssistantConfigurationSummary({
   companyName,
   draft,
   published,
+  unsaved,
 }: {
+  unsaved: boolean;
   state: ConfiguratorState | null;
   companyName?: string | null;
   draft?: SummaryProfile | null;
@@ -1121,8 +1133,10 @@ export function AssistantConfigurationSummary({
                     })}{' '}
                 {item.chargedBy?.trim() ?? ''}
                 {item.durationDays ? ` · ${item.durationDays} dias` : ''}
-                {item.scope ? ` · ${item.scope}` : ''}. Salve para testar e revise antes de
-                publicar.
+                {item.scope ? ` · ${item.scope}` : ''}.{' '}
+                {unsaved
+                  ? 'Salve para testar e revise antes de publicar.'
+                  : 'Revise antes de publicar.'}
               </li>
             ))}
           </ul>
