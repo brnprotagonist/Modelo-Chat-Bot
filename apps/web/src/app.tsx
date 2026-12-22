@@ -1488,17 +1488,20 @@ export function App() {
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
-  if (demoOpen) {
-    return (
-      <DemoApp
-        onExit={() => {
-          window.history.replaceState(null, '', '#hoje');
-          setDemoOpen(false);
-        }}
-      />
-    );
-  }
-  return <PanelApp />;
+  return (
+    <ErrorBoundary wholePanel resetKey={demoOpen}>
+      {demoOpen ? (
+        <DemoApp
+          onExit={() => {
+            window.history.replaceState(null, '', '#hoje');
+            setDemoOpen(false);
+          }}
+        />
+      ) : (
+        <PanelApp />
+      )}
+    </ErrorBoundary>
+  );
 }
 
 function isDemoHash(hash: string) {
