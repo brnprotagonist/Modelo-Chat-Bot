@@ -1,6 +1,6 @@
 import type { OpenPendency, PlaybookEntryFlow, SalesContextData } from '@pulso/database';
 import type { ContactRelationship, ContextPack, QuoteContextState } from './contracts.js';
-import { buildContextPack, OPEN_PENDENCY_MOTOR_RULE } from './context.js';
+import { buildContextPack, fullCatalog, OPEN_PENDENCY_MOTOR_RULE } from './context.js';
 import { SALES_AGENDA_MOTOR_RULES } from './agenda.js';
 
 /**
@@ -88,9 +88,15 @@ export type SalesRoundOptions = {
   onCrmFieldsUnavailable?: ((error: unknown) => void) | undefined;
   /**
    * Agenda calculada pelo backend para este turno. Devolver null omite a seção
-   * e o turno segue sem ela.
+   * e o turno segue sem ela. `catalog` é o catálogo inteiro da empresa: o do
+   * Context Pack é só o recorte do turno.
    */
-  loadAgenda?: ((context: ContextPack) => Promise<ContextPack['agenda'] | null>) | undefined;
+  loadAgenda?:
+    | ((
+        context: ContextPack,
+        catalog: NonNullable<ContextPack['approved_catalog']>,
+      ) => Promise<ContextPack['agenda'] | null>)
+    | undefined;
   onAgendaUnavailable?: ((error: unknown) => void) | undefined;
   /**
    * Pendências abertas da conversa (#459). Alimentam `open_pendencies` e a
@@ -141,6 +147,21 @@ export function salesRoundSourceFromDatabase(data: SalesContextData): SalesRound
   };
 }
 
+/** A IA vê o preço dos serviços da agenda; a trava de preço precisa do mesmo item. */
+function addAgendaPrices(
+  context: ContextPack,
+  agenda: NonNullable<ContextPack['agenda']>,
+  catalog: NonNullable<ContextPack['approved_catalog']>,
+): void {
+  const shown = context.approved_catalog ?? [];
+  if (shown.length === catalog.length) return;
+  const names = new Set([
+    ...shown.map((entry) => entry.name),
+    ...agenda.services.map((service) => service.name),
+  ]);
+  context.approved_catalog = catalog.filter((entry) => names.has(entry.name));
+}
+
 export async function buildSalesRoundContext(
   source: SalesRoundSource,
   options: SalesRoundOptions,
@@ -182,8 +203,9 @@ export async function buildSalesRoundContext(
         return null;
       })
     : null;
+  const catalog = catalogApplies ? fullCatalog(source) : [];
   const agendaRead = options.loadAgenda
-    ? options.loadAgenda(context).catch((error: unknown) => {
+    ? options.loadAgenda(context, catalog).catch((error: unknown) => {
         options.onAgendaUnavailable?.(error);
         return null;
       })
@@ -204,6 +226,7 @@ export async function buildSalesRoundContext(
   const agenda = await agendaRead;
   if (agenda) {
     context.agenda = agenda;
+    if (!context.simulation) addAgendaPrices(context, agenda, catalog);
     // As regras de agenda dependem da seção existir neste turno.
     context.motor_rules.push(...SALES_AGENDA_MOTOR_RULES);
   }

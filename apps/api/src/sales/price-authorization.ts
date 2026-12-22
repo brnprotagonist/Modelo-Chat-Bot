@@ -4,7 +4,13 @@ import type {
   QuoteRequestDetails,
   SalesTurnDecision,
 } from './contracts.js';
-import { commercialWords, itemNameWords, mostSpecificItem } from './catalog-specificity.js';
+import {
+  beneficiaryWords,
+  commercialWords,
+  itemNameWords,
+  mostSpecificItem,
+  withoutAttributeLabel,
+} from './catalog-specificity.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -646,9 +652,11 @@ function catalogItemsNamedIn(text: string, context: ContextPack) {
   );
   if (exact.length > 0) return exact;
   return catalog.filter((item) => {
-    const words = label(item.name)
-      .split(' ')
-      .filter((word) => word.length >= 3 && !catalogConnectives.has(word));
+    const words = withoutAttributeLabel(
+      label(item.name)
+        .split(' ')
+        .filter((word) => word.length >= 3 && !catalogConnectives.has(word)),
+    );
     return words.length > 0 && words.every((word) => full.includes(` ${word} `));
   });
 }
@@ -1079,7 +1087,13 @@ function requestedItemAuthorizes(
   if (statedWords.some(statesOtherTerm)) return false;
   const subject = namedSubjectWords(head) ?? [];
   const tailSubject = namedSubjectAfterValue(tail) ?? [];
-  if (![...subject, ...tailSubject].every((word) => ownWords.has(word))) return false;
+  const beneficiaries = new Set(
+    context.recent_messages
+      .filter((message) => message.direction === 'INBOUND')
+      .flatMap((message) => beneficiaryWords(message.body ?? '')),
+  );
+  if (![...subject, ...tailSubject].every((word) => ownWords.has(word) || beneficiaries.has(word)))
+    return false;
   // "Banho fica R$ 160" para quem pediu banho e tosa atribui o preço a outro
   // serviço; só um complemento ("pra porte grande fica") dispensa o nome inteiro.
   const complement = /(?:^|[,:])\s*(?:pra|para|pro)\b/u.test(plain(head).trim());

@@ -1,4 +1,5 @@
 import { withoutBusinessHours } from './business-facts.js';
+import { catalogReplyInsteadOfWaiting } from './catalog-price-request.js';
 import { resolveKnowledgeSource } from './knowledge-source.js';
 import { aliasedReplyTexts, replyTexts } from './reply-shape.js';
 import type { ContactStage, PendingSubject } from '@pulso/database';
@@ -2048,6 +2049,23 @@ function unsafeAgendaLeadIn(text: string, context: ContextPack): boolean {
   return false;
 }
 
+/**
+ * O turno passaria a pergunta para o dono ou repetiria a espera. Pedido de
+ * pessoa, reclamação, comprovante e condição comercial nunca entram aqui.
+ */
+function leavesQuestionWaiting(decision: SalesTurnDecision): boolean {
+  if (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts)) {
+    return true;
+  }
+  if (decision.proposed_action !== 'HANDOFF' && !decision.handoff.requested) return false;
+  const reason = decision.handoff.reason_code;
+  return (
+    reason === 'UNANSWERED_QUESTION' ||
+    reason === 'UNCATALOGUED_QUOTE' ||
+    handoffCustomerMessage(reason) === null
+  );
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
@@ -2151,6 +2169,23 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     context.agenda?.openReservation?.status === 'AGUARDANDO_PIX';
   if (receiptReservationTemplate) {
     decision = { ...decision, reply_parts: [RESERVATION_RECEIPT_REPLY] };
+  }
+  const catalogReply = leavesQuestionWaiting(decision)
+    ? catalogReplyInsteadOfWaiting(context)
+    : null;
+  if (catalogReply) {
+    decision = {
+      ...decision,
+      reply_parts: [catalogReply],
+      proposed_action: 'REPLY_ONLY',
+      handoff: { requested: false, reason: null, reason_code: null },
+      knowledge_status: 'SUFFICIENT',
+      missing_required_fields: [],
+      quote_request: null,
+      agendaAction: undefined,
+      chasing_pending_subject: false,
+    };
+    console.warn(JSON.stringify({ event: 'sales_decision_catalog_reply' }));
   }
   let replyText = decision.reply_parts.join('\n');
   let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
