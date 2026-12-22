@@ -14,6 +14,8 @@ import {
   HANDOFF_CUSTOMER_MESSAGES,
   validateSalesDecision,
 } from './decision.js';
+import { businessFactForRequest } from './business-facts.js';
+import { mostSpecificItem } from './catalog-specificity.js';
 import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
 /** Sufixo da base do dono, exatamente como ele escreveu; vazio quando não há base. */
@@ -225,15 +227,23 @@ export function catalogPriceForRequest(
   if (!priceRequestPattern.test(lastInbound)) return null;
   if (humanPricingWordsPattern.test(lastInbound) || humanPricingQuantityPattern.test(lastInbound))
     return null;
-  if (inbound.slice(1).some((text) => humanPricingWordsPattern.test(text))) return null;
+  // "Vocês abrem no sábado?" cita um dia, mas a empresa já respondeu a isso por
+  // escrito: a pergunta anterior não põe condição no preço pedido agora.
+  const earlierCondition = inbound
+    .slice(1)
+    .some(
+      (text) =>
+        humanPricingWordsPattern.test(text) && businessFactForRequest(context, text) === null,
+    );
+  if (earlierCondition) return null;
 
   const catalog = catalogFor(context);
   const namedNow = catalogItemsNamedIn(catalog, lastInbound);
-  let item = namedNow.length === 1 ? namedNow[0] : null;
+  let item = mostSpecificItem(lastInbound, namedNow);
   if (namedNow.length === 0) {
     const bare = isBarePriceQuestion(lastInbound);
     const namedBefore = catalogItemsNamedIn(catalog, inbound.slice(1).join(' '));
-    if (bare && namedBefore.length === 1) item = namedBefore[0];
+    if (bare && namedBefore.length === 1) item = namedBefore[0]!;
   }
   if (!item || item.priceCents === null) return null;
   return {
@@ -273,9 +283,8 @@ export function catalogFitForRequest(
   ) {
     return null;
   }
-  const named = catalogItemsNamedIn(catalogFor(context), lastInbound);
-  if (named.length !== 1) return null;
-  const item = named[0]!;
+  const item = mostSpecificItem(lastInbound, catalogItemsNamedIn(catalogFor(context), lastInbound));
+  if (!item) return null;
   return {
     name: item.name,
     price: item.priceCents === null ? null : formatPrice(item.priceCents),
@@ -804,6 +813,21 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     } catch {
       // Se a resposta de aderência não passar na validação, o Handoff continua.
     }
+  }
+
+  const fact = businessFactForRequest(context, lastInboundMessage?.body ?? '');
+  if (fact) {
+    const factDecision = validatedFallbackReply(context, {
+      reply: fact,
+      intent: 'BUSINESS_FACT',
+      commercial_stage: 'Em atendimento',
+      contact_stage: priceFallbackStage(context.contact.stage),
+      signals: ['cliente perguntou um dado da empresa'],
+      classification_reason: 'Fallback determinístico com a frase do dono sobre a empresa.',
+      source,
+      next_best_action: 'Aguardar a resposta do cliente ao dado informado.',
+    });
+    if (factDecision) return factDecision;
   }
 
   // Saudação isolada recebe uma saudação curta só na primeira resposta;
