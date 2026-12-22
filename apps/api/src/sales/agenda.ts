@@ -134,7 +134,7 @@ function servicesForTurn<T extends { name: string }>(
 ): T[] {
   if (priced.length <= MAX_AGENDA_SERVICES) return [...priced];
   const conversation = messages.map((message) => message.body ?? '').join(' ');
-  const lastInbound = messages.findLast((message) => message.direction === 'INBOUND');
+  const lastInbound = [...messages].reverse().find((message) => message.direction === 'INBOUND');
   const related = relatedItems(priced, lastInbound?.body ?? '', conversation);
   return [...new Set([...related, ...priced])].slice(0, MAX_AGENDA_SERVICES);
 }

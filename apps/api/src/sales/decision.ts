@@ -2051,9 +2051,11 @@ function unsafeAgendaLeadIn(text: string, context: ContextPack): boolean {
 
 /**
  * O turno passaria a pergunta para o dono ou repetiria a espera. Pedido de
- * pessoa, reclamação, comprovante e condição comercial nunca entram aqui.
+ * pessoa, reclamação, comprovante, condição comercial e conflito entre fontes
+ * nunca entram aqui.
  */
 function leavesQuestionWaiting(decision: SalesTurnDecision): boolean {
+  if (decision.knowledge_status === 'CONFLICT') return false;
   if (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts)) {
     return true;
   }

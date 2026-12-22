@@ -246,6 +246,18 @@ describe('o que continua com a pessoa', () => {
     expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
   });
 
+  it('conflito entre as fontes continua com o dono', async () => {
+    const conflict = raw({
+      ...handoff(null),
+      reply_parts: ['Vou ver'],
+      knowledge_status: 'CONFLICT',
+    });
+    const result = await turn(await petshop(TURN_2), conflict);
+
+    expect(result.handoff.requested).toBe(true);
+    expect(result.knowledge_status).toBe('CONFLICT');
+  });
+
   it('uma mensagem anterior do mesmo turno mantém o Handoff da IA', async () => {
     const context = await petshop([
       ['cliente', 'Vocês atendem gato bravo?'],
