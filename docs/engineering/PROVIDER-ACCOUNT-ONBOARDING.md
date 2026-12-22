@@ -1,6 +1,6 @@
 # Criação e vinculação das contas do ambiente controlado
 
-> **Procedimento de onboarding:** as instruções para manter o worker desligado durante criação/vinculação continuam sendo uma regra de segurança do processo, não uma descrição do ambiente controlado atual. Runtime e modelo vigentes estão no registro do wiki PM-20261110-45d7971a (Modelo operacional do Sales Brain é deepseek-v4.1-flash).
+> **Procedimento de onboarding:** as instruções para manter o worker desligado durante criação/vinculação continuam sendo uma regra de segurança do processo, não uma descrição do ambiente controlado atual. O modelo vigente é `deepseek/deepseek-v4.1-flash-1214` (decisão de 22/12/2026). O histórico está no registro do wiki PM-20261110-45d7971a.
 
 Status em 01/09/2026: Railway, Neon e Cloudflare Pages controlados vinculados; backend e painel candidatos publicados e login cross-site validado em Chromium. O bucket privado Backblaze B2 `pulso-controlled-media` está configurado no Railway e passou por autenticação real e smoke S3 de upload, HEAD e exclusão. OpenAI e a regularização de uma WABA Meta apta ao Brasil continuam no smoke real. Este documento não autoriza conexão do número real da Robinson & Robinson nem go-live.
 
@@ -128,7 +128,7 @@ Salvar no Railway:
 
 - `AI_GATEWAY_API_KEY`;
 - `AI_GATEWAY_BASE_URL`, default `https://ai-gateway.vercel.sh/v1`;
-- `AI_GATEWAY_MODEL`, conforme o registro do wiki PM-20261110-45d7971a (Modelo operacional do Sales Brain é deepseek-v4.1-flash);
+- `AI_GATEWAY_MODEL`, default `deepseek/deepseek-v4.1-flash-1214`;
 - `AI_GATEWAY_TRANSCRIPTION_MODEL`, default `google/gemini-3.5-transcribe`;
 - `SALES_TEST_ALLOWED_WHATSAPP_USER_IDS_JSON` somente durante o smoke controlado, contendo apenas os contatos autorizados a consumir IA.
 

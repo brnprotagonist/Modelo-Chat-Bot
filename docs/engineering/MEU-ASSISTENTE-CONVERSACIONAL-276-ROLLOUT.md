@@ -8,7 +8,7 @@ Este procedimento prepara a candidata do PR #278. Merge, migration real, ativaç
 2. Preservar a release e a configuração atuais para rollback. Fazer backup do banco de destino e comprovar restauração em banco separado antes da migration real.
 3. Conferir a identidade OWNER e a empresa que usarão o painel. Acesso de suporte não recebe autorização de configuração/publicação.
 4. Disponibilizar a chave própria em `ASSISTANT_CONFIGURATOR_API_KEY`, por secret do ambiente. Não versionar o valor nem copiar uma chave para o chat. Não usar a variável global da Eve como fallback.
-5. Manter `AI_GATEWAY_MODEL`, worker WhatsApp, Meta e Playbook ativo com os valores anteriores. A configuradora usa `openai/gpt-6-luna`; a transcrição isolada usa `google/gemini-3.5-transcribe`.
+5. Manter `AI_GATEWAY_MODEL`, worker WhatsApp, Meta e Playbook ativo com os valores anteriores. A configuradora usa `deepseek/deepseek-v4.1-flash-1214`; a transcrição isolada usa `google/gemini-3.5-transcribe`.
 
 Variáveis da candidata, além das já exigidas pelo servidor:
 
@@ -16,7 +16,7 @@ Variáveis da candidata, além das já exigidas pelo servidor:
 ASSISTANT_CONFIGURATOR_ENABLED=false
 ASSISTANT_CONFIGURATOR_API_KEY=<secret-do-ambiente>
 ASSISTANT_CONFIGURATOR_BASE_URL=https://ai-gateway.vercel.sh/v1
-ASSISTANT_CONFIGURATOR_MODEL=openai/gpt-6-luna
+ASSISTANT_CONFIGURATOR_MODEL=deepseek/deepseek-v4.1-flash-1214
 ASSISTANT_CONFIGURATOR_TRANSCRIPTION_MODEL=google/gemini-3.5-transcribe
 ```
 
@@ -34,7 +34,7 @@ Não deixar o placeholder acima como valor real. A chave isolada deve estar disp
 
 - Entrar como OWNER e abrir Meu Assistente. Conferir configuradora à esquerda e simulador à direita; no mobile, alternar entre conversa e prévia.
 - Enviar uma mensagem curta, corrigir o nome e marcar uma resposta como desconhecida. Conferir resumo e pendências; recarregar e confirmar retomada da conversa.
-- Gravar/anexar um áudio curto, editar a transcrição e só então enviar o texto. Conferir que transcrever não dispara uma chamada à Luna.
+- Gravar/anexar um áudio curto, editar a transcrição e só então enviar o texto. Conferir que transcrever não dispara uma chamada à configuradora.
 - Propor um preço com nome, valor, moeda e unidade. Revisar no catálogo sem publicar. Reiniciar a conversa e confirmar descarte das propostas antigas.
 - Salvar um rascunho incompleto e usar a prévia gratuita. Confirmar que não houve envio WhatsApp, mudança do perfil/catálogo ativo ou oportunidade comercial criada.
 - Para testar publicação, usar apenas a empresa de homologação autorizada e confirmação explícita do OWNER. Conferir revisão, histórico e rollback de perfil e catálogo separadamente. Não publicar Playbook por esse fluxo.

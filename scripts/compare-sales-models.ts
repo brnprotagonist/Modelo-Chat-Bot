@@ -27,7 +27,7 @@ const baseURL = process.env.AI_GATEWAY_BASE_URL ?? 'https://ai-gateway.vercel.sh
 
 const configs = [
   { id: 'luna', label: 'GPT-5.6 Luna', model: 'openai/gpt-5.6-luna' },
-  { id: 'deepseek', label: 'DeepSeek V4.1 Flash', model: 'deepseek/deepseek-v4.1-flash' },
+  { id: 'deepseek', label: 'DeepSeek V4.1 Flash 1214', model: 'deepseek/deepseek-v4.1-flash-1214' },
 ] as const;
 const playbookVersion = '0.8-demo';
 const playbookPath = 'docs/clients/pulso-demo/PLAYBOOK.md';

@@ -1,6 +1,6 @@
 # Comparação de modelo e prompt da Pulso
 
-> **Histórico recuperado em 22/09/2026:** este benchmark anterior ao Eve mostrou que simplesmente acrescentar mais instruções de "humanização" podia piorar respostas. Foi recuperado da branch `test/pulso-model-prompt-comparison-20260918`; configuração atual no registro do wiki PM-20261110-45d7971a (Modelo operacional do Sales Brain é deepseek-v4.1-flash).
+> **Histórico recuperado em 22/09/2026:** este benchmark anterior ao Eve mostrou que simplesmente acrescentar mais instruções de "humanização" podia piorar respostas. Foi recuperado da branch `test/pulso-model-prompt-comparison-20260918`; configuração atual no registro do wiki PM-20261110-45d7971a; o modelo vigente desde 22/12/2026 é `deepseek/deepseek-v4.1-flash-1214`.
 
 
 Data: 18/09/2026
