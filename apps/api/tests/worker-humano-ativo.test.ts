@@ -14,6 +14,7 @@ import type { ReserveSlotInput } from '../src/integrations/calendar-reservations
 import type { MediaExternalAdapters } from '../src/media.js';
 import type { SalesAgendaDeps } from '../src/sales/agenda.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { TIME_PREFERENCE_REPLY } from '../src/sales/unconfirmed-time.js';
 import { HUMAN_CONTROL_SKIP_REASON, processSalesJob } from '../src/sales/worker.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -967,6 +968,55 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     await runTurn('wamid.worker-pedido-novo.3', 'Alguém pode me responder?');
     expect(await openQuestions()).toEqual([{ request_text: booking, alert_due: true }]);
     expect(sends).toContain(notice);
+  });
+
+  it.each([
+    [
+      'a trava troca o horário confirmado pela fala neutra',
+      '5513997700043',
+      'Fechado, sexta às 14h pro Thor',
+      TIME_PREFERENCE_REPLY,
+    ],
+    [
+      'o próprio modelo diz que a equipe confirma',
+      '5513997700044',
+      'Vou passar seu pedido pra equipe confirmar o horário da sexta, tá?',
+      'Vou passar seu pedido pra equipe confirmar o horário da sexta, tá?',
+    ],
+  ])('avisa o dono do agendamento em REPLY_ONLY quando %s', async (_case, from, reply, sent) => {
+    const request = 'Quero agendar banho e tosa pro Thor na sexta às 14h';
+    let conversationId = '';
+    for (const turn of [1, 2]) {
+      await pool.query(
+        `UPDATE messages SET sent_at = sent_at - interval '1 minute' WHERE tenant_id = $1`,
+        [tenantId],
+      );
+      await ingest(from, `wamid.worker-promessa.${from}.${turn}`, request);
+      conversationId = await conversationIdForWhatsappUser(from);
+      const sends: string[] = [];
+      const outcome = await processSalesJob({
+        database,
+        job: await claimJobFor(conversationId),
+        catalogTenantSlug: '*',
+        adapters: {
+          decide: async () => validDecision({ reply_parts: [reply] }),
+          sendWhatsAppText: async ({ body }) => {
+            sends.push(body);
+            return { messageId: `sent-promessa-${from}-${turn}` };
+          },
+        },
+      });
+      expect(outcome.outcome).toBe('delivered');
+      expect(sends).toEqual([sent]);
+
+      expect(await database.listWaitingCustomers(owner, tenantId)).toMatchObject({
+        items: [{ kind: 'UNANSWERED_QUESTION', conversationId, requestText: request }],
+      });
+    }
+    // A Pendência não cala a IA.
+    expect(await database.conversationSilence(tenantId, conversationId)).toMatchObject({
+      silent: false,
+    });
   });
 
   it('bloqueia valor prometido com orçamento em espera e troca pela espera fixa (#459)', async () => {

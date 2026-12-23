@@ -194,6 +194,26 @@ describe('horário sem vaga da agenda', () => {
     ).rejects.toThrow(/unapproved price/);
   });
 
+  it('no Handoff de pergunta, uma parte com preço sem fonte não deixa passar o horário', async () => {
+    const reply = await replyFor(
+      ['O banho sai por R$ 45', 'Fechado, sexta às 14h', 'Anotei o porte do Thor e o seu endereço'],
+      {
+        overrides: {
+          proposed_action: 'HANDOFF',
+          handoff: {
+            requested: true,
+            reason: 'Confirmar o horário',
+            reason_code: 'UNANSWERED_QUESTION',
+          },
+          quote_request: null,
+          missing_required_fields: [],
+          chasing_pending_subject: false,
+        },
+      },
+    );
+    expect(reply).toBe(`${TIME_PREFERENCE_REPLY} Anotei o porte do Thor e o seu endereço`);
+  });
+
   it('a repetição do orçamento enviado não leva junto a confirmação do horário', async () => {
     const approved_quote = {
       amountCents: 12000,

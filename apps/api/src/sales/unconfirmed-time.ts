@@ -62,6 +62,26 @@ const INTERROGATIVE_PATTERN =
 /** "Sexta às 14h, combinado?" pede o aceite do horário, não um dado. */
 const AGREEMENT_TAG_PATTERN = /^\s*\p{L}+\s*\?/u;
 
+/** A equipe vai confirmar, ou o pedido vai para ela. */
+const TEAM_PROMISE_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:${TEAM}|gente)\b(?:(?!\bnao\b).){0,40}\b(?:confirm(?:a|am|ar|ara|arao|e|em)|te\s+(?:respond|retorn|avis)(?:a|am|e|em)|(?:respond|retorn|avis)(?:ar|ara|arao|er|era|erao))\b`,
+    String.raw`\b(?:confirmacao|analise)\b.{0,20}\b${TEAM}\b`,
+    String.raw`\b(?:(?:vou|vamos)\s+(?:(?:ja|te|so)\s+)*\p{L}+r|(?:pass|deix|envi|encaminh|lev|mand)(?:o|ei))\b.{0,60}\b(?:com|pr[ao]|para|ao?)\s+(?:(?:[oa]|nosso|nossa)\s+)*${TEAM}\b`,
+  ].join('|'),
+  'u',
+);
+/** "Vou ver se dá e já te falo", sem pedir um dado: ninguém mais vai lembrar. */
+const OWN_PROMISE_PATTERN =
+  /\b(?:vou|vamos)\s+(?:(?:ja|te|so)\s+)*(?:confirmar|verificar|ver|checar|consultar)\b.{0,80}\bte\s+(?:falo|retorno|respondo|aviso|confirmo|digo)\b|\bte\s+confirmo\b/;
+/** O cliente ainda escolhe se quer agendar: nada foi prometido. */
+const BOOKING_OFFER_PATTERN =
+  /\b(?:se|caso|quando)\s+(?:(?:voce|vc)\s+)?(?:quiser|preferir|decidir)\b|\bquerendo\b|^\W*posso\b|\be so\s+(?:(?:me|nos)\s+)?(?:falar|dizer|chamar|mandar|passar|avisar|informar|escolher|pedir)\b/;
+const CLOSING_TAG_PATTERN = /,\s*(?:\p{L}+\s+)?\p{L}+\s*\?+\s*$/u;
+const BOOKING_PATTERN = /\b(?:horarios?|agend\w*|encaix\w*|reserv\w*|visitas?)\b/;
+const OTHER_SUBJECT_PATTERN =
+  /\b(?:valor(?:es)?|precos?|orcamentos?|descontos?|parcel\w*|pagamentos?|pix|comprovante|prazos?|entregas?|estoque)\b/;
+
 interface TurnState {
   context: ContextPack;
   scheduling: boolean;
@@ -157,6 +177,29 @@ function hasAgendaSlot({ agenda }: ContextPack): boolean {
 
 function wordCount(text: string): number {
   return (text.match(/\p{L}{2,}/gu) ?? []).length;
+}
+
+/**
+ * A resposta diz ao cliente que a equipe ainda vai confirmar o agendamento. O
+ * dono precisa saber, mesmo quando o turno não é um Handoff.
+ */
+export function promisesBookingConfirmation({
+  reply_parts,
+  intent,
+}: Pick<SalesTurnDecision, 'reply_parts' | 'intent'>): boolean {
+  const turn = plain([...reply_parts, intent].join(' '));
+  const bookingTurn = BOOKING_PATTERN.test(turn) || MOMENT_PATTERN.test(turn);
+  return reply_parts.flatMap(sentencesOf).some((sentence) => {
+    const text = plain(sentence).replace(CLOSING_TAG_PATTERN, '');
+    if (text.includes('?') || BOOKING_OFFER_PATTERN.test(text)) return false;
+    if (
+      !TEAM_PROMISE_PATTERN.test(text) &&
+      (!OWN_PROMISE_PATTERN.test(text) || ASKING_PATTERN.test(text))
+    ) {
+      return false;
+    }
+    return BOOKING_PATTERN.test(text) || (bookingTurn && !OTHER_SUBJECT_PATTERN.test(text));
+  });
 }
 
 /**
