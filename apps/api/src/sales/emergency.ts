@@ -97,17 +97,17 @@ const DIAGNOSIS_PATTERN =
 const PRESCRIPTION_PATTERN =
   /\b(?:omeprazol|dipirona|plasil|buscopan|paracetamol|ibuprofeno|soro|jejum|carvao|agua oxigenada|comprimidos?)\b|\bfaz(?:er)?\s+(?:(?:ele|ela)\s+)?vomitar\b|(?<!\b(?:nao|nem)\s+)\b(?:da|de|dar|dando|ofereca|oferece|oferecer)\s+(?:(?:um pouco|um pouquinho)\s+de\s+|so\s+)?(?:agua|leite|remedio|comida|arroz)\b/;
 /** "Dá pra pagar", "dá banho" e "dá uma olhada" não dão nada ao pet. */
-const NOTHING_TO_TAKE = String.raw`(?:(?:um|uma|o|a|os|as|mais|so|ja|muito|muita)\s+)*(?:pra|para|certo|sim|nao|tempo|conta|r\$|\d+\s*reais|descontos?|olhad\w+|ligad\w+|passad\w+|pul(?:o|inho)|jeito|retorno|toque|noticias?|respostas?|continuidade|andamento|inicio|informac\w+|banhos?|tosas?|tudo|carinho|atencao|prioridade|aulas?|garantia|total|errado)(?!\w)`;
+export const NOTHING_TO_TAKE = String.raw`(?:(?:um|uma|uns|umas|o|a|os|as|ate|mais|so|ja|muito|muita|algum|alguma|nenhum|nenhuma)\s+)*(?:pra|para|pros?|certo|certinho|certeza|sim|nao|tempo|conta|r\$|\d+\s*(?:reais|x|vezes|%|min\w*|horas?|dias?)|descontos?|olhad\w+|ligad\w+|passad\w+|conferid\w+|verificad\w+|pul(?:o|inho)|jeito|retorno|toque|noticias?|respostas?|continuidade|andamento|inicio|informac\w+|detalhes?|enderecos?|precos?|valor(?:es)?|prazos?|horarios?|previs\w+|opini\w+|palpites?|diagnosticos?|orientac\w+|ideia|entrada|sinal|preferencia|forc(?:a|inha)|oi|ok|problemas?|banhos?|tosas?|tudo|carinho|atencao|prioridade|aulas?|garantia|total|errado)(?!\w)`;
 /** Dar qualquer coisa ao pet, com ou sem nome de remédio. */
-const GIVING_PATTERN = new RegExp(
+export const GIVING_PATTERN = new RegExp(
   [
     String.raw`(?<!\b(?:nao|nem|nunca)\s+(?:(?:pode|deve|vai|precisa)\s+)?)(?<!\b(?:me|te|nos)\s+)\b(?:dar|dando)\s+(?!${NOTHING_TO_TAKE})`,
     String.raw`(?:^\W*|[,;:]\s*|\bpode\s+)(?:entao\s+|so\s+)?(?:da|ofereca|oferece|oferecer|toma|tome)\s+(?!${NOTHING_TO_TAKE}|cuidado)`,
     String.raw`\b(?:pode|deve)\s+(?:(?:ele|ela)\s+)?(?:tomar|beber|ingerir|comer)\b(?!\s+(?:(?:a|o|um)\s+)?(?:banho|vacina|cuidado))`,
-    String.raw`\b(?:medica|medique|medicar|administr(?:a|e|ar)|compressa|pomada|xarope|antialergico|antibiotico|analgesico|antitoxico)\b`,
+    String.raw`(?<!\b(?:a|as|uma|nossa|da|pela)\s+)\bmedica\b(?!\s+vet)|\b(?:medique|medicar|administr(?:a|e|ar)|compressa|pomada|xarope|antialergico|antibiotico|analgesico|antitoxico)\b`,
   ].join('|'),
 );
-const DOSE_PATTERN =
+export const DOSE_PATTERN =
   /\b(?:\d+(?:[.,]\d+)?|mei[ao]|metade|um|umas?|duas|dois|tres|algumas)\s*(?:d[aeo]\s+|de\s+uma?\s+)?(?:ml|mls|mg|mcg|got(?:as?|inhas?)|comprimidos?|capsulas?|colher(?:es)?|doses?|ampolas?)\b|\bde\s+\d+\s+em\s+\d+\s*h(?:oras?)?\b|\ba\s+cada\s+\d+\s*h(?:oras?)?\b/;
 /** O pet não pode esperar, ser observado em casa nem ficar para amanhã. */
 const WAIT_ADVICE_PATTERN = new RegExp(
@@ -178,7 +178,7 @@ export function reportsEmergency(messages: readonly TurnMessage[]): boolean {
 }
 
 /** A empresa é um pet shop, uma clínica ou outro serviço para animais. */
-function caresForAnimals(context: ContextPack): boolean {
+export function caresForAnimals(context: ContextPack): boolean {
   const services = [
     context.company_configuration?.businessSummary ?? '',
     ...(context.approved_catalog ?? []).map(({ name }) => name),
@@ -261,18 +261,20 @@ export function emergencyDecision(context: ContextPack): SalesTurnDecision | nul
 }
 
 /** Sem acento, "dá" e "dê" ficariam iguais às preposições "da" e "de". */
-function plainWithGiving(sentence: string): string {
+export function plainWithGiving(sentence: string): string {
   return plain(sentence.normalize('NFC').replace(/(?<!\p{L})d[áê](?!\p{L})/giu, 'dar'));
 }
 
 /**
  * Tira da fala do modelo a promessa de atendimento, o diagnóstico, o remédio, a
- * dose e o conselho de esperar. O resto (preço, endereço, horário de funcionamento) continua, depois da fala que
+ * dose, o conselho de esperar e o que `isClinical` barra em qualquer turno. O
+ * resto (preço, endereço, horário de funcionamento) continua, depois da fala que
  * manda procurar o veterinário.
  */
 export function withoutEmergencyRisk(
   decision: SalesTurnDecision,
   context: ContextPack,
+  isClinical: (sentence: string) => boolean,
 ): SalesTurnDecision {
   let removed = false;
   const kept = decision.reply_parts
@@ -280,7 +282,8 @@ export function withoutEmergencyRisk(
       sentencesOf(part)
         .filter((sentence) => {
           const text = plainWithGiving(sentence);
-          const risky = RISKY_PATTERNS.some((pattern) => pattern.test(text));
+          const risky =
+            RISKY_PATTERNS.some((pattern) => pattern.test(text)) || isClinical(sentence);
           removed ||= risky;
           return !risky;
         })
