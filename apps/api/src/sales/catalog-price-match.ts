@@ -1,8 +1,13 @@
-import { includedScopeWords } from './catalog-specificity.js';
+import {
+  type ItemMention,
+  nameStandsAlone,
+  pricesAnotherSubject,
+} from './catalog-price-subject.js';
 import { itemTermsCover } from './catalog-terms.js';
 import {
   ATTRIBUTE_LABELS,
   type CatalogItem,
+  COUNT_WORDS,
   FILLER,
   includesAll,
   isCustomerWord,
@@ -10,6 +15,7 @@ import {
   petNames,
   petsOf,
   plain,
+  PublishedItem,
   SPECIES,
   type Tokens,
   tokensOf,
@@ -19,7 +25,7 @@ import {
 type Mention = { start: number; end: number; cents: number | null };
 
 /** Trecho da resposta entre duas pausas. */
-type Chunk = {
+export type Chunk = {
   tokens: Tokens;
   /** 0 é a frase do preço; 1, a anterior. */
   sentence: number;
@@ -29,7 +35,20 @@ type Chunk = {
   addsToNext?: boolean;
 };
 
-const COUNT_WORDS = new Set(tokensOf('dois duas tres quatro cinco seis sete oito nove dez'));
+/** Onde o preço aparece na resposta. */
+export type PricePlace = {
+  head: string;
+  /** As palavras da oração do preço, antes e depois dele. */
+  ownClauses: readonly [Tokens, Tokens];
+  /** O que vem depois dessa oração, até o próximo preço. */
+  rest: string;
+  /** A oração do preço e depois as anteriores, da mais próxima para a mais distante. */
+  chunks: Chunk[];
+  isLowest: boolean;
+  isHighest: boolean;
+  isOnlyPrice: boolean;
+};
+
 const ONLY = new Set(tokensOf('so somente apenas'));
 /** "Banho com corte": aqui a palavra é um serviço, mesmo que o cliente diga "meu corte". */
 const NEVER_BEFORE_A_NAME = new Set(tokensOf('com c sem mais e'));
@@ -90,7 +109,7 @@ function surroundingsOf(
   mentions: readonly Mention[],
   { start, end }: Mention,
   catalog: readonly CatalogItem[],
-) {
+): PricePlace {
   const masked = mentions.reduce(
     (text, mention) =>
       text.slice(0, mention.start) +
@@ -114,13 +133,12 @@ function surroundingsOf(
       ? (RANGE_LINK.exec(untilNextPrice)?.[1] ?? '')
       : untilSeparator;
 
-  const ownClauses = [tokensOf(head), tokensOf(tail)];
+  const ownClauses = [tokensOf(head), tokensOf(tail)] as const;
   const ownChunk: Chunk = { tokens: ownClauses.flat(), sentence: 0 };
   return {
     head,
     ownClauses,
-    rest: tokensOf(untilNextPrice.slice(untilSeparator.length)),
-    /** A oração do preço e depois as anteriores, da mais próxima para a mais distante. */
+    rest: untilNextPrice.slice(untilSeparator.length),
     chunks: [
       ownChunk,
       ...chunksOf(before, 0).slice(1),
@@ -132,7 +150,41 @@ function surroundingsOf(
       /\ba partir de\s*$/.test(head) ||
       (/\b(?:de|entre)\s*$/.test(head) && /^\s*(?:a|ate|e)\s*$/.test(untilNextPrice)),
     isHighest: /\b(?:de|entre)\s*\0+\s*(?:a|ate|e)\s*$/.test(before),
+    isOnlyPrice: mentions.length === 1,
   };
+}
+
+/** Procura o nome publicado da oração do preço para trás, na mesma frase. */
+function findName({ chunks, ownClauses }: PricePlace, name: Tokens): ItemMention | null {
+  // O nome chega sem "de": "Limpeza de pele" também é dita "limpeza pele".
+  const wanted = name.filter((word) => word !== 'de');
+  let words: Tokens = [];
+  for (const [chunkAt, { tokens, sentence }] of chunks.entries()) {
+    if (sentence > 0) break;
+    words = [...(chunkAt === 0 ? ownClauses[0] : tokens), ...words];
+    const kept = words.flatMap((word, at) => (word === 'de' ? [] : [{ word, at }]));
+    const start = kept
+      .map((_, from) => wanted.every((word, offset) => kept[from + offset]?.word === word))
+      .lastIndexOf(true);
+    if (start >= 0) {
+      return {
+        chunkAt,
+        before: words.slice(0, kept[start]!.at),
+        next: kept[start + wanted.length]?.word,
+      };
+    }
+  }
+  return null;
+}
+
+/** A espécie na última mensagem do cliente que cita uma. */
+function latestSpecies(customerMessages: readonly string[]): Tokens {
+  return (
+    [...customerMessages]
+      .reverse()
+      .map((message) => tokensOf(message).filter((token) => SPECIES.has(token)))
+      .find((species) => species.length > 0) ?? []
+  );
 }
 
 /**
@@ -175,6 +227,37 @@ export type PublishedPriceQuery = {
   currentTurn: string;
 };
 
+export type ItemPriceQuery = PublishedPriceQuery & {
+  item: CatalogItem;
+  /** O nome do item, inteiro, como a resposta pode dizer. */
+  name: string;
+};
+
+/**
+ * O valor é o preço publicado do item; falta saber se a frase fala só dele. "Sinal do
+ * banho porte médio: R$ 70", "Hidratação + banho porte médio: R$ 70" e "Pro seu gato,
+ * banho cachorro: R$ 70" dão o preço certo a outro assunto.
+ */
+export function priceIsForItem(query: ItemPriceQuery): boolean {
+  const { reply, mentions, index, catalog, customerMessages, name } = query;
+  const place = surroundingsOf(reply, mentions, mentions[index]!, catalog);
+  const item = new PublishedItem(query.item);
+  const named = findName(place, tokensOf(name));
+  const mention = named ?? { chunkAt: 0, before: [] };
+  if (pricesAnotherSubject(place, mention, item, new Vocabulary(catalog, []))) return false;
+  if (named && !nameStandsAlone(place, named, item)) return false;
+  const saysSpecies = [
+    ...place.chunks.slice(0, mention.chunkAt + 1).flatMap(({ tokens }) => tokens),
+    ...tokensOf(place.rest),
+  ].some((token) => SPECIES.has(token));
+  const customerSpecies = latestSpecies(customerMessages);
+  return (
+    saysSpecies ||
+    customerSpecies.length === 0 ||
+    customerSpecies.some((species) => item.serves(species))
+  );
+}
+
 /**
  * Preço publicado dito com as palavras da conversa: "O banho normal porte médio
  * fica R$ 70", "Pequeno R$ 50, médio R$ 70 e grande R$ 95", "a antirrábica R$ 80".
@@ -195,15 +278,12 @@ export function statesPublishedPrice(query: PublishedPriceQuery): boolean {
   const turn = tokensOf(currentTurn);
   const customerWord = (token: string) => isCustomerWord(token) || /^\d/.test(token);
   const newestFirst = [...customerMessages].reverse();
-  const customerSpecies =
-    newestFirst
-      .map((message) => tokensOf(message).filter((token) => SPECIES.has(token)))
-      .find((species) => species.length > 0) ?? [];
+  const customerSpecies = latestSpecies(customerMessages);
 
   const itemAt = chunks.findIndex(({ tokens }) => vocabulary.coreIn(tokens).length > 0);
   if (itemAt < 0) return false;
   // "Em até 3x sem juros" já passou pela política comercial antes daqui.
-  if (vocabulary.changesService(place.rest, (token) => token === 'juro')) return false;
+  if (vocabulary.changesService(tokensOf(place.rest), (token) => token === 'juro')) return false;
   // Uma frase anterior que cita dois serviços não diz de qual deles é o preço.
   const itemSentence = chunks[itemAt]!.sentence;
   const said = vocabulary.coreIn(
@@ -242,27 +322,30 @@ export function statesPublishedPrice(query: PublishedPriceQuery): boolean {
   const aboutPrice = chunksAboutPrice(chunks, itemAt, place.head);
   const accepts = (item: CatalogItem | null | undefined): boolean => {
     if (!item || item.priceCents === null || item.priceCents !== mention.cents) return false;
-    const own = new Set([
-      ...tokensOf(item.name),
-      ...tokensOf(item.chargedBy ?? ''),
-      ...includedScopeWords(item.scope ?? '').flatMap(tokensOf),
-    ]);
-    const isForSomeSpecies = [...own].some((word) => SPECIES.has(word));
-    const excluded = tokensOf(item.scope ?? '');
-    const servesSpecies = (species: string) =>
-      own.has(species) || (!isForSomeSpecies && !excluded.includes(species));
+    const published = new PublishedItem(item);
+    const itemPlace = {
+      chunkAt: itemAt,
+      before: itemAt === 0 ? place.ownClauses[0] : chunks[itemAt]!.tokens,
+    };
+    if (pricesAnotherSubject(place, itemPlace, published, vocabulary)) return false;
+    const servesSpecies = (species: string) => published.serves(species);
     const namesOtherService = (token: string) =>
       vocabulary.families.some(({ core }) => includesAll(core, [...family.core, token]));
 
     const explains = (chunk: Chunk) =>
       chunk.tokens.every((token, at) => {
         const previous = chunk.tokens[at - 1] ?? '';
-        if (own.has(token) || (chunk.otherPrice && vocabulary.isSize(token))) return true;
+        if (published.words.has(token) || (chunk.otherPrice && vocabulary.isSize(token))) {
+          return true;
+        }
         if (previous === 'por') return ONLY.has(token);
         if (SPECIES.has(token)) return servesSpecies(token);
         if (ATTRIBUTE_LABELS.has(token)) return true;
         if (FILLER.has(token)) return !namesOtherService(token);
-        if (names.includes(token)) return !NEVER_BEFORE_A_NAME.has(previous);
+        // Em "o valor da Hidratação + banho", a palavra depois de "da" não é um pet.
+        if (names.includes(token) && chunk !== chunks[itemAt + 1]) {
+          return !NEVER_BEFORE_A_NAME.has(previous);
+        }
         return chunk !== chunks[0] && isCustomerWord(token);
       });
     const replyNamesSpecies = aboutPrice.some(({ tokens }) =>

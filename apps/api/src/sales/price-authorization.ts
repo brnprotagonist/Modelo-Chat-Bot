@@ -13,8 +13,9 @@ import {
   mostSpecificItem,
   withoutAttributeLabel,
 } from './catalog-specificity.js';
-import { statesPublishedPrice } from './catalog-price-match.js';
+import { priceIsForItem, statesPublishedPrice } from './catalog-price-match.js';
 import { itemTermsCover } from './catalog-terms.js';
+import { catalogFor } from './catalog-vocabulary.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -642,13 +643,6 @@ function catalogNameVariants(name: string): string[] {
   return [...new Set([label(name), base, ...qualifiers].filter(Boolean))];
 }
 
-function catalogFor(context: ContextPack) {
-  return [
-    ...(context.approved_catalog ?? []),
-    ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
-  ];
-}
-
 /** Itens do catálogo citados no texto, por nome exato ou palavras distintivas. */
 function catalogItemsNamedIn(text: string, context: ContextPack) {
   const catalog = catalogFor(context);
@@ -985,7 +979,8 @@ function catalogAuthorizes(
         );
         return otherName !== name && Math.max(...otherPositions) > named.position;
       }) &&
-      itemTermsCover(item, clause, priceTail)
+      itemTermsCover(item, clause, priceTail) &&
+      priceIsForItem({ ...priceQuery(text, mentions, index, context), item, name: named.variant })
     );
   });
 }
@@ -1053,11 +1048,28 @@ function requestedItemAuthorizes(
   // serviço; só um complemento ("pra porte grande fica") dispensa o nome inteiro.
   const complement = /(?:^|[,:])\s*(?:pra|para|pro)\b/u.test(plain(head).trim());
   if (subject.length > 0 && source !== head && !complement) return false;
-  return itemTermsCover(
-    item,
-    label(head),
-    plain(`${text.slice(mention.start, mention.end)}${tail}`),
+  return (
+    itemTermsCover(item, label(head), plain(`${text.slice(mention.start, mention.end)}${tail}`)) &&
+    priceIsForItem({ ...priceQuery(text, mentions, index, context), item, name: label(item.name) })
   );
+}
+
+function priceQuery(
+  text: string,
+  mentions: readonly PriceMention[],
+  index: number,
+  context: ContextPack,
+) {
+  return {
+    reply: text,
+    mentions,
+    index,
+    catalog: catalogFor(context),
+    customerMessages: context.recent_messages
+      .filter(({ direction }) => direction === 'INBOUND')
+      .map(({ body }) => body ?? ''),
+    currentTurn: currentCustomerTurnText(context),
+  };
 }
 
 /** Preço publicado dito com outras palavras; com orçamento em jogo vale a regra estrita. */
@@ -1068,16 +1080,7 @@ function publishedPriceAuthorizes(
   context: ContextPack,
 ): boolean {
   if (mentions[index]!.count !== undefined || context.approved_quote) return false;
-  return statesPublishedPrice({
-    reply: text,
-    mentions,
-    index,
-    catalog: catalogFor(context),
-    customerMessages: context.recent_messages
-      .filter(({ direction }) => direction === 'INBOUND')
-      .map(({ body }) => body ?? ''),
-    currentTurn: currentCustomerTurnText(context),
-  });
+  return statesPublishedPrice(priceQuery(text, mentions, index, context));
 }
 
 const priceQuestion = /\b(?:quanto|qto|qnto|qnt|qt|preco|valores?|custa|custam|custo|orcamento)\b/u;
