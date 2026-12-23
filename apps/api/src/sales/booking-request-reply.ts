@@ -35,8 +35,8 @@ const DAY_PATTERN = new RegExp(
   ].join('|'),
   'g',
 );
-/** "Sexta da semana que vem": só o dia da semana diria outra data. */
-const OTHER_WEEK_PATTERN = /\b(?:semana|mes|que vem|proxim[oa]s?)\b/;
+/** "Sexta da semana que vem" e "sexta passada": só o dia da semana diria outra data. */
+const OTHER_WEEK_PATTERN = /\b(?:semana|mes|que vem|proxim[oa]s?|passad[oa]|ultim[oa])\b/;
 const CLOCK_PATTERN =
   /(?<![\d/:])(\d{1,2})(?:(?:h([0-5]\d)|\s*h(?:oras?|rs?|s)?|:([0-5]\d)h?)(?![\p{L}\d])(?:\s+da\s+(manha|tarde|noite))?|\s+da\s+(manha|tarde|noite))\b/gu;
 const OPEN_TIME_PATTERN = /\ba\s+partir\b/;

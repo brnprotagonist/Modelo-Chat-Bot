@@ -266,7 +266,11 @@ describe('o pedido repetido só usa o que está na conversa', () => {
     ['dois dias', [['INBOUND', 'agenda banho do Thor sexta ou sábado às 14h']]],
     ['duas horas', [['INBOUND', 'agenda banho do Thor sexta às 14h ou 15h']]],
     ['outra semana', [['INBOUND', 'agenda banho do Thor na sexta da semana que vem às 14h']]],
-    ['hora aberta', [['INBOUND', 'agenda banho do Thor na sexta a partir das 14h']]],
+    [
+      'dia que já passou',
+      [['INBOUND', 'sexta passada às 14h o Thor tomou banho aí, quero agendar de novo']],
+    ],
+    ['hora aberta',[['INBOUND', 'agenda banho do Thor na sexta a partir das 14h']]],
     [
       'recusa do horário oferecido',
       [
