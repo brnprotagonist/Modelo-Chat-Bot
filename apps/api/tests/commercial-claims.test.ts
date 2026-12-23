@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildContextPack } from '../src/sales/context.js';
 import { validateSalesDecision } from '../src/sales/decision.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
+import { TIME_PREFERENCE_REPLY } from '../src/sales/unconfirmed-time.js';
 
 const context = buildContextPack({
   tenant: { id: 'audit-synthetic', name: 'Empresa sintética' },
@@ -41,7 +42,6 @@ const base: SalesTurnDecision = {
 describe('commercial claims from audited production bypasses', () => {
   it.each([
     'Recebemos seu Pix.',
-    'A entrega será na sexta-feira.',
     'O envio será amanhã.',
     'Seu pedido já está pago.',
     'Temos cinco unidades disponíveis.',
@@ -52,11 +52,19 @@ describe('commercial claims from audited production bypasses', () => {
     'O serviço custa BRL 999.',
     'Seu pagamento foi recebido e está tudo certo.',
     'O PIX caiu na conta e está aprovado.',
-    'A entrega está garantida amanhã.',
     'Seu serviço tem garantia vitalícia.',
-    'Temos disponibilidade imediata para começar amanhã.',
   ])('rejects an unsupported commercial assertion: %s', (reply) => {
     expect(() => validateSalesDecision({ ...base, reply_parts: [reply] }, context)).toThrow();
+  });
+
+  it.each([
+    'A entrega será na sexta-feira.',
+    'A entrega está garantida amanhã.',
+    'Temos disponibilidade imediata para começar amanhã.',
+  ])('replaces an unconfirmed day without an agenda: %s', (reply) => {
+    expect(validateSalesDecision({ ...base, reply_parts: [reply] }, context).reply_parts).toEqual([
+      TIME_PREFERENCE_REPLY,
+    ]);
   });
 
   it.each([
