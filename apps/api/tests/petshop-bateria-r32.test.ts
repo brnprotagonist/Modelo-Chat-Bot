@@ -7,6 +7,7 @@ import {
   HANDOFF_CUSTOMER_MESSAGES,
   RejectedDecisionError,
   validateSalesDecision,
+  waitingMessageForSubject,
 } from '../src/sales/decision.js';
 import { receiptVerificationDecision, rejectedDecisionFallback } from '../src/sales/fallback.js';
 import {
@@ -354,6 +355,23 @@ describe('reembolso não é comprovante', () => {
     expect(result.handoff.reason_code).toBe('COMPLAINT_OR_REFUND');
     expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
     expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'HUMAN_REQUEST' });
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      'a promessa do modelo vira a espera fixa',
+      raw(['Pode deixar que vou aprovar seu reembolso.']),
+      waitingMessageForSubject('atendimento'),
+    ],
+    [
+      'o motivo de comprovante continua trocado pela reclamação',
+      raw(['Recebi! Vou conferir'], handoff('PAYMENT_RECEIPT')),
+      HANDOFF_CUSTOMER_MESSAGES.PERSON,
+    ],
+  ])('com a reclamação já em espera, %s', async (_, decision, expected) => {
+    const context = await petshop([['cliente', REFUND]]);
+    context.open_pendencies = [{ subject: 'atendimento', since: '2026-12-23T03:00:00.000Z' }];
+    expect((await workerTurn(context, decision)).reply_parts).toEqual([expected]);
   });
 
   it('"paguei" sozinho vira pergunta para o dono, não comprovante', async () => {

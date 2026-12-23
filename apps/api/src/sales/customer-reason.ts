@@ -71,10 +71,11 @@ export function withPaymentReason(
 ): SalesTurnDecision {
   const turn = currentCustomerTurnText(context);
   const reasonCode = decision.handoff.reason_code;
-  const chasesOwner =
-    decision.chasing_pending_subject === true &&
-    context.open_pendencies?.some(({ subject }) => subject === 'atendimento');
-  if (demandsRefund(turn) && !PERSON_REASONS.includes(reasonCode) && !chasesOwner) {
+  const opensHandoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested;
+  const waitsForOwner =
+    context.open_pendencies?.some(({ subject }) => subject === 'atendimento') &&
+    (!opensHandoff || decision.chasing_pending_subject === true);
+  if (demandsRefund(turn) && !PERSON_REASONS.includes(reasonCode) && !waitsForOwner) {
     return handoffFor(decision, 'COMPLAINT_OR_REFUND', 'Cliente pediu o dinheiro de volta');
   }
   if (
