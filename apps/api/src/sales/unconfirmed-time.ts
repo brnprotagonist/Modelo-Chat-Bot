@@ -65,7 +65,7 @@ const AGREEMENT_TAG_PATTERN = /^\s*\p{L}+\s*\?/u;
 /** A equipe vai confirmar, ou o pedido vai para ela. */
 const TEAM_PROMISE_PATTERN = new RegExp(
   [
-    String.raw`\b(?:${TEAM}|gente)\b(?:(?!\bnao\b).){0,40}\b(?:confirm|respond|retorn|avis)(?:a|am|ar|ara|arao|e|em|er|era|erao)\b`,
+    String.raw`\b(?:${TEAM}|gente)\b(?:(?!\bnao\b).){0,40}\b(?:confirm(?:a|am|ar|ara|arao|e|em)|te\s+(?:respond|retorn|avis)(?:a|am|e|em)|(?:respond|retorn|avis)(?:ar|ara|arao|er|era|erao))\b`,
     String.raw`\b(?:confirmacao|analise)\b.{0,20}\b${TEAM}\b`,
     String.raw`\b(?:(?:vou|vamos)\s+(?:(?:ja|te|so)\s+)*\p{L}+r|(?:pass|deix|envi|encaminh|lev|mand)(?:o|ei))\b.{0,60}\b(?:com|pr[ao]|para|ao?)\s+(?:(?:[oa]|nosso|nossa)\s+)*${TEAM}\b`,
   ].join('|'),

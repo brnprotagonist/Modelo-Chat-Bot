@@ -32,6 +32,8 @@ describe('Pendência do horário que a equipe vai confirmar', () => {
     'Já encaminhei seu pedido à equipe',
     'Vou ver com o pessoal se dá sexta às 14h',
     'O horário só fica marcado depois que a equipe confirmar',
+    'O horário fica confirmado quando a equipe responder',
+    'A equipe já te retorna com o horário',
     'Falta só a confirmação da equipe',
     'Vou confirmar sexta às 14h e já te falo',
     'Te confirmo o horário ainda hoje',
@@ -56,6 +58,7 @@ describe('Pendência do horário que a equipe vai confirmar', () => {
     'A equipe confirma o valor da ração pra você',
     'A equipe confirmou, sexta às 14h',
     'A equipe não confirma horário por telefone',
+    'A gente responde em horário comercial',
     'Abrimos sábado das 9h às 13h',
     'Banho e tosa porte pequeno sai por R$ 90',
   ])('REPLY_ONLY com "%s" não abre Pendência', (reply) => {
