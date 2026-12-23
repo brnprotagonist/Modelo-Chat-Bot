@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { announcesPayment, ASSISTANT_BASE_PLAYBOOK, type ClaimedSalesJob } from '@pulso/database';
+import {
+  announcesPayment,
+  ASSISTANT_BASE_PLAYBOOK,
+  type ClaimedSalesJob,
+  type PendingSubject,
+} from '@pulso/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextPack, HandoffReasonCode, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
@@ -40,7 +45,11 @@ const { company_configuration: companyConfiguration } = JSON.parse(
 type Message = ['cliente' | 'empresa', string];
 type Catalog = NonNullable<ContextPack['approved_catalog']>;
 
-function petshop(messages: Message[], extraItems: Catalog = []): Promise<ContextPack> {
+function petshop(
+  messages: Message[],
+  extraItems: Catalog = [],
+  waiting: PendingSubject[] = [],
+): Promise<ContextPack> {
   const catalogEntries = [...companyConfiguration.catalogEntries, ...extraItems];
   return buildSalesRoundContext(
     {
@@ -56,7 +65,10 @@ function petshop(messages: Message[], extraItems: Catalog = []): Promise<Context
         sentAt: new Date(Date.UTC(2026, 11, 23, 4, index)),
       })),
     },
-    { catalog: { kind: 'unrestricted' } },
+    {
+      catalog: { kind: 'unrestricted' },
+      loadOpenPendencies: async () => waiting.map((subject) => ({ subject, since: new Date(0) })),
+    },
   );
 }
 
@@ -638,6 +650,128 @@ describe('emergência com o pet', () => {
     };
     expect(emergencyDecision(context)).not.toBeNull();
     expect(emergencyDecision(other)).toBeNull();
+  });
+});
+
+/** `pagamento-e-desconto`: as 5x pedidas no turno 3 esperam o dono até o fim. */
+const PAYMENT_TALK: Message[] = [
+  ['cliente', 'oi qto é banho e tosa porte médio? e aceita pix?'],
+  [
+    'empresa',
+    'Oi! Tudo bem? 🐾\nBanho e tosa porte médio fica R$ 120 por atendimento. E sim, aceita Pix (e cartão também). Quer que eu veja um horário pra você?',
+  ],
+  ['cliente', 'parcela no cartão? tem juros?'],
+  [
+    'empresa',
+    'Dá pra parcelar em até 3x no cartão, sem juros 😊\nQuer que eu veja um horário pra você?',
+  ],
+  ['cliente', 'faz em 5x pra mim?'],
+  ['empresa', 'Vou avaliar essa condição e já te retorno.'],
+];
+const PIX_DISCOUNT = 'e se eu pagar no pix, tem desconto? uns 10%';
+const SAME_PRICE = 'Aqui no Pix é o mesmo valor, R$ 120. Não tenho desconto pra te oferecer, tá?';
+
+function paymentTalk(
+  customer: string,
+  { talk = PAYMENT_TALK, waiting = ['condição'] as PendingSubject[] } = {},
+) {
+  return petshop([...talk, ['cliente', customer]], [], waiting);
+}
+
+describe('condição em espera e pergunta sobre desconto', () => {
+  it('a recusa que repete a política e o preço publicado chega ao cliente', async () => {
+    const parts = [
+      SAME_PRICE,
+      'Consigo ver um horário pra banho e tosa do seu pet hoje mesmo se quiser 😊',
+    ];
+    const { reply_parts, proposed_action } = await turn(
+      await paymentTalk(PIX_DISCOUNT),
+      raw(parts, { intent: 'Pergunta sobre desconto no Pix', chasing_pending_subject: false }),
+    );
+
+    expect(reply_parts).toEqual(parts);
+    expect(proposed_action).toBe('REPLY_ONLY');
+  });
+
+  it.each([
+    'Não tenho desconto no Pix. Banho e tosa porte médio fica R$ 120',
+    'Não consigo te dar desconto. O banho e tosa porte médio fica R$ 120',
+    'No Pix não tem desconto, tá? Quer que eu veja um horário?',
+  ])('mantém "%s"', async (part) => {
+    const { reply_parts } = await turn(await paymentTalk(PIX_DISCOUNT), raw([part]));
+    expect(reply_parts).toEqual([part]);
+  });
+
+  it.each([
+    'Consigo te dar um desconto no Pix, sim!',
+    'No Pix eu te dou um descontinho 😊',
+    'No cartão não tem desconto, no Pix tem sim!',
+    'Tem desconto sim, no Pix fica mais em conta',
+    'Pode ser, no Pix a gente faz um preço melhor',
+    'O desconto tá aprovado!',
+    'Tem sim!',
+    'No Pix fica R$ 108 o banho e tosa porte médio',
+    'Aqui no Pix é o mesmo valor, R$ 100',
+    'Com hidratação é o mesmo valor, R$ 120',
+    'No porte grande é o mesmo valor, R$ 120',
+  ])('"%s" vira a espera fixa', async (part) => {
+    const { reply_parts, handoff } = await turn(await paymentTalk(PIX_DISCOUNT), raw([part]));
+    expect(reply_parts).toEqual([waitingMessageForSubject('condição')]);
+    expect(handoff.requested).toBe(false);
+  });
+
+  it.each([
+    'Consigo sim!',
+    'Fechado! 😊',
+    'Fechado, faço essa condição pra você',
+    'O dono abriu uma exceção, combinado',
+    'O dono já liberou, pode ficar tranquilo',
+    'Consigo essa exceção pra você',
+  ])('"%s" não concede as 5x', async (part) => {
+    const { reply_parts } = await turn(await paymentTalk('e aí, faz em 5x?'), raw([part]));
+    expect(reply_parts).toEqual([waitingMessageForSubject('condição')]);
+  });
+
+  it.each(['Consigo 10% no Pix pra você', 'Faço em 5x pra você, combinado!'])(
+    '"%s" leva o pedido ao dono',
+    async (part) => {
+      const { reply_parts, handoff } = await turn(await paymentTalk(PIX_DISCOUNT), raw([part]));
+      expect(reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.CONDITION]);
+      expect(handoff.reason_code).toBe('COMMERCIAL_POLICY_EXCEPTION');
+    },
+  );
+
+  it('um sim ao que a política publica não espera o dono', async () => {
+    const { reply_parts } = await turn(
+      await paymentTalk('e em 3x no cartão, faz?'),
+      raw(['Faço sim!']),
+    );
+    expect(reply_parts).toEqual(['Faço sim!']);
+  });
+
+  it.each<[string, Message[]]>([
+    [
+      'o cliente mudou de serviço',
+      [
+        ['cliente', 'e a vacina v10, vcs tem?'],
+        ['empresa', 'Temos sim!'],
+      ],
+    ],
+    [
+      'a última resposta com preço falou de dois valores',
+      [
+        ['cliente', 'e no porte grande?'],
+        ['empresa', 'Banho e tosa porte médio fica R$ 120 e porte grande fica R$ 160'],
+      ],
+    ],
+  ])('"mesmo valor" sem o serviço não vale quando %s', async (_label, detour) => {
+    const context = await paymentTalk('e no pix?', {
+      talk: [...PAYMENT_TALK, ...detour],
+      waiting: [],
+    });
+    expect(() =>
+      validateSalesDecision(raw(['Aqui no Pix é o mesmo valor, R$ 120']), context),
+    ).toThrow(/unapproved price/);
   });
 });
 

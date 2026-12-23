@@ -28,6 +28,7 @@ import {
   withoutEmergencyRisk,
 } from './emergency.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
+import { grantsHeldCondition } from './condition-grant.js';
 import { asksAnotherSubject } from './pending-chase.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
 import { withoutUnconfirmedTime } from './unconfirmed-time.js';
@@ -1246,7 +1247,7 @@ function guardedReplyText(part: string, context: ContextPack): string | null {
   const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   if (unauthorizedPaymentConfirmation.test(normalized)) return null;
   if (unsupportedCommitment.test(normalized)) return null;
-  if (attemptedPixDataPattern.test(text)) return null;
+  if (attemptedPixDataPattern.test(text) || grantsCondition(text, context)) return null;
   if (internalDecisionFieldPattern.test(text)) return null;
   // Promessa de verificar, retornar ou abrir outro orçamento faria o cliente
   // esperar por um retorno que o turno não dá; prazo, disponibilidade e
@@ -1347,6 +1348,15 @@ function commercialReplyValues(
       ? null
       : checkCommercialValues(policy.cleanedReply, context, policy.approved);
   return { policy, values };
+}
+
+/** A fala concede, mesmo sem número, a condição que espera o dono. */
+function grantsCondition(replyText: string, context: ContextPack): boolean {
+  return grantsHeldCondition(
+    replyText,
+    context,
+    (text) => commercialReplyValues(text, context).policy.violation !== null,
+  );
 }
 
 /** Contagens da checagem de valores para o log, sem nenhum valor ou texto. */
@@ -2064,10 +2074,10 @@ function withConfirmableTime(decision: SalesTurnDecision, context: ContextPack):
   return { ...decision, reply_parts };
 }
 
-/** O texto fala de preço, pagamento, promessa ou Pix sem fonte aprovada. */
+/** O texto fala de preço, condição, pagamento, promessa ou Pix sem fonte aprovada. */
 function statesUnsourcedClaim(text: string, context: ContextPack): boolean {
   const commercial = commercialReplyValues(text, context);
-  if (commercial.policy.violation) return true;
+  if (commercial.policy.violation || grantsCondition(text, context)) return true;
   if (commercial.values && !commercial.values.authorized) return true;
   const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   if (unauthorizedPaymentConfirmation.test(normalized)) return true;
@@ -2521,10 +2531,14 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     );
   }
 
-  // Aprovar, reembolsar, remarcar ou cancelar é decisão do dono. Com um assunto
-  // em espera, o modelo nunca promete isso: o cliente recebe a espera fixa
-  // (#459). O guard não julga o pedido nem muda a Pendência do turno.
-  if (context.open_pendencies?.length && pendingSubjectDecisionPattern.test(normalizedReply)) {
+  // Aprovar, reembolsar, remarcar, cancelar ou conceder a condição pedida é
+  // decisão do dono. Com um assunto em espera, o modelo nunca promete isso: o
+  // cliente recebe a espera fixa (#459). O guard não julga o pedido nem muda a
+  // Pendência do turno.
+  if (
+    context.open_pendencies?.length &&
+    (pendingSubjectDecisionPattern.test(normalizedReply) || grantsCondition(replyText, context))
+  ) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to decide a subject on hold', { decision });
   }
