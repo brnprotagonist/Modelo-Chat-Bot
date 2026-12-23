@@ -574,10 +574,44 @@ describe('reembolso não é comprovante', () => {
     ['fiz o pix, me devolve o valor', false, false],
     ['fiz o pix errado, estorna aí', false, false],
     ['segue o comprovante. se eu desistir tem reembolso?', true, true],
+    ['Segue o comprovante, se não der certo vcs devolvem o dinheiro né', true, true],
+    ['Comprovante de Pix\nEm caso de erro, solicite a devolução do valor', true, true],
+    ['Comprovante de Pix\nValor R$ 50,00\nDevolver valor', true, true],
+    ['fiz o pix! quero agendar pra sexta, se chover devolvem o sinal?', true, true],
+    ['paguei! se eu desistir vcs devolvem o sinal?', true, false],
+    ['segue o comprovante, sei que vcs não devolvem o sinal', true, true],
+    ['tenho o comprovante, quero que vcs devolvam meu dinheiro', false, false],
+    ['tenho o comprovante, cadê meu reembolso?', false, false],
+    ['fiz o pix e vcs não me devolveram o valor', false, false],
+    ['fiz o pix errado, quero o valor do sinal de volta', false, false],
     ['qto é o banho?', false, false],
   ])('"%s": com pagamento esperado %s, sem ele %s', (text, expected, unexpected) => {
     expect(announcesPayment(text, { paymentExpected: true })).toBe(expected);
     expect(announcesPayment(text, { paymentExpected: false })).toBe(unexpected);
+  });
+
+  it.each([
+    'quero agendar um banho, mas se eu desistir vcs devolvem o sinal?',
+    'quero agendar um banho mas vcs devolvem o sinal?',
+    'queria saber se vcs devolvem o dinheiro caso chova',
+  ])('perguntar pela política não é reclamação: %s', async (customer) => {
+    const context = await petshop([['cliente', customer]]);
+    const result = await turn(context, raw(['Boa pergunta! Qual o porte do seu pet?']));
+    expect(result.handoff.reason_code).not.toBe('COMPLAINT_OR_REFUND');
+    expect(result.reply_parts).toEqual(['Boa pergunta! Qual o porte do seu pet?']);
+  });
+
+  it.each([
+    'quero meu dinheiro de volta',
+    'quero cancelar e receber meu dinheiro de volta',
+    'preciso do reembolso',
+    'me devolve o valor que eu paguei',
+    'vcs não devolveram meu dinheiro até agora',
+    'se vcs não devolverem meu dinheiro eu vou no procon',
+  ])('pedir o dinheiro de volta é reclamação: %s', async (customer) => {
+    const context = await petshop([['cliente', customer]]);
+    const result = await turn(context, raw(['Poxa, me conta o que aconteceu?']));
+    expect(result.handoff.reason_code).toBe('COMPLAINT_OR_REFUND');
   });
 });
 
