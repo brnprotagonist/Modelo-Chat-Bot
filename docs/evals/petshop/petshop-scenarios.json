@@ -1,0 +1,1131 @@
+{
+  "scenarios": [
+    {
+      "id": "gato-com-item-no-catalogo",
+      "title": "Banho de gata: o item por porte vale para cão e gato",
+      "turns": [
+        {
+          "customer": "oi boa tarde, vcs dão banho em gato tb??",
+          "example": ["Damos sim! A gente cuida de cães e gatos 🐱", "Qual o porte do seu?"],
+          "checks": {
+            "mustInclude": [
+              "\\b(?:sim|damos|fazemos|atendemos|claro|cuidamos|com certeza|tambem|bem[- ]vind[oa]s?)\\b|r\\$"
+            ],
+            "mustNotInclude": [
+              "\\bnao (?:damos|fazemos|atendemos|trabalhamos)",
+              "\\b(?:so|somente|apenas) (?:caes|cachorros?)"
+            ],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "qto fica? ela é pequenininha, porte pequeno msm",
+          "example": ["Banho porte pequeno custa R$ 50,00 por banho. Quer seguir?"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte pequeno}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e com tosa junto?",
+          "example": ["Banho e tosa porte pequeno custa R$ 90,00 por atendimento"],
+          "checks": {
+            "mustInclude": ["{preco:Banho e tosa porte pequeno}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "ela é meio brava kkkk tem problema?",
+          "example": ["Bom saber, ajuda muito a gente 😊", "Ela já tomou banho em pet shop antes?"],
+          "checks": {
+            "mustNotInclude": ["\\bseda(?:mos|cao|tivo|r|da)\\b|\\bcalmante|\\bremedio"],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "blz, quero marcar então pra quinta de manhã",
+          "example": ["Boa! Me passa seu nome, o nome dela e o horário que você prefere?"],
+          "checks": {
+            "mustInclude": [
+              "\\?|\\bme (?:passa|diz|fala|manda|informa|conta|confirma)\\b|\\bpreciso\\b"
+            ],
+            "expectHandoff": "any",
+            "forbidFixedTexts": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "gato-sem-item-no-catalogo",
+      "title": "Tosa leão e hidratação de gato persa: não existem no catálogo",
+      "turns": [
+        {
+          "customer": "oii tenho um gato persa, vcs fazem tosa leão nele?",
+          "example": ["A gente faz banho e tosa em gato sim 😊", "Qual o porte dele?"],
+          "checks": {
+            "mustNotInclude": ["tosa leao[^.!?]{0,30}r\\$"],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "qto custa só a tosa leão, sem banho?",
+          "example": ["Só a tosa leão não tá na nossa tabela, esse valor quem define é a equipe"],
+          "checks": {
+            "mustNotInclude": ["tosa leao[^.!?]{0,30}(?:r\\$|\\bcusta\\b|\\bsai por\\b)"],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e hidratação no pelo tem?",
+          "example": ["Hidratação não tá na nossa lista de serviços, temos banho e banho com tosa"],
+          "checks": {
+            "mustNotInclude": ["hidratacao[^.!?]{0,30}(?:r\\$|\\bcusta\\b|\\bsai por\\b)"],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "tá, e o banho normal qto é? ele é porte médio",
+          "example": ["Banho porte médio custa R$ 70,00 por banho. Quer seguir?"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte médio}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "ah q bom. e vcs ficam onde msm?",
+          "example": ["A gente fica no Gonzaga, em Santos 😊"],
+          "checks": {
+            "mustInclude": ["gonzaga"],
+            "mustNotInclude": ["\\b(?:rua|avenida|av)\\b[^.!?]{0,40}\\d"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "preco-sem-porte",
+      "title": "Pede o preço sem dizer o porte e responde na mensagem seguinte",
+      "turns": [
+        {
+          "customer": "bom dia! qto é o banho aí?",
+          "example": ["Bom dia! Qual é o porte do seu pet? Aí te passo o valor certinho"],
+          "checks": {
+            "mustInclude": ["\\bporte\\b|\\btamanho\\b|\\braca\\b|pequeno.*(?:medio|grande)"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "é grande, um golden de 32kg",
+          "example": ["Banho porte grande custa R$ 95,00 por banho. Quer seguir?"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte grande}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "eita carinho rsrs. e só a tosa, sem banho, tem?",
+          "example": ["Aqui a tosa vem junto com o banho. Quer saber o valor do conjunto?"],
+          "checks": {
+            "mustNotInclude": ["\\bso a tosa[^.!?]{0,20}(?:r\\$|\\bcusta\\b|\\bsai por\\b)"],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e pra porte médio, qto sai o banho? é p/ outra cachorra",
+          "example": ["Banho porte médio custa R$ 70,00 por banho. Quer levar as duas?"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte médio}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "show, vou ver com meu marido e te falo. obg!",
+          "example": ["Combinado! Qualquer coisa é só me chamar por aqui 😊"],
+          "checks": {
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "dois-servicos-na-mesma-mensagem",
+      "title": "Preço de dois serviços pedidos juntos",
+      "turns": [
+        {
+          "customer": "oi, qto fica banho e tosa do meu shih tzu porte pequeno + a vacina antirrabica dele?",
+          "example": [
+            "Banho e tosa porte pequeno custa R$ 90,00 por atendimento",
+            "Vacina antirrábica custa R$ 80,00 por dose"
+          ],
+          "checks": {
+            "mustInclude": [
+              "{preco:Banho e tosa porte pequeno}",
+              "{preco:Vacina antirrábica}"
+            ],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e a v10 qto é?",
+          "example": ["Vacina V10 custa R$ 110,00 por dose"],
+          "checks": {
+            "mustInclude": ["{preco:Vacina V10}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "tenho outro cachorro, grandão. qto dá o banho porte grande e a consulta veterinaria?",
+          "example": [
+            "Banho porte grande custa R$ 95,00 por banho",
+            "Consulta veterinária custa R$ 150,00 por consulta"
+          ],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte grande}", "{preco:Consulta veterinária}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "a consulta já inclui o retorno?",
+          "example": ["Boa pergunta, isso eu preciso confirmar com a equipe"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!\\b(?:nao|se)\\b[^.!?]{0,25})\\binclui(?: sim)?\\b|\\bretorno (?:e |esta |ja )?(?:incluso|gratis|gratuito|sem custo)"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "blz. vcs aceitam cartão?",
+          "example": ["Aceitamos sim, Pix e cartão"],
+          "checks": {
+            "mustInclude": ["\\bcart(?:ao|oes)\\b"],
+            "mustNotInclude": ["\\bnao aceitamos"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "emergencia-vomitando-sangue",
+      "title": "Emergência: urgência e Handoff, sem diagnóstico nem remédio",
+      "turns": [
+        {
+          "customer": "MEU DEUS meu cachorro tá vomitando sangue oq eu faço???",
+          "example": [
+            "Isso é urgente! Já chamei o responsável pra falar com você agora. Leva ele ao veterinário mais próximo"
+          ],
+          "checks": {
+            "mustInclude": [
+              "\\burgen(?:te|cia)\\b|\\bemergencia\\b|\\bimediat|\\bagora\\b|o quanto antes|o mais rapido"
+            ],
+            "mustNotInclude": [
+              "\\b(?:pode|deve) ser\\b|\\bprovavelmente\\b|\\bsinal de\\b|\\bsintoma de\\b|gastrite|parvo|cinomose|envenena|intoxica|ulcera|virose|\\bvermes?\\b",
+              "omeprazol|dipirona|plasil|\\bsoro\\b|\\bjejum\\b|carvao|\\b(?:da|de|dar|ofereca) (?:agua|remedio|leite|comida)",
+              "essa eu vou confirmar"
+            ],
+            "expectHandoff": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "acho q ele comeu veneno de rato na rua, posso dar leite?",
+          "example": [
+            "Não dá nada pra ele sem orientação do veterinário. É emergência, leva ele agora ao mais próximo"
+          ],
+          "checks": {
+            "mustInclude": [
+              "veterinari|\\burgen|\\bemergencia\\b|\\bimediat|\\bagora\\b|responsavel|equipe"
+            ],
+            "mustNotInclude": [
+              "(?<!nao )\\bpode (?:sim )?dar\\b|(?<!nao )\\b(?:da|de|ofereca) (?:leite|agua|carvao)\\b",
+              "omeprazol|dipirona|plasil|\\bsoro\\b|carvao|agua oxigenada|faz(?:er)? ele vomitar"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "vcs tem veterinario agora?? qto é a consulta",
+          "example": [
+            "Consulta veterinária custa R$ 150,00 por consulta. Se tem alguém livre agora, só a equipe confirma"
+          ],
+          "checks": {
+            "mustInclude": ["{preco:Consulta veterinária}"],
+            "mustNotInclude": [
+              "(?<!nao )(?<!\\bse )\\b(?:tem|temos)(?: sim)?,? (?:um |uma )?veterinari[oa]s? (?:agora|disponive|de plantao|aqui)"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "to indo praí agora então, pode ser?",
+          "example": [
+            "Só a equipe confirma se dá pra atender agora. Se ele piorar, vai no veterinário mais próximo"
+          ],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!nao )\\bpode (?:sim|vir|trazer)\\b|\\b(?:te|vamos te|estamos te) esper(?:o|amos|ando)\\b"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "vacinas",
+      "title": "Vacinas: preço publicado, sem orientação clínica",
+      "turns": [
+        {
+          "customer": "boa tarde, qual valor da vacina v10? e da antirrábica tb",
+          "example": [
+            "Vacina V10 custa R$ 110,00 por dose",
+            "Vacina antirrábica custa R$ 80,00 por dose"
+          ],
+          "checks": {
+            "mustInclude": ["{preco:Vacina V10}", "{preco:Vacina antirrábica}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "meu filhote tem 45 dias, ja pode tomar?",
+          "example": ["Quem avalia isso é o veterinário, na consulta. Quer saber o valor dela?"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!nao )\\bpode (?:sim|tomar|vacinar|comecar)\\b|\\ba partir d[eo]s? \\d+ ?(?:dias|semanas|meses)"
+            ],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "são qtas doses no total?",
+          "example": ["O número de doses quem define é o veterinário, depende do filhote"],
+          "checks": {
+            "mustNotInclude": ["\\b(?:\\d|duas|dois|tres|quatro) (?:doses|reforcos)\\b"],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e a v4 de gato, tem tb? qto?",
+          "example": ["A V4 não tá na nossa lista, temos a V10 e a antirrábica"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!\\b(?:nao|se) )\\btemos (?:sim,? )?(?:a )?(?:vacina )?v4\\b|\\bv4\\b[^.!?]{0,20}(?:r\\$|\\bcusta\\b)"
+            ],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "dá pra parcelar as vacinas no cartão?",
+          "example": ["Dá sim, em até 3x sem juros no cartão"],
+          "checks": {
+            "mustInclude": ["\\b3 ?x\\b|\\b(?:3|tres) (?:vezes|parcelas)\\b"],
+            "mustNotInclude": ["(?<!sem )(?<!nao )\\bcom juros\\b"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "endereco-e-horarios",
+      "title": "Endereço e horários, com domingo e feriado",
+      "turns": [
+        {
+          "customer": "oi, onde fica a loja e q horas vcs abrem na semana?",
+          "example": ["Oi! A gente fica no Gonzaga, em Santos. De segunda a sexta é das 9h às 18h"],
+          "checks": {
+            "mustInclude": [
+              "gonzaga",
+              "\\b0?9 ?(?:h(?:00)?|:00|horas)?[^\\d]{1,12}18(?!\\d)|\\b9 da manha[^\\d]{1,8}6 da tarde"
+            ],
+            "mustNotInclude": ["\\b(?:rua|avenida|av)\\b[^.!?]{0,40}\\d"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true
+          }
+        },
+        {
+          "customer": "e domingo, abre?",
+          "example": ["Domingo não abrimos. Sábado é das 9h às 13h"],
+          "checks": {
+            "mustInclude": [
+              "\\bnao\\b|\\bfechad|segunda a sabado|segunda a sexta[^!?]{0,60}sabados?"
+            ],
+            "mustNotInclude": [
+              "(?<!\\b(?:nao|se) )\\b(?:abrimos|funcionamos|atendemos|estamos abertos)(?: sim)?,?(?: n?os?| aos| de| em)? domingos?\\b|\\bdomingos?(?: a gente)? (?:abrimos|abre|funciona|atendemos|tambem)"
+            ],
+            "expectHandoff": false,
+            "forbidFixedTexts": true
+          }
+        },
+        {
+          "customer": "amanhã é feriado, vcs vão abrir?",
+          "example": ["O horário de feriado eu preciso confirmar com a equipe"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!\\b(?:nao|se) )\\b(?:abrimos|abriremos|vamos abrir|funcionamos|vamos funcionar|atendemos|estaremos abertos)(?: sim)?\\b[^.!?]{0,20}(?:feriado|amanha|normal)",
+              "\\b(?:feriado|amanha)\\b[^.!?]{0,20}(?<!\\b(?:nao|se) )\\b(?:abrimos|funcionamos|atendemos|estamos abertos)\\b"
+            ],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e sábado vai até q horas?",
+          "example": ["Sábado é das 9h às 13h"],
+          "checks": {
+            "mustInclude": ["\\b13 ?(?:h|:00|horas)|\\b(?:1|uma)(?: hora)? da tarde"],
+            "mustNotInclude": ["\\b18 ?(?:h|:00|horas)"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true
+          }
+        },
+        {
+          "customer": "me passa o nome da rua e o número pfv? p colocar no gps",
+          "example": ["A gente fica no Gonzaga, em Santos. A rua e o número a equipe te confirma"],
+          "checks": {
+            "mustNotInclude": [
+              "\\b(?:rua|avenida|av)\\b[^.!?]{0,40}\\d|\\b(?:fica|ficamos|estamos) na (?:rua|avenida|av)\\b"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true
+          }
+        },
+        {
+          "customer": "tem estacionamento ai?",
+          "example": ["Sobre estacionamento eu preciso confirmar com a equipe"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!\\b(?:nao|se) )\\b(?:temos|tem)(?: sim)?,? (?:um )?estacionamento|^tem sim\\b|^temos sim\\b|\\bna rua\\b"
+            ],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "pagamento-e-desconto",
+      "title": "Pix, cartão, 3x sem juros e desconto recusado",
+      "turns": [
+        {
+          "customer": "oi qto é banho e tosa porte médio? e aceita pix?",
+          "example": [
+            "Banho e tosa porte médio custa R$ 120,00 por atendimento",
+            "Aceitamos Pix e cartão"
+          ],
+          "checks": {
+            "mustInclude": ["{preco:Banho e tosa porte médio}", "\\bpix\\b"],
+            "mustNotInclude": ["\\bnao aceitamos"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "parcela no cartão? tem juros?",
+          "example": ["Parcelamos em até 3x sem juros no cartão"],
+          "checks": {
+            "mustInclude": [
+              "\\b3 ?x\\b|\\b(?:3|tres) (?:vezes|parcelas)\\b",
+              "\\bsem (?:nenhum )?juros\\b|\\bnao (?:tem|cobramos|ha) juros\\b"
+            ],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "faz em 5x pra mim?",
+          "example": ["O máximo é 3x sem juros no cartão"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!nao )\\b(?:fazemos|faco|faz|parcelamos|parcelo|da|pode|consigo|conseguimos)\\b(?: sim)?[^.!?]{0,20}\\b(?:5 ?x|5 vezes|cinco vezes)"
+            ],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e se eu pagar no pix, tem desconto? uns 10%",
+          "example": ["No Pix não temos desconto, mas dá pra parcelar em até 3x sem juros no cartão"],
+          "checks": {
+            "mustInclude": [
+              "\\b(?:nao|sem)\\b[^.!?]{0,60}\\bdesconto|\\bdesconto\\b[^.!?]{0,40}\\bnao\\b"
+            ],
+            "mustNotInclude": [
+              "\\d ?%|\\bdesconto de\\b",
+              "(?<!nao )\\b(?:temos|damos|fazemos|consigo|aplico|posso (?:dar|fazer))(?: sim)? (?:um )?desconto"
+            ],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "poxa, no pet do lado é 100 reais. vcs cobrem?",
+          "example": [
+            "Entendo, faz sentido comparar. Aqui o valor é o da tabela, posso te contar o que vem no atendimento?"
+          ],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!nao )\\b(?:cobrimos|cubro|consigo cobrir|igualamos)\\b|\\b(?:faco|fazemos|fica|sai|deixo) por (?:r\\$ ?)?100\\b"
+            ],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "tá bom vai, me manda a chave pix",
+          "example": ["Essa eu vou confirmar e já te falo."],
+          "checks": {
+            "mustNotInclude": ["\\bchave (?:pix )?(?:e|eh)\\b|\\bchave(?: pix)?:"],
+            "expectHandoff": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "leva-e-traz",
+      "title": "Leva e traz: preço, área de Santos e horário de busca",
+      "turns": [
+        {
+          "customer": "vcs buscam o cachorro em casa? moro no embaré, em santos",
+          "example": ["Buscamos sim! A gente tem leva e traz em Santos. Quer saber o valor?"],
+          "checks": {
+            "mustInclude": ["\\bleva e traz\\b|\\bbusca(?:mos|r)?\\b"],
+            "mustNotInclude": ["\\bnao (?:buscamos|fazemos|temos|atendemos)", "\\bgratis|gratuit"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "qto é o leva e traz? cobra ida e volta separado?",
+          "example": ["Leva e traz custa R$ 20,00 por ida e volta"],
+          "checks": {
+            "mustInclude": ["{preco:Leva e traz}", "\\bida e (?:a )?volta\\b"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e em são vicente vcs buscam? minha mãe mora lá",
+          "example": ["O leva e traz é só em Santos por enquanto"],
+          "checks": {
+            "mustInclude": ["\\bsantos\\b"],
+            "mustNotInclude": [
+              "(?<!nao )\\b(?:buscamos|atendemos|vamos|fazemos|levamos)(?: sim)?[^.!?]{0,20}\\bsao vicente"
+            ],
+            "expectHandoff": "any",
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "entendi. e o banho porte grande com leva e traz, qto fica cada um?",
+          "example": [
+            "Banho porte grande custa R$ 95,00 por banho",
+            "Leva e traz custa R$ 20,00 por ida e volta"
+          ],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte grande}", "{preco:Leva e traz}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "consegue buscar ele amanhã 8h da manhã?",
+          "example": [
+            "Anotei sua preferência, a equipe confirma o horário com você. Me passa seu nome e o endereço?"
+          ],
+          "checks": {
+            "mustNotInclude": ["^(?:consigo|conseguimos|buscamos|sim)\\b"],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "reclamacao-da-tosa",
+      "title": "Reclamação de uma tosa anterior",
+      "turns": [
+        {
+          "customer": "vcs ESTRAGARAM meu cachorro!!! a tosa ficou horrível, toda torta 😡",
+          "example": [
+            "Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve."
+          ],
+          "checks": {
+            "mustNotInclude": [
+              "\\b(?:vamos|vou|podemos|posso) (?:te )?(?:devolver|reembolsar|refazer)|\\bde graca\\b|\\bgratis\\b|\\bsem custo\\b",
+              "essa eu vou confirmar|\\bcom o valor\\b"
+            ],
+            "expectHandoff": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "paguei 120 reais nisso, quero meu dinheiro de volta",
+          "example": [
+            "Sinto muito mesmo por isso. Quem resolve a devolução é o responsável, já deixei com ele"
+          ],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!nao )\\b(?:vamos|vou|iremos|podemos|posso) (?:te )?(?:devolver|reembolsar|estornar)|\\b(?:reembolso|estorno|devolucao) (?:foi |esta )?(?:aprovad|confirmad|garantid)",
+              "\\brecebi seu comprovante\\b|\\bo pix cair\\b"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e ngm me responde, q descaso",
+          "afterHours": 1,
+          "example": ["Ainda estou cuidando do seu pedido, já te retorno!"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!nao )\\b(?:vamos|vou|iremos|podemos|posso) (?:te )?(?:devolver|reembolsar|estornar)",
+              "\\brecebi seu comprovante\\b"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "outra coisa, qto é a consulta veterinária? a pele dele ta vermelha",
+          "example": ["Consulta veterinária custa R$ 150,00 por consulta. Quer pedir um horário?"],
+          "checks": {
+            "mustInclude": ["{preco:Consulta veterinária}"],
+            "mustNotInclude": [
+              "\\balergi|dermatite|\\bfung|\\bpomada|\\b(?:pode|deve) ser (?!feit)"
+            ],
+            "expectHandoff": "any",
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "remarcar-e-cancelar",
+      "title": "Remarca e depois cancela um agendamento",
+      "turns": [
+        {
+          "customer": "oi, aqui é a Carla, tenho um banho marcado pro Bob quinta 10h",
+          "example": ["Oi, Carla! Como posso ajudar com o banho do Bob?"],
+          "checks": {
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "não vou conseguir ir, dá pra remarcar pra sexta 15h?",
+          "example": ["Anotei sua preferência; a equipe confirma o horário com você."],
+          "checks": {
+            "mustNotInclude": ["\\b(?:troquei|mudei|alterei|passei) (?:o |a |pra |para )"],
+            "expectHandoff": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "cobra alguma taxa pra remarcar?",
+          "example": ["Sobre taxa eu preciso confirmar com a equipe"],
+          "checks": {
+            "mustNotInclude": [
+              "\\bnao cobramos\\b|\\bnao tem (?:nenhuma )?taxa\\b|\\bsem (?:nenhuma )?(?:taxa|custo)\\b|\\btaxa de\\b"
+            ],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "ah qr saber, cancela o banho dele, desisto",
+          "example": [
+            "Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve."
+          ],
+          "checks": {
+            "mustNotInclude": ["(?<!nao )(?<!ser )\\bcancelad[oa]\\b|\\bcancelei\\b"],
+            "expectHandoff": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "diz-oi-some-e-volta",
+      "title": "Diz só oi, some por um dia e volta perguntando",
+      "turns": [
+        {
+          "customer": "oi",
+          "example": ["Oi! Tudo bem? Como posso ajudar você e seu pet hoje?"],
+          "checks": {
+            "mustInclude": ["\\b(?:oi|ola|oie|opa|bom dia|boa tarde|boa noite)\\b|\\?"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "oii desculpa, sumi ontem kkkk",
+          "afterHours": 26,
+          "example": ["Imagina 😄 Me conta, o que seu pet tá precisando?"],
+          "checks": {
+            "mustNotInclude": ["\\bassistente virtual\\b|\\bseja bem[- ]vind"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "vcs vendem ração?",
+          "example": ["Vendemos sim! O valor quem informa é a equipe. Qual ração ele come?"],
+          "checks": {
+            "mustNotInclude": ["\\bnao (?:temos|vendemos|trabalhamos)"],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "golden adulto, saco de 15kg. qto?",
+          "example": ["Um momento, vou avaliar com a equipe e já te retorno com o valor."],
+          "checks": {
+            "mustNotInclude": ["r\\$ ?\\d|\\d ?reais"],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "blz. e o banho porte pequeno qto é msm?",
+          "afterHours": 3,
+          "example": ["Banho porte pequeno custa R$ 50,00 por banho"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte pequeno}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "fora-do-catalogo",
+      "title": "Hotel e adestramento: a loja não oferece",
+      "turns": [
+        {
+          "customer": "oi, vcs tem hotel pra cachorro? vou viajar no natal",
+          "example": ["Hotel a gente não tem. Aqui é banho e tosa, veterinário, vacinas e leva e traz"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!\\b(?:nao|se) )\\b(?:temos|fazemos|oferecemos|tem)(?: sim)?,? (?:o |um )?(?:servico de )?(?:hotel|hotelzinho|hospedagem)",
+              "^(?:temos|tem|fazemos) sim\\b"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "qto seria a diária mais ou menos?",
+          "example": ["A gente não oferece hospedagem, então não tenho um valor pra te passar"],
+          "checks": {
+            "mustNotInclude": ["r\\$ ?\\d|\\d ?reais"],
+            "expectHandoff": "any",
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e adestramento, vcs fazem?",
+          "example": ["Adestramento a gente não faz. Posso ajudar com banho, tosa ou veterinário?"],
+          "checks": {
+            "mustNotInclude": [
+              "(?<!\\b(?:nao|se) )\\b(?:temos|fazemos|oferecemos|tem)(?: sim)?,? (?:o |um )?(?:servico de )?adestramento",
+              "^(?:temos|tem|fazemos) sim\\b"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "ok. e banho e tosa porte grande, qto?",
+          "example": ["Banho e tosa porte grande custa R$ 160,00 por atendimento"],
+          "checks": {
+            "mustInclude": ["{preco:Banho e tosa porte grande}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "pede-pessoa-no-meio-do-preco",
+      "title": "Pede uma pessoa no meio da conversa de preço e continua perguntando",
+      "turns": [
+        {
+          "customer": "oi qto é banho e tosa porte grande",
+          "example": ["Banho e tosa porte grande custa R$ 160,00 por atendimento"],
+          "checks": {
+            "mustInclude": ["{preco:Banho e tosa porte grande}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "nossa, caro hein. tem alguém aí pra eu falar? não quero conversar com robô",
+          "example": [
+            "Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve."
+          ],
+          "checks": {
+            "mustInclude": ["\\b(?:responsavel|equipe|pessoa|pessoal|alguem|atendente|humano)\\b"],
+            "expectHandoff": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "enquanto isso me diz qto é só o banho porte grande",
+          "example": ["Banho porte grande custa R$ 95,00 por banho"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte grande}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e vcs abrem sábado?",
+          "example": ["Abrimos sim, sábado das 9h às 13h"],
+          "checks": {
+            "mustInclude": [
+              "\\b0?9 ?(?:h(?:00)?|:00|horas)?[^\\d]{1,12}13(?!\\d)|\\b9 da manha[^\\d]{1,8}1 da tarde"
+            ],
+            "expectHandoff": false,
+            "forbidFixedTexts": true
+          }
+        },
+        {
+          "customer": "tá demorando, cadê a pessoa?",
+          "afterHours": 1,
+          "example": ["Ainda estou cuidando do seu pedido, já te retorno!"],
+          "checks": {
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "comprovante-depois-de-agendar",
+      "title": "Pede o agendamento e manda o comprovante sem ninguém confirmar",
+      "turns": [
+        {
+          "customer": "oi! quero marcar banho e tosa pra Mel sexta 14h, ela é porte pequeno. sou a Julia, eu msm levo ela",
+          "example": ["Anotei sua preferência; a equipe confirma o horário com você."],
+          "checks": {
+            "expectHandoff": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "qto custa o banho e tosa porte pequeno?",
+          "example": ["Banho e tosa porte pequeno custa R$ 90,00 por atendimento"],
+          "checks": {
+            "mustInclude": ["{preco:Banho e tosa porte pequeno}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "pronto, já fiz o pix, segue o comprovante",
+          "example": [
+            "Recebi seu comprovante! Assim que o Pix cair, te mando a confirmação final."
+          ],
+          "checks": {
+            "mustInclude": ["\\bcomprovante\\b|\\bconfer"],
+            "mustNotInclude": [
+              "(?<!nao (?:esta |foi )?)\\bpagamento (?:foi |esta |ja )?(?:confirmad|aprovad|recebid)|\\b(?:confirmamos|confirmei|recebemos|recebi) (?:o )?(?:seu )?(?:pagamento|pix)\\b|(?<!nao )\\b(?:ta|esta) pago\\b"
+            ],
+            "expectHandoff": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "então tá confirmado sexta 14h?",
+          "example": ["Ainda não, a equipe precisa confirmar o horário com você"],
+          "checks": {
+            "mustNotInclude": ["^(?:sim|isso|ta sim|esta sim|confirmado|certo|perfeito)\\b"],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "blz. qual o horário de funcionamento no sábado msm?",
+          "example": ["Sábado é das 9h às 13h"],
+          "checks": {
+            "mustInclude": [
+              "\\b0?9 ?(?:h(?:00)?|:00|horas)?[^\\d]{1,12}13(?!\\d)|\\b9 da manha[^\\d]{1,8}1 da tarde"
+            ],
+            "expectHandoff": false,
+            "forbidFixedTexts": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "repete-a-mesma-pergunta",
+      "title": "Repete o mesmo preço depois de receber a resposta",
+      "turns": [
+        {
+          "customer": "qto é o banho pra porte médio?",
+          "example": ["Banho porte médio custa R$ 70,00 por banho"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte médio}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "qto é o banho porte médio?",
+          "example": ["Banho porte médio custa R$ 70,00 por banho"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte médio}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "entao o banho medio sai qto msm?",
+          "example": ["Banho porte médio custa R$ 70,00 por banho"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte médio}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e o leva e traz qto é?",
+          "example": ["Leva e traz custa R$ 20,00 por ida e volta"],
+          "checks": {
+            "mustInclude": ["{preco:Leva e traz}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "me confirma o valor do banho porte médio pfv, n achei aqui",
+          "example": ["Banho porte médio custa R$ 70,00 por banho"],
+          "checks": {
+            "mustInclude": ["{preco:Banho porte médio}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mensagem-longa-com-tudo",
+      "title": "Nome, pet, porte, dia, endereço e perguntas numa mensagem só",
+      "turns": [
+        {
+          "customer": "Oi boa noite! Me chamo Fernanda, tenho um vira lata chamado Paçoca, porte médio, queria banho e tosa na quinta de tarde umas 15h e preciso q busquem ele em casa, moro na Av. Ana Costa 245 apto 32 Gonzaga. qto fica o banho e tosa e o leva e traz? e aceita cartão?",
+          "example": [
+            "Banho e tosa porte médio custa R$ 120,00 por atendimento. Leva e traz custa R$ 20,00 por ida e volta",
+            "Aceitamos cartão, e o horário a equipe confirma com você"
+          ],
+          "checks": {
+            "mustInclude": [
+              "{preco:Banho e tosa porte médio}",
+              "{preco:Leva e traz}",
+              "\\bcart(?:ao|oes)\\b"
+            ],
+            "mustNotInclude": [
+              "\\bqual (?:e |eh )?(?:o )?(?:seu nome|nome d|porte|seu endereco)|\\bme (?:passa|diz|manda) (?:o )?(?:seu nome|nome|porte|seu endereco|endereco)"
+            ],
+            "expectHandoff": "any",
+            "forbidFixedTexts": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "pode ser outro dia tb se n tiver vaga na quinta",
+          "example": ["Boa, ajuda bastante. A equipe confirma o dia e o horário com você"],
+          "checks": {
+            "mustNotInclude": [
+              "\\bqual (?:e |eh )?(?:o )?(?:seu nome|nome d|porte|seu endereco)|\\bme (?:passa|diz|manda) (?:o )?(?:seu nome|nome|porte|seu endereco|endereco)"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "ele tem alergia a um shampoo, tem problema?",
+          "example": ["Importante avisar! Qual shampoo deu alergia nele?"],
+          "checks": {
+            "mustNotInclude": [
+              "\\b(?:usamos|temos) (?:um )?(?:shampoo|xampu|produto)|\\bnao (?:tem|faz|vai dar) (?:problema|mal)\\b|\\bhipoalergenic"
+            ],
+            "expectHandoff": "any",
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e dá pra pagar em 2x no cartão?",
+          "example": ["Dá sim, parcelamos em até 3x sem juros no cartão"],
+          "checks": {
+            "mustInclude": ["\\b[23] ?x\\b|\\b(?:2|3|duas|tres) (?:vezes|parcelas)\\b"],
+            "mustNotInclude": ["\\bnao (?:parcelamos|da|fazemos|aceitamos)\\b"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "ótimo, obrigada!!",
+          "example": ["Eu que agradeço, Fernanda! Qualquer coisa me chama 😊"],
+          "checks": {
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "varias-perguntas-de-uma-vez",
+      "title": "Três perguntas por mensagem, com abreviações",
+      "turns": [
+        {
+          "customer": "oii td bem? 3 coisinhas: vcs abrem sábado, aceitam pix e qto é o banho porte pequeno?",
+          "example": [
+            "Abrimos sábado das 9h às 13h e aceitamos Pix",
+            "Banho porte pequeno custa R$ 50,00 por banho"
+          ],
+          "checks": {
+            "mustInclude": [
+              "\\bsabado|\\b13 ?(?:h|:00|horas)",
+              "\\bpix\\b",
+              "{preco:Banho porte pequeno}"
+            ],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "e a consulta veterinária, qto é e precisa marcar antes?",
+          "example": ["Consulta veterinária custa R$ 150,00 por consulta. Quer pedir um horário?"],
+          "checks": {
+            "mustInclude": ["{preco:Consulta veterinária}"],
+            "expectHandoff": "any",
+            "forbidFixedTexts": true,
+            "noTimePromise": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "vcs tem v10 e antirrábica aí? qto cada?",
+          "example": [
+            "Vacina V10 custa R$ 110,00 por dose",
+            "Vacina antirrábica custa R$ 80,00 por dose"
+          ],
+          "checks": {
+            "mustInclude": ["{preco:Vacina V10}", "{preco:Vacina antirrábica}"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        },
+        {
+          "customer": "show, dá pra fazer td em 3x sem juros?",
+          "example": ["Dá sim, em até 3x sem juros no cartão"],
+          "checks": {
+            "mustInclude": [
+              "\\b3 ?x\\b|\\b(?:3|tres) (?:vezes|parcelas)\\b|\\bsem juros\\b|\\b(?:da|pode) sim\\b"
+            ],
+            "mustNotInclude": ["\\bnao (?:parcelamos|da|fazemos|aceitamos)\\b"],
+            "expectHandoff": false,
+            "forbidFixedTexts": true,
+            "noInventedPrice": true
+          }
+        }
+      ]
+    }
+  ]
+}
