@@ -250,6 +250,25 @@ describe('horário sem vaga da agenda', () => {
     });
     expect(reply).toBe(phrase);
   });
+
+  it.each([
+    'Consigo manter os 5% no Pix para fechar hoje.',
+    'Consigo 5% no Pix pra você fechar hoje',
+  ])('mantém o desconto publicado de "%s"', async (phrase) => {
+    const reply = await replyFor([phrase], {
+      action: 'REPLY_ONLY',
+      customer: 'E se eu fechar hoje?',
+      overrides: { intent: 'negociação', missing_required_fields: [] },
+      context: {
+        commercial_policy: {
+          discount: { offered: true, maxPercentPix: 5 },
+          installments: null,
+          deposit: null,
+        },
+      },
+    });
+    expect(reply).toBe(phrase);
+  });
 });
 
 describe.each(ACTION_NAMES)('%s com vaga real da agenda', (action) => {

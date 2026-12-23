@@ -38,7 +38,7 @@ const AGREED_PATTERN = new RegExp(
 );
 /** Vaga ou atendimento oferecido para o dia ou a hora citados na frase. */
 const OFFERED_PATTERN =
-  /\b(?:(?:temos|tem|tenho|ha)\s+(?:sim\s+)?(?:vagas?|horarios?|espaco|disponibilidade|encaixe)|consi(?:go|guimos)(?!\s+(?:te\s+)?(?:ajudar|ver|verificar|confirmar|explicar|passar)\b)|(?:ta|esta|temos|tenho|fica)\s+(?:livre|disponivel|otimo|certo|ok)|podem?\s+(?:vir|trazer|levar|passar|ser|contar)|(?:atend|receb|busc|peg|encaix|marc|agend|reserv)(?:o|amos|emos)|a gente\s+(?:(?:te|ja)\s+)*(?:atende|recebe|busca|pega|encaixa|marca|agenda|espera)|(?:vou|vamos)\s+(?:(?:ja|te)\s+)*(?:deixar|atender|receber|buscar|pegar)|da\s+(?:certo|sim)|(?:fica|ficou|ficamos|sera|vai ser|vai ficar)\s+(?:pra|para|na|no|entao|assim|as))\b/g;
+  /\b(?:(?:temos|tem|tenho|ha)\s+(?:sim\s+)?(?:vagas?|horarios?|espaco|disponibilidade|encaixe)|consi(?:go|guimos)(?!\s+(?:te\s+)?(?:(?:ajudar|ver|verificar|confirmar|explicar|passar)\b|(?:(?:manter|dar|fazer|aplicar|oferecer)\s+)?(?:(?:os?|um)\s+)?(?:\d+\s*%|desconto\b)))|(?:ta|esta|temos|tenho|fica)\s+(?:livre|disponivel|otimo|certo|ok)|podem?\s+(?:vir|trazer|levar|passar|ser|contar)|(?:atend|receb|busc|peg|encaix|marc|agend|reserv)(?:o|amos|emos)|a gente\s+(?:(?:te|ja)\s+)*(?:atende|recebe|busca|pega|encaixa|marca|agenda|espera)|(?:vou|vamos)\s+(?:(?:ja|te)\s+)*(?:deixar|atender|receber|buscar|pegar)|da\s+(?:certo|sim)|(?:fica|ficou|ficamos|sera|vai ser|vai ficar)\s+(?:pra|para|na|no|entao|assim|as))\b/g;
 
 /** Antes do sinal, estas palavras o negam, condicionam ou pedem. */
 const NOT_AFFIRMED_PREFIX =
