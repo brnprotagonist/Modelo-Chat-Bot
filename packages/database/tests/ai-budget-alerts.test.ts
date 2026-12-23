@@ -163,6 +163,30 @@ describeWithDatabase('alertas do teto de IA por empresa sob RLS', () => {
     expect(pendencies.rowCount).toBe(0);
   });
 
+  it('crédito do provedor: alerta sem empresa, só para a plataforma, reaberto sem duplicar', async () => {
+    const a = await makeTenant('Empresa Sem Culpa', 10_000_000);
+    const first = await database.openPlatformAiAlert('ai_budget_limit', 'IA parada');
+    const again = await database.openPlatformAiAlert('ai_budget_limit', 'IA ainda parada');
+    expect([first.created, again.created]).toEqual([true, false]);
+    expect(again.alert).toMatchObject({ id: first.alert.id, tenantId: null, scope: 'platform' });
+
+    expect(await database.listPlatformAlerts(platformAdmin)).toEqual([
+      expect.objectContaining({ kind: 'ai_budget_limit', message: 'IA ainda parada' }),
+    ]);
+    expect(await database.listPlatformAlerts(a.owner)).toBeNull();
+    expect(await database.listTenantAlerts(a.owner, a.tenantId)).toEqual([]);
+    expect((await database.listPendingAlerts()).map((alert) => alert.id)).toContain(first.alert.id);
+
+    // O ciclo do teto por empresa não encerra o alerta da plataforma.
+    await database.syncAiBudgetAlerts(a.tenantId);
+    expect(await database.listPlatformAlerts(platformAdmin)).toHaveLength(1);
+    await database.resolvePlatformAiAlert('ai_budget_limit');
+    expect(await database.listPlatformAlerts(platformAdmin)).toEqual([]);
+    expect((await database.listPendingAlerts()).map((alert) => alert.id)).not.toContain(
+      first.alert.id,
+    );
+  });
+
   it('teto: faixa exata ao dono, push único sem WhatsApp nem lembrete, e subir o teto resolve', async () => {
     const a = await makeTenant('Empresa Teto', 10_000_000);
     await seedSpend(a.tenantId, 10_000_000);

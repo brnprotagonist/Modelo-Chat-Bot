@@ -17,6 +17,17 @@ export const CONNECTION_ATTENTION_MESSAGE =
 export const BOT_MESSAGE_LIMIT_MESSAGE =
   'A IA já enviou 800 mensagens neste mês. Cadastre um cartão na Meta para manter o atendimento.';
 
+export const AI_PROVIDER_BLOCKED_MESSAGE =
+  'A Vercel AI Gateway recusou a IA por falta de crédito ou de orçamento. A IA não responde aos clientes até a liberação.';
+
+function formatUsd(usd: number): string {
+  return `US$ ${usd.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function aiCreditLowMessage(balanceUsd: number, thresholdUsd: number): string {
+  return `O crédito da Vercel AI Gateway está em ${formatUsd(balanceUsd)}, abaixo de ${formatUsd(thresholdUsd)}. Adicione crédito antes que a IA pare de responder.`;
+}
+
 export function connectionDownActionUrl(panelPublicUrl: string): string {
   return resolvePanelPath(panelPublicUrl, '/conectar').toString();
 }
@@ -98,6 +109,22 @@ export function buildAlertEmail(
         `A IA da ${context.tenantName} está pausada: a assinatura ou o teste grátis venceu.`,
         'O WhatsApp continua conectado e as mensagens ficam registradas para você responder.',
         'Regularize a assinatura no painel para a IA voltar a atender sozinha.',
+      ].join('\n'),
+    };
+  }
+
+  // Crédito do provedor de IA: sem empresa, só a plataforma resolve.
+  if (!alert.tenantId && (alert.kind === 'ai_budget_warn80' || alert.kind === 'ai_budget_limit')) {
+    if (!context.platformAlertEmail) return null;
+    const blocked = alert.kind === 'ai_budget_limit';
+    return {
+      to: context.platformAlertEmail,
+      subject: blocked
+        ? 'A IA parou: a Vercel recusou por orçamento'
+        : 'O crédito da IA está acabando',
+      text: [
+        alert.message,
+        'Na Vercel, abra AI Gateway e confira o crédito da conta e os orçamentos do time e da chave.',
       ].join('\n'),
     };
   }

@@ -2123,6 +2123,13 @@ describeWithDatabase('sales worker tracer', () => {
       "UPDATE actionable_pendencies SET status='RESOLVED',closed_at=now() WHERE status='OPEN'",
     );
     const sends: string[] = [];
+    const platformEmails: string[] = [];
+    const platformAlertOpen = async () =>
+      (
+        await pool.query<{ open: boolean }>(
+          "SELECT resolved_at IS NULL AS open FROM operational_alerts WHERE kind='ai_budget_limit' AND tenant_id IS NULL",
+        )
+      ).rows.map((row) => row.open);
     let calls = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
@@ -2131,6 +2138,13 @@ describeWithDatabase('sales worker tracer', () => {
       webOrigin: 'http://127.0.0.1:5173',
       metaAppSecret: appSecret,
       metaWebhookVerifyToken: verifyToken,
+      operationalAlerts: {
+        panelPublicUrl: 'http://127.0.0.1:5173',
+        platformAlertEmail: 'platform@example.test',
+        monthlyMessageLimit: 2000,
+        emailSender: async (email) => void platformEmails.push(`${email.to}: ${email.subject}`),
+        autoStart: false,
+      },
       salesAdapters: {
         model: 'fake:provider-budget',
         decide: async () => {
@@ -2186,6 +2200,11 @@ describeWithDatabase('sales worker tracer', () => {
           )
         ).rows,
       ).toEqual([{ status: 'OPEN', reason_code: 'AI_PROVIDER_BUDGET' }]);
+      await waitFor(() => platformEmails.length === 1);
+      expect(platformEmails).toEqual([
+        'platform@example.test: A IA parou: a Vercel recusou por orçamento',
+      ]);
+      expect(await platformAlertOpen()).toEqual([true]);
       // Diferente de AI_USAGE_LIMIT, o aviso ao dono não é suprimido.
       expect(await database.claimNotificationDispatches()).toEqual(
         expect.arrayContaining([
@@ -2229,6 +2248,7 @@ describeWithDatabase('sales worker tracer', () => {
             )
           ).rows[0]?.status === 'RESOLVED',
       );
+      await waitFor(async () => (await platformAlertOpen())[0] === false);
     } finally {
       await app.close();
       await database.close();

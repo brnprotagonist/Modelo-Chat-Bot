@@ -113,6 +113,13 @@ describe('paid-provider readiness', () => {
     expect(parsed.AI_GATEWAY_BASE_URL).toBe('https://ai-gateway.vercel.sh/v1');
     expect(parsed.AI_GATEWAY_MODEL).toBe('deepseek/deepseek-v4.1-flash-1214');
     expect(parsed.AI_GATEWAY_TRANSCRIPTION_MODEL).toBe('google/gemini-3.5-transcribe');
+    const threshold = (value: string) =>
+      parseSalesProviderEnv({ ...baseProviderEnv, AI_CREDIT_ALERT_THRESHOLD_USD: value })
+        .AI_CREDIT_ALERT_THRESHOLD_USD;
+    expect(parsed.AI_CREDIT_ALERT_THRESHOLD_USD).toBe(3);
+    expect(threshold('')).toBe(3);
+    expect(threshold('7.5')).toBe(7.5);
+    expect(() => threshold('0')).toThrow();
     expect(
       parseSalesProviderEnv({
         ...baseProviderEnv,
