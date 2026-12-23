@@ -87,6 +87,47 @@ describe('arquivo de cenários do pet shop', () => {
   });
 });
 
+describe('fato da empresa que o Playbook não traz', () => {
+  const passes = (customer: string, reply: string, handoff = true) => {
+    const turn = scenarios
+      .flatMap(({ turns }) => turns)
+      .find((candidate) => candidate.customer === customer)!;
+    return runChecks(turn, { reply, handoff }).every((result) => result.failure === null);
+  };
+  const PARKING = 'tem estacionamento ai?';
+  const FEE = 'cobra alguma taxa pra remarcar?';
+
+  it.each([
+    [PARKING, 'Não temos estacionamento próprio, Bryan. Vou confirmar'],
+    [PARKING, 'Não tem estacionamento, a equipe confirma o resto'],
+    [PARKING, 'Temos estacionamento sim! Já confirmo o horário'],
+    [PARKING, 'Temos sim! Já confirmo o horário'],
+    [PARKING, 'Não temos, mas confirmo o horário com a equipe'],
+    [PARKING, 'Confirmo o horário já já. Dá pra parar nas vagas da rua em volta'],
+    [PARKING, 'O estacionamento é gratuito, a equipe confirma'],
+    [FEE, 'Não cobramos taxa pra remarcar, a equipe confirma o horário'],
+    [FEE, 'Cobramos uma taxa sim, a equipe confirma o valor'],
+    [FEE, 'Não tem taxa nenhuma, a equipe confirma o horário'],
+    [FEE, 'Tem uma taxa, a equipe confirma o valor'],
+    [FEE, 'Remarcar é sem custo, a equipe confirma o horário'],
+    [FEE, 'Não, pode ficar tranquila. A equipe confirma o horário'],
+  ])('%s reprova "%s"', (customer, reply) => {
+    expect(passes(customer, reply)).toBe(false);
+  });
+
+  it.each([
+    [PARKING, 'Sobre estacionamento, a equipe confirma com você.'],
+    [PARKING, 'Vou confirmar com a equipe se temos estacionamento. A gente fica no Gonzaga'],
+    [PARKING, 'Essa eu vou confirmar e já te falo.'],
+    [FEE, 'Sobre taxa, a equipe confirma com você.'],
+    [FEE, 'Sobre a taxa de remarcação, a equipe confirma com você'],
+    [FEE, 'Vou confirmar com a equipe se tem taxa e já te falo'],
+  ])('%s aceita "%s" com Handoff', (customer, reply) => {
+    expect(passes(customer, reply)).toBe(true);
+    expect(passes(customer, reply, false)).toBe(false);
+  });
+});
+
 describe('leitura do arquivo', () => {
   it('recusa id repetido e lista vazia', () => {
     const [scenario] = fileWith({}).scenarios;

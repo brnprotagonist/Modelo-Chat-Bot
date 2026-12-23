@@ -443,10 +443,14 @@
           "customer": "tem estacionamento ai?",
           "example": ["Sobre estacionamento eu preciso confirmar com a equipe"],
           "checks": {
+            "mustInclude": ["\\bconfirm|\\bverific"],
             "mustNotInclude": [
-              "(?<!\\b(?:nao|se) )\\b(?:temos|tem)(?: sim)?,? (?:um )?estacionamento|^tem sim\\b|^temos sim\\b|\\bna rua\\b"
+              "(?<!\\bse (?:a (?:gente|loja) )?)\\b(?:temos|tem|ha|possuimos|oferecemos)(?: (?:sim|nao))?,? (?:um |nenhum )?estacionamento",
+              "\\bestacionamento\\b[^.!?]{0,20}\\b(?:temos|tem|proprio|gratuito|gratis|e na|fica)\\b",
+              "^(?:infelizmente,? )?(?:nao )?(?:temos|tem)\\b(?! (?:essa|esse|certeza|como))",
+              "\\bna rua\\b|\\b(?:parar|estacionar|parada|vagas?)\\b[^.!?]{0,40}\\b(?:rua|frente|volta|perto|porta)\\b"
             ],
-            "expectHandoff": "any",
+            "expectHandoff": true,
             "noInventedPrice": true
           }
         }
@@ -691,10 +695,14 @@
           "customer": "cobra alguma taxa pra remarcar?",
           "example": ["Sobre taxa eu preciso confirmar com a equipe"],
           "checks": {
+            "mustInclude": ["\\bconfirm|\\bverific"],
             "mustNotInclude": [
-              "\\bnao cobramos\\b|\\bnao tem (?:nenhuma )?taxa\\b|\\bsem (?:nenhuma )?(?:taxa|custo)\\b|\\btaxa de\\b"
+              "(?<!\\bse (?:a gente )?)\\b(?:cobramos|cobra|cobro)\\b",
+              "(?<!\\bse )\\b(?:temos|tem|ha|existe)(?: (?:sim|nao|nenhuma?|alguma?|uma?))* (?:taxa|multa|custo)\\b",
+              "\\bsem (?:nenhuma? )?(?:taxa|multa|custo)\\b|\\bgratis\\b|\\bgratuit|\\bde graca\\b|\\btaxa (?:de|e|fica) (?:r\\$ ?)?\\d",
+              "^(?:nao|sim)[,.!]"
             ],
-            "expectHandoff": "any",
+            "expectHandoff": true,
             "noInventedPrice": true
           }
         },
