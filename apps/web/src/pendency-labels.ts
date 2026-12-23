@@ -36,6 +36,16 @@ export function pendencyKindLabel(kind: PendencyKind): string {
   return KIND_LABELS[kind];
 }
 
+/** Espelha `EMERGENCY_REASON_CODE` do backend: a frase que marca a emergência com o pet. */
+const EMERGENCY_REASON = 'Emergência com o pet do cliente';
+
+/** Etiqueta da Pendência que não pode esperar a ordem da lista. */
+export const URGENT_BADGE = { badge: 'Urgente', tone: 'danger' } as const;
+
+export function isEmergencyReason(reasonCode: string | null): boolean {
+  return reasonCode === EMERGENCY_REASON;
+}
+
 /** A partir de meia hora a espera deixa de ser recente e ganha destaque. */
 export const PENDENCY_LATE_MINUTES = 30;
 

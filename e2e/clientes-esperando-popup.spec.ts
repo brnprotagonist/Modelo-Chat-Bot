@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createHash, randomUUID } from 'node:crypto';
+import { createDatabase, EMERGENCY_REASON_CODE } from '@pulso/database';
 import { Pool } from 'pg';
 
 test.skip(!process.env.TEST_DATABASE_URL, 'requires disposable PostgreSQL and the API fixture');
@@ -435,6 +436,79 @@ test('responde a pergunta do cartão humano e o contador de resolvidos sobe', as
     await page.unroute('**/api/waiting-customers/*/answer');
     await cleanup(pool, first);
     await cleanup(pool, second);
+    await pool.end();
+  }
+});
+
+test('a emergência com o pet atualiza a pergunta de ontem e aparece como Urgente, primeiro e com a hora dela', async ({
+  page,
+}) => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  const database = createDatabase(process.env.TEST_DATABASE_URL!);
+  const waiting = await seed(pool, {
+    kind: 'HUMAN_REQUEST',
+    name: 'Carlos Espera',
+    text: 'Quero falar com uma pessoa.',
+    minutesAgo: 45,
+  });
+  const emergency = await seed(pool, {
+    kind: 'UNANSWERED_QUESTION',
+    name: 'Ana Emergência',
+    text: 'Vocês atendem coelho?',
+    minutesAgo: 700,
+  });
+  const report = 'socorro, o Thor comeu uma barra de chocolate agora!!';
+  const opened = await pool.query<{ dedupe_key: string }>(
+    'SELECT dedupe_key FROM actionable_pendencies WHERE tenant_id=$1 AND id=$2',
+    [tenant, emergency.pendencyId],
+  );
+  await database.ensureActionablePendency({
+    tenantId: tenant,
+    kind: 'UNANSWERED_QUESTION',
+    dedupeKey: opened.rows[0]!.dedupe_key,
+    targetType: 'CONVERSATION',
+    targetId: emergency.conversationId,
+    conversationId: emergency.conversationId,
+    requiredPermission: 'ASSUMIR_CHAT',
+    reasonCode: EMERGENCY_REASON_CODE,
+    requestText: report,
+    replaceRequest: true,
+    replaceReason: true,
+    openedAt: new Date(Date.now() - 2.5 * 60_000),
+  });
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page);
+
+    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
+    await expect(popup).toBeVisible();
+    const items = popup.getByTestId('waiting-customer-item');
+    await expect(items).toHaveCount(2);
+    const first = items.nth(0);
+    await expect(first).toContainText('Ana Emergência');
+    await expect(first.getByText('Urgente', { exact: true })).toBeVisible();
+    await expect(first).toContainText('há 2 min');
+    await expect(first).toContainText('Emergência: fale com o cliente agora');
+    await expect(first).toContainText(report);
+    await expect(first.getByText('Pergunta', { exact: true })).toHaveCount(0);
+    await expect(items.nth(1)).toContainText('Carlos Espera');
+    await expect(items.nth(1).getByText('Urgente', { exact: true })).toHaveCount(0);
+    await expectNoOverflow(page);
+
+    await page.getByRole('button', { name: 'Resolver depois', exact: true }).click();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+    const cards = page.getByTestId('today-queue-item');
+    await expect(cards.nth(0)).toContainText('Ana Emergência');
+    await expect(cards.nth(0).getByText('Urgente', { exact: true })).toBeVisible();
+    await expect(cards.nth(0)).toContainText(report);
+    await expect(cards.nth(0).locator('.pend-card-age')).toHaveText(/^[23] min$/);
+    await expect(cards.filter({ hasText: 'Carlos Espera' })).toContainText(/4[56] min/);
+    await expectNoOverflow(page);
+  } finally {
+    await cleanup(pool, waiting);
+    await cleanup(pool, emergency);
+    await database.close();
     await pool.end();
   }
 });
