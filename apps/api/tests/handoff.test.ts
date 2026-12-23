@@ -351,7 +351,7 @@ describeWithDatabase('handoff silencioso', () => {
           (
             await postWebhook(
               app,
-              payload(`wamid.notice.${from}.1`, 'Quero ajuda', '1725006101', from),
+              payload(`wamid.notice.${from}.1`, 'Quero falar com uma pessoa', '1725006101', from),
             )
           ).statusCode,
         ).toBe(200);

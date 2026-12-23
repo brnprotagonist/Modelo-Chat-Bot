@@ -1,4 +1,4 @@
-import { demandsRefund, saysOnlyPaid } from '@pulso/database';
+import { demandsRefund, mentionsRefund, saysOnlyPaid } from '@pulso/database';
 import type { ContextPack, HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { leavesPixKeyToTeam } from './pix-data.js';
 import { currentCustomerTurnText } from './price-authorization.js';
@@ -50,6 +50,74 @@ export function asksUnseenReschedule(context: ContextPack): boolean {
   return (
     !hasAgendaSlot(context) && RESCHEDULE_PATTERN.test(text) && !RESCHEDULE_FEE_PATTERN.test(text)
   );
+}
+
+const EXPLICIT_PERSON_PATTERN =
+  /\b(?:falar|conversar|atendimento|atendente)\b[^.!?\n]{0,30}\b(?:pessoa|humano|responsavel|atendente|gerente|dono)\b|\b(?:pessoa|humano)\b[^.!?\n]{0,20}\b(?:falar|conversar|atender)\b/;
+const PAID_RESCHEDULE_PATTERN =
+  /\b(?:remarc\w*|reagend\w*|cancel\w*|trocar|mudar)\b[^.!?\n]{0,20}\b(?:dia|data|horario|reserva|agendamento)\b|\b(?:remarc\w*|reagend\w*|cancel\w*)\b/;
+const COMPLAINT_PATTERN =
+  /\b(?:reclama\w*|reembols\w*|devolu\w*|procon|advogad\w*|processo|pessim\w*|horrivel|errado|defeito|quebrad\w*|nao funciona|nao chegou)\b/;
+
+/** Motivo que só uma pessoa resolve, quando a mensagem o pede explicitamente. */
+export function personReasonFor(text: string, context: ContextPack): HandoffReasonCode | null {
+  if (EXPLICIT_PERSON_PATTERN.test(text)) return 'CUSTOMER_ASKED_PERSON';
+  const paid =
+    awaitsPayment(context) ||
+    context.contact.stage === 'Comprou' ||
+    context.agenda?.openReservation?.status === 'CONFIRMADA';
+  if (paid && PAID_RESCHEDULE_PATTERN.test(text)) return 'PAID_RESCHEDULE_OR_CANCEL';
+  if (COMPLAINT_PATTERN.test(text) || mentionsRefund(text)) return 'COMPLAINT_OR_REFUND';
+  return null;
+}
+
+const STAFF = String.raw`(?:alguem|pessoas?|atendentes?|gerente|don[oa]|responsave(?:l|is)|vendedor\w*|funcionari\w*)`;
+const PERSON_HINT_PATTERN = new RegExp(
+  [
+    String.raw`\b(?:fal(?:ar|o|a)|convers(?:ar|o|a))\s+(?:\p{L}+\s+){0,3}?(?:com|c)\b(?!\W+(?:meus?|minhas?|voces?|vcs?|vc)\b)|\bfal\w+\s+comigo\b|\bcom\s+quem\b`,
+    String.raw`\balguem\b(?:[^.,!?\n]{0,30}\b(?:ai|fal\w*|convers\w*|respond\w*|ajud\w*|lig\w*|me\s+atend\w*)\b|\s*(?:[.,!?\n]|$))`,
+    String.raw`\b(?:cade|kd|cham(?:a|e|ar|em)|pass\w+|transf\w+|encaminh\w+)\s+(?:\p{L}+\s+){0,3}?${STAFF}\b|\b(?:cade|kd|chama)\s+(?:ele|ela)\b`,
+    String.raw`\b(?:quero|queria|preciso|gostaria|prefiro)\s+(?:(?:de|do|da|ser|um|uma|o|a)\s+)*(?!alguem\b)${STAFF}\b|\batendid[oa]\s+por\b`,
+    String.raw`\b(?:don[oa]|gerente|responsavel|atendente)\s+(?:ta|esta|pode|vai|nao)\b`,
+    String.raw`\bhuman[oa]s?\b|\brobos?\b|\b(?:chat\s?)?bots?\b|\b(?:gente|pessoa)\s+(?:de verdade|real)\b`,
+    String.raw`\bme\s+(?:\p{L}+\s+){0,2}?lig\w+|\blig(?:a|ar|ue|uem)\s+(?:aqui|(?:pra|para)\s+(?:mim|ca|gente|esse|este))\b|\b(?:posso|podemos|queria|quero|da pra)\s+(?:te\s+)?ligar\b|\bpor\s+(?:telefone|ligacao)\b`,
+  ].join('|'),
+  'u',
+);
+const RECENT_CUSTOMER_MESSAGES = 3;
+
+function recentlyAsksForPerson({ recent_messages: messages }: ContextPack): boolean {
+  return messages
+    .filter(({ direction }) => direction === 'INBOUND')
+    .slice(-RECENT_CUSTOMER_MESSAGES)
+    .map(({ body, media }) => plain(`${body ?? ''}\n${media?.transcript ?? ''}`))
+    .some((text) => EXPLICIT_PERSON_PATTERN.test(text) || PERSON_HINT_PATTERN.test(text));
+}
+
+/**
+ * O modelo levou o turno ao dono como pedido de pessoa, mas o cliente não pediu
+ * uma: a fala fixa apagaria a resposta que ele escreveu. O pedido de horário e a
+ * pergunta de disponibilidade viram pergunta para o dono, com o motivo do modelo.
+ * Sem uma boa resposta, com reclamação ou depois do pagamento, nada muda.
+ */
+export function withoutUnaskedPerson(
+  decision: SalesTurnDecision,
+  context: ContextPack,
+  hasGoodReply: (question: SalesTurnDecision) => boolean,
+): SalesTurnDecision {
+  if (
+    decision.proposed_action !== 'HANDOFF' ||
+    decision.handoff.reason_code !== 'CUSTOMER_ASKED_PERSON' ||
+    recentlyAsksForPerson(context) ||
+    personReasonFor(plain(currentCustomerTurnText(context)), context)
+  ) {
+    return decision;
+  }
+  const question: SalesTurnDecision = {
+    ...decision,
+    handoff: { ...decision.handoff, reason_code: 'UNANSWERED_QUESTION' },
+  };
+  return hasGoodReply(question) ? question : decision;
 }
 
 function handoffFor(

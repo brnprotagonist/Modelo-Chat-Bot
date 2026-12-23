@@ -33,6 +33,7 @@ import {
   asksUnseenReschedule,
   awaitsPayment,
   currentTurnHasFile,
+  personReasonFor,
   RESCHEDULE_REPLY,
 } from './customer-reason.js';
 import { emergencyDecision, emergencyFollowUp, emergencyGoesOn } from './emergency.js';
@@ -271,36 +272,10 @@ function closedReasonForCustomer(
     .find((message) => message.direction === 'INBOUND');
   const lastInbound = normalize(lastInboundMessage?.body ?? '');
   if (!lastInbound) return null;
-  const paid =
-    awaitsPayment(context) ||
-    context.contact.stage === 'Comprou' ||
-    context.agenda?.openReservation?.status === 'CONFIRMADA';
 
-  const wantsPerson =
-    /\b(?:falar|conversar|atendimento|atendente)\b[^.!?\n]{0,30}\b(?:pessoa|humano|responsavel|atendente|gerente|dono)\b|\b(?:pessoa|humano)\b[^.!?\n]{0,20}\b(?:falar|conversar|atender)\b/;
-  if (wantsPerson.test(lastInbound)) {
-    return {
-      reasonCode: 'CUSTOMER_ASKED_PERSON',
-      message: HANDOFF_CUSTOMER_MESSAGES.PERSON,
-    };
-  }
-
-  const wantsPaidReschedule =
-    /\b(?:remarc\w*|reagend\w*|cancel\w*|trocar|mudar)\b[^.!?\n]{0,20}\b(?:dia|data|horario|reserva|agendamento)\b|\b(?:remarc\w*|reagend\w*|cancel\w*)\b/;
-  if (paid && wantsPaidReschedule.test(lastInbound)) {
-    return {
-      reasonCode: 'PAID_RESCHEDULE_OR_CANCEL',
-      message: HANDOFF_CUSTOMER_MESSAGES.PERSON,
-    };
-  }
-
-  const complaint =
-    /\b(?:reclama\w*|reembols\w*|devolu\w*|procon|advogad\w*|processo|pessim\w*|horrivel|errado|defeito|quebrad\w*|nao funciona|nao chegou)\b/;
-  if (complaint.test(lastInbound) || mentionsRefund(lastInbound)) {
-    return {
-      reasonCode: 'COMPLAINT_OR_REFUND',
-      message: HANDOFF_CUSTOMER_MESSAGES.PERSON,
-    };
+  const personReason = personReasonFor(lastInbound, context);
+  if (personReason) {
+    return { reasonCode: personReason, message: HANDOFF_CUSTOMER_MESSAGES.PERSON };
   }
 
   // Comprovante sem orçamento nem reserva abertos continua sendo conferência

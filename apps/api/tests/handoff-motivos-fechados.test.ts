@@ -189,7 +189,12 @@ describe('Handoff só por motivos fechados (#458)', () => {
             reason_code: reasonCode,
           },
         }),
-        context(),
+        context({
+          recent_messages: context().recent_messages.map((inbound) => ({
+            ...inbound,
+            body: 'Quero falar com uma pessoa',
+          })),
+        }),
       );
 
       expect(accepted.reply_parts).toEqual([message]);
