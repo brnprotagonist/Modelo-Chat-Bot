@@ -1,4 +1,8 @@
-import { includedScopeWords, isNeutralQuestionWord } from './catalog-specificity.js';
+import {
+  includedScopeWords,
+  isNeutralQuestionWord,
+  isTransportItem,
+} from './catalog-specificity.js';
 import type { ContextPack } from './contracts.js';
 
 export type CatalogItem = NonNullable<ContextPack['approved_catalog']>[number];
@@ -45,8 +49,17 @@ export const FILLER = new Set(
     normal comum simples tradicional avulso avulsa cada unidade carinho prazer
     pix cartao dinheiro debito credito
     pet pets bichinho animal raca
+    quer quiser quiserem prefere preferir catalogo lista loja fechado
   `),
 );
+/** "Banho e tosa junto", "com tosa junto": só vale depois do nome do serviço. */
+export const TOGETHER = 'junto';
+/** Como o transporte é descrito: "busca e devolve em casa", "o Embaré tá dentro da área". */
+const TRANSPORT_WORDS = tokensOf(`
+  busca buscam buscar buscamos leva levam levar levamos traz trazem trazer trazemos pega pegam pegar
+  pegamos devolve devolvem devolver devolvemos entrega entregam entregar entregamos volta casa porta
+  endereco dentro area regiao cidade bairro
+`);
 /** O preço do banho de cachorro não é o do gato: `stem` reduz cada bicho a um destes. */
 export const SPECIES = new Set(['cachorro', 'gato']);
 export const COUNT_WORDS = new Set(tokensOf('dois duas tres quatro cinco seis sete oito nove dez'));
@@ -184,6 +197,42 @@ export function petsOf(customerText: string, catalog: readonly CatalogItem[]): s
   );
 }
 
+export const WEIGHT_UNITS = new Set(tokensOf('kg quilo kilo'));
+const PET_WEIGHT = /\b(\d{1,3}) ?(?:kg|kgs|quilos?|kilos?)\b/g;
+/** Numa mensagem com uma destas palavras, o que sobra pode ser um pedido ou um produto. */
+const NOT_A_PET_DESCRIPTION = new Set(
+  tokensOf(`
+    quero queria gostaria preciso fazer faz incluir inclui colocar com c sem mais tambem tb tbm
+    saco pacote caixa fardo kit combo unidade
+  `),
+);
+
+/**
+ * "É grande, um golden de 32kg": a mensagem só diz como é o pet, e as palavras que
+ * não são porte nem palavra comum são a raça e o peso dele.
+ */
+export function describedPet(customerText: string, vocabulary: Vocabulary): string[] {
+  const tokens = tokensOf(customerText);
+  const weights = [...plain(customerText).matchAll(PET_WEIGHT)].map(([, kilos]) => kilos!);
+  if (weights.length === 0 && !tokens.some((token) => vocabulary.isSize(token))) return [];
+  if (vocabulary.coreIn(tokens).some((word) => !SPECIES.has(word))) return [];
+  if (tokens.some((token) => NOT_A_PET_DESCRIPTION.has(token) || NOT_A_PET.has(token))) return [];
+  return [
+    ...tokens.filter((token) => !vocabulary.isKnown(token) && !isCustomerWord(token)),
+    // O cliente escreve "32kg" e a resposta, "32 kg" ou "32 quilos".
+    ...weights.flatMap((kilos) => [`${kilos}kg`, kilos, ...WEIGHT_UNITS]),
+  ];
+}
+
+/** Onde o cliente está: "moro no embaré", "em são vicente". */
+export function placesOf(customerText: string): string[] {
+  const pattern =
+    /\b(?:mor(?:o|a|amos|am) (?:aqui )?(?:em|no|na|nos|nas) (\p{L}+)|(?:em|no|na) (sao|santo|santa|praia|vila|jardim|ponta) (\p{L}+))/gu;
+  return [...plain(customerText).matchAll(pattern)].flatMap(([, ...words]) =>
+    words.flatMap((word) => tokensOf(word ?? '')),
+  );
+}
+
 /** Palavra comum numa mensagem do cliente, que não cita um serviço. */
 export function isCustomerWord(token: string): boolean {
   return CUSTOMER_FILLER.has(token) || isNeutralQuestionWord(token);
@@ -215,6 +264,7 @@ export class PublishedItem {
       ...this.name,
       ...this.basis,
       ...includedScopeWords(item.scope ?? '').flatMap(tokensOf),
+      ...(isTransportItem(item) ? TRANSPORT_WORDS : []),
     ]);
     this.kindWords = item.kind === 'PRODUCT' ? PRODUCT_KINDS : SERVICE_KINDS;
     this.isForSomeSpecies = [...this.words].some((word) => SPECIES.has(word));
@@ -269,6 +319,7 @@ export class Vocabulary {
       ...this.families.flatMap(({ items }) => items.flatMap(({ size }) => size ?? [])),
     ]);
     this.known = new Set([
+      TOGETHER,
       ...FILLER,
       ...SPECIES,
       ...ATTRIBUTE_LABELS,
@@ -317,11 +368,16 @@ export class Vocabulary {
     return describesPet && !(qualifiesNext && ARTICLES.has(previous));
   }
 
-  /** O único serviço que estas palavras citam; `null` em qualquer dúvida. */
-  familyOf(words: Tokens): Family | null {
-    const exact = this.families.find(
+  /** O serviço com exatamente estas palavras no nome. */
+  familyNamed(words: Tokens): Family | undefined {
+    return this.families.find(
       ({ core }) => core.length === words.length && includesAll(core, words),
     );
+  }
+
+  /** O único serviço que estas palavras citam; `null` em qualquer dúvida. */
+  familyOf(words: Tokens): Family | null {
+    const exact = this.familyNamed(words);
     if (exact) return exact;
     const partial = this.families.filter(
       ({ core, compound }) => !compound && includesAll(core, words),
@@ -335,7 +391,7 @@ export class Vocabulary {
   /** "Banho medicinal", "banho com hidratação", "banho e hidratação". */
   changesService(tokens: Tokens, alsoKnown: (token: string) => boolean = () => false): boolean {
     return tokens.some((token, at) => {
-      if (this.isKnown(token) || alsoKnown(token)) return false;
+      if (this.isKnown(token) || MODIFIER_LINKS.has(token) || alsoKnown(token)) return false;
       if (this.coreWords.has(tokens[at - 1] ?? '')) return true;
       const link = at - (ARTICLES.has(tokens[at - 1] ?? '') ? 2 : 1);
       return (

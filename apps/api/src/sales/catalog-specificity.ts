@@ -111,11 +111,12 @@ const TRANSPORT_ITEM_PATTERN =
 const TRANSPORT_REQUEST_PATTERN =
   /\b(?:busc(?:a|am|ar|ando|amos)|busquem?|lev(?:a|am|ar|ando|arem)|tra(?:z|zem|zer|gam?)|peg(?:a|am|ar|ando)|peguem?|retir(?:a|am|ar|ada)|entreg\w+|delivery|transport\w+|taxi|motoboy|domicilio|casa)\b/;
 
+export function isTransportItem(item: NamedItem): boolean {
+  return TRANSPORT_ITEM_PATTERN.test(commercialWords(item.name).join(' '));
+}
+
 function asksForTransport(words: readonly string[], item: NamedItem): boolean {
-  return (
-    TRANSPORT_ITEM_PATTERN.test(commercialWords(item.name).join(' ')) &&
-    TRANSPORT_REQUEST_PATTERN.test(words.join(' '))
-  );
+  return isTransportItem(item) && TRANSPORT_REQUEST_PATTERN.test(words.join(' '));
 }
 
 /**
