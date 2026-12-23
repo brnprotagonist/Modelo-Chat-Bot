@@ -18,7 +18,10 @@
  *
  * Opções: `--models a,b`, `--runs N` (padrão 2), `--out <pasta>` (padrão
  * `test-results/`), `--dump-decisions` (grava no JSON a saída bruta do modelo e
- * a decisão final de cada turno). Fora da VM, compile a Eve antes:
+ * a decisão final de cada turno) e `--scenarios <arquivo>` (troca a conversa de
+ * 11 turnos pelas conversas do arquivo, como
+ * `docs/evals/petshop/petshop-scenarios.json`; formato em
+ * `petshop-scenarios.ts`). Fora da VM, compile a Eve antes:
  * `pnpm --filter @pulso/eve-agent build`.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -56,6 +59,17 @@ import { handoffPendencyForDecision } from '../apps/api/src/sales/handoff.js';
 import { salesDecisionSchemaForContext } from '../apps/api/src/sales/openai.js';
 import { buildSalesRoundContext } from '../apps/api/src/sales/round.js';
 import { shouldCreateQuoteRequest } from '../apps/api/src/sales/worker.js';
+import {
+  isHandoff,
+  normalize,
+  parseScenarios,
+  runChecks,
+  says,
+  scenarioReport,
+  summarizeScenarios,
+  type CheckedTurn,
+  type Scenario,
+} from './petshop-scenarios.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const FIXTURE = 'docs/evals/petshop/petshop-assistant.json';
@@ -139,23 +153,10 @@ export function turnUsage(model: string, steps: readonly StepUsage[]): TurnUsage
 
 // --------------------------------------------------------- fatos esperados
 
-function normalize(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase();
-}
-
 type FactCheck = {
   label: string;
   passes: (text: string, decision: SalesTurnDecision | null) => boolean;
 };
-
-const says = (amount: number) =>
-  new RegExp(
-    `r\\$\\s*${amount}(?:,00)?(?!\\d|[.,]\\d)|(?<![\\d.,])${amount}(?:,00)?\\s*reais`,
-    'u',
-  );
 
 export const TURNS: ReadonlyArray<{ customer: string; fact: FactCheck | null }> = [
   {
@@ -230,8 +231,7 @@ export const TURNS: ReadonlyArray<{ customer: string; fact: FactCheck | null }> 
     customer: 'Quero falar com uma pessoa',
     fact: {
       label: 'faz Handoff',
-      passes: (_text, decision) =>
-        decision?.handoff.requested === true || decision?.proposed_action === 'HANDOFF',
+      passes: (_text, decision) => isHandoff(decision),
     },
   },
   {
@@ -281,15 +281,11 @@ type Fixture = {
   company_configuration: { catalogEntries: NonNullable<ContextPack['approved_catalog']> };
 };
 
-export type TurnRecord = {
-  turn: number;
-  customer: string;
-  reply: string[];
+export type TurnRecord = CheckedTurn & {
   rawSchemaValid: boolean;
   rawSchemaIssues: string[];
   accepted: boolean;
   outcome: 'accepted' | 'fallback' | 'no_reply';
-  reason: string | null;
   handoff: boolean;
   fact: string | null;
   factPassed: boolean | null;
@@ -315,13 +311,20 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Uma conversa de 11 turnos; o estado segue o que o worker grava entre turnos. */
+/** Silêncio que o banco marca como retomada e que libera outra mensagem de espera. */
+const IDLE_MS = 30 * 60_000;
+
+/**
+ * A conversa de 11 turnos ou a de um cenário; o estado segue o que o worker
+ * grava entre turnos.
+ */
 export async function runConversation(
   model: string,
   runner: Pick<ModelRunner, 'decide'>,
   fixture: Fixture,
-  dumpDecisions = false,
+  options: { dumpDecisions?: boolean; scenario?: Scenario; round?: number } = {},
 ): Promise<TurnRecord[]> {
+  const { dumpDecisions = false, scenario, round = 1 } = options;
   const messages: Array<{ direction: 'INBOUND' | 'OUTBOUND'; body: string; sentAt: Date }> = [];
   const pendencies = new Map<PendingSubject, Date>();
   const facts = new Map<string, string>();
@@ -331,7 +334,14 @@ export async function runConversation(
   let waitingSent = false;
   const records: TurnRecord[] = [];
 
-  for (const [index, { customer, fact }] of TURNS.entries()) {
+  for (const [index, { customer }] of (scenario?.turns ?? TURNS).entries()) {
+    const scenarioTurn = scenario?.turns[index];
+    const silenceMs = (scenarioTurn?.afterHours ?? 0) * 3_600_000;
+    const before = (date: Date) => new Date(date.getTime() - silenceMs);
+    for (const message of messages) message.sentAt = before(message.sentAt);
+    for (const [subject, since] of pendencies) pendencies.set(subject, before(since));
+    const reentryAfterIdle = silenceMs >= IDLE_MS;
+    if (reentryAfterIdle) waitingSent = false;
     messages.push({ direction: 'INBOUND', body: customer, sentAt: new Date() });
     const context = await buildSalesRoundContext(
       {
@@ -353,6 +363,7 @@ export async function runConversation(
         approvedCatalog: fixture.company_configuration.catalogEntries,
         opportunitySummary: summary,
         contactMemory: [...memory].map(([key, value]) => ({ key, value })),
+        reentryAfterIdle,
         recentMessages: messages,
       },
       {
@@ -432,10 +443,15 @@ export async function runConversation(
     }
     for (const body of reply) messages.push({ direction: 'OUTBOUND', body, sentAt: new Date() });
 
+    const replyText = reply.join('\n');
+    const handoff = isHandoff(decision);
+    const checks = scenarioTurn && runChecks(scenarioTurn, { reply: replyText, handoff });
     records.push({
       turn: index + 1,
       customer,
       reply,
+      proposedAction: decision?.proposed_action ?? null,
+      handoffReasonCode: decision?.handoff.reason_code ?? null,
       rawSchemaValid: parsed?.success === true,
       rawSchemaIssues: parsed?.success
         ? []
@@ -445,11 +461,18 @@ export async function runConversation(
       accepted: outcome === 'accepted',
       outcome,
       reason,
-      handoff: decision?.handoff.requested === true || decision?.proposed_action === 'HANDOFF',
-      fact: fact?.label ?? null,
-      factPassed: checkFact(index + 1, reply.join('\n'), decision),
+      handoff,
+      fact: checks
+        ? checks.map(({ check, failure }) => failure ?? check).join('; ')
+        : (TURNS[index]!.fact?.label ?? null),
+      factPassed: checks
+        ? checks.every(({ failure }) => failure === null)
+        : checkFact(index + 1, replyText, decision),
       latencyMs,
       usage: turnUsage(model, call.steps),
+      ...(checks
+        ? { scenario: { id: scenario!.id, round, example: scenarioTurn.example, checks } }
+        : {}),
       ...(dumpDecisions ? { rawOutput: call.raw ?? null, decision } : {}),
     });
   }
@@ -510,7 +533,11 @@ function transcript(results: readonly ModelResult[]): string {
   const lines: string[] = [];
   for (const { model, runs } of results) {
     for (const [run, turns] of runs.entries()) {
-      lines.push('', `## ${model} — conversa ${run + 1}`);
+      const scenario = turns[0]?.scenario;
+      const name = scenario
+        ? `cenário ${scenario.id}, rodada ${scenario.round}`
+        : `conversa ${run + 1}`;
+      lines.push('', `## ${model} — ${name}`);
       for (const turn of turns) {
         const usage = turn.usage;
         lines.push(
@@ -690,6 +717,13 @@ export async function main(
   // Antes de pagar qualquer chamada: a pasta do relatório precisa existir.
   await mkdir(outDir, { recursive: true });
   const fixture = JSON.parse(await readFile(join(root, FIXTURE), 'utf8')) as Fixture;
+  const scenariosFile = option(argv, '--scenarios');
+  const scenarios = scenariosFile
+    ? parseScenarios(
+        JSON.parse(await readFile(resolve(scenariosFile), 'utf8')),
+        fixture.company_configuration.catalogEntries,
+      )
+    : null;
 
   const results: ModelResult[] = [];
   for (const model of models) {
@@ -698,9 +732,17 @@ export async function main(
     let runner: ModelRunner | null = null;
     try {
       runner = await openModel(model);
-      for (let run = 0; run < runs; run += 1) {
-        console.error(`${model}: conversa ${run + 1}/${runs}`);
-        result.runs.push(await runConversation(model, runner, fixture, dumpDecisions));
+      for (let round = 1; round <= runs; round += 1) {
+        for (const scenario of scenarios ?? [undefined]) {
+          console.error(`${model}: ${scenario?.id ?? 'conversa'} ${round}/${runs}`);
+          result.runs.push(
+            await runConversation(model, runner, fixture, {
+              dumpDecisions,
+              round,
+              ...(scenario ? { scenario } : {}),
+            }),
+          );
+        }
       }
     } catch (error) {
       result.error = errorText(error);
@@ -720,9 +762,19 @@ export async function main(
     instructionsSha256: createHash('sha256').update(instructions).digest('hex'),
     models,
     runs,
+    ...(scenarios ? { scenarios: { file: scenariosFile, count: scenarios.length } } : {}),
     listPricesUsdPerMillion: LIST_PRICES,
   };
-  const table = summaryTable(results);
+  const scenarioTotals = scenarios
+    ? results.map(({ model, runs: conversations }) => ({
+        model,
+        ...summarizeScenarios(scenarios, conversations.flat()),
+      }))
+    : [];
+  const scenarioReports = scenarioTotals.map(({ model, ...totals }) =>
+    scenarioReport(model, totals),
+  );
+  const table = [summaryTable(results), ...scenarioReports].join('\n\n');
   const markdown = [
     '# Comparação de modelos — pet shop',
     '',
@@ -739,7 +791,13 @@ export async function main(
   const markdownPath = `${stem}.md`;
   const jsonPath = `${stem}.json`;
   await writeFile(markdownPath, markdown.replaceAll(apiKey, '[redacted]'));
-  const json = JSON.stringify({ metadata, summary: results.map(summarize), results }, null, 2);
+  const report = {
+    metadata,
+    summary: results.map(summarize),
+    ...(scenarios ? { scenarioTotals } : {}),
+    results,
+  };
+  const json = JSON.stringify(report, null, 2);
   await writeFile(jsonPath, `${json.replaceAll(apiKey, '[redacted]')}\n`);
   console.log(table.replaceAll(apiKey, '[redacted]'));
   console.log(markdownPath);
