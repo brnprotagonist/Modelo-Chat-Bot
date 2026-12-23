@@ -46,7 +46,7 @@ export const MOTOR_RULES = {
     'Não execute ação sensível; apenas proponha o próximo passo no campo estruturado.',
   knowledgeStatus: 'Sinalize gap ou conflito em knowledge_status em vez de inventar.',
   capabilityAnswer:
-    'Pergunta se a empresa consegue algo: responda sim, não ou depende, com um exemplo curto.',
+    'Pergunta se a empresa consegue algo: responda sim, não ou depende, com um exemplo curto e só com fato escrito; sem ele, não afirme nem negue.',
   reentry:
     'reentry_after_idle marca somente uma nova sessão técnica, não um assunto novo: com mensagem vaga, retome pelo relationship (CLIENT, KNOWN_CONTACT) sem forçar uma escolha e sem nova saudação nem nova apresentação.',
   conversationContinued:

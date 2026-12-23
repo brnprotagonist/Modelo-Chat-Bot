@@ -60,6 +60,8 @@ const TRANSPORT_WORDS = tokensOf(`
   pegamos devolve devolvem devolver devolvemos entrega entregam entregar entregamos volta casa porta
   endereco dentro area regiao cidade bairro
 `);
+/** Outros nomes da "ida e volta": "já com as duas pernas", "com os dois trajetos". */
+const ROUND_TRIP_WORDS = new Set(tokensOf('perna trecho trajeto viagem percurso transporte'));
 /** O preço do banho de cachorro não é o do gato: `stem` reduz cada bicho a um destes. */
 export const SPECIES = new Set(['cachorro', 'gato']);
 export const COUNT_WORDS = new Set(tokensOf('dois duas tres quatro cinco seis sete oito nove dez'));
@@ -268,6 +270,12 @@ export class PublishedItem {
     ]);
     this.kindWords = item.kind === 'PRODUCT' ? PRODUCT_KINDS : SERVICE_KINDS;
     this.isForSomeSpecies = [...this.words].some((word) => SPECIES.has(word));
+  }
+
+  /** Depois de "com", a palavra fala do próprio item, e não de um serviço a mais. */
+  covers(word: string): boolean {
+    const isRoundTrip = this.basis.includes('ida') && this.basis.includes('volta');
+    return this.words.has(word) || (isRoundTrip && ROUND_TRIP_WORDS.has(word));
   }
 
   /** O que o preço cobra; os "alunos" do escopo "Turma de até 20 alunos" não contam. */

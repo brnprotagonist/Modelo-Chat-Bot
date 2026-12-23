@@ -36,13 +36,14 @@ import {
 } from './emergency.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { grantsHeldCondition } from './condition-grant.js';
-import { asksAnotherSubject } from './pending-chase.js';
+import { asksAnotherSubject, withChangeForOwner, withoutRepeatedHandoff } from './pending-chase.js';
 import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
 import { bookingRequestReply } from './booking-request-reply.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
-import { withoutUnapprovedPriceParts } from './unapproved-price-part.js';
+import { withoutRefusedComplements, withoutUnapprovedPriceParts } from './unapproved-price-part.js';
 import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
+import { withoutUnpublishedClaims, withUnpublishedQuestionForOwner } from './unpublished-claim.js';
 import { withoutUnpublishedTotal } from './unpublished-total.js';
 import {
   catalogPriceAnswerForInbound,
@@ -2165,6 +2166,25 @@ function passesReplyGuards(text: string, context: ContextPack): boolean {
 }
 
 /**
+ * "Estacionamento gratuito" e "taxa de R$ 20 pra remarcar" recusariam o turno
+ * inteiro como preço sem fonte. Quando só a frase inventada tem a violação, ela
+ * sai e o resto responde ao cliente.
+ */
+function withoutInventedFee(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
+  const reply = decision.reply_parts.join('\n');
+  const plainReply = reply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  if (
+    !statesUnsourcedClaim(reply, context) ||
+    unauthorizedPaymentConfirmation.test(plainReply) ||
+    paidOrderPattern.test(plainReply)
+  ) {
+    return decision;
+  }
+  const rest = withoutUnpublishedClaims(decision, context);
+  return statesUnsourcedClaim(rest.reply_parts.join('\n'), context) ? decision : rest;
+}
+
+/**
  * Resposta sem as partes que citam um preço sem fonte, quando o resto responde ao
  * cliente sozinho. Um pagamento dado como confirmado continua recusando a
  * resposta inteira: o fallback leva a conferência ao dono, e a sobra a esconderia.
@@ -2306,6 +2326,24 @@ function withPetSafety(decision: SalesTurnDecision, context: ContextPack): Sales
     : withoutEmergencyRisk(decision, context, clinicalAdviceCheck(context));
 }
 
+/**
+ * O modelo levou uma pergunta ao dono e errou a outra metade do par: pediu o Handoff
+ * com `REQUEST_QUOTE` (bateria de 23/12/2026) ou propôs `HANDOFF` sem marcar o
+ * pedido. O motivo fechado diz o que ele quis. `null` quando o par já é coerente,
+ * quando o motivo é outro (a fala fixa dele apagaria a resposta) ou quando há uma
+ * ação de agenda, que o worker aplicaria junto com o Handoff.
+ */
+function asQuestionHandoff(input: unknown, decision: SalesTurnDecision): unknown {
+  if (!isDecisionRecord(input) || !isDecisionRecord(input.handoff)) return null;
+  if (decision.handoff.reason_code !== 'UNANSWERED_QUESTION' || decision.agendaAction) return null;
+  if (input.proposed_action === 'HANDOFF' && input.handoff.requested === true) return null;
+  return {
+    ...input,
+    proposed_action: 'HANDOFF',
+    handoff: { ...input.handoff, requested: true },
+  };
+}
+
 function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
@@ -2315,15 +2353,35 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     );
   }
 
+  const plainText = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const answered = withoutRepeatedHandoff(
+    parsed.data,
+    context,
+    parsed.data.handoff.reason_code === 'UNCATALOGUED_QUOTE'
+      ? 'orçamento'
+      : ownerHandoffSubject(parsed.data),
+    {
+      withoutFixedText: withoutFixedWaitingText,
+      decidesHeldSubject: (text) => pendingSubjectDecisionPattern.test(plainText(text)),
+      promisesReturn: (text) => waitingPromisePattern.test(plainText(text)),
+    },
+  );
+  const readValues = (text: string) => commercialReplyValues(text, context).values;
+  const customerMessages = context.recent_messages
+    .filter(({ direction }) => direction === 'INBOUND')
+    .map(({ body }) => body ?? '');
   const priced = withPaymentReason(
     withoutUnapprovedPrices(
-      {
-        ...parsed.data,
-        reply_parts: withoutUnpublishedTotal(
-          parsed.data.reply_parts,
-          (text) => commercialReplyValues(text, context).values,
-        ),
-      },
+      withoutInventedFee(
+        {
+          ...answered,
+          reply_parts: withoutUnpublishedTotal(
+            withoutRefusedComplements(answered.reply_parts, customerMessages, readValues),
+            readValues,
+          ),
+        },
+        context,
+      ),
       context,
     ),
     context,
@@ -2485,6 +2543,20 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   } else if (handoffReplyParts) {
     decision = { ...decision, reply_parts: handoffReplyParts };
   }
+  // Com preço, promessa ou Pix sem fonte o turno já é recusado abaixo, e a frase
+  // inventada não pode sair antes: ela esconderia a violação.
+  if (!hasUnsourcedClaim || decision.proposed_action === 'HANDOFF') {
+    decision = withUnpublishedQuestionForOwner(
+      withoutUnpublishedClaims(decision, context),
+      context,
+    );
+  }
+  decision = withChangeForOwner(
+    decision,
+    context,
+    HANDOFF_CUSTOMER_MESSAGES.PERSON,
+    isWaitingMessageReply(decision.reply_parts) ? '' : decision.reply_parts.join(' '),
+  );
   let replyText = decision.reply_parts.join('\n');
   let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -2553,12 +2625,15 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   // O aviso do orçamento sai uma vez por orçamento (#461): com o assunto já em
   // espera, um novo pedido de orçamento vira a espera fixa, que é limitada a uma
   // mensagem a cada 30 minutos. O Handoff continua para o backend atualizar o
-  // escopo (o cliente pode ter corrigido medidas).
+  // escopo (o cliente pode ter corrigido medidas). Outro item não é cobrança: a
+  // espera falaria do orçamento antigo e, dentro da janela, nem sairia.
   const quoteAlreadyPending = (context.open_pendencies ?? []).some(
     (pendency) => pendency.subject === 'orçamento',
   );
+  const asksAnotherQuote = anotherSubject && answeredBeforeThisTurn(context);
   if (
     quoteAlreadyPending &&
+    !asksAnotherQuote &&
     decision.handoff.reason_code === 'UNCATALOGUED_QUOTE' &&
     decision.proposed_action === 'HANDOFF'
   ) {
@@ -2579,6 +2654,12 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     decision.handoff.reason_code === 'UNCATALOGUED_QUOTE' &&
     decision.handoff.requested === true;
   if (handoffAction !== decision.handoff.requested && !quoteRequestHandoff) {
+    // A resposta passa de novo por todas as travas, agora como o Handoff que ela é.
+    const question = asQuestionHandoff(input, decision);
+    if (question) {
+      console.warn(JSON.stringify({ event: 'sales_decision_question_handoff_repaired' }));
+      return validateOrdinaryDecision(question, context);
+    }
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
   }
   // Handoff só por motivo fechado. Sem motivo conhecido, o backend troca por

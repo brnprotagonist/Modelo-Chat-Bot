@@ -183,11 +183,11 @@ describe('pedido de horário completo sem agenda conectada', () => {
   it('falta um dado obrigatório: a pergunta do backend continua', async () => {
     const decision = turn(
       await petshop(REAL_TURN),
-      raw({ missing_required_fields: ['nome do tutor'] }),
+      raw({ missing_required_fields: ['nome tutor'] }),
     );
 
     expect(decision.reply_parts).toEqual([
-      'Pra pedir a confirmação do horário, me passa nome do tutor?',
+      'Pra pedir a confirmação do horário, me passa seu nome?',
     ]);
   });
 

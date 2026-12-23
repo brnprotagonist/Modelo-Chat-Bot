@@ -15,8 +15,7 @@ const { company_configuration: companyConfiguration } = JSON.parse(
 
 const REQUEST = 'Quero agendar banho e tosa pro Thor na sexta às 14h';
 const QUESTION = 'Me confirma o porte dele e o seu nome, por favor?';
-const BACKEND_QUESTION =
-  'Pra pedir a confirmação do horário, me passa nome do tutor e porte do pet?';
+const BACKEND_QUESTION = 'Pra pedir a confirmação do horário, me passa seu nome e porte do pet?';
 
 /** Decisão real do comparativo de 22/12/2026, conversa 1, turno 5. */
 const DECISION = {

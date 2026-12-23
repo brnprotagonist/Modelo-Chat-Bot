@@ -32,12 +32,21 @@ const CONTINUES_PATTERN = /^[^\p{L}\p{N}]*(?:R\$|\p{N}|\p{Ll})/u;
 const REFERS_BACK_PATTERN =
   /\b(?:[dn]?ess[ea]s?|[dn]?isso|(?:[dn]?est[ea]|mesm[oa]) (?:valor|preco)|junt[oa]s|no total|ao todo|ambos|ambas|os dois|as duas)\b|^(?:(?:e|ja|mas|tudo) )*(?:inclu\w*|com)\b/;
 
+/**
+ * Oração entre vírgulas, com o valor inteiro quando tem um. A que termina em "?" fica:
+ * sem ela, a frase do preço viraria a pergunta.
+ */
+const CLAUSE_PATTERN = /,\s+(?:[^,.!?…\n]|[,.](?=\d))+(?=[,.!…\n]|$)/gu;
+
 /** Uma frase cortada em duas bolhas: "No total fica" / "R$ 115". */
-function splitsSentence(before: string, after: string): boolean {
+export function splitsSentence(before: string, after: string): boolean {
   if (ENDED_PATTERN.test(before)) return false;
   const open = before.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   return CONTINUES_PATTERN.test(after) || LEFT_OPEN_PATTERN.test(open);
 }
+
+const sharesTopic = (words: readonly string[], asked: readonly string[]) =>
+  words.some((word) => asked.some((said) => sameWord(word, said)));
 
 /**
  * O que sobrou responde ao cliente: traz um preço ou uma condição com fonte, ou
@@ -57,9 +66,35 @@ function answersCustomer(
   return parts
     .flatMap(sentencesOf)
     .filter((sentence) => !sentence.includes('?'))
-    .some((sentence) =>
-      topicWords(sentence).some((word) => asked.some((said) => sameWord(word, said))),
-    );
+    .some((sentence) => sharesTopic(topicWords(sentence), asked));
+}
+
+/**
+ * "R$ 95 por banho, já com hidratação, e o leva e traz R$ 20": o complemento sem
+ * preço faz a trava recusar um preço publicado, e só ele sai. Vale quando outro preço
+ * da resposta já tem fonte. O complemento que o cliente pediu, neste turno ou antes,
+ * fica: o preço sem ele responderia outra pergunta.
+ */
+export function withoutRefusedComplements(
+  replyParts: string[],
+  customerMessages: readonly string[],
+  check: (text: string) => CommercialValueCheck | null,
+): string[] {
+  const whole = check(replyParts.join('\n'));
+  if (!whole || whole.unauthorized === 0 || whole.unauthorized === whole.values) return replyParts;
+  const asked = customerMessages.flatMap(topicWords);
+  for (const [partIndex, part] of replyParts.entries()) {
+    for (const { 0: clause, index } of part.matchAll(CLAUSE_PATTERN)) {
+      if (sharesTopic(topicWords(clause), asked)) continue;
+      const shorter = part.slice(0, index) + part.slice(index + clause.length);
+      const candidate = replyParts.map((other, at) => (at === partIndex ? shorter : other));
+      const rest = check(candidate.join('\n'));
+      if (rest?.values === whole.values && rest.unauthorized < whole.unauthorized) {
+        return withoutRefusedComplements(candidate, customerMessages, check);
+      }
+    }
+  }
+  return replyParts;
 }
 
 /**

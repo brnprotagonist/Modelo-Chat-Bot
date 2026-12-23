@@ -345,6 +345,11 @@ function priceMentions(text: string): PriceMention[] {
   return mentions;
 }
 
+/** Os valores escritos no texto, em centavos e na ordem; `null` no que não se lê. */
+export function statedCents(text: string): Array<number | null> {
+  return priceMentions(text).map(({ cents }) => cents);
+}
+
 export function hasCommercialValue(text: string): boolean {
   return priceMentions(text).length > 0 || commercialValuePattern.test(plain(text));
 }
@@ -405,6 +410,18 @@ export function currentCustomerTurnText(context: {
   // Ordem de `sent_at` fora do comum (o teste usa carimbo antigo): o turno do
   // cliente é a última mensagem INBOUND da lista.
   return [...messages].reverse().find((message) => message.direction === 'INBOUND')?.body ?? '';
+}
+
+/** O que o cliente escreveu antes do turno atual. */
+export function customerTextsBeforeTurn(
+  messages: ReadonlyArray<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null }>,
+): string[] {
+  const directions = messages.map(({ direction }) => direction);
+  const previousReply = directions.lastIndexOf('OUTBOUND', directions.lastIndexOf('INBOUND'));
+  return messages
+    .slice(0, Math.max(0, previousReply))
+    .filter(({ direction }) => direction === 'INBOUND')
+    .map(({ body }) => body ?? '');
 }
 
 /** Qualificadores entre parênteses do nome do item ("PGR (NR-35)" → "nr 35"). */

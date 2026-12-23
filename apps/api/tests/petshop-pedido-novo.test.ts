@@ -348,7 +348,7 @@ describe('pergunta nova com assuntos antigos em espera', () => {
 
   it.each([
     ['Vocês abrem sábado?', 'Abrimos sim, aos sábados das 9h às 13h'],
-    ['Vocês têm estacionamento?', 'Aqui na loja a parada é na rua mesmo'],
+    ['Vocês ficam em Santos?', 'Ficamos sim, no Gonzaga'],
     ['Quanto é a consulta veterinária?', 'A consulta veterinária fica R$ 130,00'],
   ])('%s é respondida mesmo marcada como cobrança', async (question, reply) => {
     const context = await petshop([...AFTER_QUOTE, ['INBOUND', question]], PENDING);

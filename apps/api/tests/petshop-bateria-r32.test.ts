@@ -924,6 +924,34 @@ describe('emergência com o pet', () => {
     );
   });
 
+  it.each<[string, string, string]>([
+    [
+      'o nome que a IA pediu completa o pedido de horário',
+      'Bryan',
+      'quero marcar banho sábado às 10h, porte grande\nBryan',
+    ],
+    ['uma pergunta nova fica sozinha', 'vcs vendem ração?', 'vcs vendem ração?'],
+  ])('item aberto mostra o pedido: %s', async (_, answer, requestText) => {
+    const ensureActionablePendency = vi.fn(async () => 'pendencia');
+    await openHandoffPendency(
+      {
+        ensureActionablePendency,
+        hasOpenQuestionPendency: vi.fn(async () => true),
+        holdConversationForHuman: vi.fn(),
+      },
+      job,
+      handoffPendencyForReason('UNANSWERED_QUESTION', job.conversationId)!,
+      [
+        { direction: 'INBOUND', body: 'quero marcar banho sábado às 10h, porte grande' },
+        { direction: 'OUTBOUND', body: 'Pra pedir a confirmação do horário, me passa seu nome?' },
+        { direction: 'INBOUND', body: answer },
+      ],
+    );
+    expect(ensureActionablePendency).toHaveBeenCalledWith(
+      expect.objectContaining({ requestText, replaceRequest: true }),
+    );
+  });
+
   it.each([
     'ela não respira direito',
     'ele não para de vomitar',
