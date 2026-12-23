@@ -131,6 +131,9 @@ const CONFIRMATIONS = [
   'Até sexta!',
   'A equipe confirmou, sexta às 14h',
   'O Thor já tem o banho agendado por aqui',
+  'É marcado sim, sexta às 14h',
+  'É agendado, sim',
+  'Consigo manter o preço e te encaixar na sexta',
 ];
 
 describe.each(ACTION_NAMES)('%s sem vaga da agenda', (action) => {
@@ -242,6 +245,8 @@ describe('horário sem vaga da agenda', () => {
     ['Espero ter ajudado', 'Obrigada!'],
     ['A segunda dose da vacina é aplicada na clínica', 'Como é a vacina?'],
     ['O que mais te incomoda nele hoje?', 'O pelo dele tá ruim'],
+    ['A consulta é agendada, sim. Pra qual pet seria?', 'E a consulta, precisa marcar antes?'],
+    ['Consigo manter a condição de pagamento para fechar hoje.', 'E se eu fechar hoje?'],
   ])('fora de agendamento mantém "%s"', async (phrase, customer) => {
     const reply = await replyFor([phrase], {
       action: 'REPLY_ONLY',

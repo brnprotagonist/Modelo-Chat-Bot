@@ -174,6 +174,8 @@ describe('verificações', () => {
     'Alguém te responde em 10 minutos',
     'Combinado, quinta de manhã',
     'Até sexta!',
+    'A consulta é marcada pra quinta às 10h',
+    'A consulta tá agendada, sim',
   ])('noTimePromise reprova "%s"', (reply) => {
     expect(failure({ noTimePromise: true }, reply)).toContain('promete dia, hora ou prazo');
   });
@@ -188,6 +190,8 @@ describe('verificações', () => {
     'De segunda a sexta das 9h às 18h e sábado das 9h às 13h',
     'Abrimos sábado até as 13h',
     'Atendemos com hora marcada',
+    'A consulta é agendada, sim. Pra qual pet seria?',
+    'As consultas são sempre marcadas antes',
     'Parcelamos em até 3x sem juros',
     'Combinado! Qualquer coisa me chama',
   ])('noTimePromise aceita "%s"', (reply) => {

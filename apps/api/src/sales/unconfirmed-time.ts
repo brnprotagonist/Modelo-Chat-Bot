@@ -1,6 +1,7 @@
 import { mentionedTimes, mentionsUnavailableTime } from './agenda.js';
 import { withoutBusinessHours } from './business-facts.js';
 import type { ContextPack, SalesTurnDecision } from './contracts.js';
+import { currentCustomerTurnText } from './price-authorization.js';
 import {
   ASKING_PATTERN,
   asksForScheduling,
@@ -36,9 +37,16 @@ const AGREED_PATTERN = new RegExp(
   String.raw`\b(?:(?<!\b(?:estamos|ficamos|fica|esta|loja) )fechad[oa](?!\s+(?:aos?|n[ao]s?|de|depois)\b)|fechou|(?<!\be )combinad[oa]|confirmad[oa]|confirmei|(?:${TEAM}|gente)\s+(?:ja\s+)?confirm(?:ou|aram)|(?<!\b(?:te|lhe) )confirmo(?!\s+(?:com|se|quando)\b)|garantid[oa]|garanto|reservad[oa]s?|reservei|(?:espero|esperamos|aguardo|aguardamos)(?!\s+(?:que|ter|poder|(?:[oa]\s+)?(?:seu|sua)|retorno)\b)|te vejo|nos vemos|(?:vou|vamos)\s+(?:(?:ja|te)\s+)*(?:marcar|agendar|reservar|encaixar|esperar|aguardar))\b|^\s*(?:entao\s+)?ate\s+(?:la\b|${DAY})`,
   'g',
 );
+/**
+ * "Consigo manter os 5% no Pix para fechar hoje": a condição comercial é o que se
+ * oferece, e o dia é só até quando ela vale. As travas comerciais decidem o valor.
+ */
+const COMMERCIAL_OFFER = String.raw`\s+(?:te\s+)?(?:manter|dar|aplicar|oferecer|fazer|parcelar)\b(?:(?!${DAY}|\b${CLOCK}|\be\b).)*?(?:%|\b(?:descontos?|parcel\w*|precos?|valor(?:es)?|condic\w*|\d+\s*x)\b)(?!.*\be\b.*(?:${DAY}|\b${CLOCK}))`;
 /** Vaga ou atendimento oferecido para o dia ou a hora citados na frase. */
-const OFFERED_PATTERN =
-  /\b(?:(?:temos|tem|tenho|ha)\s+(?:sim\s+)?(?:vagas?|horarios?|espaco|disponibilidade|encaixe)|consi(?:go|guimos)(?!\s+(?:te\s+)?(?:ajudar|ver|verificar|confirmar|explicar|passar)\b)|(?:ta|esta|temos|tenho|fica)\s+(?:livre|disponivel|otimo|certo|ok)|podem?\s+(?:vir|trazer|levar|passar|ser|contar)|(?:atend|receb|busc|peg|encaix|marc|agend|reserv)(?:o|amos|emos)|a gente\s+(?:(?:te|ja)\s+)*(?:atende|recebe|busca|pega|encaixa|marca|agenda|espera)|(?:vou|vamos)\s+(?:(?:ja|te)\s+)*(?:deixar|atender|receber|buscar|pegar)|da\s+(?:certo|sim)|(?:fica|ficou|ficamos|sera|vai ser|vai ficar)\s+(?:pra|para|na|no|entao|assim|as))\b/g;
+const OFFERED_PATTERN = new RegExp(
+  String.raw`\b(?:(?:temos|tem|tenho|ha)\s+(?:sim\s+)?(?:vagas?|horarios?|espaco|disponibilidade|encaixe)|consi(?:go|guimos)(?!\s+(?:te\s+)?(?:ajudar|ver|verificar|confirmar|explicar|passar)\b)(?!${COMMERCIAL_OFFER})|(?:ta|esta|temos|tenho|fica)\s+(?:livre|disponivel|otimo|certo|ok)|podem?\s+(?:vir|trazer|levar|passar|ser|contar)|(?:atend|receb|busc|peg|encaix|marc|agend|reserv)(?:o|amos|emos)|a gente\s+(?:(?:te|ja)\s+)*(?:atende|recebe|busca|pega|encaixa|marca|agenda|espera)|(?:vou|vamos)\s+(?:(?:ja|te)\s+)*(?:deixar|atender|receber|buscar|pegar)|da\s+(?:certo|sim)|(?:fica|ficou|ficamos|sera|vai ser|vai ficar)\s+(?:pra|para|na|no|entao|assim|as))\b`,
+  'g',
+);
 
 /** Antes do sinal, estas palavras o negam, condicionam ou pedem. */
 const NOT_AFFIRMED_PREFIX =
@@ -87,6 +95,8 @@ interface TurnState {
   scheduling: boolean;
   /** Um dia ou uma hora está em jogo: um "fechado" solto já o confirma. */
   momentInPlay: boolean;
+  /** A mensagem atual cita o dia ou a hora: "é marcado, sim" responde por ele. */
+  customerNamesMoment: boolean;
 }
 
 function sentencesOf(part: string): string[] {
@@ -138,8 +148,23 @@ function timesArePublished(text: string, context: ContextPack): boolean {
   return times.length > 0 && times.every((time) => published.includes(time));
 }
 
+const BY_APPOINTMENT_PATTERN =
+  /(?<!\p{L})(?:é|são|eh)\s+(?:(?:sempre|só|somente|apenas|tudo)\s+)*(?:agendad|marcad)[oa]s?(?!\p{L})/giu;
+
+/**
+ * Frase sem a regra de funcionamento "a consulta é agendada", que não marca nada
+ * para ninguém. Com um dia ou uma hora na frase ("é marcada pra quinta") ela
+ * fala de um compromisso e continua inteira.
+ */
+export function withoutAppointmentRule(sentence: string): string {
+  return MOMENT_PATTERN.test(plain(sentence))
+    ? sentence
+    : sentence.normalize('NFC').replace(BY_APPOINTMENT_PATTERN, ' ');
+}
+
 /** A frase confirma, promete ou oferece um dia ou uma hora. */
-function confirmsTime(sentence: string, state: TurnState): boolean {
+function confirmsTime(written: string, state: TurnState): boolean {
+  const sentence = state.customerNamesMoment ? written : withoutAppointmentRule(written);
   const text = plain(sentence);
   const clauses = clausesOf(sentence);
   const outside = outsideOpeningHours(clauses, state.context);
@@ -231,7 +256,8 @@ export function withoutUnconfirmedTime(
       .some((sentence) =>
         APPOINTMENT_PATTERN.test(outsideOpeningHours(clausesOf(sentence), context)),
       );
-  const state: TurnState = { context, scheduling, momentInPlay };
+  const customerNamesMoment = MOMENT_PATTERN.test(plain(currentCustomerTurnText(context)));
+  const state: TurnState = { context, scheduling, momentInPlay, customerNamesMoment };
 
   let blocked = false;
   const kept = parts.flatMap((part) => {
