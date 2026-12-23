@@ -419,6 +419,9 @@ function availableSlotsReply(
 const leadInBlockedPattern =
   /\b(?:horari\w*|agend\w*|reserv\w*|disponi\w*|livre|vagas?|pix|pagament\w*|pag(?:ar|o|a)|sinal|prazo|valor|prec\w*|descont\w*)\b|\d{1,2}\/\d{1,2}|\bas\s+\d/;
 
+/** "Mas qualquer coisa me chama": continua a bolha que o template descartou. */
+const continuationPattern = /^\W*(?:enquanto isso|alem disso|entao|mas|ai|e)\b/;
+
 function normalizedWords(text: string): string[] {
   return text
     .normalize('NFD')
@@ -436,12 +439,13 @@ function agendaLeadInPart(parts: readonly string[], template: readonly string[])
   const templateWords = new Set(
     normalizedWords(template.join(' ')).filter((word) => word.length >= 4),
   );
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
     const text = part.trim();
     if (!text || text.length > 60 || text.includes('?')) continue;
     if (!/\p{L}/u.test(text)) continue;
     const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
     if (mentionedTimes(text).length > 0 || leadInBlockedPattern.test(normalized)) continue;
+    if (index > 0 && continuationPattern.test(normalized)) continue;
     const words = normalizedWords(text).filter((word) => word.length >= 4);
     if (words.some((word) => templateWords.has(word))) continue;
     return text;

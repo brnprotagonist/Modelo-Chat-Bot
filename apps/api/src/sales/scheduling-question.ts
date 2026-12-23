@@ -26,10 +26,13 @@ export function asksForCancellation(context: ContextPack): boolean {
   return CANCELLATION_PATTERN.test(plain(currentCustomerTurnText(context)));
 }
 
+export function customerAsksForScheduling(context: ContextPack): boolean {
+  return SCHEDULING_PATTERN.test(plain(currentCustomerTurnText(context)));
+}
+
 export function asksForScheduling(decision: SalesTurnDecision, context: ContextPack): boolean {
   if (asksForCancellation(context)) return false;
-  const customerText = plain(currentCustomerTurnText(context));
-  return SCHEDULING_PATTERN.test(customerText) || SCHEDULING_PATTERN.test(plain(decision.intent));
+  return customerAsksForScheduling(context) || SCHEDULING_PATTERN.test(plain(decision.intent));
 }
 
 function customerFields(

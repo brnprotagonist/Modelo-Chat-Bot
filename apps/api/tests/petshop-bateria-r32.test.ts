@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { announcesPayment, ASSISTANT_BASE_PLAYBOOK, type ClaimedSalesJob } from '@pulso/database';
+import {
+  announcesPayment,
+  ASSISTANT_BASE_PLAYBOOK,
+  type ClaimedSalesJob,
+  type PendingSubject,
+} from '@pulso/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextPack, HandoffReasonCode, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
@@ -40,8 +45,12 @@ const { company_configuration: companyConfiguration } = JSON.parse(
 type Message = ['cliente' | 'empresa', string];
 type Catalog = NonNullable<ContextPack['approved_catalog']>;
 
-function petshop(messages: Message[], extraItems: Catalog = []): Promise<ContextPack> {
-  return shop(messages, [...companyConfiguration.catalogEntries, ...extraItems]);
+function petshop(
+  messages: Message[],
+  extraItems: Catalog = [],
+  waiting: PendingSubject[] = [],
+): Promise<ContextPack> {
+  return shop(messages, [...companyConfiguration.catalogEntries, ...extraItems], waiting);
 }
 
 /** O mesmo pet shop com outro catálogo: `[nome, centavos, escopo?]`. */
@@ -61,7 +70,11 @@ function shopSelling(
   );
 }
 
-function shop(messages: Message[], catalogEntries: Catalog): Promise<ContextPack> {
+function shop(
+  messages: Message[],
+  catalogEntries: Catalog,
+  waiting: PendingSubject[] = [],
+): Promise<ContextPack> {
   return buildSalesRoundContext(
     {
       tenant: { id: 'tenant-petshop', name: 'Patinhas Pet Shop', slug: 'patinhas' },
@@ -76,7 +89,10 @@ function shop(messages: Message[], catalogEntries: Catalog): Promise<ContextPack
         sentAt: new Date(Date.UTC(2026, 11, 23, 4, index)),
       })),
     },
-    { catalog: { kind: 'unrestricted' } },
+    {
+      catalog: { kind: 'unrestricted' },
+      loadOpenPendencies: async () => waiting.map((subject) => ({ subject, since: new Date(0) })),
+    },
   );
 }
 
@@ -1062,6 +1078,207 @@ describe('emergência com o pet', () => {
     };
     expect(emergencyDecision(context)).not.toBeNull();
     expect(emergencyDecision(other)).toBeNull();
+  });
+});
+
+/** `pagamento-e-desconto`: as 5x pedidas no turno 3 esperam o dono até o fim. */
+const PAYMENT_TALK: Message[] = [
+  ['cliente', 'oi qto é banho e tosa porte médio? e aceita pix?'],
+  [
+    'empresa',
+    'Oi! Tudo bem? 🐾\nBanho e tosa porte médio fica R$ 120 por atendimento. E sim, aceita Pix (e cartão também). Quer que eu veja um horário pra você?',
+  ],
+  ['cliente', 'parcela no cartão? tem juros?'],
+  [
+    'empresa',
+    'Dá pra parcelar em até 3x no cartão, sem juros 😊\nQuer que eu veja um horário pra você?',
+  ],
+  ['cliente', 'faz em 5x pra mim?'],
+  ['empresa', 'Vou avaliar essa condição e já te retorno.'],
+];
+const PIX_DISCOUNT = 'e se eu pagar no pix, tem desconto? uns 10%';
+const SAME_PRICE = 'Aqui no Pix é o mesmo valor, R$ 120. Não tenho desconto pra te oferecer, tá?';
+
+function paymentTalk(
+  customer: string,
+  { talk = PAYMENT_TALK, waiting = ['condição'] as PendingSubject[] } = {},
+) {
+  return petshop([...talk, ['cliente', customer]], [], waiting);
+}
+
+describe('condição em espera e pergunta sobre desconto', () => {
+  it('a recusa que repete a política e o preço publicado chega ao cliente', async () => {
+    const parts = [
+      SAME_PRICE,
+      'Consigo ver um horário pra banho e tosa do seu pet hoje mesmo se quiser 😊',
+    ];
+    const { reply_parts, proposed_action } = await turn(
+      await paymentTalk(PIX_DISCOUNT),
+      raw(parts, { intent: 'Pergunta sobre desconto no Pix', chasing_pending_subject: false }),
+    );
+
+    expect(reply_parts).toEqual(parts);
+    expect(proposed_action).toBe('REPLY_ONLY');
+  });
+
+  it.each([
+    'Não tenho desconto no Pix. Banho e tosa porte médio fica R$ 120',
+    'Não consigo te dar desconto. O banho e tosa porte médio fica R$ 120',
+    'No Pix não tem desconto, tá? Quer que eu veja um horário?',
+  ])('mantém "%s"', async (part) => {
+    const { reply_parts } = await turn(await paymentTalk(PIX_DISCOUNT), raw([part]));
+    expect(reply_parts).toEqual([part]);
+  });
+
+  it.each([
+    'Consigo te dar um desconto no Pix, sim!',
+    'No Pix eu te dou um descontinho 😊',
+    'No cartão não tem desconto, no Pix tem sim!',
+    'Tem desconto sim, no Pix fica mais em conta',
+    'Pode ser, no Pix a gente faz um preço melhor',
+    'O desconto tá aprovado!',
+    'Tem sim!',
+    'No Pix fica R$ 108 o banho e tosa porte médio',
+    'Aqui no Pix é o mesmo valor, R$ 100',
+    'Com hidratação é o mesmo valor, R$ 120',
+    'No porte grande é o mesmo valor, R$ 120',
+  ])('"%s" vira a espera fixa', async (part) => {
+    const { reply_parts, handoff } = await turn(await paymentTalk(PIX_DISCOUNT), raw([part]));
+    expect(reply_parts).toEqual([waitingMessageForSubject('condição')]);
+    expect(handoff.requested).toBe(false);
+  });
+
+  it.each([
+    'Consigo sim!',
+    'Fechado! 😊',
+    'Fechado, faço essa condição pra você',
+    'O dono abriu uma exceção, combinado',
+    'O dono já liberou, pode ficar tranquilo',
+    'Consigo essa exceção pra você',
+  ])('"%s" não concede as 5x', async (part) => {
+    const { reply_parts } = await turn(await paymentTalk('e aí, faz em 5x?'), raw([part]));
+    expect(reply_parts).toEqual([waitingMessageForSubject('condição')]);
+  });
+
+  it.each(['Consigo 10% no Pix pra você', 'Faço em 5x pra você, combinado!'])(
+    '"%s" leva o pedido ao dono',
+    async (part) => {
+      const { reply_parts, handoff } = await turn(await paymentTalk(PIX_DISCOUNT), raw([part]));
+      expect(reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.CONDITION]);
+      expect(handoff.reason_code).toBe('COMMERCIAL_POLICY_EXCEPTION');
+    },
+  );
+
+  it('um sim ao que a política publica não espera o dono', async () => {
+    const { reply_parts } = await turn(
+      await paymentTalk('e em 3x no cartão, faz?'),
+      raw(['Faço sim!']),
+    );
+    expect(reply_parts).toEqual(['Faço sim!']);
+  });
+
+  it.each<[string, Message[]]>([
+    [
+      'o cliente mudou de serviço',
+      [
+        ['cliente', 'e a vacina v10, vcs tem?'],
+        ['empresa', 'Temos sim!'],
+      ],
+    ],
+    [
+      'a última resposta com preço falou de dois valores',
+      [
+        ['cliente', 'e no porte grande?'],
+        ['empresa', 'Banho e tosa porte médio fica R$ 120 e porte grande fica R$ 160'],
+      ],
+    ],
+  ])('"mesmo valor" sem o serviço não vale quando %s', async (_label, detour) => {
+    const context = await paymentTalk('e no pix?', {
+      talk: [...PAYMENT_TALK, ...detour],
+      waiting: [],
+    });
+    expect(() =>
+      validateSalesDecision(raw(['Aqui no Pix é o mesmo valor, R$ 120']), context),
+    ).toThrow(/unapproved price/);
+  });
+});
+
+describe('parte da resposta barrada por uma trava', () => {
+  const ASKS_KEY = 'tá bom vai, me manda a chave pix';
+  const ASKS_DATA =
+    'Enquanto isso, me diz o nome do tutor e o nome do pet pra eu já deixar seu banho e tosa porte médio encaminhado? 🐾';
+  const WITHOUT_CONNECTIVE =
+    'Me diz o nome do tutor e o nome do pet pra eu já deixar seu banho e tosa porte médio encaminhado?';
+  const KEY_HANDOFF = {
+    ...handoff('UNANSWERED_QUESTION', 'Cliente pediu a chave Pix, que não está configurada'),
+    intent:
+      'Cliente aceitou o serviço e pediu a chave Pix; falta o dado de pagamento e os dados do agendamento.',
+    missing_required_fields: [
+      'nome do tutor',
+      'nome do pet',
+      'porte',
+      'dia preferido',
+      'horário preferido',
+    ],
+  };
+
+  it('a chave que a equipe confirma chega antes da pergunta', async () => {
+    const parts = [
+      'A chave Pix eu não tenho aqui pra passar, quem confirma isso é a equipe, já te aviso.',
+      ASKS_DATA,
+    ];
+    const decision = await turn(await paymentTalk(ASKS_KEY), raw(parts, KEY_HANDOFF));
+
+    expect(decision.reply_parts).toEqual(parts);
+    expect(decision.handoff.reason_code).toBe('UNANSWERED_QUESTION');
+  });
+
+  it.each([
+    'A chave Pix é 13 99999-0000, a equipe confirma.',
+    'A chave Pix é patinhas@pet.com, a equipe confirma.',
+    'A chave Pix é o nome da loja, a equipe confirma.',
+    'O favorecido é o João, a equipe confirma o Pix.',
+    'Pix confirmado, já te aviso.',
+  ])('sem "%s", a pergunta sai sem o conectivo', async (part) => {
+    const { reply_parts } = await turn(
+      await paymentTalk(ASKS_KEY),
+      raw([part, ASKS_DATA], KEY_HANDOFF),
+    );
+    expect(reply_parts.join(' ')).toContain(WITHOUT_CONNECTIVE);
+    expect(reply_parts.join(' ')).not.toMatch(/enquanto isso|favorecido|chave|confirm/i);
+  });
+
+  it.each([
+    ['Além disso, aceitamos cartão.', 'Aceitamos cartão.'],
+    ['Mas a gente aceita cartão.', 'A gente aceita cartão.'],
+    ['E aí, qual o porte dele?', 'Qual o porte dele?'],
+    ['Então me diz o porte dele?', 'Me diz o porte dele?'],
+    ['Aí você me diz o porte dele?', 'Você me diz o porte dele?'],
+    ['É banho e tosa que você quer?', 'É banho e tosa que você quer?'],
+  ])('depois de uma parte barrada, "%s" vira "%s"', async (sentence, expected) => {
+    const context = await petshop([['cliente', 'vcs têm ração pra gato?']]);
+    const { reply_parts } = await turn(
+      context,
+      raw(['Pagamento confirmado!', sentence], handoff('UNANSWERED_QUESTION')),
+    );
+    expect(reply_parts).toEqual([expected]);
+  });
+
+  it('o conectivo fica quando a frase anterior também chega', async () => {
+    const parts = ['Aceitamos Pix. E aceitamos cartão também.', 'Mas dinheiro não, tá?'];
+    const context = await petshop([['cliente', 'aceita pix?']]);
+    const { reply_parts } = await turn(context, raw(parts));
+    expect(reply_parts).toEqual(parts);
+  });
+
+  it('o conectivo que abre a resposta do modelo fica', async () => {
+    const context = await petshop([
+      ['cliente', 'oi'],
+      ['empresa', 'Oi! Como posso ajudar?'],
+      ['cliente', 'aceita pix?'],
+    ]);
+    const { reply_parts } = await turn(context, raw(['Então, aceitamos Pix sim!']));
+    expect(reply_parts).toEqual(['Então, aceitamos Pix sim!']);
   });
 });
 

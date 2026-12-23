@@ -28,9 +28,12 @@ import {
   withoutEmergencyRisk,
 } from './emergency.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
+import { grantsHeldCondition } from './condition-grant.js';
 import { asksAnotherSubject } from './pending-chase.js';
+import { statesPixData } from './pix-data.js';
+import { withoutDanglingConnectives } from './reply-connective.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
-import { withoutUnconfirmedTime } from './unconfirmed-time.js';
+import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
 import { withoutUnpublishedTotal } from './unpublished-total.js';
 import {
   catalogPriceAnswerForInbound,
@@ -185,8 +188,6 @@ const unauthorizedPaymentConfirmation =
 /** Promessa de garantia, prazo, entrega ou estoque sem fonte humana. */
 const unsupportedCommitment =
   /\bgarant(?:imos|o|id[oa]s?)\b|\bgarantia\s+(?:vitalicia|ilimitada|total|de|e|por|[0-9])\b|\b(?:servico|produto|item)\b[^.!?\n]{0,35}\btem\s+garantia\b|\b(?:entrega|envio|entregamos|entregaremos|prazo)\b[^.!?\n]{0,60}\b(?:sera|amanha|hoje|ate|em\s+\d+\s*(?:dias?|horas?|semanas?))\b|\b(?:temos|disponibilidade|disponivel|estoque)\b[^.!?\n]{0,50}\b(?:disponiveis|imediat[oa]|pronta[- ]entrega|em\s+estoque|amanha|hoje)\b/i;
-
-const attemptedPixDataPattern = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i;
 
 /** Aprovar, reembolsar, remarcar ou cancelar é decisão do dono, não da IA. */
 const pendingSubjectDecisionPattern =
@@ -1246,7 +1247,7 @@ function guardedReplyText(part: string, context: ContextPack): string | null {
   const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   if (unauthorizedPaymentConfirmation.test(normalized)) return null;
   if (unsupportedCommitment.test(normalized)) return null;
-  if (attemptedPixDataPattern.test(text)) return null;
+  if (statesPixData(text, context) || grantsCondition(text, context)) return null;
   if (internalDecisionFieldPattern.test(text)) return null;
   // Promessa de verificar, retornar ou abrir outro orçamento faria o cliente
   // esperar por um retorno que o turno não dá; prazo, disponibilidade e
@@ -1347,6 +1348,15 @@ function commercialReplyValues(
       ? null
       : checkCommercialValues(policy.cleanedReply, context, policy.approved);
   return { policy, values };
+}
+
+/** A fala concede, mesmo sem número, a condição que espera o dono. */
+function grantsCondition(replyText: string, context: ContextPack): boolean {
+  return grantsHeldCondition(
+    replyText,
+    context,
+    (text) => commercialReplyValues(text, context).policy.violation !== null,
+  );
 }
 
 /** Contagens da checagem de valores para o log, sem nenhum valor ou texto. */
@@ -1755,6 +1765,13 @@ function normalizeContactStage(record: Record<string, unknown>): void {
   if (stage) record.contact_stage = stage;
 }
 
+/** Rótulo interno do funil: um valor fora da lista vira o neutro `MORNO`. */
+function normalizeTemperature(record: Record<string, unknown>): void {
+  if (!salesTurnDecisionSchema.shape.temperature.safeParse(record.temperature).success) {
+    record.temperature = 'MORNO';
+  }
+}
+
 /**
  * O objeto `handoff` é obrigatório no schema estrito. Quando o modelo o omite
  * (a Eve não repete `required` no formato), o estado nasce desligado; quando
@@ -1838,7 +1855,9 @@ function normalizeDecisionShape(record: Record<string, unknown>): void {
   if (record.out_of_scope !== undefined && typeof record.out_of_scope !== 'boolean') {
     delete record.out_of_scope;
   }
+  if (record.contact_stage === null) delete record.contact_stage;
   normalizeContactStage(record);
+  normalizeTemperature(record);
   normalizeHandoff(record);
   normalizeQuoteRequest(record);
   for (const key of ['signals', 'media_observations', 'missing_required_fields']) {
@@ -2055,18 +2074,16 @@ function withConfirmableTime(decision: SalesTurnDecision, context: ContextPack):
   return { ...decision, reply_parts };
 }
 
-/** O texto fala de preço, pagamento, promessa ou Pix sem fonte aprovada. */
+/** O texto fala de preço, condição, pagamento, promessa ou Pix sem fonte aprovada. */
 function statesUnsourcedClaim(text: string, context: ContextPack): boolean {
   const commercial = commercialReplyValues(text, context);
-  if (commercial.policy.violation) return true;
+  if (commercial.policy.violation || grantsCondition(text, context)) return true;
   if (commercial.values && !commercial.values.authorized) return true;
   const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   if (unauthorizedPaymentConfirmation.test(normalized)) return true;
   if (unsupportedCommitment.test(normalized)) return true;
-  if (attemptedPixDataPattern.test(text)) {
-    if (!context.payment.pix || !text.includes(context.payment.pix.key)) return true;
-  }
-  return false;
+  const pixKey = context.payment.pix?.key;
+  return statesPixData(text, context) && (!pixKey || !text.includes(pixKey));
 }
 
 const paidOrderPattern =
@@ -2158,12 +2175,26 @@ function leavesQuestionWaiting(decision: SalesTurnDecision, context: ContextPack
 /**
  * Porta única de toda fala ao cliente. Numa emergência com o pet o backend
  * responde sozinho; nas mensagens seguintes a fala do modelo só sai sem promessa
- * de atendimento, diagnóstico ou remédio, e a espera genérica nunca sai.
+ * de atendimento, diagnóstico ou remédio, e a espera genérica nunca sai. Uma
+ * frase que perdeu a anterior numa trava sai sem o conectivo que a ligava a ela.
  */
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const emergency = emergencyDecision(context);
   if (emergency) return emergency;
-  const decision = validateOrdinaryDecision(input, context);
+  const decision = withEmergencyInMind(validateOrdinaryDecision(input, context), context);
+  const written = isDecisionRecord(input)
+    ? [...replyTexts(input.reply_parts), ...aliasedReplyTexts(input)]
+    : [];
+  return {
+    ...decision,
+    reply_parts: withoutDanglingConnectives(
+      decision.reply_parts,
+      written.map(softenColdTechnicalLanguage),
+    ),
+  };
+}
+
+function withEmergencyInMind(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
   if (!emergencyGoesOn(context)) return decision;
   const text = decision.reply_parts.join('\n');
   const genericWait =
@@ -2321,14 +2352,23 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     context,
     (text) => guardedReplyText(text, context),
   );
-  if (schedulingQuestion) {
+  // Um Handoff que o modelo também marcou fora do escopo continua com o dono: a
+  // recusa dele ao cliente contradiria a Pendência, e a fala fixa fica.
+  const handoffReplyParts =
+    isDecisionRecord(input) && input.out_of_scope === true
+      ? null
+      : questionHandoffReplyParts(decision, confirmable.reply_parts, context);
+  // O cliente pediu outra coisa (a chave Pix) e o modelo a respondeu antes de
+  // pedir os dados: só a pergunta deixaria o pedido dele sem resposta.
+  const answersBeforeAsking =
+    schedulingQuestion !== null &&
+    !turnIsAboutScheduling(context) &&
+    handoffReplyParts?.join(' ').includes(schedulingQuestion);
+  if (schedulingQuestion && !answersBeforeAsking) {
     decision = { ...decision, reply_parts: [schedulingQuestion] };
     console.warn(JSON.stringify({ event: 'sales_decision_scheduling_question' }));
-  } else if (!isDecisionRecord(input) || input.out_of_scope !== true) {
-    // Um Handoff que o modelo também marcou fora do escopo continua com o dono:
-    // a recusa dele ao cliente contradiria a Pendência, e a fala fixa fica.
-    const handoffReplyParts = questionHandoffReplyParts(decision, confirmable.reply_parts, context);
-    if (handoffReplyParts) decision = { ...decision, reply_parts: handoffReplyParts };
+  } else if (handoffReplyParts) {
+    decision = { ...decision, reply_parts: handoffReplyParts };
   }
   let replyText = decision.reply_parts.join('\n');
   let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -2512,10 +2552,14 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     );
   }
 
-  // Aprovar, reembolsar, remarcar ou cancelar é decisão do dono. Com um assunto
-  // em espera, o modelo nunca promete isso: o cliente recebe a espera fixa
-  // (#459). O guard não julga o pedido nem muda a Pendência do turno.
-  if (context.open_pendencies?.length && pendingSubjectDecisionPattern.test(normalizedReply)) {
+  // Aprovar, reembolsar, remarcar, cancelar ou conceder a condição pedida é
+  // decisão do dono. Com um assunto em espera, o modelo nunca promete isso: o
+  // cliente recebe a espera fixa (#459). O guard não julga o pedido nem muda a
+  // Pendência do turno.
+  if (
+    context.open_pendencies?.length &&
+    (pendingSubjectDecisionPattern.test(normalizedReply) || grantsCondition(replyText, context))
+  ) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new RejectedDecisionError('AI reply attempted to decide a subject on hold', { decision });
   }
@@ -2530,7 +2574,7 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     throw new AgendaTimeRejectedError('AI reply mentioned a time outside the offered agenda slots');
   }
 
-  const attemptedPixData = attemptedPixDataPattern.test(replyText);
+  const attemptedPixData = statesPixData(replyText, context);
   if (attemptedPixData && !context.payment.pix) {
     throw new RejectedDecisionError('AI reply attempted to send Pix data without an approved key', {
       decision,

@@ -15,6 +15,7 @@ import {
 } from './catalog-specificity.js';
 import { statesPublishedPrice } from './catalog-price-match.js';
 import { itemTermsCover } from './catalog-terms.js';
+import { lastPricedReply, saysSamePrice } from './stated-price.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -1080,6 +1081,32 @@ function publishedPriceAuthorizes(
   });
 }
 
+/**
+ * "Aqui no Pix é o mesmo valor, R$ 120": o preço sem nome de serviço é o da
+ * última resposta com preço, que ainda precisa ser o publicado no catálogo.
+ */
+function repeatedPriceAuthorizes(
+  text: string,
+  mentions: readonly PriceMention[],
+  index: number,
+  context: ContextPack,
+): boolean {
+  const mention = mentions[index]!;
+  if (mention.cents === null || mention.count !== undefined || context.approved_quote) return false;
+  const sentence = sentenceScope(text, mention).replace(text.slice(mention.start, mention.end), '');
+  if (!saysSamePrice(sentence)) return false;
+  const stated = lastPricedReply(context.recent_messages, (body) => priceMentions(body).length > 0);
+  if (!stated || priceMentions(stated.body).some(({ cents }) => cents !== mention.cents)) {
+    return false;
+  }
+  const source = checkCommercialValues(
+    stated.body,
+    { ...context, recent_messages: stated.earlier },
+    false,
+  );
+  return source.authorized && source.fromCatalog === source.values;
+}
+
 const priceQuestion = /\b(?:quanto|qto|qnto|qnt|qt|preco|valores?|custa|custam|custo|orcamento)\b/u;
 
 const chargedBySuffix = (chargedBy: string | undefined) =>
@@ -1134,7 +1161,7 @@ export function checkCommercialValues(
   // "Sem desconto" (ou "não temos desconto") é uma negativa: o preço do
   // catálogo continua autorizado. Só uma condição realmente afirmada bloqueia.
   const withoutNegatedDiscount = text.replace(
-    /\bsem\s+desconto\b|\bn[aã]o\s+(?:temos|tem|h[aá]|oferecemos|oferece|dou|damos|trabalhamos\s+com)\s+desconto\b/giu,
+    /\bsem\s+desconto\b|\bn[aã]o\s+(?:te\s+)?(?:temos|tenho|tem|h[aá]|oferecemos|ofere[cç]o|oferece|dou|damos|fa[cç]o|fazemos|trabalhamos\s+com|(?:consigo|conseguimos|posso|podemos)\s+(?:te\s+)?(?:dar|fazer|oferecer|aplicar))\s+(?:nenhum\s+|um\s+|esse\s+)?desconto\b/giu,
     ' ',
   );
   const catalogAllowed =
@@ -1153,7 +1180,8 @@ export function checkCommercialValues(
     else if (
       catalogAllowed &&
       (requestedItemAuthorizes(text, mentions, index, context) ||
-        publishedPriceAuthorizes(text, mentions, index, context))
+        publishedPriceAuthorizes(text, mentions, index, context) ||
+        repeatedPriceAuthorizes(text, mentions, index, context))
     )
       fromCatalog += 1;
     else unauthorized += 1;
