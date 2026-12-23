@@ -11,7 +11,11 @@ import {
   mentionsUnavailableTime,
 } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
-import { withPaymentReason, withRescheduleForOwner } from './customer-reason.js';
+import {
+  withPaymentReason,
+  withPixKeyFromTeam,
+  withRescheduleForOwner,
+} from './customer-reason.js';
 import {
   AI_CONTACT_STAGES,
   DECISION_TEXT_LIMIT,
@@ -1167,9 +1171,23 @@ function softenColdTechnicalLanguage(value: string): string {
     .replace(/^./, (char) => char.toUpperCase());
 }
 
+/**
+ * Junta partes numa só. A frase do preço termina antes da seguinte: em "R$ 160 pro
+ * porte grande Quer marcar?" a pergunta pareceria falar do valor.
+ */
+function joinReplyParts(parts: readonly string[]): string {
+  return parts
+    .map((part, index) =>
+      index < parts.length - 1 && /[\p{L}\p{N})]$/u.test(part) && hasCommercialValue(part)
+        ? `${part}.`
+        : part,
+    )
+    .join(' ');
+}
+
 function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
   const cleanedParts = decision.reply_parts.map((part) => part.trim()).filter(Boolean);
-  const replyText = cleanedParts.join(' ').trim();
+  const replyText = joinReplyParts(cleanedParts);
   if (!replyText || replyText.length > MAX_REPLY_TOTAL_CHARS) return decision;
 
   if (decision.proposed_action === 'HANDOFF') {
@@ -1181,7 +1199,7 @@ function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
 
   if (cleanedParts.length === 3) {
     const first = cleanedParts[0]!.replace(/\.$/, '');
-    const second = cleanedParts.slice(1).join(' ').replace(/\.$/, '');
+    const second = joinReplyParts(cleanedParts.slice(1)).replace(/\.$/, '');
     if (first.length <= MAX_REPLY_PART_CHARS && second.length <= MAX_REPLY_PART_CHARS) {
       return { ...decision, reply_parts: [first, second] };
     }
@@ -2257,7 +2275,7 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     );
   }
 
-  const proposed = withPaymentReason(
+  const priced = withPaymentReason(
     withoutUnapprovedPrices(
       {
         ...parsed.data,
@@ -2270,6 +2288,9 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     ),
     context,
   );
+  const proposed = customerRecentlyRequestedPix(context)
+    ? withPixKeyFromTeam(priced, context)
+    : priced;
   // Preço, pagamento, promessa ou Pix sem fonte recusa o turno inteiro abaixo:
   // tirar a frase do horário antes esconderia a violação dessas travas. O
   // Handoff de pergunta não recusa o turno: ele tira só a parte barrada e por

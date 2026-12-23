@@ -16,7 +16,7 @@ import {
 import { priceIsForItem, statesPublishedPrice } from './catalog-price-match.js';
 import { itemTermsCover } from './catalog-terms.js';
 import { catalogFor } from './catalog-vocabulary.js';
-import { lastPricedReply, saysSamePrice } from './stated-price.js';
+import { lastPricedReply, repeatsPrice } from './stated-price.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -1055,6 +1055,28 @@ function requestedItemAuthorizes(
   );
 }
 
+/** O texto que apresenta cada preço: a frase dele, a partir do preço anterior. */
+function priceHeads(text: string, mentions: readonly PriceMention[]): string[] {
+  return mentions.map(
+    (mention, index) =>
+      text
+        .slice(mentions[index - 1]?.end ?? 0, mention.start)
+        .split(/[.!?;\n]/u)
+        .at(-1) ?? '',
+  );
+}
+
+/** Os textos que apresentaram os preços da última resposta que disse algum. */
+function lastRepliedPriceHeads(context: ContextPack): string[] {
+  const messages = context.recent_messages;
+  const lastReply = messages.map(({ direction }) => direction).lastIndexOf('OUTBOUND');
+  const stated = lastPricedReply(
+    messages.slice(0, lastReply + 1),
+    (body) => priceMentions(body).length > 0,
+  );
+  return stated ? priceHeads(stated.body, priceMentions(stated.body)) : [];
+}
+
 function priceQuery(
   text: string,
   mentions: readonly PriceMention[],
@@ -1062,6 +1084,8 @@ function priceQuery(
   context: ContextPack,
 ) {
   return {
+    earlierPriceHeads: () =>
+      index > 0 ? priceHeads(text, mentions.slice(0, index)) : lastRepliedPriceHeads(context),
     reply: text,
     mentions,
     index,
@@ -1084,9 +1108,22 @@ function publishedPriceAuthorizes(
   return statesPublishedPrice(priceQuery(text, mentions, index, context));
 }
 
+/** A frase do preço sem o valor e sem a base de cobrança que o dono publicou. */
+function sentenceAroundPrice(text: string, mention: PriceMention, context: ContextPack): string {
+  const sentence = plain(
+    sentenceScope(text, mention).replace(text.slice(mention.start, mention.end), ' '),
+  );
+  const basis = catalogFor(context)
+    .filter(({ priceCents }) => priceCents === mention.cents)
+    .map(({ chargedBy }) => plain(chargedBy ?? '').trim())
+    .find((terms) => terms && sentence.includes(terms));
+  return basis ? sentence.replace(basis, ' ') : sentence;
+}
+
 /**
- * "Aqui no Pix é o mesmo valor, R$ 120": o preço sem nome de serviço é o da
- * última resposta com preço, que ainda precisa ser o publicado no catálogo.
+ * "Aqui no Pix é o mesmo valor, R$ 120" e "Não temos desconto no Pix, o valor fica
+ * R$ 120 por atendimento": o preço sem nome de serviço é o da última resposta com
+ * preço, que ainda precisa ser o publicado no catálogo.
  */
 function repeatedPriceAuthorizes(
   text: string,
@@ -1096,8 +1133,7 @@ function repeatedPriceAuthorizes(
 ): boolean {
   const mention = mentions[index]!;
   if (mention.cents === null || mention.count !== undefined || context.approved_quote) return false;
-  const sentence = sentenceScope(text, mention).replace(text.slice(mention.start, mention.end), '');
-  if (!saysSamePrice(sentence)) return false;
+  if (!repeatsPrice(sentenceAroundPrice(text, mention, context))) return false;
   const stated = lastPricedReply(context.recent_messages, (body) => priceMentions(body).length > 0);
   if (!stated || priceMentions(stated.body).some(({ cents }) => cents !== mention.cents)) {
     return false;
@@ -1149,6 +1185,17 @@ export type CommercialValueCheck = {
   forms: PriceForm[];
 };
 
+const GIVES = String.raw`(?:temos|tenho|tem|h[aá]|oferecemos|ofere[cç]o|oferece|dou|damos|fa[cç]o|faz|fazemos|trabalhamos\s+com|(?:consigo|conseguimos|posso|podemos)\s+(?:te\s+)?(?:dar|fazer|oferecer|aplicar))`;
+/** "Sem desconto", "não temos desconto" e "desconto no Pix a gente não faz, ...". */
+const NEGATED_DISCOUNT_PATTERN = new RegExp(
+  [
+    String.raw`\bsem\s+desconto\b`,
+    String.raw`\bn[aã]o\s+(?:te\s+)?${GIVES}\s+(?:nenhum\s+|um\s+|esse\s+)?desconto\b`,
+    String.raw`\bdesconto(?:\s+(?:no|na|em|pra|pix|cart[aã]o|dinheiro|a|vista|gente|eu|aqui))*\s+n[aã]o\s+${GIVES}(?=\s*(?:[,.;!?\n]|$)|\s+(?:por\s+)?aqui\b)`,
+  ].join('|'),
+  'giu',
+);
+
 /**
  * Autoriza cada valor da resposta por si: o orçamento aprovado nesta conversa
  * ou o preço publicado do item citado na mesma oração. A política comercial já
@@ -1163,10 +1210,7 @@ export function checkCommercialValues(
   const quote = usableApprovedQuote(context);
   // "Sem desconto" (ou "não temos desconto") é uma negativa: o preço do
   // catálogo continua autorizado. Só uma condição realmente afirmada bloqueia.
-  const withoutNegatedDiscount = text.replace(
-    /\bsem\s+desconto\b|\bn[aã]o\s+(?:te\s+)?(?:temos|tenho|tem|h[aá]|oferecemos|ofere[cç]o|oferece|dou|damos|fa[cç]o|fazemos|trabalhamos\s+com|(?:consigo|conseguimos|posso|podemos)\s+(?:te\s+)?(?:dar|fazer|oferecer|aplicar))\s+(?:nenhum\s+|um\s+|esse\s+)?desconto\b/giu,
-    ' ',
-  );
+  const withoutNegatedDiscount = text.replace(NEGATED_DISCOUNT_PATTERN, ' ');
   const catalogAllowed =
     policyValuesApproved || !/desconto|parcelamento|parcelas|%/i.test(withoutNegatedDiscount);
   const mentions = priceMentions(text);

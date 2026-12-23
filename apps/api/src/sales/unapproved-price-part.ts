@@ -19,6 +19,10 @@ export interface ReplyPartChecks {
 const CONDITION_REQUEST_PATTERN =
   /\b(?:descont\w*|abat\w*|negoci\w*|barat\w*|abaix\w*|promo\w*|cupo\w*|condic\w*|parcel\w*|vezes|juros|sinal|entrada|\d+ ?x)\b/;
 
+/** "Não tem desconto no Pix", "desconto não temos": a resposta a quem pediu a condição. */
+const CONDITION_REFUSAL_PATTERN =
+  /\b(?:nao|nem)\b(?:(?! mas\b).){0,40}\b(?:descont|abat|negoci|promo|cupo|parcel)|\b(?:descont|abat|negoci|promo|cupo|parcel)(?:(?! mas\b).){0,40}\bnao\b|\bsem (?:descont|parcel)/;
+
 const ENDED_PATTERN = /(?:[.!?…)]|[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}])\s*$/u;
 const LEFT_OPEN_PATTERN =
   /(?:[,:;+=(–—-]|\b(?:total|juntos|juntas|tudo|valor|preco|ficam?|sai|saem|custam?|seria|sao|dao?|eh?|ou|mas|mais|com|por|pr[ao]|para|que|d?[ao]s?|n[ao]s?|de|em|uma?))\s*$/u;
@@ -62,8 +66,9 @@ function answersCustomer(
  * Tira da resposta as partes com preço, desconto, parcela ou total sem fonte e
  * mantém as que valem sozinhas. `null` quando nada muda: a resposta inteira tem
  * fonte ("O leva e traz é em Santos" / "R$ 20 por ida e volta"), a sobra não
- * responde ao cliente, a frase continua na bolha barrada ou o cliente pediu uma
- * condição fora da política, que é decisão do dono.
+ * responde ao cliente, a frase continua na bolha barrada, o "não temos desconto"
+ * que o cliente esperava sairia junto ou ele pediu uma condição fora da política,
+ * que é decisão do dono.
  */
 export function withoutUnapprovedPriceParts(
   replyParts: readonly string[],
@@ -79,7 +84,8 @@ export function withoutUnapprovedPriceParts(
   const reason = refusals[0];
   if (reason === undefined) return null;
   const breaksPolicy = refusals.some((other) => other !== 'unapproved_price');
-  if (breaksPolicy && CONDITION_REQUEST_PATTERN.test(normalize(request))) return null;
+  const asksCondition = CONDITION_REQUEST_PATTERN.test(normalize(request));
+  if (breaksPolicy && asksCondition) return null;
 
   const kept: boolean[] = [];
   for (const [index, part] of replyParts.entries()) {
@@ -92,6 +98,11 @@ export function withoutUnapprovedPriceParts(
   );
   const parts = replyParts.filter((_, index) => kept[index]);
   if (cutsSentence || parts.length === 0) return null;
+  const refusesCondition = (part: string) =>
+    sentencesOf(part).some((sentence) => CONDITION_REFUSAL_PATTERN.test(normalize(sentence)));
+  if (asksCondition && replyParts.some(refusesCondition) && !parts.some(refusesCondition)) {
+    return null;
+  }
   if (!checks.canStandAlone(parts.join('\n')) || !answersCustomer(parts, request, checks)) {
     return null;
   }

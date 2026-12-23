@@ -5,6 +5,7 @@ const PIX_DATA_PATTERN = /\b(?:chave\s+pix|pix\s*[:=-]|favorecid[oa])\b/i;
 const KEY_VALUE_PATTERN = /\S@\S|\d(?:[\s.\-/()]*\d){7,}|\b[0-9a-f]{8}-[0-9a-f]{4}\b/i;
 
 const TEAM = '(?:equipe|pessoal|dono|dona|responsavel|time)';
+const TEAM_PATTERN = new RegExp(String.raw`\b${TEAM}\b`);
 const SENDS = String.raw`(?:mand|pass|envi|confirm)(?:a|am|e|em|ar|ara|arao)`;
 const MISSING_KEY_PATTERN = new RegExp(
   [
@@ -23,6 +24,18 @@ const AFFIRMED_KEY_PATTERN = new RegExp(
 function explainsMissingKey(sentence: string): boolean {
   const text = sentence.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   return MISSING_KEY_PATTERN.test(text) && !AFFIRMED_KEY_PATTERN.test(text);
+}
+
+/** "A chave Pix eu não tenho aqui, quem te envia é a equipe": a equipe ficou de mandar. */
+export function leavesPixKeyToTeam(text: string): boolean {
+  return text
+    .split(/[.!?\n]+/)
+    .some(
+      (sentence) =>
+        PIX_DATA_PATTERN.test(sentence) &&
+        explainsMissingKey(sentence) &&
+        TEAM_PATTERN.test(sentence.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()),
+    );
 }
 
 /**

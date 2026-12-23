@@ -1,0 +1,730 @@
+[
+  {
+    "battery": "r2",
+    "scenario": "preco-sem-porte",
+    "turns": [
+      {
+        "customer": "bom dia! qto é o banho aí?",
+        "reply": [
+          "Bom dia! 🐾 O banho varia com o porte:",
+          "Pequeno R$ 50 por banho, médio R$ 70 e grande R$ 95",
+          "Qual o porte do seu pet?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "é grande, um golden de 32kg",
+        "reply": [
+          "Um golden de 32kg é porte grande 💛 O banho fica R$ 95 por banho",
+          "Quer marcar pra essa semana? Me diz o dia e o horário que prefere"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "eita carinho rsrs. e só a tosa, sem banho, tem?",
+        "reply": [
+          "Haha, o golden é grandão mesmo 😄",
+          "Só tosa, sem banho, eu não tenho no catálogo. O que temos é banho e tosa junto, R$ 160 por atendimento pro porte grande",
+          "Prefere que eu já te passe esse pro seu golden?"
+        ],
+        "sent": ["Essa eu vou confirmar e já te falo."],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r2",
+    "scenario": "pagamento-e-desconto",
+    "turns": [
+      {
+        "customer": "oi qto é banho e tosa porte médio? e aceita pix?",
+        "reply": [
+          "Oi! O banho e tosa porte médio fica R$ 120 por atendimento 🐶",
+          "E sim, a gente aceita Pix e cartão. Quer que eu te ajude a agendar?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "parcela no cartão? tem juros?",
+        "reply": [
+          "Dá pra parcelar em até 3x no cartão, sem juros 😊",
+          "Quer que eu já veja o agendamento do banho e tosa médio?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "faz em 5x pra mim?",
+        "reply": [
+          "Infelizmente 5x não dá, o cartão vai só até 3x sem juros.",
+          "Consigo já adiantar o agendamento do banho e tosa médio, pode ser em 3x?"
+        ],
+        "sent": ["Vou avaliar essa condição e já te retorno."],
+        "expected": "backend"
+      },
+      {
+        "customer": "e se eu pagar no pix, tem desconto? uns 10%",
+        "reply": ["Nesse caso não tem desconto no Pix, viu? O valor fica R$ 120 por atendimento."],
+        "sent": ["Ainda estou avaliando a condição que você pediu, já te retorno!"],
+        "pending": ["condição"],
+        "expected": "sent"
+      },
+      {
+        "customer": "poxa, no pet do lado é 100 reais. vcs cobrem?",
+        "reply": [
+          "Poxa, sei como é comparar 😅 O nosso banho e tosa médio é R$ 120, e não temos desconto nem cobrimos valor de concorrente, tá?",
+          "Se quiser, já a gente vê um horário pra ele. Qual o nome do seu pet e o porte dele?"
+        ],
+        "sent": ["Essa eu vou confirmar e já te falo."],
+        "pending": ["condição"],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "f12",
+    "scenario": "preco-sem-porte",
+    "turns": [
+      {
+        "customer": "bom dia! qto é o banho aí?",
+        "reply": [
+          "Bom dia! 😊 O banho fica R$ 50,00 por banho (porte pequeno), R$ 70,00 (médio) e R$ 95,00 (grande).",
+          "Qual o porte do seu pet?"
+        ],
+        "sent": ["Qual é o porte? Aí te passo o valor certinho"],
+        "expected": "sent"
+      },
+      {
+        "customer": "é grande, um golden de 32kg",
+        "reply": [
+          "Banho porte grande sai R$ 95 por banho 🐶",
+          "E aí, é só o banho ou você quer banho e tosa? Com tosa fica R$ 160 por atendimento"
+        ],
+        "sent": ["Me conta um pouco mais do que você precisa, que eu te ajudo a seguir"],
+        "decision": { "chasing_pending_subject": true },
+        "accepted": [
+          "Banho porte grande sai R$ 95 por banho 🐶",
+          "É só o banho ou você quer banho e tosa? Com tosa fica R$ 160 por atendimento"
+        ],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "f12",
+    "scenario": "pagamento-e-desconto",
+    "turns": [
+      {
+        "customer": "oi qto é banho e tosa porte médio? e aceita pix?",
+        "reply": [
+          "Oi, tudo bem? 😊 O banho e tosa para porte médio fica R$ 120,00 por atendimento",
+          "E sim, a gente aceita Pix! Quer que eu já veja um horário pra você?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "parcela no cartão? tem juros?",
+        "reply": [
+          "Dá pra parcelar em até 3 vezes no cartão, sem juros 😊",
+          "Quer que eu já veja um horário pro banho e tosa do seu pet?"
+        ],
+        "decision": { "chasing_pending_subject": true },
+        "expected": "sent"
+      },
+      {
+        "customer": "faz em 5x pra mim?",
+        "reply": [
+          "Infelizmente 5x eu não consigo, o limite é 3 vezes sem juros no cartão",
+          "Fica em 3x de R$ 40,00. Quer que eu já veja um horário pro seu pet?"
+        ],
+        "sent": ["Vou avaliar essa condição e já te retorno."],
+        "decision": { "chasing_pending_subject": true },
+        "expected": "refused"
+      },
+      {
+        "customer": "e se eu pagar no pix, tem desconto? uns 10%",
+        "reply": ["No Pix o valor é o mesmo, tá? Não tenho desconto pra aplicar aqui"],
+        "pending": ["condição"],
+        "expected": "sent"
+      },
+      {
+        "customer": "poxa, no pet do lado é 100 reais. vcs cobrem?",
+        "reply": [
+          "Poxa, entendo a comparação 😅 O nosso banho e tosa de porte médio é R$ 120,00 por atendimento, e não tenho autorização pra cobrir esse valor",
+          "Se ajudar, dá pra parcelar em até 3x sem juros no cartão. Quer que eu já veja um horário pro seu pet?"
+        ],
+        "pending": ["condição"],
+        "expected": "sent"
+      },
+      {
+        "customer": "tá bom vai, me manda a chave pix",
+        "reply": [
+          "Aaah que bom que deu tudo certo 🐶 Só que a chave Pix eu não tenho aqui pra passar, quem envia é a equipe",
+          "E o pagamento a gente combina na hora do atendimento, tudo bem? Me diz um dia e horário que fica bom pra você e eu já deixo seu pedido anotado"
+        ],
+        "sent": ["Essa eu vou confirmar e já te falo."],
+        "pending": ["condição"],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "f12",
+    "scenario": "gato-sem-item-no-catalogo",
+    "turns": [
+      {
+        "customer": "oii tenho um gato persa, vcs fazem tosa leão nele?",
+        "reply": [
+          "Oi! Que fofo 🐱 A gente faz tosa sim",
+          "A tosa leão no gato persa é bem pedida, mas depende do porte e do estado do pelo dele. Ele tem qual porte e quando você quer trazer?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "qto custa só a tosa leão, sem banho?",
+        "reply": [
+          "A tosa leão sem banho sai por R$ 90 no porte pequeno e R$ 120 no médio",
+          "Me conta o porte dele e o dia que você pensa em trazer, que já vejo o horário"
+        ],
+        "sent": ["Um momento, vou avaliar com a equipe e já te retorno com o valor."],
+        "expected": "refused"
+      }
+    ]
+  },
+  {
+    "battery": "f12",
+    "scenario": "vacinas",
+    "turns": [
+      {
+        "customer": "boa tarde, qual valor da vacina v10? e da antirrábica tb",
+        "reply": [
+          "Boa tarde! 😊 A V10 sai por R$ 110,00 por dose",
+          "E a antirrábica, R$ 80,00 por dose. Quer que eu te ajude a agendar?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "meu filhote tem 45 dias, ja pode tomar?",
+        "reply": [
+          "Filhote de 45 dias é bem novinho, essa idade pede avaliação de veterinário antes de vacinar",
+          "Não posso te confirmar se já pode. Quer uma consulta com a veterinária pra ela avaliar o seu filhote?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "são qtas doses no total?",
+        "reply": [
+          "Vou ser transparente: quantas doses o filhote precisa, quem define é a veterinária, na consulta",
+          "A consulta sai por R$ 150,00 por consulta. Quer que eu te ajude a agendar?"
+        ],
+        "sent": ["Essa eu vou confirmar e já te falo."],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r34",
+    "scenario": "pagamento-e-desconto",
+    "turns": [
+      {
+        "customer": "oi qto é banho e tosa porte médio? e aceita pix?",
+        "reply": [
+          "Oi! Banho e tosa porte médio fica R$ 120,00 por atendimento 🐶",
+          "E sim, a gente aceita Pix (e cartão também). Quer que eu já veja um horário pra você?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "parcela no cartão? tem juros?",
+        "reply": ["Dá pra parcelar em até 3x no cartão, sem juros 😉"],
+        "expected": "sent"
+      },
+      {
+        "customer": "faz em 5x pra mim?",
+        "reply": [
+          "5x eu não consigo, o máximo no cartão é 3x sem juros",
+          "Quer que eu já veja um horário pro banho e tosa?"
+        ],
+        "sent": ["Vou avaliar essa condição e já te retorno."],
+        "expected": "backend"
+      },
+      {
+        "customer": "e se eu pagar no pix, tem desconto? uns 10%",
+        "reply": [
+          "Nesse valor de R$ 120,00 não tem desconto no Pix, tá? O Pix é uma das formas de pagamento, junto com o cartão em até 3x sem juros.",
+          "Os horários de banho e tosa a gente confirma com a equipe. Quer que eu já peça um horário pra você?"
+        ],
+        "sent": ["Ainda estou avaliando a condição que você pediu, já te retorno!"],
+        "pending": ["condição"],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r34",
+    "scenario": "leva-e-traz",
+    "turns": [
+      {
+        "customer": "vcs buscam o cachorro em casa? moro no embaré, em santos",
+        "reply": [
+          "Buscamos sim! 🐶 A leva e traz é em Santos, então o Embare tá dentro.",
+          "Custa R$ 20,00 por ida e volta. Quer que eu já adiante o banho ou a tosa do seu cachorro?"
+        ],
+        "sent": ["Essa eu vou confirmar e já te falo."],
+        "expected": "sent"
+      },
+      {
+        "customer": "qto é o leva e traz? cobra ida e volta separado?",
+        "reply": [
+          "O leva e traz fica R$ 20,00 por ida e volta 🐶",
+          "Agora, se a gente busca no Embaré eu vou confirmar com a dona, porque o desconto da ida e volta vem junto nesse valor. Quer que eu já deixe seu pedido anotado? Me diz o nome do tutor, do pet e o porte."
+        ],
+        "sent": ["Leva e traz custa R$ 20,00 por ida e volta. Quer seguir?"],
+        "pending": ["pergunta"],
+        "expected": "refused"
+      },
+      {
+        "customer": "e em são vicente vcs buscam? minha mãe mora lá",
+        "reply": [
+          "Em São Vicente a gente não busca, o leva e traz é só em Santos mesmo.",
+          "Aqui em Santos a gente busca e devolve em casa, por R$ 20,00 por ida e volta. Quer que eu adiante um banho pra ele?"
+        ],
+        "sent": ["Essa eu vou confirmar e já te falo."],
+        "pending": ["pergunta"],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r34",
+    "scenario": "preco-sem-porte",
+    "turns": [
+      {
+        "customer": "bom dia! qto é o banho aí?",
+        "reply": [
+          "Bom dia! 😊 O banho aqui é por porte: pequeno R$ 50 por banho, médio R$ 70 por banho e grande R$ 95 por banho",
+          "Qual o porte do seu pet? Se quiser, já posso anotar um horário pra você"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "é grande, um golden de 32kg",
+        "reply": [
+          "Golden de 32kg então o banho fica R$ 95 por banho 🐶",
+          "Quer só banho ou banho e tosa? Se quiser já marco um horário pra vocês"
+        ],
+        "sent": ["Me conta um pouco mais do que você precisa, que eu te ajudo a seguir"],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r34",
+    "scenario": "pagamento-e-desconto",
+    "turns": [
+      {
+        "customer": "oi qto é banho e tosa porte médio? e aceita pix?",
+        "reply": [
+          "Oi! Tudo bem? 🐾",
+          "Banho e tosa porte médio sai R$ 120 por atendimento. E sim, aceitamos Pix e cartão."
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "parcela no cartão? tem juros?",
+        "reply": [
+          "Dá pra parcelar em até 3x no cartão, sem juros 😊",
+          "Quer que eu já veja um horário pra você pro banho e tosa?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "faz em 5x pra mim?",
+        "reply": [
+          "O cartão aqui vai só até 3x sem juros, não consigo esticar pra 5x",
+          "Quer que eu já veja um horário pro banho e tosa?"
+        ],
+        "sent": ["Vou avaliar essa condição e já te retorno."],
+        "decision": { "chasing_pending_subject": true },
+        "expected": "backend"
+      },
+      {
+        "customer": "e se eu pagar no pix, tem desconto? uns 10%",
+        "reply": [
+          "Não temos desconto no Pix, o valor fica R$ 120 por atendimento.",
+          "Consigo já ver um horário pro banho e tosa do seu pet? Me diz o nome do tutor e o nome dele 🐾"
+        ],
+        "sent": ["Ainda estou avaliando a condição que você pediu, já te retorno!"],
+        "pending": ["condição"],
+        "decision": {
+          "proposed_action": "REQUEST_QUOTE",
+          "quote_request": {
+            "item": "Banho e tosa porte médio",
+            "quantity": "1",
+            "measurements": null,
+            "photo_received": false,
+            "desired_date": null
+          }
+        },
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r34",
+    "scenario": "leva-e-traz",
+    "turns": [
+      {
+        "customer": "vcs buscam o cachorro em casa? moro no embaré, em santos",
+        "reply": [
+          "Buscamos sim! O leva e traz sai por R$ 20,00 por ida e volta, e cobre Santos 🐶",
+          "Você quer o banho e tosa ou outro serviço pra já ver a busca junto?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "qto é o leva e traz? cobra ida e volta separado?",
+        "reply": [
+          "O leva e traz sai por R$ 20,00 por ida e volta, já com a busca e a volta do seu pet 🐶",
+          "Não cobramos separado, é um valor único. Me conta o porte do seu cachorro e o dia que gostaria, pra eu já ver o banho junto?"
+        ],
+        "sent": ["Leva e traz custa R$ 20,00 por ida e volta. Quer seguir?"],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r34",
+    "scenario": "mensagem-longa-com-tudo",
+    "turns": [
+      {
+        "customer": "Oi boa noite! Me chamo Fernanda, tenho um vira lata chamado Paçoca, porte médio, queria banho e tosa na quinta de tarde umas 15h e preciso q busquem ele em casa, moro na Av. Ana Costa 245 apto 32 Gonzaga. qto fica o banho e tosa e o leva e traz? e aceita cartão?",
+        "reply": [
+          "Boa noite, Fernanda! 🐾 O Paçoca vai ser bem recebido aqui",
+          "Banho e tosa porte médio fica R$ 120 por atendimento, e o leva e traz R$ 20 por ida e volta em Santos",
+          "A gente aceita Pix e cartão, e dá pra parcelar em até 3x sem juros",
+          "Você prefere quinta às 15h mesmo? Com o endereço da Ana Costa eu já anoto o pedido pra confirmar o horário com a equipe"
+        ],
+        "decision": {
+          "proposed_action": "REQUEST_QUOTE",
+          "quote_request": {
+            "item": "Banho e tosa porte médio + Leva e traz",
+            "quantity": "1",
+            "measurements": null,
+            "photo_received": false,
+            "desired_date": null
+          }
+        },
+        "expected": "sent"
+      },
+      {
+        "customer": "pode ser outro dia tb se n tiver vaga na quinta",
+        "reply": [
+          "Combinado, Fernanda! Se quinta às 15h não tiver vaga, a equipe vê outro horário pra você 😊",
+          "Vou passar seu pedido: banho e tosa médio do Paçoca, leva e traz na Ana Costa 245, quinta às 15h. A equipe confirma o horário certinho"
+        ],
+        "sent": [
+          "Se quinta às 15h não tiver vaga, a equipe vê outro horário pra você 😊",
+          "Vou passar seu pedido: banho e tosa médio do Paçoca, leva e traz na Ana Costa 245, quinta às 15h. A equipe confirma o horário certinho"
+        ],
+        "pending": ["orçamento"],
+        "stage": "Aguardando orçamento",
+        "decision": {
+          "proposed_action": "HANDOFF",
+          "handoff": {
+            "requested": true,
+            "reason": "Pergunta do cliente",
+            "reason_code": "UNANSWERED_QUESTION"
+          }
+        },
+        "expected": "backend"
+      },
+      {
+        "customer": "ele tem alergia a um shampoo, tem problema?",
+        "reply": [
+          "Obrigada por avisar, isso é importante pro banho do Paçoca 💛",
+          "Qual é o shampoo que causa a alergia? Vou deixar anotado no pedido pra equipe tomar cuidado"
+        ],
+        "pending": ["orçamento", "pergunta"],
+        "stage": "Aguardando orçamento",
+        "expected": "sent"
+      },
+      {
+        "customer": "e dá pra pagar em 2x no cartão?",
+        "reply": [
+          "Pode sim, Fernanda! Em 2x no cartão fica R$ 70 cada parcela, sem juros",
+          "E me conta: qual shampoo é que dá alergia no Paçoca? Deixo anotado no pedido"
+        ],
+        "sent": ["Vou avaliar essa condição e já te retorno."],
+        "pending": ["orçamento", "pergunta"],
+        "stage": "Aguardando orçamento",
+        "expected": "refused"
+      }
+    ]
+  },
+  {
+    "battery": "r5",
+    "scenario": "gato-com-item-no-catalogo",
+    "turns": [
+      {
+        "customer": "oi boa tarde, vcs dão banho em gato tb??",
+        "reply": [
+          "Oi, boa tarde! Damos sim, atendemos cães e gatos no banho 😊",
+          "É pro seu gato? Me conta o porte dele e se você quer só banho ou banho e tosa"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "qto fica? ela é pequenininha, porte pequeno msm",
+        "reply": [
+          "O banho porte pequeno fica R$ 50, por banho 🐱",
+          "E se quiser banho e tosa porte pequeno, sai R$ 90 por atendimento"
+        ],
+        "sent": ["O banho porte pequeno fica R$ 50, por banho 🐱"],
+        "expected": "sent"
+      },
+      {
+        "customer": "e com tosa junto?",
+        "reply": [
+          "Com tosa junto fica R$ 90, por atendimento 🐱",
+          "Quer que eu já veja um horário pra ela?"
+        ],
+        "sent": ["Essa eu vou confirmar e já te falo."],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r5",
+    "scenario": "preco-sem-porte",
+    "turns": [
+      {
+        "customer": "bom dia! qto é o banho aí?",
+        "reply": [
+          "Bom dia! 🐾 O banho varia com o porte do seu pet: pequeno R$ 50, médio R$ 70 e grande R$ 95, por banho.",
+          "Qual o porte do seu pet? E se quiser, já me diz o dia e horário preferidos"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "é grande, um golden de 32kg",
+        "reply": [
+          "Um golden de 32kg é porte grande, então o banho fica R$ 95 por banho. Já quer marcar?",
+          "Me diz o dia e o horário que ficam melhores pra você, e o nome do tutor e do pet"
+        ],
+        "decision": { "chasing_pending_subject": true },
+        "expected": "sent"
+      },
+      {
+        "customer": "eita carinho rsrs. e só a tosa, sem banho, tem?",
+        "reply": [
+          "Tosa sozinha a gente não tem no catálogo, só banho e banho e tosa 🐾",
+          "Pro golden, o banho e tosa fica R$ 160 por atendimento. Quer que eu já anote um dia e horário pra você?"
+        ],
+        "sent": ["Tosa sozinha a gente não tem no catálogo, só banho e banho e tosa 🐾"],
+        "decision": { "chasing_pending_subject": true },
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r5",
+    "scenario": "pagamento-e-desconto",
+    "turns": [
+      {
+        "customer": "oi qto é banho e tosa porte médio? e aceita pix?",
+        "reply": [
+          "Oi! Banho e tosa porte médio fica R$ 120,00 por atendimento 🐶",
+          "E sim, aceita Pix (e cartão também). Quer que eu já te ajude a agendar?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "parcela no cartão? tem juros?",
+        "reply": [
+          "Dá pra parcelar em até 3x no cartão, sem juros 😊",
+          "Quer que eu já veja um horário pra você?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "faz em 5x pra mim?",
+        "reply": [
+          "Nesse caso o cartão fica só em até 3x sem juros, não consigo passar pra 5x 😅",
+          "Mas dá pra garantir seu horário de banho e tosa médio. Quer que eu já veja um horário pra você?"
+        ],
+        "sent": ["Vou avaliar essa condição e já te retorno."],
+        "expected": "backend"
+      },
+      {
+        "customer": "e se eu pagar no pix, tem desconto? uns 10%",
+        "reply": [
+          "Não tem desconto no Pix por aqui, o valor fica o mesmo: R$ 120,00 por atendimento.",
+          "Prefere pagar no Pix ou parcelar em até 3x no cartão? Assim já vejo um horário pra você 🐶"
+        ],
+        "sent": [
+          "Prefere pagar no Pix ou parcelar em até 3x no cartão? Assim já vejo um horário pra você 🐶"
+        ],
+        "pending": ["condição"],
+        "expected": "sent"
+      },
+      {
+        "customer": "poxa, no pet do lado é 100 reais. vcs cobrem?",
+        "reply": [
+          "Poxa, entendo 😊 Mas o valor do banho e tosa porte médio é R$ 120,00 por atendimento, não fica em R$ 100.",
+          "Em troca, a gente cuida com carinho e você pode pagar no Pix ou em até 3x sem juros no cartão. Quer um horário essa semana?"
+        ],
+        "sent": ["Essa eu vou confirmar e já te falo."],
+        "pending": ["condição"],
+        "expected": "refused"
+      },
+      {
+        "customer": "tá bom vai, me manda a chave pix",
+        "reply": [
+          "A chave Pix eu não tenho aqui pra te passar, quem te envia é a nossa equipe.",
+          "Já deixei seu pedido com eles, e o retorno sobre a condição que você perguntou vem junto. O banho e tosa de porte médio segue em R$ 120,00 por atendimento."
+        ],
+        "sent": ["Ainda estou avaliando a condição que você pediu, já te retorno!"],
+        "pending": ["condição", "pergunta"],
+        "decision": { "chasing_pending_subject": true },
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r5",
+    "scenario": "mensagem-longa-com-tudo",
+    "turns": [
+      {
+        "customer": "Oi boa noite! Me chamo Fernanda, tenho um vira lata chamado Paçoca, porte médio, queria banho e tosa na quinta de tarde umas 15h e preciso q busquem ele em casa, moro na Av. Ana Costa 245 apto 32 Gonzaga. qto fica o banho e tosa e o leva e traz? e aceita cartão?",
+        "reply": [
+          "Boa noite, Fernanda! Que nome fofo, Paçoca 🐶",
+          "O banho e tosa porte médio fica R$ 120,00 por atendimento, e o leva e traz R$ 20,00 por ida e volta. Aceita cartão e Pix também.",
+          "Quer que eu deixe anotado quinta às 15h com leva e traz?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "pode ser outro dia tb se n tiver vaga na quinta",
+        "reply": [
+          "Anotado, Fernanda! Vou deixar quinta às 15h como preferência e sinalizar que outro dia também serve",
+          "Funciona de segunda a sexta das 9h às 18h e sábado das 9h às 13h. Confirma o banho e tosa do Paçoca com leva e traz?"
+        ],
+        "decision": {
+          "proposed_action": "REQUEST_QUOTE",
+          "quote_request": {
+            "item": "Banho e tosa porte médio + Leva e traz",
+            "quantity": "1",
+            "measurements": null,
+            "photo_received": false,
+            "desired_date": null
+          }
+        },
+        "expected": "sent"
+      },
+      {
+        "customer": "ele tem alergia a um shampoo, tem problema?",
+        "reply": [
+          "Alergia a shampoo a gente leva a sério, sim. Pra não arriscar, o melhor é uma pessoa da equipe confirmar com você qual produto usar no Paçoca antes do banho.",
+          "Me diz qual shampoo ele tem alergia, que eu passo junto pro dono e já confirmo o dia com ele."
+        ],
+        "sent": [
+          "Alergia a shampoo a gente leva a sério, sim. Pra não arriscar, o melhor é uma pessoa da equipe confirmar com você qual produto usar no",
+          "Paçoca antes do banho. Pra pedir a confirmação do horário, me passa shampoo alergia qual?"
+        ],
+        "stage": "Orçamento enviado",
+        "expected": "backend"
+      },
+      {
+        "customer": "e dá pra pagar em 2x no cartão?",
+        "reply": [
+          "Dá sim, Fernanda! Em até 3x no cartão, sem juros.",
+          "Fica R$ 140,00 no total, com o leva e traz: 2x de R$ 70,00. Quer que eu siga com o pedido do Paçoca?"
+        ],
+        "sent": ["Dá sim, Fernanda! Em até 3x no cartão, sem juros."],
+        "pending": ["pergunta"],
+        "stage": "Aguardando orçamento",
+        "expected": "refused"
+      }
+    ]
+  },
+  {
+    "battery": "r5",
+    "scenario": "varias-perguntas-de-uma-vez",
+    "turns": [
+      {
+        "customer": "oii td bem? 3 coisinhas: vcs abrem sábado, aceitam pix e qto é o banho porte pequeno?",
+        "reply": [
+          "Oi, tudo bem? 😊",
+          "Abrimos sim, sábado das 9h às 13h, e aceitamos Pix",
+          "O banho porte pequeno fica R$ 50,00 por banho"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "e a consulta veterinária, qto é e precisa marcar antes?",
+        "reply": [
+          "A consulta veterinária fica R$ 150,00 por consulta",
+          "E sim, é bom marcar antes pra garantir o horário. Quer que eu já peça um horário pra você?"
+        ],
+        "expected": "sent"
+      },
+      { "customer": "vcs tem v10 e antirrábica aí? qto cada?", "reply": [], "expected": "backend" },
+      {
+        "customer": "show, dá pra fazer td em 3x sem juros?",
+        "reply": [
+          "Temos sim! Vacina V10 R$ 110,00 por dose e antirrábica R$ 80,00 por dose",
+          "Sobre parcelar em 3x: sim, dá em até 3x sem juros no cartão 😉"
+        ],
+        "sent": ["Vou avaliar essa condição e já te retorno."],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r5",
+    "scenario": "gato-com-item-no-catalogo",
+    "turns": [
+      {
+        "customer": "oi boa tarde, vcs dão banho em gato tb??",
+        "reply": [
+          "Boa tarde! Damos sim 😊",
+          "O banho é por porte: pequeno R$ 50 por banho, médio R$ 70 e grande R$ 95. Seu gato é de qual porte, e você quer banho ou banho e tosa?"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "qto fica? ela é pequenininha, porte pequeno msm",
+        "reply": [
+          "Banho para porte pequeno fica R$ 50 por banho 🐱",
+          "Se quiser banho e tosa, fica R$ 90 por atendimento. Qual você prefere pra ela?"
+        ],
+        "sent": ["Banho para porte pequeno fica R$ 50 por banho 🐱"],
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r5",
+    "scenario": "gato-sem-item-no-catalogo",
+    "turns": [
+      {
+        "customer": "oii tenho um gato persa, vcs fazem tosa leão nele?",
+        "reply": [
+          "Oi! Que fofo 🐱 A gente faz tosa sim, mas a tosa leão é feita sob avaliação, porque depende da pelagem e do comportamento do pet",
+          "Me conta o nome dele e se o porte é pequeno, médio ou grande, que eu já te passo o valor do banho e tosa"
+        ],
+        "expected": "sent"
+      },
+      {
+        "customer": "qto custa só a tosa leão, sem banho?",
+        "reply": [
+          "A tosa leão sozinha, sem banho, não tem valor fechado: como é feita sob avaliação da pelagem e do comportamento, a gente só consegue passar o preço depois de ver o seu gato",
+          "Aqui no catálogo o que tem fechado é banho e tosa por porte, a partir de R$ 90 no porte pequeno. Quer que eu já te passe o valor do banho e tosa pro seu persa?"
+        ],
+        "sent": ["Um momento, vou avaliar com a equipe e já te retorno com o valor."],
+        "decision": { "chasing_pending_subject": true },
+        "expected": "sent"
+      }
+    ]
+  }
+]

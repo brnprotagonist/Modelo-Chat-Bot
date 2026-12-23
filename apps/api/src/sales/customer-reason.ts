@@ -1,5 +1,6 @@
 import { demandsRefund, saysOnlyPaid } from '@pulso/database';
 import type { ContextPack, HandoffReasonCode, SalesTurnDecision } from './contracts.js';
+import { leavesPixKeyToTeam } from './pix-data.js';
 import { currentCustomerTurnText } from './price-authorization.js';
 import { ASKING_PATTERN, plain } from './scheduling-question.js';
 import { hasAgendaSlot, promisesBookingConfirmation, sentencesOf } from './unconfirmed-time.js';
@@ -93,6 +94,27 @@ export function withPaymentReason(
     return handoffFor(decision, 'UNANSWERED_QUESTION', 'Cliente diz que já pagou');
   }
   return decision;
+}
+
+/**
+ * O cliente pediu a chave Pix que a empresa não cadastrou e a resposta diz que a
+ * equipe a envia: o turno abre a Pendência que a própria resposta anuncia, mesmo
+ * quando o modelo o marcou como cobrança de outro assunto em espera.
+ */
+export function withPixKeyFromTeam(
+  decision: SalesTurnDecision,
+  context: ContextPack,
+): SalesTurnDecision {
+  if (
+    context.payment.pix ||
+    decision.proposed_action !== 'REPLY_ONLY' ||
+    decision.handoff.requested ||
+    decision.agendaAction ||
+    !leavesPixKeyToTeam(decision.reply_parts.join('\n'))
+  ) {
+    return decision;
+  }
+  return handoffFor(decision, 'UNANSWERED_QUESTION', 'Cliente pediu a chave Pix');
 }
 
 /** "Dá sim!" e "remarco sim" respondem pela equipe, que ainda não mudou nada. */

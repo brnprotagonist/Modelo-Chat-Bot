@@ -2,25 +2,42 @@ import { commercialWords, isNeutralQuestionWord } from './catalog-specificity.js
 
 type Message = { direction: 'INBOUND' | 'OUTBOUND'; body: string | null };
 
-const SAME_PRICE_PATTERN = /\bmesm[oa] (?:valor|preco)\b|\b(?:valor|preco)\b.*\bmesmo jeito\b/;
-const SENTENCE_WORD =
-  /^(?:a|ai|aqui|ambos|ao|cartao|continua|credito|de|debito|dinheiro|do|e|eh|em|entao|esta|fica|jeito|mantem|mesmo|mesma|na|no|nos|o|os|ou|para|pelo|pix|por|pra|preco|quanto|sai|segue|sera|seria|sim|so|ta|tambem|tanto|tb|valor|vc|viu|vista|voce)$/;
+/** Palavras de quem repete um preço ou nega um desconto sem citar serviço. */
+const SENTENCE_WORDS = new Set(
+  commercialWords(`
+    a o os as e ou eh de do da em na no nos ao por pra pro para pelo pela que mas com
+    aqui ai entao so sim nao nem sem bem tb tambem tanto agora hoje infelizmente poxa
+    vc vcs voce voces viu ta te gente nossa nosso
+    esse essa este esta nesse nessa neste nesta caso ambos mesmo mesma jeito qualquer forma formas
+    valor preco quanto fica sai sera seria eh continua mantem segue
+    tem temos tenho ha dou damos dar faz fazemos consigo conseguimos oferecemos
+    desconto pagamento pagar pix cartao credito debito dinheiro vista
+  `),
+);
+/** "Tem desconto no Pix": sem uma negação, a frase concede em vez de repetir o preço. */
+const OFFERS_PATTERN =
+  /\b(?:tem|temos|tenho|ha|dou|damos|dar|faz|fazemos|consig\w+|oferec\w+|desconto)\b/;
+const DENIES_PATTERN = /\b(?:nao|nem|sem)\b/;
 const PAYMENT_WORD =
-  /^(?:pag\w*|pix|cartao|credito|debito|dinheiro|vista|descont\w*|parcel\w*|vez|vezes|juros|barat\w*|abaix\w*|se|eu|em|no|na|pra|mim|consegue|conseguem|da|ok|sim|obrigad[oa]|uns|\d{1,3}x?|x)$/;
+  /^(?:pag\w*|aceit\w*|pix|cartao|credito|debito|dinheiro|vista|descont\w*|parcel\w*|vez|vezes|juros|barat\w*|abaix\w*|se|eu|em|no|na|pra|mim|consegue|conseguem|da|ok|sim|obrigad[oa]|uns)$/;
+/** "Uns 10%", "em 3x", "por 100": o número é da condição. Em "e o de 2?" ele é do item. */
+const PAYMENT_NUMBER = /\bpor\s+\d{1,3}\b|\b\d{1,3}\s*(?:%|x\b|vez(?:es)?\b|parcelas?\b)/giu;
 
 /**
- * "Aqui no Pix é o mesmo valor" ou "O valor fica do mesmo jeito": retoma um preço
- * sem dizer de qual serviço.
+ * "Aqui no Pix é o mesmo valor", "Não tem desconto no Pix, o valor fica": retoma um
+ * preço sem dizer de qual serviço e sem oferecer nada.
  */
-export function saysSamePrice(sentence: string): boolean {
+export function repeatsPrice(sentence: string): boolean {
   const words = commercialWords(sentence);
+  const text = words.join(' ');
   return (
-    SAME_PRICE_PATTERN.test(words.join(' ')) && words.every((word) => SENTENCE_WORD.test(word))
+    words.every((word) => SENTENCE_WORDS.has(word)) &&
+    (!OFFERS_PATTERN.test(text) || DENIES_PATTERN.test(text))
   );
 }
 
 function asksOnlyAboutPayment(message: string): boolean {
-  return commercialWords(message).every(
+  return commercialWords(message.replace(PAYMENT_NUMBER, ' ')).every(
     (word) => PAYMENT_WORD.test(word) || isNeutralQuestionWord(word),
   );
 }
