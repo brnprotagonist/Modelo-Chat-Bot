@@ -37,6 +37,13 @@ export type ActionablePendencyInput = {
    * mostrá-lo e o aviso ao dono sai de novo. Sem isto, vale o pedido original.
    */
   replaceRequest?: boolean;
+  /** Com `replaceRequest`, a Pendência já aberta também passa a ter este `reasonCode`. */
+  replaceReason?: boolean;
+  /**
+   * Hora da mensagem que abriu a Pendência; ausente vale agora. Com
+   * `replaceRequest`, a espera da Pendência já aberta recomeça nesta hora.
+   */
+  openedAt?: Date | null;
 };
 
 export type NotificationDispatch = {
@@ -94,7 +101,7 @@ export async function ensureActionablePendency(
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
        required_permission, reason_code, rejection_rule, rejected_text,
-       request_text, request_detail
+       request_text, request_detail, opened_at
      ) VALUES (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
        COALESCE($11, (
@@ -107,10 +114,19 @@ export async function ensureActionablePendency(
          ORDER BY messages.sent_at DESC
          LIMIT 1
        )),
-       $12
+       $12,
+       LEAST(COALESCE($14::timestamptz, now()), now())
      )
      ON CONFLICT (tenant_id, kind, dedupe_key) WHERE status = 'OPEN'
      DO UPDATE SET updated_at = now(),
+       reason_code = CASE
+         WHEN $13 AND $15::boolean THEN EXCLUDED.reason_code
+         ELSE actionable_pendencies.reason_code
+       END,
+       opened_at = CASE
+         WHEN $13 AND $14 IS NOT NULL THEN EXCLUDED.opened_at
+         ELSE actionable_pendencies.opened_at
+       END,
        rejection_rule = COALESCE(EXCLUDED.rejection_rule, actionable_pendencies.rejection_rule),
        rejected_text = COALESCE(EXCLUDED.rejected_text, actionable_pendencies.rejected_text),
        request_text = CASE
@@ -148,6 +164,8 @@ export async function ensureActionablePendency(
       input.requestText ?? null,
       input.requestDetail ?? null,
       input.replaceRequest ?? false,
+      input.openedAt ?? null,
+      input.replaceReason ?? false,
     ],
   );
   return result.rows[0]!.id;

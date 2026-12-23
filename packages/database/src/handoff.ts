@@ -36,6 +36,13 @@ export type PendingSubject =
  */
 export const POLICY_EXCEPTION_REASON_CODE = 'Condi\u00e7\u00e3o fora da pol\u00edtica comercial';
 
+/**
+ * Frase que o Handoff grava em `actionable_pendencies.reason_code` quando o
+ * cliente relata uma emergência com o pet. É ela que marca a Pendência como
+ * urgente na lista e no push: um valor novo de coluna pediria uma migration.
+ */
+export const EMERGENCY_REASON_CODE = 'Emergência com o pet do cliente';
+
 /** Código fechado do motivo, aceito onde linhas antigas ainda o guardam. */
 export const POLICY_EXCEPTION_CODE = 'COMMERCIAL_POLICY_EXCEPTION';
 

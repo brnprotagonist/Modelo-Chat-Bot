@@ -1,8 +1,9 @@
-import type {
-  createDatabase,
-  NotificationDispatch,
-  PushNotificationDispatch,
-  PushRecipient,
+import {
+  EMERGENCY_REASON_CODE,
+  type createDatabase,
+  type NotificationDispatch,
+  type PushNotificationDispatch,
+  type PushRecipient,
 } from '@pulso/database';
 import { createIdleWorkerScheduler, untilNextRecoverySlot } from '../idle-worker-scheduler.js';
 
@@ -89,9 +90,15 @@ export function pushPayloadFor(dispatch: PushNotificationDispatch): PushPayload 
 
   const name = pushContactName(dispatch.contactName);
   const subject = pushSubjectText(dispatch.subject);
+  const urgent = dispatch.reasonCode === EMERGENCY_REASON_CODE;
   let title: string;
   let body: string;
-  if (dispatch.kind === 'QUOTE_REQUEST') {
+  if (urgent) {
+    title = `Urgente: ${name} relatou uma emergência 🚨`;
+    body = subject
+      ? `“${subject}” Fale com o cliente agora.`
+      : 'É uma emergência com o pet. Fale com o cliente agora.';
+  } else if (dispatch.kind === 'QUOTE_REQUEST') {
     title = `${name} está esperando você 💬`;
     body = subject
       ? `Quer saber o valor de ${subject}. Toque para responder.`
@@ -118,7 +125,7 @@ export function pushPayloadFor(dispatch: PushNotificationDispatch): PushPayload 
 
   if (dispatch.sequence === 1) {
     return {
-      title: `${name} ainda está esperando você ⏰`,
+      title: `${urgent ? 'Urgente: ' : ''}${name} ainda está esperando você ⏰`,
       body: `Já faz 15 minutos. ${body}`,
       url,
       tag,

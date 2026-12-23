@@ -39,6 +39,7 @@ import { grantsHeldCondition } from './condition-grant.js';
 import { asksAnotherSubject } from './pending-chase.js';
 import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
+import { bookingRequestReply } from './booking-request-reply.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
 import { withoutUnapprovedPriceParts } from './unapproved-price-part.js';
 import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
@@ -2102,14 +2103,36 @@ function survivingAgendaLeadIn(
   return composed.length > template.length ? composed[0]! : null;
 }
 
-/** Resposta sem o dia ou a hora que nenhuma vaga da agenda sustenta. */
+/**
+ * Resposta sem o dia ou a hora que nenhuma vaga da agenda sustenta. O pedido
+ * completo repetido ao cliente é uma pergunta para o dono: um Handoff sem motivo
+ * da lista fechada trocaria essa fala pela espera genérica.
+ */
 function withConfirmableTime(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
-  const reply_parts = withoutUnconfirmedTime(decision, context, (text) =>
-    guardedReplyText(text, context),
+  const bookingRequest = bookingRequestReply(decision, context);
+  const reply_parts = withoutUnconfirmedTime(
+    decision,
+    context,
+    (text) => guardedReplyText(text, context),
+    bookingRequest,
   );
   if (reply_parts === decision.reply_parts) return decision;
-  console.warn(JSON.stringify({ event: 'sales_decision_unconfirmed_time_removed' }));
-  return { ...decision, reply_parts };
+  const requestRepeated = bookingRequest !== null && reply_parts.includes(bookingRequest);
+  console.warn(
+    JSON.stringify({ event: 'sales_decision_unconfirmed_time_removed', requestRepeated }),
+  );
+  const needsReason =
+    requestRepeated &&
+    decision.proposed_action === 'HANDOFF' &&
+    !decision.agendaAction &&
+    !handoffCustomerMessage(decision.handoff.reason_code);
+  return {
+    ...decision,
+    reply_parts,
+    handoff: needsReason
+      ? { ...decision.handoff, reason_code: 'UNANSWERED_QUESTION' }
+      : decision.handoff,
+  };
 }
 
 /** O texto fala de preço, condição, pagamento, promessa ou Pix sem fonte aprovada. */

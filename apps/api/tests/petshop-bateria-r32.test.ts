@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import {
   announcesPayment,
   ASSISTANT_BASE_PLAYBOOK,
+  EMERGENCY_REASON_CODE,
   type ClaimedSalesJob,
   type PendingSubject,
 } from '@pulso/database';
@@ -797,7 +798,10 @@ describe('emergência com o pet', () => {
     context.open_pendencies = [{ subject: 'pergunta', since: '2026-12-23T03:00:00.000Z' }];
     const result = await turn(context, decision);
     expect(result.reply_parts).toEqual([EMERGENCY_REPLY]);
-    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({
+      kind: 'UNANSWERED_QUESTION',
+      reasonCode: EMERGENCY_REASON_CODE,
+    });
   });
 
   it('reconhece a emergência contada em áudio', async () => {

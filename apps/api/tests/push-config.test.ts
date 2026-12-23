@@ -1,6 +1,6 @@
 import { generateVAPIDKeys } from 'web-push';
 import { describe, expect, it } from 'vitest';
-import type { PushNotificationDispatch } from '@pulso/database';
+import { EMERGENCY_REASON_CODE, type PushNotificationDispatch } from '@pulso/database';
 import { createWebPushAdapter, WEB_PUSH_TIMEOUT_MS } from '../src/notifications/push.js';
 import { pushPayloadFor } from '../src/notifications/worker.js';
 import { parseWebPushConfig } from '../src/push-config.js';
@@ -137,6 +137,24 @@ describe('push payload', () => {
     );
     expect(payload.title).toBe('Talita tem uma pergunta para você 🤔');
     expect(payload.body).toBe('“Vocês atendem aos sábados?” Só você sabe responder.');
+  });
+
+  it('emergência com o pet: aviso e lembrete começam com "Urgente:"', () => {
+    const emergency = dispatch({
+      kind: 'UNANSWERED_QUESTION',
+      reasonCode: EMERGENCY_REASON_CODE,
+      subject: 'socorro, o Thor comeu uma barra de chocolate agora!!',
+    });
+    expect(pushPayloadFor(emergency)).toMatchObject({
+      title: 'Urgente: Talita relatou uma emergência 🚨',
+      body: '“socorro, o Thor comeu uma barra de chocolate agora!!” Fale com o cliente agora.',
+    });
+    expect(pushPayloadFor({ ...emergency, sequence: 1 }).title).toBe(
+      'Urgente: Talita ainda está esperando você ⏰',
+    );
+    expect(pushPayloadFor({ ...emergency, subject: null }).body).toBe(
+      'É uma emergência com o pet. Fale com o cliente agora.',
+    );
   });
 
   it('KNOWLEDGE_GAP sem assunto: a IA precisa da resposta do dono', () => {
