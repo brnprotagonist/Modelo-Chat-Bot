@@ -120,7 +120,7 @@ export function withoutUnaskedPerson(
   return hasGoodReply(question) ? question : decision;
 }
 
-function handoffFor(
+export function handoffFor(
   decision: SalesTurnDecision,
   reason_code: HandoffReasonCode,
   reason: string,
