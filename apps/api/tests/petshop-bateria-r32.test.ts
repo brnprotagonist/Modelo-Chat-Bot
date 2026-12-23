@@ -867,6 +867,43 @@ describe('emergência com o pet', () => {
     );
   });
 
+  it.each<[string, boolean, string[], string]>([
+    [
+      'com o item aberto a emergência fica no texto',
+      true,
+      ['to indo aí com ele'],
+      'meu cachorro foi atropelado\nto indo aí com ele',
+    ],
+    ['sem item aberto vale só o pedido novo', false, ['to indo aí com ele'], 'to indo aí com ele'],
+    [
+      'depois que o pet melhorou vale só o pedido novo',
+      true,
+      ['ele já melhorou', 'vcs fazem hospedagem no natal?'],
+      'vcs fazem hospedagem no natal?',
+    ],
+  ])('pedido novo depois da emergência: %s', async (_, open, customer, requestText) => {
+    const ensureActionablePendency = vi.fn(async () => 'pendencia');
+    await openHandoffPendency(
+      {
+        ensureActionablePendency,
+        hasOpenQuestionPendency: vi.fn(async () => open),
+        holdConversationForHuman: vi.fn(),
+      },
+      job,
+      handoffPendencyForReason('UNANSWERED_QUESTION', job.conversationId)!,
+      [
+        { direction: 'INBOUND', body: 'meu cachorro foi atropelado' },
+        ...customer.flatMap((body) => [
+          { direction: 'OUTBOUND' as const, body: EMERGENCY_REPLY },
+          { direction: 'INBOUND' as const, body },
+        ]),
+      ],
+    );
+    expect(ensureActionablePendency).toHaveBeenCalledWith(
+      expect.objectContaining({ requestText, replaceRequest: true }),
+    );
+  });
+
   it.each([
     'ela não respira direito',
     'ele não para de vomitar',
@@ -875,6 +912,15 @@ describe('emergência com o pet', () => {
     'ele tá passando mal',
     'semana passada tava ótimo, hoje tá vomitando sangue',
     'é emergência!!',
+    'o Thor caiu e quebrou a perna',
+    'meu cachorro quebrou a pata',
+    'ele quebrou a perna no sofá',
+    'quebrou a perna do Thor, me ajuda',
+    'ele tá muito mal',
+    'ele tá muito mal, cuidado aí que ele morde',
+    'ele não acorda',
+    'ele não acorda de jeito nenhum',
+    'a tosadora cortou ele e não para de sair sangue',
   ])('"%s" é emergência', (body) => {
     expect(reportsEmergency([{ direction: 'INBOUND', body }])).toBe(true);
   });
@@ -889,8 +935,57 @@ describe('emergência com o pet', () => {
     'minha cadela tá sangrando, é o cio',
     'meu cachorro morreu atropelado',
     'a tosa tá muito mal feita',
+    'o pelo dele tá muito mal tosado, quem fez isso??',
+    'o atendimento de vcs tá muito mal',
+    'ele tá muito mal cuidado aí com vcs',
+    'vcs tiram sangue pra exame aí?',
+    'vcs colhem sangue?',
+    'ele não acorda cedo kkk',
+    'ele não acorda nem com barulho kkkk',
+    'tô passando mal com esse preço kkkk',
+    'Oi, quebrou a perna do meu sofá, vocês consertam?',
+    'a cadeira de vcs quebrou a perna',
+    'meu marido quebrou a perna, vcs buscam o cachorro?',
   ])('"%s" não é emergência', (body) => {
     expect(reportsEmergency([{ direction: 'INBOUND', body }])).toBe(false);
+  });
+
+  it('a reclamação da tosa continua chegando ao dono como reclamação', async () => {
+    const context = await petshop([
+      ['cliente', 'o pelo dele tá muito mal tosado, quem fez isso??'],
+    ]);
+    const result = await turn(context, raw(['Poxa, sinto muito'], handoff('COMPLAINT_OR_REFUND')));
+    expect(result.handoff.reason_code).toBe('COMPLAINT_OR_REFUND');
+    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
+  });
+
+  it.each([
+    'Oi, quebrou a perna do meu sofá, vocês consertam?',
+    'meu cachorro tá vomitando sangue no sofá',
+  ])('a tapeçaria que só cita pet no Playbook não manda ao veterinário: %s', async (customer) => {
+    const context = robinson(await petshop([['cliente', customer]]));
+    expect(emergencyDecision(context)).toBeNull();
+    expect(emergencyGoesOn(context)).toBe(false);
+  });
+
+  it.each<[string, Partial<Record<'name' | 'summary' | 'item', string>>]>([
+    ['nome', { name: 'Clínica Veterinária Amigo Fiel' }],
+    ['resumo', { summary: 'Hotel e creche para cães no Boqueirão.' }],
+    ['catálogo', { item: 'Banho e tosa porte pequeno' }],
+  ])('reconhece a empresa de pet pelo %s', async (_, { name, summary, item }) => {
+    const context = await petshop([BLOOD]);
+    const other: ContextPack = {
+      ...context,
+      tenant: { ...context.tenant, name: name ?? 'Amigo Fiel' },
+      company_configuration: {
+        ...context.company_configuration!,
+        businessSummary: summary ?? 'Atendimento em Santos.',
+      },
+      approved_catalog: [
+        { ...companyConfiguration.catalogEntries[0]!, name: item ?? 'Plano mensal' },
+      ],
+    };
+    expect(emergencyDecision(other)).not.toBeNull();
   });
 
   it.each<[string, Message[]]>([
@@ -910,6 +1005,48 @@ describe('emergência com o pet', () => {
     expect(emergencyGoesOn(context)).toBe(true);
     context.recent_messages.at(-1)!.sent_at = '2026-12-23T11:00:00.000Z';
     expect(emergencyGoesOn(context)).toBe(false);
+  });
+
+  it('um relato sem resposta de 30 horas atrás não dispara de novo', async () => {
+    const context = await petshop([BLOOD, ['cliente', 'bom dia, qto é o banho?']]);
+    expect(emergencyDecision(context)).not.toBeNull();
+    context.recent_messages.at(-1)!.sent_at = '2026-12-24T10:00:00.000Z';
+    expect(reportsEmergency(context.recent_messages)).toBe(false);
+    expect(emergencyDecision(context)).toBeNull();
+  });
+
+  const CHOCOLATE: Message = ['cliente', 'meu gato comeu chocolate'];
+
+  it.each([
+    'Pode dar Dramin, meia dose já resolve o enjoo dele',
+    'Dá 2 ml de xarope pra ele',
+    'Dá Vonau pra ele',
+    'Dê um Dramin pra ele',
+    'Oferece um chá de camomila pra ele',
+    'São 5 gotas a cada 8 horas',
+    'Metade de um comprimido já ajuda',
+    'Ele pode tomar Luftal',
+    'Espera até amanhã então',
+    'Pode esperar um pouco pra ver se melhora',
+    'Observa ele hoje e me conta',
+    'Se não melhorar, amanhã você leva ele',
+    'Não precisa correr com ele',
+  ])('na emergência não sai remédio, dose nem espera: %s', async (reply) => {
+    const context = await petshop([CHOCOLATE, TOLD, ['cliente', 'ele tem 4kg']]);
+    const result = await turn(context, raw([reply]));
+    expect(result.reply_parts).toEqual([EMERGENCY_FOLLOW_UP_REPLY]);
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+  });
+
+  it.each<[string, string]>([
+    ['qto é o banho?', 'O banho vai de R$ 50 no porte pequeno a R$ 95 no porte grande.'],
+    ['vcs dão banho em gato?', 'A gente dá banho em gato sim!'],
+    ['qto é o leva e traz?', 'O leva e traz custa R$ 20 por ida e volta.'],
+    ['aceita cartão?', 'Dá pra pagar no Pix ou no cartão.'],
+    ['qual o endereço?', 'A gente fica no Gonzaga, em Santos.'],
+  ])('na emergência o resto continua: "%s"', async (customer, reply) => {
+    const context = await petshop([CHOCOLATE, TOLD, ['cliente', customer]]);
+    expect((await turn(context, raw([reply]))).reply_parts).toEqual([reply]);
   });
 
   it('uma empresa que não cuida de animais segue o caminho comum', async () => {
