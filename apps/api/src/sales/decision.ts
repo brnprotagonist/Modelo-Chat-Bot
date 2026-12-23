@@ -36,7 +36,7 @@ import {
 } from './emergency.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { grantsHeldCondition } from './condition-grant.js';
-import { asksAnotherSubject, withChangeForOwner } from './pending-chase.js';
+import { asksAnotherSubject, withChangeForOwner, withoutRepeatedHandoff } from './pending-chase.js';
 import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
 import { bookingRequestReply } from './booking-request-reply.js';
@@ -2335,13 +2335,26 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     );
   }
 
+  const plainText = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const answered = withoutRepeatedHandoff(
+    parsed.data,
+    context,
+    parsed.data.handoff.reason_code === 'UNCATALOGUED_QUOTE'
+      ? 'orçamento'
+      : ownerHandoffSubject(parsed.data),
+    {
+      withoutFixedText: withoutFixedWaitingText,
+      decidesHeldSubject: (text) => pendingSubjectDecisionPattern.test(plainText(text)),
+      promisesReturn: (text) => waitingPromisePattern.test(plainText(text)),
+    },
+  );
   const priced = withPaymentReason(
     withoutUnapprovedPrices(
       withoutInventedFee(
         {
-          ...parsed.data,
+          ...answered,
           reply_parts: withoutUnpublishedTotal(
-            parsed.data.reply_parts,
+            answered.reply_parts,
             (text) => commercialReplyValues(text, context).values,
           ),
         },

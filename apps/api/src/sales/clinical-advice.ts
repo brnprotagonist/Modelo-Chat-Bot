@@ -223,8 +223,8 @@ function publishedText(context: ContextPack): string {
   ].join('\n');
 }
 
-/** A frase que também diz o preço perde só a ponta clínica. */
-function pricedRest(sentence: string, isClinical: (text: string) => boolean): string {
+/** A frase que também diz o preço perde só a ponta barrada. */
+export function pricedRest(sentence: string, isBarred: (text: string) => boolean): string {
   const clauses = sentence.split(/(?<=[,;–—])\s+|\s+(?=(?:e|mas)\s)/u);
   for (let size = clauses.length - 1; size > 0; size -= 1) {
     const start = clauses
@@ -233,7 +233,7 @@ function pricedRest(sentence: string, isClinical: (text: string) => boolean): st
       .replace(/[\s,;–—]+$/u, '');
     const end = withoutConnective(clauses.slice(-size).join(' '));
     const rest = [start, end].find(
-      (text) => PRICE_PATTERN.test(text) && !/^que\b/i.test(text) && !isClinical(text),
+      (text) => PRICE_PATTERN.test(text) && !/^que\b/i.test(text) && !isBarred(text),
     );
     if (rest) return rest;
   }

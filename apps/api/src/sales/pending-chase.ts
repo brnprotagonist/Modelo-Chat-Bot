@@ -1,4 +1,4 @@
-import type { PendingSubject } from '@pulso/database';
+import { mentionsRefund, type PendingSubject } from '@pulso/database';
 import { businessFactForRequest } from './business-facts.js';
 import {
   catalogFor,
@@ -14,9 +14,20 @@ import {
   requestsNewChange,
   withoutChangeClauses,
 } from './booking-change.js';
+import { pricedRest } from './clinical-advice.js';
 import type { ContextPack, SalesTurnDecision } from './contracts.js';
-import { handoffFor, PERSON_REASONS, personReasonFor } from './customer-reason.js';
-import { currentCustomerTurnText, customerTextsBeforeTurn } from './price-authorization.js';
+import {
+  currentTurnHasFile,
+  handoffFor,
+  PERSON_REASONS,
+  personReasonFor,
+} from './customer-reason.js';
+import {
+  currentCustomerTurnText,
+  customerTextsBeforeTurn,
+  hasCommercialValue,
+} from './price-authorization.js';
+import { sentencesOf } from './unconfirmed-time.js';
 
 type TurnMessage = { direction: 'INBOUND' | 'OUTBOUND'; body: string | null };
 
@@ -148,6 +159,83 @@ export function asksAnotherSubject(context: ContextPack, handoffRequest: boolean
   }
   const { fresh, repeated } = turnTopic(context.recent_messages);
   return fresh > 0 && fresh >= repeated;
+}
+
+/** Refazer o serviço ou devolver o dinheiro é o que a reclamação espera do dono. */
+const REDRESS = /\b(?:refaz\w*|refac\w*|refeit\w*|ressarc\w*|indeniz\w*)\b/;
+
+/**
+ * O modelo repete o Handoff de um assunto que já está com o dono e o cliente
+ * perguntou outra coisa ("qto é a consulta?" com a reclamação aberta, bateria de
+ * 23/12/2026). A Pendência já existe e a fala fixa esconderia a resposta: o turno
+ * segue como uma resposta comum, com todas as travas dela, sem a frase que decide
+ * o assunto em espera. O orçamento em espera continua atualizado; a lacuna de
+ * conhecimento e a pessoa que o cliente não pediu vão ao dono como pergunta. Nada
+ * muda quando nenhuma frase responde ao cliente ou quando a mensagem dele também
+ * traz algo para o dono: com o orçamento em espera, só um fato ou uma condição
+ * publicada conta como outro assunto, porque "e com hidratação?" muda o pedido.
+ */
+export function withoutRepeatedHandoff(
+  decision: SalesTurnDecision,
+  context: ContextPack,
+  handoffSubject: PendingSubject | null,
+  reads: {
+    withoutFixedText: (text: string) => string;
+    decidesHeldSubject: (text: string) => boolean;
+    promisesReturn: (text: string) => boolean;
+  },
+): SalesTurnDecision {
+  const turn = plain(currentCustomerTurnText(context));
+  const decides = (text: string) =>
+    reads.decidesHeldSubject(text) || mentionsRefund(text) || REDRESS.test(plain(text));
+  if (
+    decision.proposed_action !== 'HANDOFF' ||
+    decision.knowledge_status === 'CONFLICT' ||
+    decision.agendaAction ||
+    !context.open_pendencies?.some(({ subject }) => subject === handoffSubject) ||
+    mentionedChange(context.recent_messages) ||
+    !asksAnotherSubject(context, false) ||
+    decides(turn) ||
+    (handoffSubject !== 'atendimento' && personReasonFor(turn, context)) ||
+    (handoffSubject === 'comprovante' && currentTurnHasFile(context)) ||
+    (handoffSubject === 'orçamento' &&
+      !asksPublishedPolicy(turn, context.commercial_policy) &&
+      !businessFactForRequest(context, turn))
+  ) {
+    return decision;
+  }
+  const reply_parts = decision.reply_parts
+    .map((part) =>
+      sentencesOf(reads.withoutFixedText(part))
+        .map((sentence) => (decides(sentence) ? pricedRest(sentence, decides) : sentence))
+        .filter(Boolean)
+        .join(' '),
+    )
+    .filter(Boolean);
+  const answers = reply_parts.flatMap(sentencesOf).some((sentence) => {
+    if (/\d/.test(sentence) && hasCommercialValue(sentence)) return true;
+    return !reads.promisesReturn(sentence) && (sentence.match(/\p{L}{2,}/gu) ?? []).length >= 3;
+  });
+  if (!answers) return decision;
+  console.warn(
+    JSON.stringify({ event: 'sales_decision_repeated_handoff_answered', subject: handoffSubject }),
+  );
+  const answered = { ...decision, reply_parts, chasing_pending_subject: false };
+  if (handoffSubject === 'orçamento') return { ...answered, proposed_action: 'REQUEST_QUOTE' };
+  if (
+    decision.knowledge_status !== 'SUFFICIENT' ||
+    decision.handoff.reason_code === 'CUSTOMER_ASKED_PERSON'
+  ) {
+    return {
+      ...answered,
+      handoff: { ...decision.handoff, reason_code: 'UNANSWERED_QUESTION' },
+    };
+  }
+  return {
+    ...answered,
+    proposed_action: 'REPLY_ONLY',
+    handoff: { requested: false, reason: null, reason_code: null },
+  };
 }
 
 const CHANGE_REASONS: Readonly<Record<BookingChange, string>> = {
