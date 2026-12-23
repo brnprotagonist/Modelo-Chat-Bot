@@ -15,7 +15,7 @@ const { company_configuration: companyConfiguration } = JSON.parse(
 
 const REQUEST = 'Quero agendar banho e tosa pro Thor na sexta às 14h';
 const BACKEND_QUESTION =
-  'Pra pedir a confirmação do horário, me passa nome do tutor, porte do pet e endereço (se leva e traz)?';
+  'Pra pedir a confirmação do horário, me passa seu nome, porte do pet e endereço (se leva e traz)?';
 
 /** Decisão do `deepseek/deepseek-v4.1-flash-1214` em 22/12/2026, conversa 3, turno 5 (#539). */
 const DECISION = {
@@ -136,7 +136,7 @@ describe('agendamento com dados faltando (#539)', () => {
     });
 
     expect(decision.reply_parts).toEqual([
-      'Pra pedir a confirmação do horário, me passa nome do tutor e porte do pet (confirmar)?',
+      'Pra pedir a confirmação do horário, me passa seu nome e porte do pet (confirmar)?',
     ]);
   });
 

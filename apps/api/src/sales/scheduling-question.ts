@@ -69,12 +69,19 @@ function modelQuestion(
   return question && question.length <= MAX_QUESTION_CHARS ? question : null;
 }
 
+/** Rótulo cru do modelo ("nome tutor") vira fala ("seu nome"), teste real de 23/12/2026. */
+function spokenField(field: string): string {
+  return field
+    .replace(/^nome(?: d[oa])? (?:tutora?|cliente|respons[aá]vel|dono|dona)$/iu, 'seu nome')
+    .replace(/^nome(?: d[oa])? (?:pet|animal|cachorro|c[aã]o|gato|gata)$/iu, 'o nome do pet');
+}
+
 function backendQuestion(fields: readonly string[]): string | null {
   const list = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
   const compose = (asked: readonly string[]) =>
     `Pra pedir a confirmação do horário, me passa ${list.format(asked)}?`;
   const asked: string[] = [];
-  for (const field of fields) {
+  for (const field of new Set(fields.map(spokenField))) {
     if (compose([...asked, field]).length <= MAX_QUESTION_CHARS) asked.push(field);
   }
   return asked.length > 0 ? compose(asked) : null;

@@ -50,7 +50,7 @@ describe('Pendência do horário que a equipe vai confirmar', () => {
 
   it.each([
     'Me confirma o porte dele e o seu nome, por favor?',
-    'Pra pedir a confirmação do horário, me passa nome do tutor e porte do pet?',
+    'Pra pedir a confirmação do horário, me passa seu nome e porte do pet?',
     'Quer que eu peça pra equipe confirmar sexta às 14h?',
     'Se quiser agendar, me fala o dia que a equipe confirma o horário',
     'É só me falar o dia e o horário que a equipe confirma',
