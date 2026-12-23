@@ -37,6 +37,8 @@ const questionStopwords = new Set([
   'qual',
   'quais',
   'quanto',
+  'qto',
+  'qnto',
   'quantos',
   'quantas',
   'quanta',

@@ -192,6 +192,15 @@ describe('A11 bolhas de agenda sem repetição', () => {
 
     expect(parts).toEqual(template);
   });
+
+  it('não abre com o conectivo de uma bolha descartada', () => {
+    const parts = agendaTemplateReplyParts({
+      template,
+      aiParts: ['Fechado, reservei às 09:30.', 'Mas qualquer coisa me chama!'],
+    });
+
+    expect(parts).toEqual(template);
+  });
 });
 
 const databaseUrl = process.env.TEST_DATABASE_URL;

@@ -12,14 +12,19 @@ import { RejectedDecisionError } from './decision.js';
 import { salesDecisionOutputSchemaForEve } from './openai.js';
 
 /**
- * Turno encerrado pelo teto de saída ou de custo de
- * `apps/eve-agent/agent/agent.ts` (`maxOutputTokensPerSession` e
- * `maxTokenCostUsdPerSession`), ou por uma resposta que o provedor truncou antes
- * da decisão completa (`finishReason: 'length'`).
+ * Turno que terminou sem decisão porque a sessão não pode pagar uma segunda
+ * chamada ao modelo, ou porque o provedor truncou a resposta
+ * (`finishReason: 'length'`).
  *
- * Não é falha do provedor: repetir a mesma chamada pagaria outra inferência para
- * bater no mesmo teto. O worker já trata `RejectedDecisionError` com o fallback
- * determinístico, sem segunda inferência (PM-20261110-970251c2).
+ * Os limites de `apps/eve-agent/agent/agent.ts` só são conferidos antes de uma
+ * nova chamada: uma decisão válida é entregue com qualquer número de tokens de
+ * saída (22/12/2026: 4.652 tokens entregues com teto de 1.200). A sessão pede
+ * outra chamada quando o `final_output` da primeira é inválido, e
+ * `maxInputTokensPerSession: 1` a nega.
+ *
+ * Não é falha do provedor: repetir a mesma chamada pagaria outra inferência. O
+ * worker já trata `RejectedDecisionError` com o fallback determinístico, sem
+ * segunda inferência (PM-20261110-970251c2).
  */
 export class SalesTurnCapReachedError extends RejectedDecisionError {
   constructor(reason: string) {
@@ -42,19 +47,33 @@ const SESSION_CAP_CODES = new Set([
 ]);
 
 /**
- * Motivo do teto econômico que encerrou o turno, ou `null` quando o turno
+ * Motivo da sessão estacionada. `final_output` é a única ferramenta do agente:
+ * um passo que terminou em `tool-calls` sem entregar decisão chamou essa
+ * ferramenta com JSON quebrado ou fora do formato.
+ */
+function eveParkedReason(events: EveMessageResult['events']): string {
+  const calledFinalOutput = (events ?? []).some((raw) => {
+    const event = record(raw);
+    return event?.type === 'step.completed' && record(event.data)?.finishReason === 'tool-calls';
+  });
+  return calledFinalOutput
+    ? 'Eve discarded an invalid final_output and parked before a second model call'
+    : 'Eve turn parked on the session token or cost cap';
+}
+
+/**
+ * Motivo do limite de sessão que encerrou o turno, ou `null` quando o turno
  * terminou por outra causa.
  *
  * O runtime estaciona a sessão pedindo aprovação para gastar mais
  * (`input.requested` com `kind: 'session-limit'`) e, quando não há como pedir
- * aprovação, falha a chamada com os códigos de `SESSION_CAP_CODES`. Uma
- * `finishReason: 'length'` é a resposta truncada que sobra do mesmo teto.
+ * aprovação, falha a chamada com os códigos de `SESSION_CAP_CODES`.
  */
 function eveSessionCapReason(result: EveMessageResult): string | null {
   const parked = (result.inputRequests ?? []).some(
     (request) => record(request)?.kind === 'session-limit',
   );
-  if (parked) return 'Eve turn parked on the session token or cost cap';
+  if (parked) return eveParkedReason(result.events);
   let truncated: string | null = null;
   for (const raw of result.events ?? []) {
     const event = record(raw);
@@ -64,7 +83,7 @@ function eveSessionCapReason(result: EveMessageResult): string | null {
     if (type === 'input.requested') {
       const requests = Array.isArray(data?.requests) ? data.requests : [];
       if (requests.some((request) => record(request)?.kind === 'session-limit')) {
-        return 'Eve turn parked on the session token or cost cap';
+        return eveParkedReason(result.events);
       }
     }
     if (type === 'step.failed' || type === 'turn.failed' || type === 'session.failed') {

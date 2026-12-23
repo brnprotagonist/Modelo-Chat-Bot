@@ -11,6 +11,8 @@ export function commercialWords(text: string): string[] {
       .normalize('NFD')
       .replace(/\p{M}/gu, '')
       .toLowerCase()
+      // "Anti-rábica" e "anti rábica" pedem a "antirrábica" do catálogo.
+      .replace(/\banti[\s-]+(?=r)/g, 'anti')
       .match(/[\p{L}\p{N}]+/gu) ?? []
   );
 }
@@ -67,7 +69,7 @@ export function beneficiaryWords(text: string): string[] {
 
 /** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
 const NEUTRAL_QUESTION_WORD =
-  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|ficou|ficar|foi|era|vai|sai|saiu|sair|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite|cabeca|faz|fazem|tem|oferece|oferecem)$/;
+  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|ficou|ficar|foi|era|vai|sai|saiu|sair|seria|ficaria|quanto|qto|qnto|qnt|qt|tb|tbm|tambem|msm|aqui|ta|blz|normal|comum|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite|cabeca|faz|fazem|tem|oferece|oferecem)$/;
 
 export function isNeutralQuestionWord(word: string): boolean {
   return NEUTRAL_QUESTION_WORD.test(word);
@@ -97,15 +99,31 @@ export function includedScopeWords(scope: string): string[] {
     .flat();
 }
 
-function sameWord(left: string, right: string): boolean {
+export function sameWord(left: string, right: string): boolean {
   if (left === right) return true;
   return left.length >= 5 && right.length >= 5 && left.slice(0, 5) === right.slice(0, 5);
+}
+
+/** Item de transporte pelo nome: "Leva e traz", "Busca e entrega", "Táxi dog". */
+const TRANSPORT_ITEM_PATTERN =
+  /\b(?:lev\w+ e (?:tra[sz]\w*|busc\w+)|busc\w+ e (?:lev\w+|entreg\w+)|tele ?busca|transporte|delivery|entregas?|frete|taxi)\b/;
+/** Como o cliente pede o transporte sem dizer o nome publicado. */
+const TRANSPORT_REQUEST_PATTERN =
+  /\b(?:busc(?:a|am|ar|ando|amos)|busquem?|lev(?:a|am|ar|ando|arem)|tra(?:z|zem|zer|gam?)|peg(?:a|am|ar|ando)|peguem?|retir(?:a|am|ar|ada)|entreg\w+|delivery|transport\w+|taxi|motoboy|domicilio|casa)\b/;
+
+export function isTransportItem(item: NamedItem): boolean {
+  return TRANSPORT_ITEM_PATTERN.test(commercialWords(item.name).join(' '));
+}
+
+function asksForTransport(words: readonly string[], item: NamedItem): boolean {
+  return isTransportItem(item) && TRANSPORT_REQUEST_PATTERN.test(words.join(' '));
 }
 
 /**
  * Itens ligados à conversa, os mais próximos da mensagem atual primeiro. Basta
  * uma palavra do nome: quem pergunta "quanto é o banho?" precisa que a IA veja
- * todos os banhos para dizer o preço ou perguntar o porte.
+ * todos os banhos para dizer o preço ou perguntar o porte. O transporte também
+ * vale por sinônimo: "vocês buscam em casa?" pede o "Leva e traz".
  */
 export function relatedItems<T extends NamedItem>(
   catalog: readonly T[],
@@ -123,7 +141,8 @@ export function relatedItems<T extends NamedItem>(
           !ATTRIBUTE_LABELS.includes(word),
       );
       const hits = (said: readonly string[]) =>
-        words.filter((word) => said.some((other) => sameWord(word, other))).length;
+        words.filter((word) => said.some((other) => sameWord(word, other))).length ||
+        Number(asksForTransport(said, item));
       return { item, now: hits(turnWords), before: hits(conversationWords) };
     })
     .filter(({ now, before }) => now + before > 0)

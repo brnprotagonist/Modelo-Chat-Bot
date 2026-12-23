@@ -14,7 +14,7 @@ import { currentCustomerTurnText } from './price-authorization.js';
 type CatalogItem = NonNullable<ContextPack['approved_catalog']>[number];
 
 export const priceRequestPattern =
-  /\b(?:quanto|preco|precos|valor|valores|orcamento|custa|custam|custo)\b/;
+  /\b(?:quanto|qto|qnto|qnt|qt|preco|precos|valor|valores|orcamento|custa|custam|custo)\b/;
 
 /**
  * Assunto que pede uma pessoa: condição de pagamento, desconto, prazo, data,

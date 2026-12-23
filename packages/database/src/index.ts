@@ -35,6 +35,12 @@ export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.
 import { createContactStageStore } from './contact-stage.js';
 import { createPaymentCardStore, DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
+export {
+  announcesPayment,
+  demandsRefund,
+  mentionsRefund,
+  saysOnlyPaid,
+} from './payment-evidence.js';
 import { createWaitingCustomersStore, isPolicyException } from './waiting-customers.js';
 export {
   CONDITION_ACCEPTED_MESSAGE,

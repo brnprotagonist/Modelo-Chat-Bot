@@ -10,6 +10,7 @@ import {
 import type { ContactStage } from './contact-stage.js';
 import { claimWaitingMessage } from './handoff.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
+import { announcesPayment } from './payment-evidence.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
 export const BURST_WINDOW_MS = 1_200;
@@ -46,9 +47,6 @@ export async function retryOnDeadlockOnce<T>(run: () => Promise<T>): Promise<T> 
     return run();
   }
 }
-
-const paymentEvidencePattern =
-  /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
 
 export type PlaybookEntryButton = {
   id: string;
@@ -828,7 +826,9 @@ export function createSalesStore(pool: Pool) {
         ]
           .filter((value): value is string => Boolean(value?.trim()))
           .join('\n');
-        if (!paymentEvidencePattern.test(paymentEvidence)) return null;
+        // Daqui para baixo só agem uma reserva aguardando Pix e um orçamento
+        // enviado: nos dois o pagamento é esperado.
+        if (!announcesPayment(paymentEvidence, { paymentExpected: true })) return null;
 
         // O comprovante pausa o prazo da reserva provisória da conversa: ela
         // fica segura até o dono decidir, mesmo depois do `hold_expires_at`

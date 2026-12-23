@@ -89,6 +89,14 @@ export function salesDecisionSchemaForContext(context: DecisionSchemaContext) {
   });
 }
 
+/** Campos cuja ausência o backend sabe ler: omitir um deles não custa o turno. */
+const OPTIONAL_KEYS_FOR_EVE: ReadonlySet<unknown> = new Set([
+  'reply_parts',
+  'objection',
+  'out_of_scope',
+  'chasing_pending_subject',
+]);
+
 /**
  * Converte o schema zod do modelo em JSON Schema para o `outputSchema` da Eve.
  *
@@ -99,7 +107,8 @@ export function salesDecisionSchemaForContext(context: DecisionSchemaContext) {
  * backend aplica: sem `maxLength`, `minLength`, `minItems`, `maxItems`/`max`,
  * `description` ("Até N caracteres.") e sem `additionalProperties: false`.
  * Nomes, tipos e os enums fechados de ação, Etapa, temperatura, status de
- * conhecimento e motivo de Handoff continuam no schema; os limites de texto
+ * conhecimento e motivo de Handoff continuam no schema como orientação, e
+ * `orAnyValue` impede que a Eve recuse a decisão por eles; os limites de texto
  * seguem na instrução estática (bolhas de 140, `owner_summary` de 280) e o
  * backend trunca o excesso em `clampDecisionTextFields`, sem descartar o turno.
  * `reply_parts` e `objection` continuam no formato, mas deixam de ser
@@ -144,12 +153,26 @@ export function salesDecisionOutputSchemaForEve(
   // Handoff fechado sem texto recebe a mensagem fixa do backend e uma ação que
   // o backend sabe compor recebe o template (decision.ts,
   // `normalizeDecisionForParse`). Qualquer outro turno sem resposta continua
-  // recusado pelo schema estrito. `out_of_scope` também não é obrigatório
-  // no formato: ausente vale false no backend.
+  // recusado pelo schema estrito. `out_of_scope` e `chasing_pending_subject`
+  // também não são obrigatórios no formato: ausente vale false no backend.
   relaxed.required = (Array.isArray(relaxed.required) ? relaxed.required : []).filter(
-    (key) => key !== 'reply_parts' && key !== 'objection' && key !== 'out_of_scope',
+    (key) => !OPTIONAL_KEYS_FOR_EVE.has(key),
+  );
+  relaxed.properties = Object.fromEntries(
+    Object.entries(properties ?? {}).map(([key, format]) => [key, orAnyValue(format)]),
   );
   return relaxed;
+}
+
+/**
+ * Formato que orienta o modelo sem recusar outro valor. A Eve valida o
+ * `final_output` com o mesmo schema que mostra ao modelo: um campo fora do
+ * formato ou ausente pede uma segunda chamada, que `maxInputTokensPerSession: 1`
+ * nega, e o turno estaciona sem decisão. Com a alternativa vazia a decisão chega
+ * ao backend, que normaliza ou recusa cada campo com o motivo no log.
+ */
+function orAnyValue(format: unknown): Record<string, unknown> {
+  return { anyOf: [format, {}] };
 }
 
 /** Forma compacta da ação de agenda enviada ao modelo. */

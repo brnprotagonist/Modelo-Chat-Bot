@@ -404,8 +404,8 @@ describe('contrato, schemas do modelo e prompts ensinam out_of_scope', () => {
     const eveSchema = salesDecisionOutputSchemaForEve({
       playbook: { version: '1.0' },
       approved_sources: [],
-    }) as { properties: Record<string, { type?: string }>; required: string[] };
-    expect(eveSchema.properties.out_of_scope).toEqual(expect.objectContaining({ type: 'boolean' }));
+    }) as { properties: Record<string, { anyOf: unknown[] }>; required: string[] };
+    expect(eveSchema.properties.out_of_scope?.anyOf[0]).toEqual({ type: 'boolean' });
     // Ausente significa false: a Eve não descarta a decisão inteira por omitir o campo.
     expect(eveSchema.required).not.toContain('out_of_scope');
   });

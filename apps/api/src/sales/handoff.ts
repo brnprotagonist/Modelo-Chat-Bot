@@ -2,7 +2,10 @@ import { POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
-import { sameQuoteItem } from './price-authorization.js';
+import { openEmergencyReport, reportsEmergency } from './emergency.js';
+import { bringsNewRequest } from './pending-chase.js';
+import { currentCustomerTurnText, sameQuoteItem } from './price-authorization.js';
+import { promisesBookingConfirmation } from './unconfirmed-time.js';
 
 /**
  * Handoff do worker comercial.
@@ -127,6 +130,8 @@ const rejectionRuleByMessage: ReadonlyArray<readonly [RegExp, string]> = [
   [/Pix data different from the approved key/i, 'pix_key_mismatch'],
   [/omitted the approved Pix key/i, 'pix_key_omitted'],
   [/requested Pix data is not configured/i, 'pix_not_configured'],
+  [/put a new question on hold/i, 'new_question_on_hold'],
+  [/decide a subject on hold/i, 'held_subject_decision'],
 ];
 
 export type RejectionDetail = {
@@ -170,8 +175,9 @@ export function rejectionDetailFrom(error: unknown): RejectionDetail {
 }
 
 /**
- * A Pendência que um Handoff abre neste turno, ou `null` quando a decisão não é
- * Handoff ou quando o fluxo do motivo (orçamento) já abre a sua.
+ * A Pendência que o turno abre: a do Handoff ou a do horário que a resposta diz
+ * que a equipe vai confirmar. `null` nos outros turnos e quando o fluxo do
+ * motivo (orçamento) já abre a sua.
  *
  * O comprovante abre `PAYMENT_VERIFICATION` no registro da mensagem, quando
  * existe orçamento enviado ou reserva aguardando Pix. Sem esse alvo, a
@@ -189,7 +195,13 @@ export function handoffPendencyForDecision(
   },
 ): HandoffPendency | null {
   const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
-  if (!handoff) return null;
+  if (!handoff) {
+    // O cliente leu que a equipe confirma o horário: sem Pendência, o dono
+    // nunca saberia. O orçamento aberto neste turno já avisa o dono.
+    return !options?.quoteRequestOpened && promisesBookingConfirmation(decision)
+      ? handoffPendencyForReason('UNANSWERED_QUESTION', job.conversationId)
+      : null;
+  }
   const detail = rejection === undefined ? null : rejectionDetailFrom(rejection);
   // Conflito entre fontes aprovadas é o único Handoff de conhecimento que cala a
   // IA: enquanto o dono não disser qual informação vale, falar é arriscado.
@@ -325,21 +337,32 @@ export async function openHandoffPendency(
   >,
   job: ClaimedSalesJob,
   pendency: HandoffPendency,
+  recentMessages: ReadonlyArray<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null }> = [],
 ): Promise<OpenHandoffPendencyResult> {
   // Um assunto de pergunta já em espera não abre uma segunda Pendência quando o
   // cliente cobra ("alguém pode me responder?"). O dono já tem o item daquela
   // conversa; uma pendência por assunto (achado D de 02/12/2026). Só outra
   // pergunta suprime: pagamento, orçamento ou condição abertos não engolem uma
-  // pergunta nova que a IA não soube responder.
+  // pergunta nova que a IA não soube responder. Um pedido novo não é cobrança:
+  // o item aberto passa a mostrar esse pedido e o dono é avisado de novo.
   const questionPendency =
     pendency.kind === 'UNANSWERED_QUESTION' ||
     (pendency.kind === 'CRITICAL_BLOCK' && pendency.reasonCode === 'KNOWLEDGE_GAP');
-  if (questionPendency) {
-    const alreadyOpen = await database
-      .hasOpenQuestionPendency(job.tenantId, job.conversationId)
-      .catch(() => false);
-    if (alreadyOpen) return { status: 'opened' };
-  }
+  // Uma emergência que continua não some do item: o pedido novo entra depois dela.
+  const newEmergency = reportsEmergency(recentMessages);
+  const latestRequest =
+    pendency.kind === 'UNANSWERED_QUESTION' && (newEmergency || bringsNewRequest(recentMessages))
+      ? currentCustomerTurnText({ recent_messages: recentMessages })
+      : null;
+  const openEmergency =
+    latestRequest === null || newEmergency ? null : openEmergencyReport(recentMessages);
+  const alreadyOpen =
+    questionPendency &&
+    (latestRequest === null || openEmergency !== null) &&
+    (await database.hasOpenQuestionPendency(job.tenantId, job.conversationId).catch(() => false));
+  if (alreadyOpen && latestRequest === null) return { status: 'opened' };
+  const requestText =
+    alreadyOpen && openEmergency !== null ? `${openEmergency}\n${latestRequest}` : latestRequest;
   const input = {
     tenantId: job.tenantId,
     kind: pendency.kind,
@@ -351,6 +374,7 @@ export async function openHandoffPendency(
     reasonCode: pendency.reasonCode,
     rejectionRule: pendency.rejectionRule,
     rejectedText: pendency.rejectedText,
+    ...(requestText === null ? {} : { requestText, replaceRequest: true }),
   };
   let failure: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
