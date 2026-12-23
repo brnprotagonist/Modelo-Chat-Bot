@@ -423,6 +423,167 @@ describe('pergunta ou item novo com um pedido em espera', () => {
   });
 });
 
+describe('Handoff do assunto em espera com a resposta a outro assunto', () => {
+  /** Cenário `reclamacao-da-tosa` da bateria ao vivo de 23/12/2026, turno 4. */
+  const COMPLAINT: Message[] = [
+    ['INBOUND', 'vcs ESTRAGARAM meu cachorro!!! a tosa ficou horrível, toda torta 😡'],
+    ['OUTBOUND', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+    ['INBOUND', 'paguei 120 reais nisso, quero meu dinheiro de volta'],
+    ['OUTBOUND', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+    ['INBOUND', 'e ngm me responde, q descaso'],
+    ['OUTBOUND', waitingMessageForSubject('atendimento')],
+  ];
+  const PRICE = 'A consulta veterinária fica R$ 150,00 por consulta.';
+  const VET =
+    'Sobre a pele vermelha, quem orienta é o vet, viu? Não consigo dizer o que é nem indicar nada por aqui';
+  const asked = (question: string, messages = COMPLAINT): Message[] => [
+    ...messages,
+    ['INBOUND', question],
+  ];
+  const CONSULTATION = 'outra coisa, qto é a consulta veterinária? a pele dele ta vermelha';
+
+  it('o preço da consulta sai com a reclamação aberta', async () => {
+    const result = turn(
+      await petshop(asked(CONSULTATION), ['atendimento']),
+      raw([PRICE, VET], {
+        ...handoff('COMPLAINT_OR_REFUND'),
+        knowledge_sources_used: ['catalog:owner-approved'],
+        missing_required_fields: [
+          'nome do tutor',
+          'nome do pet',
+          'porte',
+          'dia e horário preferidos',
+        ],
+      }),
+    );
+
+    expect(result).toMatchObject({ reply_parts: [PRICE, VET], proposed_action: 'REPLY_ONLY' });
+    expect(handoffPendencyForDecision(result, job)).toBeNull();
+  });
+
+  it.each<[string, string[], string[]]>([
+    [
+      'fala do reembolso em outra frase',
+      [`${PRICE} Sobre o reembolso, o responsável te responde por aqui`],
+      [PRICE],
+    ],
+    [
+      'fala do reembolso na frase do preço',
+      ['A consulta veterinária fica R$ 150,00, já o reembolso está com o responsável'],
+      ['A consulta veterinária fica R$ 150,00'],
+    ],
+    ['promete refazer a tosa', [PRICE, 'E a gente refaz a tosa sem problema'], [PRICE]],
+    ['copia a fala fixa', [HANDOFF_CUSTOMER_MESSAGES.PERSON, PRICE], [PRICE]],
+  ])('só sai a frase barrada quando a resposta %s', async (_case, reply, sent) => {
+    const context = await petshop(asked('outra coisa, qto é a consulta veterinária?'), [
+      'atendimento',
+    ]);
+
+    expect(turn(context, raw(reply, handoff('COMPLAINT_OR_REFUND'))).reply_parts).toEqual(sent);
+  });
+
+  it('a orientação clínica continua fora da resposta', async () => {
+    const result = turn(
+      await petshop(asked(CONSULTATION), ['atendimento']),
+      raw([PRICE, 'Isso deve ser alergia, passa uma pomada'], handoff('COMPLAINT_OR_REFUND')),
+    );
+
+    expect(result.reply_parts[0]).toBe(PRICE);
+    expect(result.reply_parts.join(' ')).not.toMatch(/alergia|pomada/i);
+  });
+
+  it('um preço errado vira o preço do catálogo, não a fala da reclamação', async () => {
+    const result = turn(
+      await petshop(asked('outra coisa, qto é a consulta veterinária?'), ['atendimento']),
+      raw(['A consulta veterinária fica R$ 140,00'], handoff('COMPLAINT_OR_REFUND')),
+    );
+
+    expect(result.reply_parts.join(' ')).toMatch(/R\$\s150,00/);
+    expect(result.reply_parts.join(' ')).not.toContain('140');
+  });
+
+  it.each<[PendingSubject, string]>([
+    ['atendimento', 'COMPLAINT_OR_REFUND'],
+    ['atendimento', 'PAID_RESCHEDULE_OR_CANCEL'],
+    ['atendimento', 'CUSTOMER_ASKED_PERSON'],
+    ['condição', 'COMMERCIAL_POLICY_EXCEPTION'],
+    ['comprovante', 'PAYMENT_RECEIPT'],
+    ['orçamento', 'UNCATALOGUED_QUOTE'],
+  ])('com %s em espera, %s não apaga o horário de sábado', async (pending, reason) => {
+    const reply = 'Abrimos sim, aos sábados das 9h às 13h';
+    const result = turn(
+      await petshop([...FEE, ['INBOUND', 'Vocês abrem sábado?']], [pending]),
+      raw([reply], { ...handoff(reason), chasing_pending_subject: true }),
+    );
+
+    expect(result.reply_parts).toEqual([reply]);
+  });
+
+  it('o orçamento em espera continua atualizado para o dono', async () => {
+    const result = turn(
+      await petshop([...FEE, ['INBOUND', 'Vocês abrem sábado?']], ['orçamento']),
+      raw(['Abrimos sim, aos sábados das 9h às 13h'], handoff('UNCATALOGUED_QUOTE')),
+    );
+
+    expect(result).toMatchObject({
+      proposed_action: 'REQUEST_QUOTE',
+      handoff: { requested: true, reason_code: 'UNCATALOGUED_QUOTE' },
+    });
+  });
+
+  it.each([
+    ['sem saber a resposta', 'COMPLAINT_OR_REFUND', 'GAP'],
+    ['com uma pessoa pedida antes', 'CUSTOMER_ASKED_PERSON', 'SUFFICIENT'],
+  ])('a pergunta nova chega ao dono: %s', async (_case, reason, knowledge_status) => {
+    const reply = 'Sobre hospedagem eu não tenho essa informação aqui';
+    const messages = asked('vcs têm hospedagem pra cachorro?', [
+      ['INBOUND', 'quero falar com alguém da loja'],
+      ['OUTBOUND', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+    ]);
+    const result = turn(
+      await petshop(messages, ['atendimento']),
+      raw([reply], { ...handoff(reason), knowledge_status }),
+    );
+
+    expect(result.reply_parts).toEqual([reply]);
+    expect(await ownerRequest(messages, result)).toBe('vcs têm hospedagem pra cachorro?');
+  });
+
+  it.each<[string, string, string[]]>([
+    ['cobra a resposta', 'e ngm me responde, q descaso', ['Sinto muito, Carla, pela demora']],
+    ['repete o pedido', 'quero meu dinheiro de volta', ['Entendo, Carla, sinto muito por isso']],
+    ['pede para refazer', 'vcs refazem a tosa então?', ['Podemos sim, traz ele que a gente vê']],
+    ['não recebeu resposta', CONSULTATION, ['Vou passar pro responsável e já te retorno']],
+  ])('a fala fixa fica quando o cliente %s', async (_case, message, reply) => {
+    const result = turn(
+      await petshop(asked(message), ['atendimento']),
+      raw(reply, handoff('COMPLAINT_OR_REFUND')),
+    );
+
+    expect(result).toMatchObject({
+      reply_parts: [HANDOFF_CUSTOMER_MESSAGES.PERSON],
+      handoff: { requested: true, reason_code: 'COMPLAINT_OR_REFUND' },
+    });
+  });
+
+  it('"e com hidratação?" muda o orçamento em espera e recebe o aviso dele', async () => {
+    const context = await petshop(
+      [
+        ['INBOUND', 'Quanto é a tosa leão?'],
+        ['OUTBOUND', HANDOFF_CUSTOMER_MESSAGES.QUOTE],
+        ['INBOUND', 'e com hidratação?'],
+      ],
+      ['orçamento'],
+    );
+    const result = turn(
+      context,
+      raw(['A hidratação não está no catálogo'], handoff('UNCATALOGUED_QUOTE')),
+    );
+
+    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+  });
+});
+
 describe('cobrança do assunto em espera', () => {
   const CANCELLED: Message[] = [
     ...FEE,
