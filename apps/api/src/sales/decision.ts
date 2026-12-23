@@ -11,6 +11,7 @@ import {
   mentionsUnavailableTime,
 } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
+import { withPaymentReason, withRescheduleForOwner } from './customer-reason.js';
 import {
   AI_CONTACT_STAGES,
   DECISION_TEXT_LIMIT,
@@ -20,10 +21,17 @@ import {
   REPLY_PARTS_LIMIT,
   salesTurnDecisionSchema,
 } from './contracts.js';
+import {
+  emergencyDecision,
+  emergencyFollowUp,
+  emergencyGoesOn,
+  withoutEmergencyRisk,
+} from './emergency.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { asksAnotherSubject } from './pending-chase.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
 import { withoutUnconfirmedTime } from './unconfirmed-time.js';
+import { withoutUnpublishedTotal } from './unpublished-total.js';
 import {
   catalogPriceAnswerForInbound,
   checkCommercialValues,
@@ -2147,7 +2155,25 @@ function leavesQuestionWaiting(decision: SalesTurnDecision, context: ContextPack
   return decision.proposed_action === 'HANDOFF' || decision.handoff.requested;
 }
 
+/**
+ * Porta única de toda fala ao cliente. Numa emergência com o pet o backend
+ * responde sozinho; nas mensagens seguintes a fala do modelo só sai sem promessa
+ * de atendimento, diagnóstico ou remédio, e a espera genérica nunca sai.
+ */
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
+  const emergency = emergencyDecision(context);
+  if (emergency) return emergency;
+  const decision = validateOrdinaryDecision(input, context);
+  if (!emergencyGoesOn(context)) return decision;
+  const text = decision.reply_parts.join('\n');
+  const genericWait =
+    isWaitingMessageReply(decision.reply_parts) ||
+    text === HANDOFF_CUSTOMER_MESSAGES.QUESTION ||
+    text === CONTINUATION_WITHOUT_GREETING_REPLY;
+  return genericWait ? emergencyFollowUp(context) : withoutEmergencyRisk(decision, context);
+}
+
+function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
     logDecisionSchemaIssues(parsed.error.issues, input);
@@ -2156,15 +2182,25 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     );
   }
 
+  const proposed = withPaymentReason(
+    {
+      ...parsed.data,
+      reply_parts: withoutUnpublishedTotal(
+        parsed.data.reply_parts,
+        (text) => commercialReplyValues(text, context).values,
+      ),
+    },
+    context,
+  );
   // Preço, pagamento, promessa ou Pix sem fonte recusa o turno inteiro abaixo:
   // tirar a frase do horário antes esconderia a violação dessas travas. O
   // Handoff de pergunta não recusa o turno: ele tira só a parte barrada e por
   // isso parte sempre da resposta sem o horário que ninguém confirmou.
-  const hasUnsourcedClaim = statesUnsourcedClaim(parsed.data.reply_parts.join('\n'), context);
-  const confirmable = withConfirmableTime(parsed.data, context);
+  const hasUnsourcedClaim = statesUnsourcedClaim(proposed.reply_parts.join('\n'), context);
+  const confirmable = withRescheduleForOwner(withConfirmableTime(proposed, context), context);
   let decision = repairStyleDeterministically({
-    ...(hasUnsourcedClaim ? parsed.data : confirmable),
-    owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
+    ...(hasUnsourcedClaim ? proposed : confirmable),
+    owner_summary: sanitizeOwnerSummary(proposed.owner_summary),
   });
   // No meio da conversa a abertura não se repete: a saudação e a
   // autoapresentação saem da primeira bolha (o resto da resposta fica) e uma
@@ -2281,7 +2317,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // O Handoff continua: o dono recebe o pedido e o cliente, a pergunta (#539).
   const schedulingQuestion = missingSchedulingDataQuestion(
     decision,
-    withoutRepeatedGreeting(parsed.data.reply_parts, context).map(softenColdTechnicalLanguage),
+    withoutRepeatedGreeting(proposed.reply_parts, context).map(softenColdTechnicalLanguage),
     context,
     (text) => guardedReplyText(text, context),
   );

@@ -13,6 +13,8 @@ import {
   mostSpecificItem,
   withoutAttributeLabel,
 } from './catalog-specificity.js';
+import { statesPublishedPrice } from './catalog-price-match.js';
+import { itemTermsCover } from './catalog-terms.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -939,60 +941,6 @@ function quoteAuthorizes(
   return true;
 }
 
-/** Unidade de tempo ou pessoa que o catálogo publicado não expressa. */
-const unsupportedCatalogUnit =
-  /\b(?:por|cada|ao)\s+(?:\d+\s+)?(?:dia|pessoa|pessoas|funcionari[oa]s?|funcionaria|colaborador(?:a)?s?|participantes?|alunas?|alunos?|cabeca|cabecas|mes|meses|hora|horas|parcela|parcelas|semana|semanas|ano|anos|trimestre|trimestres|semestre|semestres|turma|turmas)\b|\b(?:mensal|mensais?|bimestral|bimestrais?|trimestral|trimestrais?|semestral|semestrais?|anual|anuais?|semanal|semanais?)\b|\ba\s+cada\s+(?:\d+\s+)?(?:dias?|semanas?|meses|anos?)\b/u;
-
-function basisWords(text: string): string[] {
-  return text.match(/[\p{L}\p{N}]+/gu) ?? [];
-}
-
-/** A base dita só é a do dono se for igual ou o início dela em palavras inteiras. */
-function basisCovers(basis: string, stated: string): boolean {
-  const ownerWords = basisWords(basis);
-  const statedWords = basisWords(stated);
-  return statedWords.length > 0 && statedWords.every((word, index) => word === ownerWords[index]);
-}
-
-function textStatesPhrase(text: string, phrase: string): boolean {
-  const textWords = basisWords(text);
-  const phraseWords = basisWords(phrase);
-  return (
-    phraseWords.length > 0 &&
-    textWords.some((_, index) =>
-      phraseWords.every((word, offset) => textWords[index + offset] === word),
-    )
-  );
-}
-
-/** A base de cobrança e a duração ditas são as que o dono publicou para o item. */
-function itemTermsCover(
-  item: { chargedBy?: string | undefined; durationDays?: number | null | undefined },
-  clause: string,
-  priceTail: string,
-): boolean {
-  const basis = plain(item.chargedBy ?? '')
-    .replace(/\s+/gu, ' ')
-    .trim();
-  const unsupportedCovered = [
-    ...priceTail.matchAll(new RegExp(unsupportedCatalogUnit.source, 'gu')),
-  ].every((mention) => basisCovers(basis, mention[0]));
-  const knownBasesCovered = ['por sessao', 'por unidade', 'por curso'].every(
-    (phrase) => !textStatesPhrase(priceTail, phrase) || basisCovers(basis, phrase),
-  );
-  const inventedBasis =
-    !basis && /\bpor\s+(?:aula|atendimento|visita|projeto|item|servico)\b/u.test(priceTail);
-  return (
-    unsupportedCovered &&
-    knownBasesCovered &&
-    !inventedBasis &&
-    (!basisWords(basis).includes('curso') ||
-      [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
-        (duration) => Number(duration[1]) === item.durationDays,
-      ))
-  );
-}
-
 /** O preço precisa do item aprovado na mesma oração, com unidade e duração do catálogo. */
 function catalogAuthorizes(
   text: string,
@@ -1112,7 +1060,27 @@ function requestedItemAuthorizes(
   );
 }
 
-const priceQuestion = /\b(?:quanto|preco|valores?|custa|custam|custo|orcamento)\b/u;
+/** Preço publicado dito com outras palavras; com orçamento em jogo vale a regra estrita. */
+function publishedPriceAuthorizes(
+  text: string,
+  mentions: readonly PriceMention[],
+  index: number,
+  context: ContextPack,
+): boolean {
+  if (mentions[index]!.count !== undefined || context.approved_quote) return false;
+  return statesPublishedPrice({
+    reply: text,
+    mentions,
+    index,
+    catalog: catalogFor(context),
+    customerMessages: context.recent_messages
+      .filter(({ direction }) => direction === 'INBOUND')
+      .map(({ body }) => body ?? ''),
+    currentTurn: currentCustomerTurnText(context),
+  });
+}
+
+const priceQuestion = /\b(?:quanto|qto|qnto|qnt|qt|preco|valores?|custa|custam|custo|orcamento)\b/u;
 
 const chargedBySuffix = (chargedBy: string | undefined) =>
   chargedBy?.trim() ? ` ${chargedBy.trim()}` : '';
@@ -1182,7 +1150,11 @@ export function checkCommercialValues(
     // autorizado pelo valor de outro orçamento.
     if (catalogAllowed && catalogAuthorizes(text, mentions, index, context)) fromCatalog += 1;
     else if (quoteAuthorizes(text, mentions, index, quote, context)) fromQuote += 1;
-    else if (catalogAllowed && requestedItemAuthorizes(text, mentions, index, context))
+    else if (
+      catalogAllowed &&
+      (requestedItemAuthorizes(text, mentions, index, context) ||
+        publishedPriceAuthorizes(text, mentions, index, context))
+    )
       fromCatalog += 1;
     else unauthorized += 1;
     remainder += text.slice(cursor, mention.start) + ' ';

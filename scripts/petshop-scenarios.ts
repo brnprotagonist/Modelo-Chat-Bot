@@ -141,10 +141,22 @@ const NOT_PROMISED_PREFIX =
 const TEAM_DECIDES_PATTERN =
   /\b(?:equipe|responsavel|pessoal|time)\b.{0,40}\bconfirm(?:a|am|e|em|ar)\b|\bconfirma(?:r|cao)\b|\bpreferencia\b|\bpedido\b/u;
 
+/** "A consulta é agendada" diz como o serviço funciona, como "com hora marcada". */
+const BY_APPOINTMENT_PATTERN = /(?<!\p{L})(?:é|são) (?:sempre |só )?(?:agendad|marcad)[oa]s?\b/giu;
+
+/** Sem dia nem hora na frase, a regra do serviço não é um compromisso. */
+function withoutAppointmentRule(sentence: string): string {
+  return MOMENT_PATTERN.test(flat(sentence))
+    ? sentence
+    : sentence.normalize('NFC').replace(BY_APPOINTMENT_PATTERN, ' ');
+}
+
 /** Frase que dá um dia, uma hora ou um prazo como certo; `null` quando não há. */
 export function timePromise(reply: string): string | null {
   const teamDecides = TEAM_DECIDES_PATTERN.test(flat(reply));
-  const sentences = reply.split(/(?<=[.!?…])\s+|\n+/u).map(flat);
+  const sentences = reply
+    .split(/(?<=[.!?…])\s+|\n+/u)
+    .map((sentence) => flat(withoutAppointmentRule(sentence)));
   const promised = sentences.find((sentence) => {
     const openingHours = OPENING_HOURS_PATTERN.test(sentence);
     const hasMoment = MOMENT_PATTERN.test(sentence) && !openingHours;
