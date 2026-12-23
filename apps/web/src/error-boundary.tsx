@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   private retry = () => {
-    if (this.state.error && isChunkLoadError(this.state.error)) {
+    if (this.props.wholePanel || isChunkLoadError(this.state.error)) {
       window.location.reload();
       return;
     }
