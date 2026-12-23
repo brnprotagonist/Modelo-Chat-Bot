@@ -27,6 +27,17 @@ Nunca escreva uma chave, um segredo ou um preço real neste documento, em issue 
 2. Crie um preço recorrente mensal de **R$ 197,00 (BRL)**.
 3. Guarde o `price_id` (começa com `price_`) no segredo `STRIPE_PRICE_ID` da VM. O valor em centavos vai em `STRIPE_PLAN_PRICE_CENTS` (padrão 19700) e precisa bater com o preço: ele é o montante fixo do mandato do Pix Automático.
 
+### Preço de inauguração
+
+O 1º mês custa R$ 79,90 e os seguintes R$ 197,00. A oferta vale uma vez por empresa e não tem prazo (decisão do Brian, 23/12/2026).
+
+1. Crie um cupom em **Produtos > Cupons**: nome `Preço de inauguração`, valor fixo de **R$ 117,10 (BRL)**, duração **uma vez**.
+2. Defina na VM `STRIPE_INTRO_COUPON_ID` (o ID do cupom) e `STRIPE_INTRO_PRICE_CENTS` (`7990`). As duas andam juntas: só uma delas impede a API de subir.
+3. O valor do cupom precisa ser o preço cheio menos o do 1º mês. O painel mostra `STRIPE_INTRO_PRICE_CENTS`; quem cobra é o cupom.
+4. Para encerrar a oferta, remova as duas variáveis, reinicie a API e volte o preço da landing.
+
+O mandato do Pix Automático continua em R$ 197,00. Ele é o teto mensal, então aceita o 1º mês mais barato.
+
 ## 4. Configurar o Customer Portal
 
 1. Abra as configurações do **Customer Portal**.

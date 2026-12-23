@@ -53,6 +53,9 @@ function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleDateString('pt-BR') : null;
 }
 
+/** Preço de inauguração do 1º mês, só para quem ainda não assinou. */
+export type IntroOffer = { introCents: number; planCents: number };
+
 /** Teste grátis do cadastro público, contado da primeira vez que a empresa liga a IA. */
 export type TrialSummary = {
   startedAt: string | null;
@@ -213,6 +216,7 @@ type SubscriptionSnapshot = {
   checkoutAvailable: boolean;
   billingEnabled: boolean;
   trial: TrialSummary;
+  introOffer: IntroOffer | null;
 };
 
 /**
@@ -233,6 +237,7 @@ async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnap
       checkoutAvailable: false,
       billingEnabled: false,
       trial: emptyTrial,
+      introOffer: null,
     };
   }
   if (!response.ok) throw new Error('subscription_failed');
@@ -242,11 +247,13 @@ async function fetchSubscription(signal?: AbortSignal): Promise<SubscriptionSnap
     cardCheckoutAvailable?: boolean;
     billingEnabled?: boolean;
     trial?: Partial<TrialSummary>;
+    introOffer?: IntroOffer | null;
   };
   return {
     subscription: body.subscription,
     checkoutAvailable: body.checkoutAvailable === true || body.cardCheckoutAvailable === true,
     billingEnabled: body.billingEnabled === true,
+    introOffer: body.introOffer ?? null,
     trial: {
       startedAt: body.trial?.startedAt ?? null,
       endsAt: body.trial?.endsAt ?? null,
@@ -378,6 +385,7 @@ export function SubscriptionPanel(props: {
   const billingEnabled = props.billingEnabled;
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
   const [checkoutAvailable, setCheckoutAvailable] = useState(false);
+  const [introOffer, setIntroOffer] = useState<IntroOffer | null>(null);
   const [trialInfo, setTrialInfo] = useState<TrialSummary>(emptyTrial);
   const [selfService, setSelfService] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -420,6 +428,7 @@ export function SubscriptionPanel(props: {
         const setup = progress as SetupTrial | null;
         setSubscription(value?.subscription ?? null);
         setCheckoutAvailable(value?.checkoutAvailable ?? false);
+        setIntroOffer(value?.introOffer ?? null);
         const trial = value?.trial;
         if (trial && (trial.startedAt || trial.exempt)) setTrialInfo(trial);
         else setTrialInfo(setup?.facts.trial ?? emptyTrial);
@@ -755,6 +764,13 @@ export function SubscriptionPanel(props: {
           {view.showCheckout ? (
             <form className="subscription-checkout" onSubmit={startCheckout}>
               <h3>Assinar o plano</h3>
+              {introOffer ? (
+                <p className="subscription-note" data-testid="intro-offer">
+                  Preço de inauguração: 1º mês por{' '}
+                  <strong>{money.format(introOffer.introCents / 100)}</strong>. Depois,{' '}
+                  {money.format(introOffer.planCents / 100)} por mês.
+                </p>
+              ) : null}
               <label>
                 Nome
                 <input

@@ -222,13 +222,23 @@ export type InviteEmailEnv = z.infer<typeof inviteEmailEnvSchema>;
 export type SalesProviderEnv = z.infer<typeof salesProviderEnvSchema>;
 export type NotificationEnv = z.infer<typeof notificationEnvSchema>;
 
-const stripeEnvSchema = z.object({
-  STRIPE_SECRET_KEY: z.string().min(1),
-  STRIPE_WEBHOOK_SECRET: z.string().min(1),
-  STRIPE_PRICE_ID: z.string().min(1),
-  STRIPE_PLAN_PRICE_CENTS: z.coerce.number().int().positive().default(19700),
-  PLATFORM_ALERT_EMAIL: z.string().trim().email(),
-});
+const stripeEnvSchema = z
+  .object({
+    STRIPE_SECRET_KEY: z.string().min(1),
+    STRIPE_WEBHOOK_SECRET: z.string().min(1),
+    STRIPE_PRICE_ID: z.string().min(1),
+    STRIPE_PLAN_PRICE_CENTS: z.coerce.number().int().positive().default(19700),
+    // Preço de inauguração: valor do 1º mês e o cupom da Stripe que o aplica.
+    STRIPE_INTRO_PRICE_CENTS: z.coerce.number().int().positive().optional(),
+    STRIPE_INTRO_COUPON_ID: z.string().min(1).optional(),
+    PLATFORM_ALERT_EMAIL: z.string().trim().email(),
+  })
+  .refine(
+    (env) =>
+      (env.STRIPE_INTRO_PRICE_CENTS === undefined) === (env.STRIPE_INTRO_COUPON_ID === undefined) &&
+      (env.STRIPE_INTRO_PRICE_CENTS ?? 0) < env.STRIPE_PLAN_PRICE_CENTS,
+    'STRIPE_INTRO_PRICE_CENTS and STRIPE_INTRO_COUPON_ID go together, below STRIPE_PLAN_PRICE_CENTS',
+  );
 export type StripeEnv = z.infer<typeof stripeEnvSchema>;
 
 export function parseStripeEnv(input: NodeJS.ProcessEnv = process.env): StripeEnv | null {

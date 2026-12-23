@@ -36,6 +36,8 @@ export type StripeBillingClient = {
     customerId: string;
     priceId: string;
     amountCents: number;
+    /** Cupom do preço de inauguração: vale só na primeira fatura. */
+    couponId: string | null;
     tenantId: string;
     successUrl: string;
     cancelUrl: string;
@@ -50,6 +52,8 @@ export type StripeBillingClient = {
     returnUrl: string;
   }): Promise<{ id: string; url: string }>;
   retrieveSubscription(subscriptionId: string): Promise<StripeSubscriptionSnapshot>;
+  /** O cliente já teve assinatura que passou do primeiro pagamento? */
+  hasStartedSubscription(customerId: string): Promise<boolean>;
   /**
    * Expira a sessão de Checkout em aberto antes de criar outra. Se a sessão
    * já concluiu, quem chamou não cria sessão nova: a assinatura dela é a
@@ -138,9 +142,11 @@ export function createStripeBillingClient(
           mode: 'subscription',
           customer: input.customerId,
           line_items: [{ price: input.priceId, quantity: 1 }],
+          ...(input.couponId ? { discounts: [{ coupon: input.couponId }] } : {}),
           allowed_payment_method_types: ['card', 'pix'],
           // Em modo subscription a Stripe recusa `amount_type`: o mandato herda o
           // valor fixo da assinatura (verificado em produção em 16/12/2026).
+          // `amount` é o teto mensal, então cobre o 1º mês mais barato.
           payment_method_options: {
             pix: {
               mandate_options: {
@@ -182,6 +188,16 @@ export function createStripeBillingClient(
       );
       if (!snapshot) throw new StripeBillingError('provider_error');
       return snapshot;
+    },
+
+    async hasStartedSubscription(customerId) {
+      const subscriptions = await providerCall(() =>
+        stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 }),
+      );
+      return subscriptions.data.some(
+        (subscription) =>
+          subscription.status !== 'incomplete' && subscription.status !== 'incomplete_expired',
+      );
     },
 
     async cancelSubscriptionAtPeriodEnd(subscriptionId) {
