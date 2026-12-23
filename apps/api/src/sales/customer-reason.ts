@@ -10,7 +10,7 @@ export const RESCHEDULE_REPLY =
   'Anotei a mudança que você pediu; a equipe confirma o horário com você.';
 
 /** Motivos em que o cliente já lê que uma pessoa vai responder. */
-const PERSON_REASONS: ReadonlyArray<string | null | undefined> = [
+export const PERSON_REASONS: ReadonlyArray<string | null | undefined> = [
   'COMPLAINT_OR_REFUND',
   'CUSTOMER_ASKED_PERSON',
   'PAID_RESCHEDULE_OR_CANCEL',
@@ -19,7 +19,7 @@ const PERSON_REASONS: ReadonlyArray<string | null | undefined> = [
 const NEW_DAY = String.raw`(?:pra|para|pro)\s+(?:[oa]\s+)?(?:(?:segunda|terca|quarta|quinta|sexta)(?!\s+(?:dose|opcao|via|parcela))|sabado|domingo|hoje|amanha|dia|outr[oa]s?\s+(?:dia|data|horario|hora|semana|mes|momento|periodo|turno))`;
 /** "Trocar o tecido" e "passar o Pix" não mudam um horário. */
 const NOT_BOOKED = String.raw`(?:pix|pagamento|sinal|valor|dinheiro|preco|cartao|boleto|conta|comprovante|orcamento|racao|tecido|produto|peca|cor|marca|modelo|tamanho|endereco|numero|contato|foto|lista|dados)`;
-const RESCHEDULE_PATTERN = new RegExp(
+export const RESCHEDULE_PATTERN = new RegExp(
   [
     String.raw`\b(?:remarc|reagend)\w*`,
     String.raw`\b(?:troc|mud|adi|antecip)ar?\s+(?:(?:de|[oa]|meu|minha|esse|essa|nosso|nossa)\s+)*(?:dia|data|horario|hora)\b`,

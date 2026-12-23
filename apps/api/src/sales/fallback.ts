@@ -37,20 +37,8 @@ import {
   RESCHEDULE_REPLY,
 } from './customer-reason.js';
 import { emergencyDecision, emergencyFollowUp, emergencyGoesOn } from './emergency.js';
+import { asksAnotherSubject, isDirectQuestion } from './pending-chase.js';
 import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
-
-/** Abertura interrogativa quando a mensagem chega sem o ponto de interrogação. */
-const directQuestionStart =
-  /^(?:qual|quais|quando|onde|como|por\s+que|porque|quem|quanto|qto|qnto|quantos|quantas|tem|teria|teriam|voces|vcs|voce|fazem|faz|atendem|atende|consegue|conseguem|da|pode|poderia|precisa|funciona|acontece|seria|existe|existem|e\s+(?:possivel|que))\b/;
-
-/**
- * Pergunta direta do cliente. Interrogação explícita ou abertura interrogativa:
- * é o que o aviso genérico de descoberta não pode ignorar (T3 de 09/12/2026).
- */
-function isDirectQuestion(text: string): boolean {
-  if (!text.trim()) return false;
-  return /\?/.test(text) || directQuestionStart.test(normalize(text));
-}
 
 const scheduleRequestPattern = /\b(?:horarios?|agenda\w*|marca\w*|reserva\w*|vagas?|disponi\w*)\b/;
 
@@ -719,14 +707,15 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     return closedReasonDecision(context, closedReason.reasonCode, closedReason.message);
   }
 
-  // Pergunta direta que as fontes determinísticas não responderam. O aviso
+  // Pergunta direta, ou pedido novo com outro assunto em espera ("inclui a
+  // tosa"), que as fontes determinísticas não responderam. O aviso
   // genérico de descoberta finge que o cliente não perguntou nada; a fala fixa
   // de pergunta sem resposta reconhece a pergunta e a Pendência leve garante o
   // retorno prometido (jornada real de 09/12/2026, T3). Pedido de preço fica de
   // fora: sem item identificável, o backend segue a venda sem inventar valor.
   if (
     lastInboundMessage &&
-    isDirectQuestion(lastInboundMessage.body ?? '') &&
+    (isDirectQuestion(lastInboundMessage.body ?? '') || asksAnotherSubject(context, false)) &&
     !priceRequestPattern.test(lastInbound)
   ) {
     return closedReasonDecision(context, 'UNANSWERED_QUESTION', HANDOFF_CUSTOMER_MESSAGES.QUESTION);

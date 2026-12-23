@@ -605,7 +605,9 @@ A decisão do turno carrega `chasing_pending_subject`: `true` quando o cliente c
 | comprovante | Ainda estou conferindo seu comprovante, já te retorno! |
 | atendimento ou pergunta | Ainda estou cuidando do seu pedido, já te retorno! |
 
-O backend confere essa marca. Uma pergunta nova sobre outro assunto não recebe a espera fixa, mesmo com `chasing_pending_subject: true`: sai a resposta do modelo ou, quando uma trava a barra, o fallback com os fatos publicados. Na dúvida, a espera fixa continua.
+O backend confere essa marca. Uma pergunta nova sobre outro assunto não recebe a espera fixa, mesmo com `chasing_pending_subject: true`: sai a resposta do modelo ou, quando uma trava a barra, o fallback com os fatos publicados. Um item novo ("inclui uma hidratação também") e outro orçamento também não são cobrança: sem resposta publicada, o pedido vai ao dono. Na dúvida, a espera fixa continua.
+
+Cancelar, desistir, remarcar ou perguntar a regra dessas mudanças nunca recebe a espera fixa. Com uma Pendência aberta, o cancelamento sempre vira Handoff: o cliente recebe a mensagem fixa de pessoa e a IA não confirma que cancelou. O pedido atualiza a Pendência **Pergunta sem resposta**, com o texto do cliente; depois do pagamento, o motivo é `PAID_RESCHEDULE_OR_CANCEL`. O cancelamento que a agenda conectada faz sozinha não muda. "Já cancelaram?", depois de um cancelamento pedido, é cobrança e recebe a espera fixa.
 
 Um Handoff `UNANSWERED_QUESTION` com pedido novo atualiza a Pendência **Pergunta sem resposta** já aberta na conversa: ela passa a mostrar esse pedido e o dono é avisado de novo. Uma cobrança não muda a Pendência.
 
