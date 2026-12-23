@@ -179,6 +179,13 @@ const billingConfig = stripeEnv
       planId: 'plano-mensal-pulso',
       amountCents: stripeEnv.STRIPE_PLAN_PRICE_CENTS,
       priceId: stripeEnv.STRIPE_PRICE_ID,
+      intro:
+        stripeEnv.STRIPE_INTRO_PRICE_CENTS && stripeEnv.STRIPE_INTRO_COUPON_ID
+          ? {
+              amountCents: stripeEnv.STRIPE_INTRO_PRICE_CENTS,
+              couponId: stripeEnv.STRIPE_INTRO_COUPON_ID,
+            }
+          : null,
       webOrigin: env.PANEL_PUBLIC_URL ?? env.WEB_ORIGIN,
       alertEmail: stripeEnv.PLATFORM_ALERT_EMAIL,
       webhookSecret: stripeEnv.STRIPE_WEBHOOK_SECRET,
