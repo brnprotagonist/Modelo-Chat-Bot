@@ -82,7 +82,17 @@ describe('Handoff pedido como texto (revisão 7c)', () => {
           reason_code: 'CUSTOMER_ASKED_PERSON',
         },
       },
-      context(),
+      context({
+        recent_messages: [
+          {
+            direction: 'INBOUND',
+            body: 'Quero falar com uma pessoa',
+            sent_at: new Date(0).toISOString(),
+            interaction: null,
+            media: null,
+          },
+        ],
+      }),
     );
     expect(accepted.proposed_action).toBe('HANDOFF');
     expect(accepted.handoff.requested).toBe(true);

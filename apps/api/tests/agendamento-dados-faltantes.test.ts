@@ -170,9 +170,10 @@ describe('agendamento com dados faltando (#539)', () => {
   });
 
   it('não troca a fala fixa de outro motivo fechado', async () => {
-    const decision = await decide({
-      handoff: { ...DECISION.handoff, reason_code: 'CUSTOMER_ASKED_PERSON' },
-    });
+    const decision = await decide(
+      { handoff: { ...DECISION.handoff, reason_code: 'CUSTOMER_ASKED_PERSON' } },
+      { customer: `${REQUEST}. Quero falar com uma pessoa` },
+    );
 
     expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
   });

@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { ASSISTANT_BASE_PLAYBOOK, type PendingSubject } from '@pulso/database';
+import {
+  ASSISTANT_BASE_PLAYBOOK,
+  type ClaimedSalesJob,
+  type PendingSubject,
+} from '@pulso/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
@@ -9,6 +13,7 @@ import {
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { handoffPendencyForDecision } from '../src/sales/handoff.js';
 import { buildSalesRoundContext } from '../src/sales/round.js';
 
 const { company_configuration: companyConfiguration } = JSON.parse(
@@ -176,7 +181,6 @@ describe('Handoff de pergunta com uma boa resposta do modelo', () => {
   });
 
   it.each([
-    ['CUSTOMER_ASKED_PERSON', HANDOFF_CUSTOMER_MESSAGES.PERSON],
     ['COMPLAINT_OR_REFUND', HANDOFF_CUSTOMER_MESSAGES.PERSON],
     ['PAID_RESCHEDULE_OR_CANCEL', HANDOFF_CUSTOMER_MESSAGES.PERSON],
     ['COMMERCIAL_POLICY_EXCEPTION', HANDOFF_CUSTOMER_MESSAGES.CONDITION],
@@ -189,6 +193,128 @@ describe('Handoff de pergunta com uma boa resposta do modelo', () => {
     );
 
     expect(decision.reply_parts).toEqual([reply]);
+  });
+});
+
+describe('Handoff de pedido de pessoa', () => {
+  const PERSON = handoff('CUSTOMER_ASKED_PERSON');
+  const QUESTION = handoff('UNANSWERED_QUESTION');
+  const asking = (question: string, overrides: Record<string, unknown> = {}) =>
+    petshop([...BOOKING.slice(0, 2), ['INBOUND', question]]).then((context) =>
+      turn(context, raw({ ...PERSON, reply_parts: [FORWARDED], ...overrides })),
+    );
+  const pendencyOf = (decision: SalesTurnDecision) =>
+    handoffPendencyForDecision(decision, { conversationId: 'conversa' } as ClaimedSalesJob);
+
+  it.each(RECORDED.map((parts, index) => [index + 1, parts] as const))(
+    'ninguém pediu uma pessoa: a fala gravada %i sai igual à de uma pergunta',
+    async (_run, reply_parts) => {
+      const context = await petshop(BOOKING);
+      const decision = turn(context, raw({ ...PERSON, reply_parts }));
+
+      expect(decision).toEqual(turn(context, raw({ ...QUESTION, reply_parts })));
+      expect(decision.reply_parts.join(' ')).toContain('R$ 120,00');
+      expect(decision).toMatchObject(QUESTION);
+      expect(pendencyOf(decision)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+    },
+  );
+
+  it.each([
+    ['preço inventado', 'O banho e tosa porte médio fica R$ 95,00.'],
+    ['horário confirmado', 'Fechado, sexta às 14h pro Thor.'],
+    ['pagamento confirmado', 'Seu pagamento já foi confirmado.'],
+    ['garantia', 'Garantimos o melhor banho.'],
+  ])('ninguém pediu uma pessoa, %s: só a parte barrada sai', async (_label, unsafe) => {
+    const decision = turn(
+      await petshop(BOOKING),
+      raw({ ...PERSON, reply_parts: [unsafe, FORWARDED] }),
+    );
+
+    expect(decision).toMatchObject({ reply_parts: [FORWARDED], ...QUESTION });
+  });
+
+  it.each([
+    ['nada seguro', { reply_parts: ['O banho e tosa porte médio fica R$ 95,00.'] }],
+    ['sem resposta', { reply_parts: [] }],
+    ['conflito entre fontes', { knowledge_status: 'CONFLICT' }],
+    ['fora do escopo', { out_of_scope: true }],
+  ])('ninguém pediu uma pessoa, %s: a fala fixa continua', async (_label, overrides) => {
+    const decision = await asking('Quero banho e tosa na sexta às 14h', overrides);
+
+    expect(decision).toMatchObject({ reply_parts: [HANDOFF_CUSTOMER_MESSAGES.PERSON], ...PERSON });
+  });
+
+  it.each([
+    'quero falar com uma pessoa',
+    'Qto é o banho? Queria falar com alguém',
+    'tem como falar c o dono?',
+    'com quem eu falo sobre isso?',
+    'me liga pf',
+    'vcs podem me ligar?',
+    'tem alguém aí?',
+    'alguém me responde',
+    'cadê a pessoa?',
+    'chama a atendente aí',
+    'me passa pro responsável',
+    'quero um atendente',
+    'prefiro atendimento humano',
+    'não quero robô',
+  ])('"%s": a fala fixa e o pedido de pessoa continuam', async (question) => {
+    const decision = await asking(question);
+
+    expect(decision).toMatchObject({ reply_parts: [HANDOFF_CUSTOMER_MESSAGES.PERSON], ...PERSON });
+    expect(pendencyOf(decision)).toMatchObject({
+      kind: 'HUMAN_REQUEST',
+      reasonCode: 'Cliente pediu para falar com uma pessoa',
+    });
+  });
+
+  it('o pedido de pessoa feito por áudio ou duas mensagens antes também vale', async () => {
+    const earlier = await petshop([
+      ['INBOUND', 'quero falar com uma pessoa'],
+      ['OUTBOUND', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+      ['INBOUND', 'é sobre o banho do Thor'],
+      ['INBOUND', 'na sexta às 14h'],
+    ]);
+    const audio = await petshop(BOOKING);
+    Object.assign(audio.recent_messages.at(-1)!, {
+      body: null,
+      media: { kind: 'AUDIO', transcript: 'Oi, eu queria falar com uma pessoa' },
+    });
+
+    for (const context of [earlier, audio]) {
+      expect(turn(context, raw({ ...PERSON, reply_parts: [FORWARDED] }))).toMatchObject({
+        reply_parts: [HANDOFF_CUSTOMER_MESSAGES.PERSON],
+        ...PERSON,
+      });
+    }
+  });
+
+  it.each([
+    'A tosa ficou horrível, toda torta',
+    'Quero meu dinheiro de volta',
+    'Vou reclamar no Procon',
+  ])('"%s" continua com uma pessoa', async (complaint) => {
+    const decision = await asking(complaint);
+
+    expect(decision).toMatchObject({ reply_parts: [HANDOFF_CUSTOMER_MESSAGES.PERSON], ...PERSON });
+  });
+
+  it('remarcar depois do pagamento continua com uma pessoa', async () => {
+    const context = await petshop([...BOOKING, ['INBOUND', 'Quero mudar o dia do banho']]);
+    context.contact.stage = 'Comprou';
+    const decision = turn(context, raw({ ...PERSON, reply_parts: [FORWARDED] }));
+
+    expect(decision).toMatchObject({ reply_parts: [HANDOFF_CUSTOMER_MESSAGES.PERSON], ...PERSON });
+  });
+
+  it.each([
+    'Me chamo Fernanda sou dona do Paçoca, tem horário sexta às 14h?',
+    'queria falar com vcs sobre um banho na sexta às 14h',
+    'Vou falar com meu marido, mas queria sexta às 14h',
+    'alguém busca ele em casa na sexta às 14h?',
+  ])('"%s" não pede uma pessoa', async (question) => {
+    expect(await asking(question)).toMatchObject({ reply_parts: [FORWARDED], ...QUESTION });
   });
 });
 

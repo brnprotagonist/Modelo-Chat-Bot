@@ -12,6 +12,7 @@ import {
 } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
+  withoutUnaskedPerson,
   withPaymentReason,
   withPixKeyFromTeam,
   withRescheduleForOwner,
@@ -2297,10 +2298,22 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   // isso parte sempre da resposta sem o horário que ninguém confirmou.
   const hasUnsourcedClaim = statesUnsourcedClaim(proposed.reply_parts.join('\n'), context);
   const confirmable = withRescheduleForOwner(withConfirmableTime(proposed, context), context);
-  let decision = repairStyleDeterministically({
-    ...(hasUnsourcedClaim ? proposed : confirmable),
-    owner_summary: sanitizeOwnerSummary(proposed.owner_summary),
-  });
+  // Um Handoff que o modelo também marcou fora do escopo continua com o dono: a
+  // recusa dele ao cliente contradiria a Pendência, e a fala fixa fica.
+  const questionReplyParts = (question: SalesTurnDecision) =>
+    isDecisionRecord(input) && input.out_of_scope === true
+      ? null
+      : questionHandoffReplyParts(question, confirmable.reply_parts, context);
+  let decision = repairStyleDeterministically(
+    withoutUnaskedPerson(
+      {
+        ...(hasUnsourcedClaim ? proposed : confirmable),
+        owner_summary: sanitizeOwnerSummary(proposed.owner_summary),
+      },
+      context,
+      (question) => questionReplyParts(question) !== null,
+    ),
+  );
   // No meio da conversa a abertura não se repete: a saudação e a
   // autoapresentação saem da primeira bolha (o resto da resposta fica) e uma
   // resposta que era só saudação vira uma continuação neutra. Na primeira
@@ -2420,12 +2433,7 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     context,
     (text) => guardedReplyText(text, context),
   );
-  // Um Handoff que o modelo também marcou fora do escopo continua com o dono: a
-  // recusa dele ao cliente contradiria a Pendência, e a fala fixa fica.
-  const handoffReplyParts =
-    isDecisionRecord(input) && input.out_of_scope === true
-      ? null
-      : questionHandoffReplyParts(decision, confirmable.reply_parts, context);
+  const handoffReplyParts = questionReplyParts(decision);
   // O cliente pediu outra coisa (a chave Pix) e o modelo a respondeu antes de
   // pedir os dados: só a pergunta deixaria o pedido dele sem resposta.
   const answersBeforeAsking =
