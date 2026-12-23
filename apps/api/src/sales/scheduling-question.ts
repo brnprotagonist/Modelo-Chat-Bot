@@ -11,18 +11,18 @@ const CANCELLATION_PATTERN = /\b(?:cancel\w*|desmarc\w*|reembols\w*|estorn\w*)\b
 const TIME_PROMISE_PATTERN =
   /\b(?:fechad[oa]|fechou|combinad[oa]|marcad[oa]|marquei|agendad[oa]|agendei|na agenda|reservad[oa]|reservei|confirmad[oa]|confirmei|confirmo|garantid[oa]|anotad[oa]|anotei|esper(?:o|amos)|(?:pode|podem) (?:vir|trazer|levar)|vagas?|livres?|domingo|segunda|terca|quarta|quinta|sexta|sabado|hoje|amanha)\b/;
 
-const ASKING_PATTERN =
+export const ASKING_PATTERN =
   /\?|\bme (?:confirma|passa|diz|fala|informa|manda|conta)\b|\bpreciso (?:de|do|da|dos|das|saber)\b|\b(?:falta|faltam|faltou) (?:so|apenas|o|a|os|as)\b/;
 
 /** Pendência que depende do dono, não um dado que o cliente possa informar. */
 const OWNER_FIELD_PATTERN =
   /\bconfirm\w*.*\b(?:horario|agenda|dono|equipe|responsavel|pessoa)\b|\bhorario\b.*\bconfirm|\b(?:disponib\w*|aprov\w*|vagas?|preco|valor|orcamento)\b/;
 
-function plain(text: string): string {
+export function plain(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').replaceAll('_', ' ').toLowerCase();
 }
 
-function asksForScheduling(decision: SalesTurnDecision, context: ContextPack): boolean {
+export function asksForScheduling(decision: SalesTurnDecision, context: ContextPack): boolean {
   const customerText = plain(currentCustomerTurnText(context));
   if (CANCELLATION_PATTERN.test(customerText)) return false;
   return SCHEDULING_PATTERN.test(customerText) || SCHEDULING_PATTERN.test(plain(decision.intent));
@@ -71,6 +71,14 @@ function backendQuestion(fields: readonly string[]): string | null {
     if (compose([...asked, field]).length <= MAX_QUESTION_CHARS) asked.push(field);
   }
   return asked.length > 0 ? compose(asked) : null;
+}
+
+/** Pergunta do backend pelos dados que o cliente pode informar, se houver. */
+export function schedulingDataQuestion(
+  decision: SalesTurnDecision,
+  guard: (text: string) => string | null,
+): string | null {
+  return backendQuestion(customerFields(decision, guard));
 }
 
 /**

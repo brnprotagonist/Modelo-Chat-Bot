@@ -22,6 +22,7 @@ import {
 } from './contracts.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { missingSchedulingDataQuestion } from './scheduling-question.js';
+import { withoutUnconfirmedTime } from './unconfirmed-time.js';
 import {
   catalogPriceAnswerForInbound,
   checkCommercialValues,
@@ -2093,8 +2094,15 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     );
   }
 
+  const confirmableParts = withoutUnconfirmedTime(parsed.data, context, (text) =>
+    guardedReplyText(text, context),
+  );
+  if (confirmableParts !== parsed.data.reply_parts) {
+    console.warn(JSON.stringify({ event: 'sales_decision_unconfirmed_time_removed' }));
+  }
   let decision = repairStyleDeterministically({
     ...parsed.data,
+    reply_parts: confirmableParts,
     owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
   });
   // No meio da conversa a abertura não se repete: a saudação e a
