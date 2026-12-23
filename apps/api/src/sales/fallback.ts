@@ -32,7 +32,7 @@ import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-
 
 /** Abertura interrogativa quando a mensagem chega sem o ponto de interrogação. */
 const directQuestionStart =
-  /^(?:qual|quais|quando|onde|como|por\s+que|porque|quem|quanto|quantos|quantas|tem|teria|teriam|voces|vcs|voce|fazem|faz|atendem|atende|consegue|conseguem|da|pode|poderia|precisa|funciona|acontece|seria|existe|existem|e\s+(?:possivel|que))\b/;
+  /^(?:qual|quais|quando|onde|como|por\s+que|porque|quem|quanto|qto|qnto|quantos|quantas|tem|teria|teriam|voces|vcs|voce|fazem|faz|atendem|atende|consegue|conseguem|da|pode|poderia|precisa|funciona|acontece|seria|existe|existem|e\s+(?:possivel|que))\b/;
 
 /**
  * Pergunta direta do cliente. Interrogação explícita ou abertura interrogativa:

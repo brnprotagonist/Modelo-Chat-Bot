@@ -24,6 +24,7 @@ import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { asksAnotherSubject } from './pending-chase.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
 import { withoutUnconfirmedTime } from './unconfirmed-time.js';
+import { withoutUnpublishedTotal } from './unpublished-total.js';
 import {
   catalogPriceAnswerForInbound,
   checkCommercialValues,
@@ -2156,15 +2157,22 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     );
   }
 
+  const proposed = {
+    ...parsed.data,
+    reply_parts: withoutUnpublishedTotal(
+      parsed.data.reply_parts,
+      (text) => commercialReplyValues(text, context).values,
+    ),
+  };
   // Preço, pagamento, promessa ou Pix sem fonte recusa o turno inteiro abaixo:
   // tirar a frase do horário antes esconderia a violação dessas travas. O
   // Handoff de pergunta não recusa o turno: ele tira só a parte barrada e por
   // isso parte sempre da resposta sem o horário que ninguém confirmou.
-  const hasUnsourcedClaim = statesUnsourcedClaim(parsed.data.reply_parts.join('\n'), context);
-  const confirmable = withConfirmableTime(parsed.data, context);
+  const hasUnsourcedClaim = statesUnsourcedClaim(proposed.reply_parts.join('\n'), context);
+  const confirmable = withConfirmableTime(proposed, context);
   let decision = repairStyleDeterministically({
-    ...(hasUnsourcedClaim ? parsed.data : confirmable),
-    owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
+    ...(hasUnsourcedClaim ? proposed : confirmable),
+    owner_summary: sanitizeOwnerSummary(proposed.owner_summary),
   });
   // No meio da conversa a abertura não se repete: a saudação e a
   // autoapresentação saem da primeira bolha (o resto da resposta fica) e uma
@@ -2281,7 +2289,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   // O Handoff continua: o dono recebe o pedido e o cliente, a pergunta (#539).
   const schedulingQuestion = missingSchedulingDataQuestion(
     decision,
-    withoutRepeatedGreeting(parsed.data.reply_parts, context).map(softenColdTechnicalLanguage),
+    withoutRepeatedGreeting(proposed.reply_parts, context).map(softenColdTechnicalLanguage),
     context,
     (text) => guardedReplyText(text, context),
   );
