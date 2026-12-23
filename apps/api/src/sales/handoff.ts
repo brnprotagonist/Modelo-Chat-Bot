@@ -4,6 +4,7 @@ import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
 import { bringsNewRequest } from './pending-chase.js';
 import { currentCustomerTurnText, sameQuoteItem } from './price-authorization.js';
+import { promisesBookingConfirmation } from './unconfirmed-time.js';
 
 /**
  * Handoff do worker comercial.
@@ -173,8 +174,9 @@ export function rejectionDetailFrom(error: unknown): RejectionDetail {
 }
 
 /**
- * A Pendência que um Handoff abre neste turno, ou `null` quando a decisão não é
- * Handoff ou quando o fluxo do motivo (orçamento) já abre a sua.
+ * A Pendência que o turno abre: a do Handoff ou a do horário que a resposta diz
+ * que a equipe vai confirmar. `null` nos outros turnos e quando o fluxo do
+ * motivo (orçamento) já abre a sua.
  *
  * O comprovante abre `PAYMENT_VERIFICATION` no registro da mensagem, quando
  * existe orçamento enviado ou reserva aguardando Pix. Sem esse alvo, a
@@ -192,7 +194,13 @@ export function handoffPendencyForDecision(
   },
 ): HandoffPendency | null {
   const handoff = decision.proposed_action === 'HANDOFF' || decision.handoff.requested === true;
-  if (!handoff) return null;
+  if (!handoff) {
+    // O cliente leu que a equipe confirma o horário: sem Pendência, o dono
+    // nunca saberia. O orçamento aberto neste turno já avisa o dono.
+    return !options?.quoteRequestOpened && promisesBookingConfirmation(decision)
+      ? handoffPendencyForReason('UNANSWERED_QUESTION', job.conversationId)
+      : null;
+  }
   const detail = rejection === undefined ? null : rejectionDetailFrom(rejection);
   // Conflito entre fontes aprovadas é o único Handoff de conhecimento que cala a
   // IA: enquanto o dono não disser qual informação vale, falar é arriscado.
