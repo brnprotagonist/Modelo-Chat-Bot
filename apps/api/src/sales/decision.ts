@@ -1585,17 +1585,33 @@ function normalizeReplyParts(
 ): void {
   const written = replyTexts(decision.reply_parts);
   const texts = written.length > 0 ? written : aliasedReplyTexts(raw);
-  const parts = texts.flatMap((text) => splitReplyPart(text, REPLY_PART_LIMIT));
+  // `ends` marca o último pedaço de cada texto do modelo: só ali cabe um ponto
+  // ao juntar o excedente, nunca no meio de um texto longo dividido.
+  const pieces = texts.flatMap((text) =>
+    splitReplyPart(text, REPLY_PART_LIMIT).map((part, index, all) => ({
+      part,
+      ends: index === all.length - 1,
+    })),
+  );
+  const parts = pieces.map(({ part }) => part);
   if (parts.length === 0) {
     delete decision.reply_parts;
     return;
   }
   if (parts.length > REPLY_PARTS_LIMIT) {
     // O excedente continua no começo da última bolha; só o fim do texto é cortado.
+    const rest = pieces.slice(REPLY_PARTS_LIMIT - 1);
     parts.splice(
       REPLY_PARTS_LIMIT - 1,
       parts.length,
-      truncateAtWordBoundary(parts.slice(REPLY_PARTS_LIMIT - 1).join(' '), REPLY_PART_LIMIT),
+      truncateAtWordBoundary(
+        rest
+          .map(({ part, ends }, index) =>
+            ends && index < rest.length - 1 && /[\p{L}\p{N})]$/u.test(part) ? `${part}.` : part,
+          )
+          .join(' '),
+        REPLY_PART_LIMIT,
+      ),
     );
   }
   decision.reply_parts = parts;
