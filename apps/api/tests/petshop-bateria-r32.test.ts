@@ -1282,6 +1282,204 @@ describe('parte da resposta barrada por uma trava', () => {
   });
 });
 
+/** Bateria ao vivo em 187c9f6d: a trava de preço recusava a resposta inteira. */
+describe('só a parte com preço sem fonte sai da resposta', () => {
+  const GOLDEN: Message[] = [
+    ['cliente', 'bom dia! qto é o banho aí?'],
+    ['empresa', 'Bom dia! Qual o porte do seu pet?'],
+    ['cliente', 'é grande, um golden de 32kg'],
+  ];
+  const GOLDEN_PRICE = 'Banho porte grande sai R$ 95 por banho 🐶';
+  const INSTALLMENTS: Message[] = [
+    ['cliente', 'boa tarde, qual valor da vacina v10? e da antirrábica tb'],
+    ['empresa', 'Vacina V10 fica R$ 110 por dose e a antirrábica R$ 80 por dose 😊'],
+    ['cliente', 'dá pra parcelar as vacinas no cartão?'],
+  ];
+  const POLICY = 'Dá sim, parcela em até 3x sem juros no cartão 😊';
+
+  it('preco-sem-porte: o preço do banho sai sem o preço da tosa sem nome', async () => {
+    const upsell =
+      'E aí, é só o banho ou você quer banho e tosa? Com tosa fica R$ 160 por atendimento';
+    const result = await turn(await petshop(GOLDEN), raw([GOLDEN_PRICE, upsell]));
+    expect(result.reply_parts[0]).toBe(GOLDEN_PRICE);
+    expect(result.proposed_action).toBe('REPLY_ONLY');
+    expect(result.handoff.requested).toBe(false);
+  });
+
+  it('vacinas: a política publicada sai sem a parcela calculada e sem Handoff', async () => {
+    const computed =
+      'Aí a V10 fica 3x de R$ 36,67, e a antirrábica 3x de R$ 26,67. Quer que eu já veja um horário?';
+    const result = await turn(await petshop(INSTALLMENTS), raw([POLICY, computed]));
+    expect(result.reply_parts).toEqual([POLICY]);
+    expect(result.proposed_action).toBe('REPLY_ONLY');
+    expect(result.handoff).toEqual({ requested: false, reason: null, reason_code: null });
+    expect(vi.mocked(console.warn).mock.calls.map(([line]) => JSON.parse(line))).toContainEqual({
+      event: 'sales_decision_price_parts_dropped',
+      reason: 'unapproved_price',
+      dropped: 1,
+      kept: 1,
+    });
+  });
+
+  it.each<[PendingSubject[]]>([[['condição']], [[]]])(
+    'pagamento-e-desconto: "do mesmo jeito" repete o último preço, com %j em espera',
+    async (waiting) => {
+      const parts = [
+        'Não temos desconto pra Pix, viu? O valor fica R$ 120,00 do mesmo jeito, no Pix ou no cartão.',
+        'Quer que eu já veja um horário pro banho e tosa do seu pet?',
+      ];
+      const result = await turn(await paymentTalk(PIX_DISCOUNT, { waiting }), raw(parts));
+      expect(result.reply_parts).toEqual(parts);
+      expect(result.handoff.requested).toBe(false);
+    },
+  );
+
+  it.each([
+    'O valor fica R$ 100,00 do mesmo jeito, no Pix ou no cartão.',
+    'No porte grande o valor fica R$ 120,00 do mesmo jeito.',
+    'Com hidratação o valor fica R$ 120,00 do mesmo jeito.',
+  ])('"%s" continua recusado', async (part) => {
+    const { reply_parts } = await turn(await paymentTalk(PIX_DISCOUNT), raw([part]));
+    expect(reply_parts).toEqual([waitingMessageForSubject('condição')]);
+  });
+
+  it.each<[string, Message[], string[], string[]]>([
+    [
+      'valor errado do outro serviço',
+      GOLDEN,
+      [GOLDEN_PRICE, 'Com tosa fica R$ 150 por atendimento'],
+      [GOLDEN_PRICE],
+    ],
+    [
+      'a parte barrada vem antes, e o conectivo cai com ela',
+      INSTALLMENTS,
+      ['A V10 fica 3x de R$ 36,67.', 'E a gente parcela em até 3x sem juros no cartão'],
+      ['A gente parcela em até 3x sem juros no cartão'],
+    ],
+    [
+      'política publicada dita com outras palavras',
+      [...INSTALLMENTS.slice(0, 2), ['cliente', 'dá pra dividir?']],
+      ['Dá sim, em até 3x sem juros 😊', 'A V10 fica 3x de R$ 36,67'],
+      ['Dá sim, em até 3x sem juros 😊'],
+    ],
+    [
+      'frase que retoma o valor barrado',
+      GOLDEN,
+      [GOLDEN_PRICE, 'Com tosa fica R$ 150.', 'Esse valor já inclui o leva e traz'],
+      [GOLDEN_PRICE],
+    ],
+    [
+      'promessa de retorno sem ninguém avisado',
+      GOLDEN,
+      [GOLDEN_PRICE, 'A hidratação fica R$ 40.', 'Vou confirmar com a equipe e já te aviso'],
+      [GOLDEN_PRICE],
+    ],
+    [
+      'desconto que o cliente não pediu',
+      GOLDEN,
+      [GOLDEN_PRICE, 'No Pix te dou 10% de desconto'],
+      [GOLDEN_PRICE],
+    ],
+    [
+      'resposta sem preço a quem não perguntou o preço',
+      [
+        ['cliente', 'meu filhote tem 45 dias, ja pode tomar a v10?'],
+        ['empresa', 'Quem avalia isso é a veterinária, na consulta'],
+        ['cliente', 'são qtas doses no total?'],
+      ],
+      ['Quantas doses o filhote precisa, quem define é a veterinária', 'Cada reforço fica R$ 45'],
+      ['Quantas doses o filhote precisa, quem define é a veterinária'],
+    ],
+  ])('mantém o resto: %s', async (_, messages, parts, expected) => {
+    const result = await turn(await petshop(messages), raw(parts));
+    expect(result.reply_parts).toEqual(expected);
+    expect(result.proposed_action).toBe('REPLY_ONLY');
+  });
+
+  it('o preço que depende do nome dito na parte anterior não é cortado', async () => {
+    const parts = ['Buscamos sim, o leva e traz é em Santos 😊', 'R$ 20,00 por ida e volta.'];
+    const context = await petshop([['cliente', 'vcs buscam o cachorro em casa?']]);
+    expect((await turn(context, raw(parts))).reply_parts).toEqual(parts);
+  });
+
+  it.each<[string, Message[], string[]]>([
+    ['só havia essa parte', GOLDEN, ['Com tosa fica R$ 150 por atendimento']],
+    ['sobra a saudação', GOLDEN, ['Oi! 😊', 'Com tosa fica R$ 150 por atendimento']],
+    [
+      'sobra uma pergunta a quem pediu o preço',
+      [['cliente', 'qto custa só a tosa leão, sem banho?']],
+      [
+        'A tosa leão sem banho sai por R$ 90 no porte pequeno e R$ 120 no médio',
+        'Me conta o porte dele e o dia que você pensa em trazer, que já vejo o horário',
+      ],
+    ],
+    [
+      'sobra conversa que não responde ao cliente',
+      [...GOLDEN, ['empresa', GOLDEN_PRICE], ['cliente', 'eita. e só a tosa, sem banho, tem?']],
+      [
+        'Haha, o golden é grandão mesmo 😄',
+        'Só tosa eu não tenho, a hidratação sai R$ 40',
+        'Prefere que eu já te passe esse pro seu golden?',
+      ],
+    ],
+    [
+      'o total começa numa parte e termina na outra',
+      [['cliente', 'qto é o banho porte grande com leva e traz?']],
+      ['Banho porte grande sai R$ 95 e o leva e traz R$ 20, no total', 'R$ 115'],
+    ],
+    [
+      'o total calculado vem em palavras na outra parte',
+      [['cliente', 'qto é o banho porte grande com leva e traz?']],
+      ['Banho porte grande sai R$ 95 e o leva e traz R$ 20. Os dois saem', 'Cento e quinze reais'],
+    ],
+    [
+      'a frase do preço barrado começa na parte com fonte',
+      GOLDEN,
+      ['Banho porte grande sai R$ 95 por banho, e o combo completo', 'sai R$ 115'],
+    ],
+    [
+      'cada parte passa sozinha, mas juntas formam uma parcela',
+      GOLDEN,
+      ['O banho fica em 2x de', 'R$ 95 o banho porte grande'],
+    ],
+    [
+      'as partes que sobram formam uma parcela',
+      GOLDEN,
+      ['O banho fica em 2x de', 'R$ 95 o banho porte grande.', 'A hidratação fica R$ 40'],
+    ],
+    [
+      'sobra uma frase sem preço a quem pediu o preço',
+      [['cliente', 'qto custa a tosa leão?']],
+      ['A tosa leão fica R$ 130.', 'A tosa leão é feita na tesoura'],
+    ],
+    [
+      'sobra só uma pergunta sobre o assunto',
+      [['cliente', 'vcs fazem tosa leão?']],
+      ['A tosa leão fica R$ 130.', 'Qual o porte dele pra tosa leão?'],
+    ],
+    [
+      'um pagamento foi dado como confirmado',
+      [...GOLDEN, ['empresa', GOLDEN_PRICE], ['cliente', 'paguei os 95 do banho, caiu?']],
+      ['Pagamento confirmado!', GOLDEN_PRICE, 'Com tosa fica R$ 150'],
+    ],
+  ])('a resposta inteira continua recusada: %s', async (_, messages, parts) => {
+    const context = await petshop(messages);
+    expect(() => validateSalesDecision(raw(parts), context)).toThrow(RejectedDecisionError);
+    expect(vi.mocked(console.warn).mock.calls.join()).not.toContain('price_parts_dropped');
+    expect(await turn(context, raw(parts))).toEqual(rejectedDecisionFallback(context));
+  });
+
+  it('a condição fora da política que o cliente pediu continua indo ao dono', async () => {
+    const parts = ['Consigo 10% no Pix pra você', 'O banho e tosa porte médio fica R$ 120'];
+    const { reply_parts, handoff } = await turn(
+      await paymentTalk(PIX_DISCOUNT, { waiting: [] }),
+      raw(parts),
+    );
+    expect(reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.CONDITION]);
+    expect(handoff.reason_code).toBe('COMMERCIAL_POLICY_EXCEPTION');
+  });
+});
+
 describe('recorte do catálogo com 12 itens', () => {
   it.each([
     'vcs buscam o cachorro em casa?',
