@@ -43,7 +43,11 @@ const SKIN_CLINIC = [
 ];
 const TRAINING = [item('NR-35', 90, 'por aluno'), item('NR-10', 120, 'por aluno')];
 
-type Shop = { catalog?: Catalog | undefined; waiting?: PendingSubject[]; overrides?: Record<string, unknown> };
+type Shop = {
+  catalog?: Catalog | undefined;
+  waiting?: PendingSubject[];
+  overrides?: Record<string, unknown>;
+};
 
 /** O caminho do worker: aceita a decisão ou usa o fallback da recusa. */
 async function answer(
@@ -125,6 +129,14 @@ const after = (earlier: Message[], customer: string): Message[] => [
   ['cliente', customer],
 ];
 
+type Case = [earlier: Message[], customer: string, reply: string, catalog?: Catalog];
+const byName = ([earlier, customer, reply, catalog]: Case) => ({
+  earlier,
+  customer,
+  reply,
+  catalog,
+});
+
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
@@ -203,7 +215,10 @@ describe('preço publicado que a conversa identifica', () => {
   it('caso 5: nunca envia só a sobra que perdeu a negativa do desconto', async () => {
     const decision = await answer(
       after(MEDIUM_BATH_AND_TRIM, 'e se eu pagar no pix, tem desconto?'),
-      ['Não temos desconto no Pix, no próximo banho sai R$ 108.', 'Aceitamos Pix e cartão 😊'],
+      [
+        'Não temos desconto no Pix, no próximo banho sai R$ 108.',
+        'Prefere pagar no Pix ou parcelar em até 3x no cartão?',
+      ],
       { waiting: ['condição'] },
     );
     expect(decision.reply_parts).toEqual([waitingMessageForSubject('condição')]);
@@ -259,7 +274,7 @@ describe('preço publicado que a conversa identifica', () => {
 });
 
 describe('mesmo preço dito de outro jeito', () => {
-  it.each<[Message[], string, string, Catalog?]>([
+  const cases: Case[] = [
     [SMALL_CAT_BATH, 'e com tosa junto?', 'Aí fica R$ 90 por atendimento'],
     [SMALL_CAT_BATH, 'e a tosa junto?', 'Os dois juntos, banho e tosa, ficam R$ 90'],
     [SMALL_CAT_BATH, 'e com tosa?', 'Incluindo a tosa, fica R$ 90 por atendimento'],
@@ -282,7 +297,8 @@ describe('mesmo preço dito de outro jeito', () => {
       'Com peeling fica R$ 260 por sessão',
       SKIN_CLINIC,
     ],
-  ])('%# envia para "%s": %s', async (earlier, customer, reply, catalog) => {
+  ];
+  it.each(cases.map(byName))('envia: $reply', async ({ earlier, customer, reply, catalog }) => {
     expect((await answer(after(earlier, customer), [reply], { catalog })).reply_parts).toEqual([
       reply,
     ]);
@@ -290,7 +306,7 @@ describe('mesmo preço dito de outro jeito', () => {
 });
 
 describe('preço de outro assunto continua recusado', () => {
-  it.each<[Message[], string, string, Catalog?]>([
+  const cases: Case[] = [
     [[], 'qto é o banho porte médio com hidratação?', 'Banho porte médio + hidratação: R$ 70'],
     [[], 'qto é tudo?', 'Banho médio, hidratação e corte de unha: R$ 70'],
     [[], 'qto é 2 banhos porte médio?', '2 banhos porte médio: R$ 70'],
@@ -316,7 +332,8 @@ describe('preço de outro assunto continua recusado', () => {
     [SOFA, 'e 2 no pix?', 'No Pix fica R$ 1800', UPHOLSTERY],
     [SOFA, 'e com lavagem?', 'Com a lavagem fica R$ 200', UPHOLSTERY],
     [NR35, 'e com NR-10 junto?', 'Com NR-10 junto fica R$ 120', TRAINING],
-  ])('%# recusa para "%s": %s', async (earlier, customer, reply, catalog) => {
+  ];
+  it.each(cases.map(byName))('recusa: $reply', async ({ earlier, customer, reply, catalog }) => {
     const { reply_parts } = await answer(after(earlier, customer), [reply], { catalog });
     expect(reply_parts.join('\n')).not.toContain(reply);
   });
