@@ -43,6 +43,7 @@ import { bookingRequestReply } from './booking-request-reply.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
 import { withoutUnapprovedPriceParts } from './unapproved-price-part.js';
 import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
+import { withoutUnpublishedClaims, withUnpublishedQuestionForOwner } from './unpublished-claim.js';
 import { withoutUnpublishedTotal } from './unpublished-total.js';
 import {
   catalogPriceAnswerForInbound,
@@ -2165,6 +2166,25 @@ function passesReplyGuards(text: string, context: ContextPack): boolean {
 }
 
 /**
+ * "Estacionamento gratuito" e "taxa de R$ 20 pra remarcar" recusariam o turno
+ * inteiro como preço sem fonte. Quando só a frase inventada tem a violação, ela
+ * sai e o resto responde ao cliente.
+ */
+function withoutInventedFee(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
+  const reply = decision.reply_parts.join('\n');
+  const plainReply = reply.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  if (
+    !statesUnsourcedClaim(reply, context) ||
+    unauthorizedPaymentConfirmation.test(plainReply) ||
+    paidOrderPattern.test(plainReply)
+  ) {
+    return decision;
+  }
+  const rest = withoutUnpublishedClaims(decision, context);
+  return statesUnsourcedClaim(rest.reply_parts.join('\n'), context) ? decision : rest;
+}
+
+/**
  * Resposta sem as partes que citam um preço sem fonte, quando o resto responde ao
  * cliente sozinho. Um pagamento dado como confirmado continua recusando a
  * resposta inteira: o fallback leva a conferência ao dono, e a sobra a esconderia.
@@ -2317,13 +2337,16 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
 
   const priced = withPaymentReason(
     withoutUnapprovedPrices(
-      {
-        ...parsed.data,
-        reply_parts: withoutUnpublishedTotal(
-          parsed.data.reply_parts,
-          (text) => commercialReplyValues(text, context).values,
-        ),
-      },
+      withoutInventedFee(
+        {
+          ...parsed.data,
+          reply_parts: withoutUnpublishedTotal(
+            parsed.data.reply_parts,
+            (text) => commercialReplyValues(text, context).values,
+          ),
+        },
+        context,
+      ),
       context,
     ),
     context,
@@ -2484,6 +2507,14 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     console.warn(JSON.stringify({ event: 'sales_decision_scheduling_question' }));
   } else if (handoffReplyParts) {
     decision = { ...decision, reply_parts: handoffReplyParts };
+  }
+  // Com preço, promessa ou Pix sem fonte o turno já é recusado abaixo, e a frase
+  // inventada não pode sair antes: ela esconderia a violação.
+  if (!hasUnsourcedClaim || decision.proposed_action === 'HANDOFF') {
+    decision = withUnpublishedQuestionForOwner(
+      withoutUnpublishedClaims(decision, context),
+      context,
+    );
   }
   let replyText = decision.reply_parts.join('\n');
   let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
