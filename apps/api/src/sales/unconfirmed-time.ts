@@ -99,7 +99,7 @@ interface TurnState {
   customerNamesMoment: boolean;
 }
 
-function sentencesOf(part: string): string[] {
+export function sentencesOf(part: string): string[] {
   return part
     .split(/(?<=[.!?…])\s+|(?<=\p{Extended_Pictographic}️?)\s+|\n+/u)
     .filter((sentence) => sentence.trim());
@@ -192,7 +192,8 @@ function confirmsTime(written: string, state: TurnState): boolean {
   );
 }
 
-function hasAgendaSlot({ agenda }: ContextPack): boolean {
+/** O backend vê uma reserva do cliente ou vagas para oferecer. */
+export function hasAgendaSlot({ agenda }: ContextPack): boolean {
   if (!agenda) return false;
   return (
     Boolean(agenda.openReservation) ||

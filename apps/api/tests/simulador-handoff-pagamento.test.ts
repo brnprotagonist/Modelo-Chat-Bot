@@ -126,6 +126,16 @@ withDatabase('simulador do Meu Assistente com Handoff e comprovante', () => {
     expect(await count('payment_verifications')).toBe(before);
   });
 
+  it('um pedido de reembolso não mostra o aviso do comprovante', async () => {
+    const result = await simulate('paguei 120 reais nisso, quero meu dinheiro de volta', async () =>
+      decision(),
+    );
+
+    expect(result.notices).toEqual([
+      { kind: 'HANDOFF', text: expect.stringContaining('dinheiro de volta') },
+    ]);
+  });
+
   it('não mostra aviso num turno comum e mantém a resposta do WhatsApp', async () => {
     const result = await simulate('oi', async () => decision());
 

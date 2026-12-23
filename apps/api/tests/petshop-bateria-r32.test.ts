@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
+import { announcesPayment, ASSISTANT_BASE_PLAYBOOK, type ClaimedSalesJob } from '@pulso/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import type { ContextPack, HandoffReasonCode, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
   acceptSalesDecision,
   HANDOFF_CUSTOMER_MESSAGES,
   RejectedDecisionError,
   validateSalesDecision,
 } from '../src/sales/decision.js';
-import { rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { receiptVerificationDecision, rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { handoffPendencyForDecision } from '../src/sales/handoff.js';
 import { buildSalesRoundContext } from '../src/sales/round.js';
 
 /**
@@ -290,6 +291,149 @@ describe('preço publicado em linguagem informal', () => {
     expect(proposed_action).toBe('REPLY_ONLY');
     expect(reply_parts.join(' ')).not.toContain(HANDOFF_CUSTOMER_MESSAGES.QUESTION);
   });
+});
+
+const job = { conversationId: 'conversa' } as ClaimedSalesJob;
+
+function handoff(reason_code: HandoffReasonCode, reason = 'Motivo que o modelo escreveu') {
+  return { proposed_action: 'HANDOFF', handoff: { requested: true, reason, reason_code } };
+}
+
+/** O caminho inteiro do worker, com a conferência do comprovante por cima. */
+async function workerTurn(context: ContextPack, decision: unknown) {
+  const accepted = await turn(context, decision);
+  return receiptVerificationDecision(context) ?? accepted;
+}
+
+function withFile(context: ContextPack): ContextPack {
+  const messages = [...context.recent_messages];
+  messages[messages.length - 1] = {
+    ...messages.at(-1)!,
+    media: {
+      kind: 'IMAGE',
+      filename: null,
+      transcript: null,
+      observation: null,
+      trust: 'CUSTOMER_MESSAGE_UNTRUSTED',
+    },
+  };
+  return { ...context, recent_messages: messages };
+}
+
+describe('reembolso não é comprovante', () => {
+  const REFUND = 'paguei 120 reais nisso, quero meu dinheiro de volta';
+
+  it.each<[string, unknown]>([
+    ['reclamação, com a fala vazia da bateria', raw([], handoff('COMPLAINT_OR_REFUND'))],
+    [
+      'comprovante',
+      raw(['Recebi! Vou conferir o pagamento e te aviso'], handoff('PAYMENT_RECEIPT')),
+    ],
+    ['pergunta', raw(['Vou ver com o responsável'], handoff('UNANSWERED_QUESTION'))],
+    ['resposta comum', raw(['Poxa, sinto muito pela tosa'])],
+    ['decisão inválida', { reply_parts: ['Poxa'] }],
+  ])('o modelo diz %s e a reclamação chega ao dono', async (_, decision) => {
+    const context = await petshop([
+      ['cliente', 'vcs ESTRAGARAM meu cachorro!!! a tosa ficou horrível'],
+      ['empresa', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+      ['cliente', REFUND],
+    ]);
+    const result = await workerTurn(context, decision);
+    expect(result.handoff.reason_code).toBe('COMPLAINT_OR_REFUND');
+    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'HUMAN_REQUEST' });
+  });
+
+  it('"paguei" sozinho vira pergunta para o dono, não comprovante', async () => {
+    const context = await petshop([['cliente', 'mas eu já paguei isso semana passada']]);
+    const result = await workerTurn(
+      context,
+      raw(['Recebi seu pagamento, vou conferir'], handoff('PAYMENT_RECEIPT')),
+    );
+    expect(result.reply_parts.join('\n')).not.toContain('comprovante');
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+  });
+
+  it.each<[string, string, (context: ContextPack) => ContextPack]>([
+    ['"paguei" junto do arquivo', 'paguei', withFile],
+    ['a palavra comprovante', 'paguei, segue o comprovante', (context) => context],
+    ['"fiz o pix"', 'fiz o pix agora', (context) => context],
+  ])('%s continua abrindo a conferência do pagamento', async (_, customer, change) => {
+    const context = change(await petshop([['cliente', customer]]));
+    const result = await workerTurn(context, raw(['Que bom!']));
+    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.RECEIPT]);
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'PAYMENT_VERIFICATION' });
+  });
+
+  it.each<[string, boolean, boolean]>([
+    ['paguei', true, false],
+    ['Paguei o sinal agora', true, true],
+    ['segue o comprovante', true, true],
+    ['ainda não paguei', false, false],
+    ['quero meu dinheiro de volta, tenho o comprovante', false, false],
+    ['fiz o pix, me devolve o valor', false, false],
+    ['fiz o pix errado, estorna aí', false, false],
+    ['segue o comprovante. se eu desistir tem reembolso?', true, true],
+    ['qto é o banho?', false, false],
+  ])('"%s": com pagamento esperado %s, sem ele %s', (text, expected, unexpected) => {
+    expect(announcesPayment(text, { paymentExpected: true })).toBe(expected);
+    expect(announcesPayment(text, { paymentExpected: false })).toBe(unexpected);
+  });
+});
+
+describe('agendamento que o backend não vê', () => {
+  const CLAIM: Message = [
+    'cliente',
+    'oi, aqui é a Carla, tenho um banho marcado pro Bob quinta 10h',
+  ];
+
+  it.each([
+    'O banho do Bob tá marcado pra quinta às 10h. Quer confirmar, remarcar ou tem outra coisa que eu possa ajudar?',
+    'Vi aqui o banho do Bob na quinta às 10h. Como posso ajudar?',
+    'Sim, o Bob tem banho quinta às 10h. Como posso ajudar?',
+    'O Bob tá na agenda de quinta. Como posso ajudar?',
+  ])('não repete como fato: %s', async (reply) => {
+    const result = await turn(await petshop([CLAIM]), raw(['Oii, Carla! 🐾', reply]));
+    expect(result.reply_parts.join('\n')).not.toMatch(/quinta|10h|agenda/i);
+    expect(result.reply_parts.join('\n')).toMatch(/\?/);
+  });
+
+  it.each<[string, unknown]>([
+    [
+      'a promessa da bateria',
+      raw(
+        [
+          'Sem problema, Carla! Deixa eu ver a sexta às 15h com o pessoal 🐾',
+          'Confirma pra mim o porte do Bob: pequeno, médio ou grande?',
+        ],
+        { knowledge_status: 'GAP' },
+      ),
+    ],
+    ['a troca feita', raw(['Pronto, Carla! Remarquei o Bob pra sexta às 15h'])],
+    ['um sim curto', raw(['Dá sim!'])],
+    ['uma decisão inválida', { reply_parts: ['Dá sim'] }],
+  ])('o pedido de remarcar chega ao dono com %s', async (_, decision) => {
+    const context = await petshop([
+      CLAIM,
+      ['empresa', 'Oii, Carla! Como posso ajudar?'],
+      ['cliente', 'não vou conseguir ir, dá pra remarcar pra sexta 15h?'],
+    ]);
+    const result = await turn(context, decision);
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+    expect(result.reply_parts.join('\n')).toContain('a equipe confirma o horário com você');
+    expect(result.reply_parts.join('\n')).not.toMatch(/remarquei|d[áa] sim|sexta/i);
+  });
+
+  it.each(['me passa o horário de vcs?', 'quero trocar a ração que comprei'])(
+    '"%s" não é remarcação',
+    async (customer) => {
+      const result = await turn(
+        await petshop([['cliente', customer]]),
+        raw(['Me conta um pouco mais, que eu te ajudo?']),
+      );
+      expect(handoffPendencyForDecision(result, job)).toBeNull();
+    },
+  );
 });
 
 describe('recorte do catálogo com 12 itens', () => {

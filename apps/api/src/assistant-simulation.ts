@@ -1,4 +1,4 @@
-import { ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
+import { announcesPayment, ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
 import { z } from 'zod';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './sales/contracts.js';
 import {
@@ -39,18 +39,11 @@ export const SIMULATION_PAYMENT_NOTICE =
 /** Motivo exibido ao dono quando a decisão de Handoff não trouxe um. */
 const HANDOFF_NOTICE_DEFAULT_REASON = 'a conversa precisa de uma pessoa';
 
-/**
- * Mesmo padrão de evidência de pagamento de `paymentEvidencePattern`
- * (`packages/database/src/sales.ts:23`), que não é exportado. O simulador só
- * recebe texto, então mídia nunca chega aqui (F8 em
- * `docs/engineering/jornada-cliente-simulador-20261127.md`).
- */
-const paymentEvidencePattern =
-  /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
-
+/** O simulador só recebe texto: nenhum arquivo de comprovante chega aqui. */
 function simulationNotices(
   decision: SalesTurnDecision,
   messages: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
+  paymentExpected: boolean,
 ): SimulationNotice[] {
   const notices: SimulationNotice[] = [];
   // O worker abre a Pendência com `proposed_action === 'HANDOFF'` ou
@@ -60,7 +53,7 @@ function simulationNotices(
     notices.push({ kind: 'HANDOFF', text: `Aqui a IA passa o assunto para você: ${reason}` });
   }
   const lastInbound = [...messages].reverse().find((message) => message.role === 'user');
-  if (lastInbound && paymentEvidencePattern.test(lastInbound.content)) {
+  if (lastInbound && announcesPayment(lastInbound.content, { paymentExpected })) {
     notices.push({ kind: 'PAYMENT', text: SIMULATION_PAYMENT_NOTICE });
   }
   return notices;
@@ -203,7 +196,11 @@ export async function simulateAssistantTurn(
     // O comprovante de uma reserva aberta recebe o mesmo texto fixo do
     // WhatsApp e não aplica ação de agenda: o prazo fica pausado até o dono
     // decidir (#462).
-    if (openReservation && lastInbound && paymentEvidencePattern.test(lastInbound.content)) {
+    if (
+      openReservation &&
+      lastInbound &&
+      announcesPayment(lastInbound.content, { paymentExpected: true })
+    ) {
       const serviceName =
         context.agenda?.services.find(
           (item) => item.catalogItemId === openReservation.catalogItemId,
@@ -260,7 +257,7 @@ export async function simulateAssistantTurn(
     }
     return {
       replyParts: decision.reply_parts,
-      notices: simulationNotices(decision, input.messages),
+      notices: simulationNotices(decision, input.messages, openReservation !== null),
     };
   } finally {
     if (timeout) clearTimeout(timeout);

@@ -11,6 +11,7 @@ import {
   mentionsUnavailableTime,
 } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
+import { withPaymentReason, withRescheduleForOwner } from './customer-reason.js';
 import {
   AI_CONTACT_STAGES,
   DECISION_TEXT_LIMIT,
@@ -2157,19 +2158,22 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     );
   }
 
-  const proposed = {
-    ...parsed.data,
-    reply_parts: withoutUnpublishedTotal(
-      parsed.data.reply_parts,
-      (text) => commercialReplyValues(text, context).values,
-    ),
-  };
+  const proposed = withPaymentReason(
+    {
+      ...parsed.data,
+      reply_parts: withoutUnpublishedTotal(
+        parsed.data.reply_parts,
+        (text) => commercialReplyValues(text, context).values,
+      ),
+    },
+    context,
+  );
   // Preço, pagamento, promessa ou Pix sem fonte recusa o turno inteiro abaixo:
   // tirar a frase do horário antes esconderia a violação dessas travas. O
   // Handoff de pergunta não recusa o turno: ele tira só a parte barrada e por
   // isso parte sempre da resposta sem o horário que ninguém confirmou.
   const hasUnsourcedClaim = statesUnsourcedClaim(proposed.reply_parts.join('\n'), context);
-  const confirmable = withConfirmableTime(proposed, context);
+  const confirmable = withRescheduleForOwner(withConfirmableTime(proposed, context), context);
   let decision = repairStyleDeterministically({
     ...(hasUnsourcedClaim ? proposed : confirmable),
     owner_summary: sanitizeOwnerSummary(proposed.owner_summary),

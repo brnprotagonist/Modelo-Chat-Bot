@@ -1,3 +1,4 @@
+import { announcesPayment, mentionsRefund } from '@pulso/database';
 import { agendaServiceName, agendaTimeFallbackDecision, offeredLabels } from './agenda.js';
 import { approvedQuoteReply } from './approved-quote-reply.js';
 import { closedHandoffReasonText } from './handoff.js';
@@ -28,6 +29,12 @@ import {
   publishedPriceReply,
 } from './catalog-price-request.js';
 import { mostSpecificItem } from './catalog-specificity.js';
+import {
+  asksUnseenReschedule,
+  awaitsPayment,
+  currentTurnHasFile,
+  RESCHEDULE_REPLY,
+} from './customer-reason.js';
 import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
 /** Abertura interrogativa quando a mensagem chega sem o ponto de interrogação. */
@@ -79,24 +86,14 @@ function isReceiptMessage(message: InboundMessage): boolean {
  * banco: texto, legenda, transcrição ou fato visível. Uma foto qualquer não é
  * comprovante.
  */
-const paymentReceiptEvidencePattern =
-  /\b(?:paguei|pagamento\s+(?:feito|realizado)|fiz\s+(?:o\s+)?pix|pix\s+(?:feito|pago)|comprovante)\b/i;
-
-function isPaymentReceiptEvidence(message: InboundMessage): boolean {
-  return paymentReceiptEvidencePattern.test(
+function isPaymentReceiptEvidence(message: InboundMessage, context: ContextPack): boolean {
+  return announcesPayment(
     [
       message.body ?? '',
       message.media?.transcript ?? '',
       ...(message.media?.observation?.visible_facts ?? []),
     ].join('\n'),
-  );
-}
-
-/** O cliente já tem um orçamento enviado ou uma reserva de agenda esperando Pix. */
-function awaitsPayment(context: ContextPack): boolean {
-  return (
-    context.quote_state?.status === 'SENT' ||
-    context.agenda?.openReservation?.status === 'AGUARDANDO_PIX'
+    { paymentExpected: currentTurnHasFile(context) },
   );
 }
 
@@ -298,7 +295,7 @@ function closedReasonForCustomer(
 
   const complaint =
     /\b(?:reclama\w*|reembols\w*|devolu\w*|procon|advogad\w*|processo|pessim\w*|horrivel|errado|defeito|quebrad\w*|nao funciona|nao chegou)\b/;
-  if (complaint.test(lastInbound)) {
+  if (complaint.test(lastInbound) || mentionsRefund(lastInbound)) {
     return {
       reasonCode: 'COMPLAINT_OR_REFUND',
       message: HANDOFF_CUSTOMER_MESSAGES.PERSON,
@@ -307,7 +304,7 @@ function closedReasonForCustomer(
 
   // Comprovante sem orçamento nem reserva abertos continua sendo conferência
   // humana, com o mesmo texto do fluxo do Pix.
-  if (lastInboundMessage && isPaymentReceiptEvidence(lastInboundMessage)) {
+  if (lastInboundMessage && isPaymentReceiptEvidence(lastInboundMessage, context)) {
     return {
       reasonCode: 'PAYMENT_RECEIPT',
       message: HANDOFF_CUSTOMER_MESSAGES.RECEIPT,
@@ -331,6 +328,10 @@ function closedReasonForCustomer(
       reasonCode: 'COMMERCIAL_POLICY_EXCEPTION',
       message: HANDOFF_CUSTOMER_MESSAGES.CONDITION,
     };
+  }
+
+  if (asksUnseenReschedule(context)) {
+    return { reasonCode: 'UNANSWERED_QUESTION', message: RESCHEDULE_REPLY };
   }
 
   // Um horário sem agenda no Context Pack não pode ser confirmado: vira a
@@ -406,7 +407,8 @@ export function receiptVerificationDecision(context: ContextPack): SalesTurnDeci
   const lastInbound = [...context.recent_messages]
     .reverse()
     .find((message) => message.direction === 'INBOUND');
-  if (!lastInbound || awaitsPayment(context) || !isPaymentReceiptEvidence(lastInbound)) return null;
+  if (!lastInbound || awaitsPayment(context)) return null;
+  if (!isPaymentReceiptEvidence(lastInbound, context)) return null;
   return {
     ...closedReasonDecision(context, 'PAYMENT_RECEIPT', HANDOFF_CUSTOMER_MESSAGES.RECEIPT),
     contact_stage: 'Comprovante enviado',
@@ -522,7 +524,12 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
   // recebimento e deixa a conferência para o dono, sem confirmar o pagamento.
   // Na reserva, o texto é o fixo que garante o horário e pausa o prazo (#462);
   // ele é um template do backend, então não passa pelo guard de promessa da IA.
-  if (lastInboundMessage && awaitsPayment(context) && isReceiptMessage(lastInboundMessage)) {
+  if (
+    lastInboundMessage &&
+    awaitsPayment(context) &&
+    isReceiptMessage(lastInboundMessage) &&
+    !mentionsRefund(lastInbound)
+  ) {
     const openReservation =
       context.agenda?.openReservation?.status === 'AGUARDANDO_PIX'
         ? context.agenda.openReservation
