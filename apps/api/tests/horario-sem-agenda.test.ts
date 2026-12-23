@@ -148,9 +148,20 @@ describe.each(ACTION_NAMES)('%s sem vaga da agenda', (action) => {
     expect(await replyFor([phrase], { action })).toBe(BACKEND_QUESTION);
   });
 
-  it('sem dado a pedir, diz que a equipe confirma', async () => {
+  it('sem dado a pedir, repete o pedido e diz que a equipe confirma', async () => {
     const reply = await replyFor(['Fechado, sexta às 14h', 'Obrigada 🐾'], {
       action,
+      overrides: { missing_required_fields: [] },
+    });
+    expect(reply).toBe(
+      'Anotei seu pedido: banho e tosa do Thor na sexta às 14h. A equipe confirma o horário com você por aqui.',
+    );
+  });
+
+  it('sem dado a pedir e sem a hora na conversa, só diz que a equipe confirma', async () => {
+    const reply = await replyFor(['Fechado, sexta de manhã', 'Obrigada 🐾'], {
+      action,
+      customer: 'Quero agendar banho e tosa pro Thor na sexta',
       overrides: { missing_required_fields: [] },
     });
     expect(reply).toBe(TIME_PREFERENCE_REPLY);

@@ -611,6 +611,8 @@ Um Handoff `UNANSWERED_QUESTION` com pedido novo atualiza a Pendência **Pergunt
 
 Quando a resposta enviada diz que a equipe vai confirmar um agendamento, o turno abre ou atualiza a mesma Pendência, mesmo em `REPLY_ONLY`. Vale para a fala neutra do backend ("Anotei sua preferência; a equipe confirma o horário com você.") e para a promessa escrita pelo modelo. Uma pergunta pelos dados que faltam ou uma oferta de agendar não abre a Pendência. O orçamento aberto no mesmo turno já avisa o dono e não gera uma segunda.
 
+Na empresa sem agenda conectada, a trava de horário pode tirar a frase que confirma o dia ou a hora. Se a conversa já traz serviço, dia e hora e nenhum dado falta, o backend repete o pedido e não confirma nada: "Anotei seu pedido: banho e tosa do Thor na sexta às 14h, com busca em casa. A equipe confirma o horário com você por aqui." O texto usa só o que o cliente escreveu ou aceitou nas últimas 24 horas e o nome publicado do serviço. Com dois dias, duas horas, uma recusa ou um dado diferente do que o modelo leu, o backend não escolhe: vale a fala neutra. A Pendência **Pergunta sem resposta** abre do mesmo jeito.
+
 A mensagem de espera sai no máximo uma vez por conversa a cada 30 minutos; dentro da janela o turno não envia nada e a cobrança fica só no histórico do cliente. O silêncio da IA depende apenas de uma pessoa no controle da conversa: 15 minutos depois de uma mensagem ou ação humana (painel ou app do WhatsApp) e o **Assumir conversa** explícito, que dura até **Devolver para a IA**.
 
 ### 15.2 Pedido fora do ramo e número errado — DECIDIDA em 17/12/2026
