@@ -1,8 +1,16 @@
-import { isNeutralQuestionWord } from './catalog-specificity.js';
+import { includedScopeWords, isNeutralQuestionWord } from './catalog-specificity.js';
 import type { ContextPack } from './contracts.js';
 
 export type CatalogItem = NonNullable<ContextPack['approved_catalog']>[number];
 export type Tokens = readonly string[];
+
+/** O catálogo publicado e, na simulação isolada, também o rascunho. */
+export function catalogFor(context: ContextPack): CatalogItem[] {
+  return [
+    ...(context.approved_catalog ?? []),
+    ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
+  ];
+}
 
 /** Itens que só mudam no porte: "Banho porte pequeno", "médio" e "grande". */
 export type Family = {
@@ -41,6 +49,7 @@ export const FILLER = new Set(
 );
 /** O preço do banho de cachorro não é o do gato: `stem` reduz cada bicho a um destes. */
 export const SPECIES = new Set(['cachorro', 'gato']);
+export const COUNT_WORDS = new Set(tokensOf('dois duas tres quatro cinco seis sete oito nove dez'));
 const CUSTOMER_FILLER = new Set(
   tokensOf(`
     hoje amanha segunda terca quarta quinta sexta sabado domingo feira manha
@@ -52,7 +61,10 @@ const ARTICLES = new Set(['a', 'o', 'os', 'um', 'uma']);
 const MODIFIER_LINKS = new Set(tokensOf('com c de sem mais'));
 
 /** De quem é o porte: "pet pequeno", "filhote grande". */
-const PET_WORDS = new Set([...SPECIES, ...tokensOf('pet bicho bichinho animal filhote raca')]);
+export const PET_WORDS = new Set([
+  ...SPECIES,
+  ...tokensOf('pet bicho bichinho animal filhote raca'),
+]);
 /** Palavras entre o dono do porte e o porte: "o porte dele é bem pequeno". */
 const SIZE_LINKS = new Set(
   tokensOf(`
@@ -76,6 +88,24 @@ const NOT_A_PET = new Set(
     amiga vizinho vizinha
   `),
 );
+
+/** Verbos que mostram uma oração própria: "a gente aceita Pix e o banho fica R$ 70". */
+const VERBS = new Set(
+  tokensOf(`
+    eh sao era seria tem ta esta fica ficam sai saem custa custam vai vou pode posso consigo tenho
+    temos vamos damos fazemos faz atende aceita abre funciona inclui precisa preciso confirmo vejo
+    verifico recomendo indico sugiro vi conferi consegui
+  `),
+);
+/** Palavras do valor que não mudam o que ele cobre: "o valor atual do banho". */
+const PRICE_WORDS = new Set(tokensOf('total final atual cheio padrao unitario certinho'));
+/** Palavra que só diz o tipo do item: "o curso de NR-35", "a aplicação de botox". */
+const SERVICE_KINDS = new Set(
+  tokensOf(`
+    curso treinamento procedimento tratamento aplicacao exame programa plano atendimento reforma
+  `),
+);
+const PRODUCT_KINDS = new Set(tokensOf('produto item modelo unidade'));
 
 /** Sem acento, o verbo "é" ficaria igual ao "e" que separa dois serviços. */
 export function plain(text: string): string {
@@ -157,6 +187,68 @@ export function petsOf(customerText: string, catalog: readonly CatalogItem[]): s
 /** Palavra comum numa mensagem do cliente, que não cita um serviço. */
 export function isCustomerWord(token: string): boolean {
   return CUSTOMER_FILLER.has(token) || isNeutralQuestionWord(token);
+}
+
+/** "Confirmei" e a primeira pessoa do plural, que `stem` reduz: "atendemos" vira "atendem". */
+export function isVerb(token: string): boolean {
+  return (
+    VERBS.has(token) ||
+    (!FILLER.has(token) && /(?:ei|[aei]mo|\p{L}{2}[aei]m)$/u.test(token) && !token.endsWith('gem'))
+  );
+}
+
+/** O que o dono publicou sobre um item. */
+export class PublishedItem {
+  /** Palavras do nome, da base de cobrança e do que o escopo inclui. */
+  readonly words: ReadonlySet<string>;
+  private readonly kindWords: ReadonlySet<string>;
+  private readonly name: Tokens;
+  private readonly basis: Tokens;
+  private readonly scope: Tokens;
+  private readonly isForSomeSpecies: boolean;
+
+  constructor(item: CatalogItem) {
+    this.name = tokensOf(item.name);
+    this.basis = tokensOf(item.chargedBy ?? '');
+    this.scope = tokensOf(item.scope ?? '');
+    this.words = new Set([
+      ...this.name,
+      ...this.basis,
+      ...includedScopeWords(item.scope ?? '').flatMap(tokensOf),
+    ]);
+    this.kindWords = item.kind === 'PRODUCT' ? PRODUCT_KINDS : SERVICE_KINDS;
+    this.isForSomeSpecies = [...this.words].some((word) => SPECIES.has(word));
+  }
+
+  /** O que o preço cobra; os "alunos" do escopo "Turma de até 20 alunos" não contam. */
+  isPricedBy(word: string): boolean {
+    return !NAME_CONNECTIVES.has(word) && [...this.name, ...this.basis].includes(word);
+  }
+
+  /** "Sofá 3 lugares" publica "3 lugares"; em "3 sofás" o número é a quantidade. */
+  publishes(count: string, unit: string): boolean {
+    return [this.name, this.scope].some((words) =>
+      words.some((word, at) => word === count && words[at + 1] === unit),
+    );
+  }
+
+  serves(species: string): boolean {
+    return this.words.has(species) || (!this.isForSomeSpecies && !this.scope.includes(species));
+  }
+
+  /** A palavra pode acompanhar o nome sem mudar o que o preço cobre. */
+  explains(token: string): boolean {
+    if (SPECIES.has(token)) return this.serves(token);
+    return (
+      this.words.has(token) ||
+      this.kindWords.has(token) ||
+      PRICE_WORDS.has(token) ||
+      ATTRIBUTE_LABELS.has(token) ||
+      FILLER.has(token) ||
+      isCustomerWord(token) ||
+      isVerb(token)
+    );
+  }
 }
 
 /** O que cada palavra quer dizer neste catálogo. */
