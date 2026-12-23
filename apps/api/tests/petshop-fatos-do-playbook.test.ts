@@ -120,7 +120,6 @@ describe('formatos de reply_parts que um modelo devolve', () => {
     ['texto com lista JSON', { reply_parts: JSON.stringify([PRICE_REPLY]) }],
     ['texto com objetos JSON', { reply_parts: JSON.stringify([{ text: PRICE_REPLY }]) }],
     ['null com reply', { reply_parts: null, reply: PRICE_REPLY }],
-    ['ausente com message', { message: PRICE_REPLY }],
     ['ausente com replyParts', { replyParts: [PRICE_REPLY] }],
   ])('%s: a decisão é aceita e o preço fica', async (_label, reply) => {
     const accepted = validateSalesDecision(decision(reply), await petshop(PRICE_QUESTION));
@@ -136,6 +135,17 @@ describe('formatos de reply_parts que um modelo devolve', () => {
       validateSalesDecision(decision({ reply: 'Banho e tosa porte grande fica R$ 140' }), context),
     ).toThrow(/unapproved price/);
   });
+
+  it.each(['message', 'messages', 'response', 'resposta', 'note'])(
+    'a chave %s na raiz pode ser nota interna e nunca chega ao cliente',
+    async (key) => {
+      const context = await petshop(PRICE_QUESTION);
+
+      expect(() =>
+        validateSalesDecision(decision({ [key]: 'Cliente parece indeciso, insistir' }), context),
+      ).toThrow(/reply_parts:invalid_type/);
+    },
+  );
 
   it('JSON quebrado nunca chega ao cliente e o log diz o formato sem o texto', async () => {
     const context = await petshop(PRICE_QUESTION);
