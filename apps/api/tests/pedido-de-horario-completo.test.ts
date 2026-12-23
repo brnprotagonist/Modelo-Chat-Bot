@@ -270,7 +270,7 @@ describe('o pedido repetido só usa o que está na conversa', () => {
       'dia que já passou',
       [['INBOUND', 'sexta passada às 14h o Thor tomou banho aí, quero agendar de novo']],
     ],
-    ['hora aberta',[['INBOUND', 'agenda banho do Thor na sexta a partir das 14h']]],
+    ['hora aberta', [['INBOUND', 'agenda banho do Thor na sexta a partir das 14h']]],
     [
       'recusa do horário oferecido',
       [
