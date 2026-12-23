@@ -1,4 +1,4 @@
-import { POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
+import { EMERGENCY_REASON_CODE, POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
@@ -239,6 +239,10 @@ export function handoffPendencyForDecision(
   if (closedReason === 'UNANSWERED_QUESTION') {
     return {
       ...closedPendency!,
+      // A emergência usa o mesmo item da pergunta; a frase o marca como urgente.
+      ...(decision.handoff.reason === EMERGENCY_REASON_CODE
+        ? { reasonCode: EMERGENCY_REASON_CODE }
+        : {}),
       rejectionRule: detail?.rule ?? null,
       rejectedText: detail?.rejectedText ?? null,
     };
@@ -337,7 +341,11 @@ export async function openHandoffPendency(
   >,
   job: ClaimedSalesJob,
   pendency: HandoffPendency,
-  recentMessages: ReadonlyArray<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null }> = [],
+  recentMessages: ReadonlyArray<{
+    direction: 'INBOUND' | 'OUTBOUND';
+    body: string | null;
+    sentAt?: Date;
+  }> = [],
 ): Promise<OpenHandoffPendencyResult> {
   // Um assunto de pergunta já em espera não abre uma segunda Pendência quando o
   // cliente cobra ("alguém pode me responder?"). O dono já tem o item daquela
@@ -354,15 +362,20 @@ export async function openHandoffPendency(
     pendency.kind === 'UNANSWERED_QUESTION' && (newEmergency || bringsNewRequest(recentMessages))
       ? currentCustomerTurnText({ recent_messages: recentMessages })
       : null;
-  const openEmergency =
-    latestRequest === null || newEmergency ? null : openEmergencyReport(recentMessages);
+  const emergencyReport = openEmergencyReport(recentMessages);
+  const openEmergency = latestRequest === null || newEmergency ? null : emergencyReport;
+  // O item aberto antes pode ser uma pergunta de ontem: a emergência mostra a
+  // própria hora e o próprio motivo. A pergunta que chega no meio dela não os muda.
+  const isEmergency = pendency.reasonCode === EMERGENCY_REASON_CODE;
   const alreadyOpen =
     questionPendency &&
     (latestRequest === null || openEmergency !== null) &&
     (await database.hasOpenQuestionPendency(job.tenantId, job.conversationId).catch(() => false));
   if (alreadyOpen && latestRequest === null) return { status: 'opened' };
   const requestText =
-    alreadyOpen && openEmergency !== null ? `${openEmergency}\n${latestRequest}` : latestRequest;
+    alreadyOpen && openEmergency !== null
+      ? `${openEmergency.body}\n${latestRequest}`
+      : latestRequest;
   const input = {
     tenantId: job.tenantId,
     kind: pendency.kind,
@@ -374,7 +387,16 @@ export async function openHandoffPendency(
     reasonCode: pendency.reasonCode,
     rejectionRule: pendency.rejectionRule,
     rejectedText: pendency.rejectedText,
-    ...(requestText === null ? {} : { requestText, replaceRequest: true }),
+    ...(isEmergency
+      ? { openedAt: (emergencyReport ?? recentMessages.at(-1))?.sentAt ?? null }
+      : {}),
+    ...(requestText === null
+      ? {}
+      : {
+          requestText,
+          replaceRequest: true,
+          replaceReason: isEmergency || openEmergency === null,
+        }),
   };
   let failure: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
