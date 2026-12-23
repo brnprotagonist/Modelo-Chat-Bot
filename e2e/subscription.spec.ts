@@ -56,6 +56,7 @@ async function mockBilling(
   options: {
     subscription: Subscription | null;
     checkoutAvailable?: boolean;
+    introOffer?: { introCents: number; planCents: number };
   },
 ) {
   const state = {
@@ -81,6 +82,7 @@ async function mockBilling(
         checkoutAvailable: state.checkoutAvailable,
         billingEnabled: true,
         trial: { startedAt: null, endsAt: null, active: false, expired: false, exempt: false },
+        introOffer: options.introOffer ?? null,
       });
       return;
     }
@@ -227,6 +229,22 @@ test('Assinar abre o Checkout da Stripe na mesma aba, sem rotas antigas', async 
     { name: 'Daniel Prado', email: 'daniel-e2e@example.test' },
   ]);
   expect(state.legacyRequests).toEqual([]);
+});
+
+test('quem nunca assinou vê o preço de inauguração e o valor dos meses seguintes', async ({
+  page,
+}) => {
+  await mockBilling(page, {
+    subscription: null,
+    introOffer: { introCents: 7_990, planCents: 19_700 },
+  });
+  await signIn(page);
+  await openSettings(page);
+  await fillSubscribeForm(page);
+
+  await expect(page.getByTestId('intro-offer')).toHaveText(
+    'Preço de inauguração: 1º mês por R$ 79,90. Depois, R$ 197,00 por mês.',
+  );
 });
 
 test('Gerenciar pagamento abre o Portal da Stripe na mesma aba', async ({ page }) => {

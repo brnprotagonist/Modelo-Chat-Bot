@@ -49,6 +49,7 @@ export function registerBillingRoutes(app: FastifyInstance, options: BillingRout
       checkoutAvailable: result.checkoutAvailable,
       billingEnabled: result.billingEnabled,
       trial: result.trial,
+      introOffer: result.introOffer,
     };
   });
 

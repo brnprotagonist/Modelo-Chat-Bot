@@ -134,7 +134,7 @@ Várias contas gratuitas são um risco aceito pelo Brian. A reserva também acei
 
 ## Assinatura
 
-A cobrança usa a Stripe, num plano mensal único de R$ 197,00. O preço fica no Perfil da empresa.
+A cobrança usa a Stripe, num plano mensal único de R$ 197,00. No preço de inauguração, o 1º mês sai por R$ 79,90 para a empresa que nunca assinou. O preço fica no Perfil da empresa.
 
 ### Pix Automático e cartão
 

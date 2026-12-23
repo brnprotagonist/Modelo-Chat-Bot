@@ -16,6 +16,8 @@ export type BillingConfig = {
   planId: string;
   amountCents: number;
   priceId: string;
+  /** Preço de inauguração do 1º mês; null quando a oferta está desligada. */
+  intro?: { amountCents: number; couponId: string } | null;
   webOrigin: string;
   alertEmail: string;
   webhookSecret: string;
@@ -293,6 +295,7 @@ export function createBillingService(options: {
           checkoutAvailable: boolean;
           billingEnabled: boolean;
           trial: BillingTrialView;
+          introOffer: { introCents: number; planCents: number } | null;
         }
       | { status: 'forbidden' }
     > {
@@ -301,6 +304,9 @@ export function createBillingService(options: {
       const access = await database.getBillingAccess(authSubject, tenantId, scope, clock());
       if (access.status === 'forbidden') return { status: 'forbidden' };
       const checkoutAvailable = billingEnabled && client !== null && config !== null;
+      const neverPaid =
+        !result.subscription ||
+        (result.subscription.method === null && result.subscription.currentPeriodEnd === null);
       return {
         ...result,
         // Mantido para o painel atual; `checkoutAvailable` é o nome novo.
@@ -308,6 +314,10 @@ export function createBillingService(options: {
         checkoutAvailable,
         billingEnabled,
         trial: billingTrialView(access.trial),
+        introOffer:
+          checkoutAvailable && config?.intro && neverPaid
+            ? { introCents: config.intro.amountCents, planCents: config.amountCents }
+            : null,
       };
     },
 
@@ -371,12 +381,20 @@ export function createBillingService(options: {
             return { status: 'conflict' };
           }
         }
+        // O preço de inauguração vale uma vez por empresa: quem já assinou e
+        // cancelou volta pelo preço cheio.
+        const introCoupon =
+          config.intro &&
+          !(existing?.externalCustomerId && (await client.hasStartedSubscription(customerId)))
+            ? config.intro.couponId
+            : null;
         // Cartão e Pix Automático são digitados/autorizados só no Checkout
         // hospedado da Stripe; a Pulso nunca recebe número de cartão.
         const session = await client.createCheckoutSession({
           customerId,
           priceId: config.priceId,
           amountCents: config.amountCents,
+          couponId: introCoupon,
           tenantId,
           successUrl: subscriptionTabUrl('?checkout=success'),
           cancelUrl: subscriptionTabUrl('?checkout=cancelled'),

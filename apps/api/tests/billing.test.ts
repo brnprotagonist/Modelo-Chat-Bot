@@ -160,6 +160,9 @@ function createFakeStripeSdk() {
       },
     },
     subscriptions: {
+      list: async (params: { customer: string }) => ({
+        data: [...subscriptions.values()].filter((item) => item.customer === params.customer),
+      }),
       retrieve: async (id: string) => {
         calls.push({ method: 'subscriptions.retrieve', params: null, id });
         const subscription = subscriptions.get(id);
@@ -258,6 +261,7 @@ const billingConfig = {
   planId: 'plano-mensal-pulso',
   amountCents: 19700,
   priceId: 'price_fake_plano_mensal',
+  intro: { amountCents: 7990, couponId: 'inauguracao' },
   webOrigin: 'http://127.0.0.1:5173',
   alertEmail: 'plataforma@example.test',
   webhookSecret,
@@ -363,6 +367,7 @@ describeWithDatabase('billing routes', () => {
       mode: 'subscription',
       customer: 'cus_fake_1',
       line_items: [{ price: 'price_fake_plano_mensal', quantity: 1 }],
+      discounts: [{ coupon: 'inauguracao' }],
       allowed_payment_method_types: ['card', 'pix'],
       payment_method_options: {
         pix: {
@@ -426,6 +431,7 @@ describeWithDatabase('billing routes', () => {
       checkoutAvailable: true,
       billingEnabled: true,
       trial: { startedAt: null, endsAt: null, active: false, expired: false, exempt: false },
+      introOffer: { introCents: 7990, planCents: 19700 },
     });
 
     const own = await app.inject({
@@ -588,6 +594,34 @@ describeWithDatabase('billing routes', () => {
     expect(again.statusCode).toBe(201);
     expect(fake.customerCreates()).toHaveLength(customersBefore);
     expect(fake.checkoutCreates().at(-1)?.params).toMatchObject({ customer: 'cus_existing_b' });
+  });
+
+  it('gives the intro price once: a company that already subscribed pays the full price', async () => {
+    const offer = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/billing/subscription',
+          headers: { cookie: ownerBCookie },
+        })
+      ).json().introOffer;
+    expect(await offer()).toEqual({ introCents: 7990, planCents: 19700 });
+
+    fake.setSubscription('sub_antiga_b', {
+      customerId: 'cus_existing_b',
+      status: 'canceled',
+      periodEnd: new Date('2026-12-01T00:00:00Z'),
+      tenantId: tenantB,
+    });
+    await pool.query(
+      `UPDATE billing_subscriptions
+       SET status = 'canceled', method = 'card', current_period_end = '2026-12-01'
+       WHERE tenant_id = $1`,
+      [tenantB],
+    );
+    expect(await offer()).toBeNull();
+    expect((await checkout(ownerBCookie)).statusCode).toBe(201);
+    expect(fake.checkoutCreates().at(-1)?.params).not.toHaveProperty('discounts');
   });
 
   it('opens the Customer Portal for the tenant customer and 404s without a subscription', async () => {
@@ -883,6 +917,25 @@ describe('Stripe env', () => {
     // PLATFORM_ALERT_EMAIL sozinho não configura cobrança: ele também serve
     // aos alertas operacionais e não pode derrubar a API com BILLING_ENABLED=false.
     expect(parseStripeEnv({ PLATFORM_ALERT_EMAIL: 'alerta@example.test' })).toBeNull();
+  });
+
+  it('requires the intro price and its coupon together, below the plan price', () => {
+    const base = {
+      STRIPE_SECRET_KEY: 'sk_test_x',
+      STRIPE_WEBHOOK_SECRET: 'whsec_x',
+      STRIPE_PRICE_ID: 'price_x',
+      PLATFORM_ALERT_EMAIL: 'alerta@example.test',
+    };
+    const coupon = { STRIPE_INTRO_COUPON_ID: 'inauguracao' };
+    expect(parseStripeEnv({ ...base, ...coupon, STRIPE_INTRO_PRICE_CENTS: '7990' })).toMatchObject({
+      STRIPE_INTRO_PRICE_CENTS: 7990,
+      STRIPE_INTRO_COUPON_ID: 'inauguracao',
+    });
+    expect(() => parseStripeEnv({ ...base, ...coupon })).toThrow();
+    expect(() => parseStripeEnv({ ...base, STRIPE_INTRO_PRICE_CENTS: '7990' })).toThrow();
+    expect(() =>
+      parseStripeEnv({ ...base, ...coupon, STRIPE_INTRO_PRICE_CENTS: '19700' }),
+    ).toThrow();
   });
 
   it('defaults BILLING_ENABLED off so the API starts without any STRIPE variable', () => {
