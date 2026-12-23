@@ -22,7 +22,7 @@ const HELD_SUBJECT: Readonly<Record<PendingSubject, RegExp | null>> = {
     /\b(?:descont\w*|parcel\w*|juros|vezes|sinal|entrada|condic\w*|negoci\w*|barat\w*|abaix\w*|promo\w*|cupo\w*|vista|\d+\s*x)\b/,
   comprovante: /\b(?:comprovante|pix|pag\w*|caiu|receb\w*|transfer\w*|deposit\w*)\b/,
   atendimento:
-    /\b(?:pessoa|humano|atendente|gerente|remarc\w*|reagend\w*|cancel\w*|reembols\w*|estorn\w*|devol\w*|reclam\w*)\b/,
+    /\b(?:pessoa|humano|atendente|gerente|remarc\w*|reagend\w*|cancel\w*|reembols\w*|estorn\w*|devol\w*|dinheiro|desmarc\w*|reclam\w*)\b/,
   pergunta: null,
 };
 

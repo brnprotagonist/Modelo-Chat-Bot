@@ -152,9 +152,18 @@ describe('agendamento com dados faltando (#539)', () => {
       { intent: 'pergunta_sobre_racao' },
       'Essa ração serve pra gato?',
     ],
-    ['quando o cliente quer cancelar', {}, 'Quero cancelar o agendamento do Thor'],
-  ])('mantém a fala fixa %s', async (_label, overrides, customer) => {
-    const decision = await decide(overrides, { customer });
+  ])(
+    'sem pergunta do backend, entrega a parte segura do modelo %s',
+    async (_l, overrides, customer) => {
+      const decision = await decide(overrides, { customer });
+
+      expect(decision.reply_parts).toEqual([DECISION.reply_parts[1]]);
+      expect(decision.handoff.requested).toBe(true);
+    },
+  );
+
+  it('mantém a fala fixa quando o cliente quer cancelar', async () => {
+    const decision = await decide({}, { customer: 'Quero cancelar o agendamento do Thor' });
 
     expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
     expect(decision.handoff.requested).toBe(true);

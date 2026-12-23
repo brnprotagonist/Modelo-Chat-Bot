@@ -147,6 +147,7 @@ describe('Handoff de pergunta com uma boa resposta do modelo', () => {
     ['parcelas acima da política', 'Dá pra parcelar em 10x sem juros.'],
     ['pagamento confirmado', 'Seu pagamento já foi confirmado.'],
     ['garantia', 'Garantimos o melhor banho.'],
+    ['decisão do dono', 'Pode deixar que vou aprovar seu encaixe.'],
     ['chave Pix sem cadastro', 'Chave Pix: ana@exemplo.com'],
   ])('%s: só a parte barrada sai', async (_label, unsafe) => {
     const context = await petshop(BOOKING);
@@ -255,6 +256,7 @@ describe('pergunta nova com assuntos antigos em espera', () => {
     ['condição', 'E o desconto no Pix?', 'Não temos desconto no Pix'],
     ['comprovante', 'O pagamento caiu?', 'Tá tudo certo por aqui'],
     ['atendimento', 'E a pessoa que ia me atender?', 'Pode falar comigo mesmo'],
+    ['atendimento', 'Quero meu dinheiro de volta.', 'Pode deixar comigo'],
     ['atendimento', 'Mas vocês fazem banho e tosa?', 'Fazemos sim, banho e tosa'],
   ])('%s em espera: a IA não responde "%s"', async (pending, question, reply) => {
     const decision = turn(

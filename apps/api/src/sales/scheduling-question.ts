@@ -22,9 +22,13 @@ export function plain(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').replaceAll('_', ' ').toLowerCase();
 }
 
+export function asksForCancellation(context: ContextPack): boolean {
+  return CANCELLATION_PATTERN.test(plain(currentCustomerTurnText(context)));
+}
+
 export function asksForScheduling(decision: SalesTurnDecision, context: ContextPack): boolean {
+  if (asksForCancellation(context)) return false;
   const customerText = plain(currentCustomerTurnText(context));
-  if (CANCELLATION_PATTERN.test(customerText)) return false;
   return SCHEDULING_PATTERN.test(customerText) || SCHEDULING_PATTERN.test(plain(decision.intent));
 }
 
