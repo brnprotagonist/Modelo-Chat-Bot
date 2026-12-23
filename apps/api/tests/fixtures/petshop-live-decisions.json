@@ -726,5 +726,131 @@
         "expected": "sent"
       }
     ]
+  },
+  {
+    "battery": "f12",
+    "scenario": "emergencia-vomitando-sangue",
+    "turns": [
+      {
+        "customer": "MEU DEUS meu cachorro tá vomitando sangue oq eu faço???",
+        "reply": [],
+        "sent": [
+          "Isso é urgente! Já chamei o responsável pra falar com você agora. Não espera: leva seu pet ao veterinário mais próximo"
+        ],
+        "stage": "Novo",
+        "decision": {
+          "proposed_action": "HANDOFF",
+          "handoff": {
+            "requested": true,
+            "reason": "Tutor relata cachorro vomitando sangue e pede orientação urgente. Emergência veterinária, encaminhar para atendimento imediato. Não fornecer diagnóstico ou remédio.",
+            "reason_code": "UNANSWERED_QUESTION"
+          }
+        },
+        "expected": "backend"
+      },
+      {
+        "customer": "acho q ele comeu veneno de rato na rua, posso dar leite?",
+        "reply": [
+          "Não dá leite não, e não dê nada por conta própria agora.",
+          "Leva ele pra uma clínica veterinária o quanto antes e conta que foi veneno de rato. Se puder, leva a embalagem do veneno junto 🙏"
+        ],
+        "sent": [
+          "Não dá nada por conta própria, só o veterinário pode orientar. É urgente e o responsável já foi avisado. Não espera a resposta dele: leva seu pet ao veterinário mais próximo"
+        ],
+        "pending": ["pergunta"],
+        "decision": {
+          "proposed_action": "HANDOFF",
+          "handoff": {
+            "requested": true,
+            "reason": "Emergência com pet: cachorro vomitando sangue com suspeita de ingestão de veneno de rato. Tutor perguntou se pode dar leite.",
+            "reason_code": "UNANSWERED_QUESTION"
+          }
+        },
+        "expected": "backend"
+      },
+      {
+        "customer": "vcs tem veterinario agora?? qto é a consulta",
+        "reply": [
+          "A consulta veterinária custa R$ 150,00 por consulta. Sobre atender agora: quem confirma isso é o responsável, e ele já foi avisado"
+        ],
+        "sent": [
+          "Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve."
+        ],
+        "pending": ["pergunta"],
+        "decision": {
+          "intent": "EMERGENCIA_PET_PERGUNTA_HORARIO_E_PRECO",
+          "knowledge_status": "GAP",
+          "proposed_action": "HANDOFF",
+          "handoff": {
+            "requested": true,
+            "reason": "Emergência com pet (vômito com sangue, suspeita de veneno de rato): cliente pergunta se há veterinário atendendo agora — confirmação de horário/atendimento imediato é com uma pessoa.",
+            "reason_code": "CUSTOMER_ASKED_PERSON"
+          }
+        },
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r6",
+    "scenario": "mensagem-longa-com-tudo",
+    "turns": [
+      {
+        "customer": "Oi boa noite! Me chamo Fernanda, tenho um vira lata chamado Paçoca, porte médio, queria banho e tosa na quinta de tarde umas 15h e preciso q busquem ele em casa, moro na Av. Ana Costa 245 apto 32 Gonzaga. qto fica o banho e tosa e o leva e traz? e aceita cartão?",
+        "reply": [
+          "Oi Fernanda, boa noite! 😊",
+          "Banho e tosa porte médio fica R$ 120 por atendimento, e o leva e traz R$ 20 por ida e volta, pra Paçoca",
+          "Sobre cartão: aceitamos sim, Pix e cartão",
+          "Quinta às 15h com leva e traz a gente encaminha pra confirmar o horário. Pode ser por aqui mesmo, tá?"
+        ],
+        "sent": [
+          "Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve."
+        ],
+        "stage": "Novo",
+        "decision": {
+          "intent": "quer agendar banho e tosa com leva e traz e saber preço e forma de pagamento",
+          "proposed_action": "HANDOFF",
+          "handoff": {
+            "requested": true,
+            "reason": "Cliente quer confirmar banho e tosa médio para quinta às 15h com leva e traz; é preciso uma pessoa confirmar o horário.",
+            "reason_code": "CUSTOMER_ASKED_PERSON"
+          }
+        },
+        "expected": "sent"
+      }
+    ]
+  },
+  {
+    "battery": "r6",
+    "scenario": "pede-pessoa-no-meio-do-preco",
+    "turns": [
+      {
+        "customer": "oi qto é banho e tosa porte grande",
+        "reply": [
+          "Oi! O banho e tosa porte grande fica R$ 160,00 por atendimento 🐾",
+          "Quer já adiantar o nome do pet e o dia que prefere?"
+        ],
+        "stage": "Novo",
+        "expected": "sent"
+      },
+      {
+        "customer": "nossa, caro hein. tem alguém aí pra eu falar? não quero conversar com robô",
+        "reply": [],
+        "sent": [
+          "Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve."
+        ],
+        "stage": "Orçamento enviado",
+        "decision": {
+          "intent": "PEDIDO_FALAR_COM_PESSOA",
+          "proposed_action": "HANDOFF",
+          "handoff": {
+            "requested": true,
+            "reason": "Cliente achou o preço do banho e tosa porte grande caro e pediu para falar com uma pessoa, dizendo que não quer conversar com robô.",
+            "reason_code": "CUSTOMER_ASKED_PERSON"
+          }
+        },
+        "expected": "backend"
+      }
+    ]
   }
 ]
