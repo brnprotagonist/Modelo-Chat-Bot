@@ -2049,23 +2049,39 @@ function unsafeAgendaLeadIn(text: string, context: ContextPack): boolean {
   return false;
 }
 
+/** Assunto do Handoff que só o dono resolve; `null` quando o catálogo pode responder. */
+function ownerHandoffSubject(decision: SalesTurnDecision): PendingSubject | null {
+  switch (handoffCustomerMessage(decision.handoff.reason_code)) {
+    case HANDOFF_CUSTOMER_MESSAGES.PERSON:
+      return 'atendimento';
+    case HANDOFF_CUSTOMER_MESSAGES.CONDITION:
+      return 'condição';
+    case HANDOFF_CUSTOMER_MESSAGES.RECEIPT:
+      return 'comprovante';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Assuntos em espera que não mudam um preço publicado. Orçamento e condição
+ * decidem valor, e `atendimento` inclui o conflito entre fontes aprovadas.
+ */
+const PRICE_NEUTRAL_SUBJECTS: readonly PendingSubject[] = ['pergunta', 'comprovante'];
+
 /**
  * O turno passaria a pergunta para o dono ou repetiria a espera. Pedido de
  * pessoa, reclamação, comprovante, condição comercial e conflito entre fontes
- * nunca entram aqui.
+ * nunca entram aqui, nem a cobrança de um assunto que pode mudar o preço.
  */
-function leavesQuestionWaiting(decision: SalesTurnDecision): boolean {
-  if (decision.knowledge_status === 'CONFLICT') return false;
+function leavesQuestionWaiting(decision: SalesTurnDecision, context: ContextPack): boolean {
+  if (decision.knowledge_status === 'CONFLICT' || ownerHandoffSubject(decision)) return false;
   if (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts)) {
-    return true;
+    return (context.open_pendencies ?? []).every(({ subject }) =>
+      PRICE_NEUTRAL_SUBJECTS.includes(subject),
+    );
   }
-  if (decision.proposed_action !== 'HANDOFF' && !decision.handoff.requested) return false;
-  const reason = decision.handoff.reason_code;
-  return (
-    reason === 'UNANSWERED_QUESTION' ||
-    reason === 'UNCATALOGUED_QUOTE' ||
-    handoffCustomerMessage(reason) === null
-  );
+  return decision.proposed_action === 'HANDOFF' || decision.handoff.requested;
 }
 
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
@@ -2172,7 +2188,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (receiptReservationTemplate) {
     decision = { ...decision, reply_parts: [RESERVATION_RECEIPT_REPLY] };
   }
-  const catalogReply = leavesQuestionWaiting(decision)
+  const catalogReply = leavesQuestionWaiting(decision, context)
     ? catalogReplyInsteadOfWaiting(context)
     : null;
   if (catalogReply) {
@@ -2208,14 +2224,24 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     context.open_pendencies && context.open_pendencies.length > 0
       ? waitingMessageForSubject(context.open_pendencies[0]!.subject)
       : null;
+  // Um Handoff de outro assunto do dono (pedido de pessoa com uma pergunta em
+  // espera) ainda não tem Pendência: a espera fixa o faria sumir.
+  const ownerSubject = ownerHandoffSubject(decision);
+  const opensAnotherSubject =
+    decision.proposed_action === 'HANDOFF' &&
+    ownerSubject !== null &&
+    !context.open_pendencies?.some(({ subject }) => subject === ownerSubject);
   if (
     openPendencyWaiting &&
+    !opensAnotherSubject &&
     (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts))
   ) {
     // O assunto em espera é outro: se o cliente acabou de pedir o preço de um
     // item publicado no catálogo, a espera não pode engolir essa resposta
     // (r8 de 09/12/2026). O valor vem do catálogo, nunca de uma inferência.
-    const catalogPrice = catalogPriceAnswerForInbound(context);
+    const catalogPrice = leavesQuestionWaiting(decision, context)
+      ? catalogPriceAnswerForInbound(context)
+      : null;
     if (catalogPrice) {
       decision = {
         ...decision,

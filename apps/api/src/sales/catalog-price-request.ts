@@ -1,7 +1,8 @@
-import { businessFactForRequest } from './business-facts.js';
+import { withoutAnsweredFactWords } from './business-facts.js';
 import {
-  beneficiaryWords,
+  asksOnlyFor,
   commercialWords,
+  isNeutralQuestionWord,
   itemNameWords,
   missingAttribute,
   mostSpecificItem,
@@ -26,14 +27,10 @@ export const humanPricingWordsPattern =
 
 const humanPricingQuantityPattern = /\b\d+\b/;
 
-/** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
-const bareQuestionWord =
-  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|ficou|ficar|foi|era|vai|sai|saiu|sair|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite|cabeca)$/;
-
 /** Pedido de preço sem assunto próprio: nenhuma palavra identifica um item. */
 export function isBarePriceQuestion(text: string): boolean {
   const words = text.split(' ').filter(Boolean);
-  return words.length > 0 && words.every((word) => bareQuestionWord.test(word));
+  return words.length > 0 && words.every(isNeutralQuestionWord);
 }
 
 export function normalize(text: string) {
@@ -111,16 +108,6 @@ function recentInboundTexts(context: ContextPack): string[] {
     .map((message) => normalize(message.body ?? ''));
 }
 
-/** O texto só tem o pedido de preço, os itens e para quem é ("pra um cachorro"). */
-function asksOnlyFor(text: string, items: readonly CatalogItem[]): boolean {
-  const known = new Set([
-    ...items.flatMap((item) => commercialWords(`${item.name} ${item.scope ?? ''}`)),
-    ...beneficiaryWords(text),
-    ...['pra', 'para', 'pro', 'meu', 'minha'],
-  ]);
-  return commercialWords(text).every((word) => known.has(word) || bareQuestionWord.test(word));
-}
-
 /** "E banho e tosa de porte grande?" logo depois de um pedido de preço. */
 function continuesPriceRequest(
   text: string,
@@ -138,8 +125,9 @@ function continuesPriceRequest(
  *
  * - nenhum orçamento do painel está em jogo;
  * - a última mensagem pede preço ou continua o pedido anterior;
- * - nenhuma das 3 últimas mensagens traz condição, prazo ou data, e só a
- *   última mensagem é barrada por número (um "NR-17" anterior não é quantidade);
+ * - nenhuma das 3 últimas mensagens traz condição, prazo ou data (salvo, nas
+ *   anteriores, a pergunta que uma frase do dono já responde), e só a última
+ *   mensagem é barrada por número (um "NR-17" anterior não é quantidade);
  * - a última mensagem cita um único item do catálogo, mesmo por nome parcial,
  *   ou não tem assunto próprio ("quanto custa?") e as mensagens anteriores
  *   citam um único item;
@@ -175,9 +163,10 @@ function allowsPublishedPrice(
   if (humanPricingWordsPattern.test(lastInbound) || humanPricingQuantityPattern.test(lastInbound))
     return false;
   // "Vocês abrem no sábado?" cita um dia, mas a empresa já respondeu a isso por
-  // escrito: a pergunta anterior não põe condição no preço pedido agora.
-  return !earlier.some(
-    (text) => humanPricingWordsPattern.test(text) && businessFactForRequest(context, text) === null,
+  // escrito: a pergunta anterior não põe condição no preço pedido agora. Outra
+  // condição na mesma mensagem ("e no pix tem desconto?") continua valendo.
+  return !earlier.some((text) =>
+    humanPricingWordsPattern.test(withoutAnsweredFactWords(context, text)),
   );
 }
 
