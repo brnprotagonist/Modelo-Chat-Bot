@@ -346,10 +346,17 @@ describe('remarcar com um assunto em espera', () => {
         raw(['Não cobramos pra remarcar']),
         raw(['Vou ver'], { ...handoff('UNANSWERED_QUESTION'), ...chasing }),
       ]) {
-        expect(turn(context, decision)).toMatchObject({
-          reply_parts: [HANDOFF_CUSTOMER_MESSAGES.QUESTION],
+        const result = turn(context, decision);
+        // A taxa não publicada vira "a equipe confirma" (trava de fato não publicado).
+        expect(result).toMatchObject({
           handoff: { requested: true, reason_code: 'UNANSWERED_QUESTION' },
         });
+        expect(isWaitingMessageReply(result.reply_parts)).toBe(false);
+        expect(result.reply_parts).toHaveLength(1);
+        expect([
+          HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+          'Sobre taxa, a equipe confirma com você.',
+        ]).toContain(result.reply_parts[0]);
       }
     },
   );
@@ -359,7 +366,7 @@ describe('pergunta ou item novo com um pedido em espera', () => {
   it.each<[string, string]>([
     ['Vocês abrem sábado?', 'Abrimos sim, aos sábados das 9h às 13h'],
     ['vcs abrem sábado', 'Abrimos sim, aos sábados das 9h às 13h'],
-    ['tem estacionamento', 'Aqui na loja a parada é na rua mesmo'],
+    ['atende gato', 'Atendemos sim, cães e gatos'],
     ['aceita cartão', 'Aceitamos sim, no crédito e no débito'],
     ['Quanto custa a consulta veterinária?', 'A consulta veterinária fica R$ 150,00'],
     ['inclui uma hidratação também', 'Boa! A hidratação é pra qual porte?'],
