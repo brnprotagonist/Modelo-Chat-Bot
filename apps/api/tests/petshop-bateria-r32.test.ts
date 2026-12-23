@@ -80,6 +80,27 @@ function shop(messages: Message[], catalogEntries: Catalog): Promise<ContextPack
   );
 }
 
+/** A mesma conversa na tapeçaria, que só cita "pet" no Playbook, ao falar de tecido. */
+function robinson(context: ContextPack): ContextPack {
+  return {
+    ...context,
+    tenant: { ...context.tenant, name: 'Robinson & Robinson Tapeçaria' },
+    playbook: {
+      version: '0.4',
+      runtime_content: readFileSync(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+    },
+    company_configuration: {
+      ...context.company_configuration!,
+      businessSummary:
+        'Tapeçaria em Bertioga. Reforma de sofás e poltronas, com tecido resistente para casa de praia, crianças e pets.',
+    },
+    approved_catalog: [],
+  };
+}
+
 function raw(reply_parts: string[], overrides: Record<string, unknown> = {}) {
   return {
     reply_parts,
@@ -658,14 +679,76 @@ describe('agendamento que o backend não vê', () => {
     expect(result.reply_parts.join('\n')).not.toMatch(/remarquei|d[áa] sim|sexta/i);
   });
 
-  it.each(['me passa o horário de vcs?', 'quero trocar a ração que comprei'])(
-    '"%s" não é remarcação',
-    async (customer) => {
-      const result = await turn(
-        await petshop([['cliente', customer]]),
-        raw(['Me conta um pouco mais, que eu te ajudo?']),
-      );
-      expect(handoffPendencyForDecision(result, job)).toBeNull();
+  it.each([
+    'me passa o horário de vcs?',
+    'quero trocar a ração que comprei',
+    'quero trocar a ração pra outra marca',
+    'quero trocar a ração, qual o horário de vcs?',
+    'posso passar o pix pra amanhã?',
+    'Quero trocar o tecido do sofá para outro',
+  ])('"%s" não é remarcação', async (customer) => {
+    const result = await turn(
+      await petshop([['cliente', customer]]),
+      raw(['Me conta um pouco mais, que eu te ajudo?']),
+    );
+    expect(handoffPendencyForDecision(result, job)).toBeNull();
+    expect(result.reply_parts.join('\n')).not.toContain('a equipe confirma o horário');
+  });
+
+  it.each([
+    'quero remarcar pra outro dia',
+    'dá pra trocar pra outro horário?',
+    'consigo trocar o banho do Thor pra sexta?',
+    'posso passar o Thor pra amanhã?',
+    'queria mudar de dia',
+    'dá pra mudar o horário?',
+    'preciso adiar pra outra semana',
+  ])('"%s" é remarcação', async (customer) => {
+    const context = await petshop([CLAIM, ['empresa', 'Oii, Carla!'], ['cliente', customer]]);
+    const result = await turn(context, raw(['Dá sim!']));
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+    expect(result.reply_parts.join('\n')).toContain('a equipe confirma o horário com você');
+  });
+
+  it.each([
+    'Quero trocar o tecido do sofá para outro mais claro. Qto fica?',
+    'quero trocar a ração pra outra marca, qto fica?',
+    'quero remarcar pra outro dia e tb um orçamento da tosa leão',
+  ])('o pedido de orçamento continua: %s', async (customer) => {
+    const quote_request = {
+      item: 'Troca de tecido',
+      quantity: null,
+      measurements: null,
+      photo_received: false,
+      desired_date: null,
+    };
+    const result = await turn(
+      robinson(await petshop([['cliente', customer]])),
+      raw(['Vou pedir esse orçamento pra equipe'], {
+        proposed_action: 'REQUEST_QUOTE',
+        quote_request,
+      }),
+    );
+    expect(result.quote_request).toEqual(quote_request);
+    expect(result.handoff.reason).not.toBe('Cliente pediu para remarcar');
+    expect(result.reply_parts.join('\n')).not.toContain('a equipe confirma o horário');
+  });
+
+  it.each([
+    'Conseguimos encaixar quinta',
+    'Conseguimos encaixar o Bob na quinta às 10h!',
+    'Consigo encaixar quinta',
+  ])('não oferece um dia que ninguém confirmou: %s', async (reply) => {
+    const context = await petshop([['cliente', 'tem vaga pra banho na quinta?']]);
+    const result = await turn(context, raw([reply]));
+    expect(result.reply_parts.join('\n')).not.toMatch(/quinta/i);
+  });
+
+  it.each(['Conseguimos te ajudar sim! Qual dia fica bom?', 'Conseguimos ver isso na quinta?'])(
+    'mantém a fala que não oferece horário: %s',
+    async (reply) => {
+      const context = await petshop([['cliente', 'tem vaga pra banho na quinta?']]);
+      expect((await turn(context, raw([reply]))).reply_parts).toEqual([reply]);
     },
   );
 });
