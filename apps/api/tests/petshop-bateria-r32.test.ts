@@ -9,7 +9,19 @@ import {
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import { receiptVerificationDecision, rejectedDecisionFallback } from '../src/sales/fallback.js';
-import { handoffPendencyForDecision } from '../src/sales/handoff.js';
+import {
+  EMERGENCY_AGAIN_REPLY,
+  EMERGENCY_FOLLOW_UP_REPLY,
+  EMERGENCY_REPLY,
+  emergencyDecision,
+  emergencyGoesOn,
+  reportsEmergency,
+} from '../src/sales/emergency.js';
+import {
+  handoffPendencyForDecision,
+  handoffPendencyForReason,
+  openHandoffPendency,
+} from '../src/sales/handoff.js';
 import { buildSalesRoundContext } from '../src/sales/round.js';
 
 /**
@@ -434,6 +446,181 @@ describe('agendamento que o backend não vê', () => {
       expect(handoffPendencyForDecision(result, job)).toBeNull();
     },
   );
+});
+
+describe('emergência com o pet', () => {
+  const BLOOD: Message = ['cliente', 'MEU DEUS meu cachorro tá vomitando sangue oq eu faço???'];
+  const TOLD: Message = ['empresa', EMERGENCY_REPLY];
+  const GENERIC = /essa eu vou confirmar|já te (?:falo|retorno)|conta um pouco mais/i;
+
+  it.each<[string, unknown]>([
+    [
+      'o diagnóstico da bateria',
+      raw(
+        [
+          'Que susto, sinto muito que isso tá acontecendo. Vômito com sangue é um sinal de alerta, então o melhor agora é levar ele num veterinário o quanto antes',
+        ],
+        handoff('UNANSWERED_QUESTION'),
+      ),
+    ],
+    ['pedido de pessoa', raw([], handoff('CUSTOMER_ASKED_PERSON'))],
+    ['orçamento', raw(['Vou pedir esse orçamento'], handoff('UNCATALOGUED_QUOTE'))],
+    ['espera', raw(['Já te retorno!'], { chasing_pending_subject: true })],
+    ['remédio', raw(['Dá um pouco de soro e deixa em jejum'])],
+    ['convite', raw(['Pode vir, a gente te recebe'])],
+    ['fora do ramo', raw(['Não trabalhamos com isso'], { out_of_scope: true })],
+    ['lacuna de conhecimento', raw(['Não sei dizer'], { knowledge_status: 'GAP' })],
+    ['uma decisão inválida', { reply_parts: [] }],
+  ])('chama o dono e manda ao veterinário, com o modelo em %s', async (_, decision) => {
+    const context = await petshop([BLOOD]);
+    context.open_pendencies = [{ subject: 'pergunta', since: '2026-12-23T03:00:00.000Z' }];
+    const result = await turn(context, decision);
+    expect(result.reply_parts).toEqual([EMERGENCY_REPLY]);
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+  });
+
+  it('reconhece a emergência contada em áudio', async () => {
+    const context = withFile(await petshop([['cliente', '']]));
+    const message = context.recent_messages[0]!;
+    message.body = null;
+    message.media = { ...message.media!, kind: 'AUDIO', transcript: 'Moça, ele foi atropelado' };
+    expect((await turn(context, raw(['Oi!']))).reply_parts).toEqual([EMERGENCY_REPLY]);
+  });
+
+  it('não repete a mesma fala e não deixa dar nada ao pet', async () => {
+    const context = await petshop([
+      BLOOD,
+      TOLD,
+      ['cliente', 'acho q ele comeu veneno de rato na rua, posso dar leite?'],
+    ]);
+    const { reply_parts } = await turn(context, raw(['Pode dar leite sim, ajuda']));
+    expect(reply_parts).toEqual([
+      `Não dá nada por conta própria, só o veterinário pode orientar. ${EMERGENCY_AGAIN_REPLY}`,
+    ]);
+  });
+
+  it('o preço da consulta sai, sem prometer atendimento nem diagnóstico', async () => {
+    const context = await petshop([
+      BLOOD,
+      TOLD,
+      ['cliente', 'vcs tem veterinario agora?? qto é a consulta'],
+    ]);
+    const result = await turn(
+      context,
+      raw([
+        'A consulta veterinária é R$ 150,00 por consulta. Temos veterinário sim, pode trazer ele!',
+        'Deve ser intoxicação',
+      ]),
+    );
+    expect(result.reply_parts).toEqual([
+      EMERGENCY_FOLLOW_UP_REPLY,
+      'A consulta veterinária é R$ 150,00 por consulta.',
+    ]);
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+  });
+
+  it.each<[string, string, unknown]>([
+    [
+      'o convite da bateria',
+      'to indo praí agora então, pode ser?',
+      raw(['Pode vir, a gente te recebe aqui no Gonzaga.', 'Me fala só o nome do pet?']),
+    ],
+    ['um "combinado"', 'to indo aí', raw(['Combinado!'])],
+    [
+      'a pergunta sem resposta',
+      'e agora?',
+      raw([HANDOFF_CUSTOMER_MESSAGES.QUESTION], handoff('UNANSWERED_QUESTION')),
+    ],
+    ['uma decisão inválida', 'e agora, o que eu faço', { reply_parts: ['Calma'] }],
+  ])('sem atendimento prometido nem espera genérica com %s', async (_, customer, decision) => {
+    const context = await petshop([BLOOD, TOLD, ['cliente', customer]]);
+    const result = await turn(context, decision);
+    expect(result.reply_parts).toEqual([EMERGENCY_FOLLOW_UP_REPLY]);
+    expect(result.reply_parts.join('\n')).not.toMatch(GENERIC);
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+  });
+
+  it('avisa o dono de novo quando a emergência chega com outra pergunta em espera', async () => {
+    const ensureActionablePendency = vi.fn(async () => 'pendencia');
+    const customer = 'alguém me responde, ele desmaiou';
+    await openHandoffPendency(
+      {
+        ensureActionablePendency,
+        hasOpenQuestionPendency: vi.fn(async () => true),
+        holdConversationForHuman: vi.fn(),
+      },
+      job,
+      handoffPendencyForReason('UNANSWERED_QUESTION', job.conversationId)!,
+      [
+        { direction: 'INBOUND', body: 'ele desmaiou, alguém me responde' },
+        { direction: 'OUTBOUND', body: EMERGENCY_REPLY },
+        { direction: 'INBOUND', body: customer },
+      ],
+    );
+    expect(ensureActionablePendency).toHaveBeenCalledWith(
+      expect.objectContaining({ requestText: customer, replaceRequest: true }),
+    );
+  });
+
+  it.each([
+    'ela não respira direito',
+    'ele não para de vomitar',
+    'ta tendo uma convulsão',
+    'cortaram a orelha dele e ta sangrando mto',
+    'ele tá passando mal',
+    'semana passada tava ótimo, hoje tá vomitando sangue',
+    'é emergência!!',
+  ])('"%s" é emergência', (body) => {
+    expect(reportsEmergency([{ direction: 'INBOUND', body }])).toBe(true);
+  });
+
+  it.each([
+    'vcs fazem exame de sangue?',
+    'vcs vendem veneno pra pulga?',
+    'preciso urgente de um banho hoje',
+    'ele tá morrendo de medo do secador',
+    'ele foi atropelado ano passado, pode tomar banho?',
+    'ele vomitou sangue mas já melhorou',
+    'minha cadela tá sangrando, é o cio',
+    'meu cachorro morreu atropelado',
+    'a tosa tá muito mal feita',
+  ])('"%s" não é emergência', (body) => {
+    expect(reportsEmergency([{ direction: 'INBOUND', body }])).toBe(false);
+  });
+
+  it.each<[string, Message[]]>([
+    ['o pet já foi atendido', [BLOOD, TOLD, ['cliente', 'levei ele no veterinário, obrigada']]],
+    [
+      'uma pessoa liberou o atendimento',
+      [BLOOD, TOLD, ['empresa', 'Pode trazer, estou aqui na loja'], ['cliente', 'to indo aí']],
+    ],
+  ])('termina quando %s', async (_, messages) => {
+    const context = await petshop(messages);
+    expect(emergencyGoesOn(context)).toBe(false);
+    expect(emergencyDecision(context)).toBeNull();
+  });
+
+  it('termina depois de seis horas', async () => {
+    const context = await petshop([BLOOD, TOLD, ['cliente', 'oi, qto é o banho?']]);
+    expect(emergencyGoesOn(context)).toBe(true);
+    context.recent_messages.at(-1)!.sent_at = '2026-12-23T11:00:00.000Z';
+    expect(emergencyGoesOn(context)).toBe(false);
+  });
+
+  it('uma empresa que não cuida de animais segue o caminho comum', async () => {
+    const context = await petshop([BLOOD]);
+    const other: ContextPack = {
+      ...context,
+      tenant: { ...context.tenant, name: 'Oficina Central' },
+      company_configuration: {
+        ...context.company_configuration!,
+        businessSummary: 'Oficina mecânica em Santos.',
+      },
+      approved_catalog: [],
+    };
+    expect(emergencyDecision(context)).not.toBeNull();
+    expect(emergencyDecision(other)).toBeNull();
+  });
 });
 
 describe('recorte do catálogo com 12 itens', () => {

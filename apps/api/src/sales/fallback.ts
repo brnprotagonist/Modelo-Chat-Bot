@@ -35,6 +35,7 @@ import {
   currentTurnHasFile,
   RESCHEDULE_REPLY,
 } from './customer-reason.js';
+import { emergencyDecision, emergencyFollowUp, emergencyGoesOn } from './emergency.js';
 import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 
 /** Abertura interrogativa quando a mensagem chega sem o ponto de interrogação. */
@@ -454,6 +455,8 @@ function salesReplyDecision(context: ContextPack): SalesTurnDecision {
  * a mesma função para mostrar ao dono o que o WhatsApp vai responder.
  */
 export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
+  const emergency = emergencyDecision(context);
+  if (emergency) return emergency;
   const source = `playbook:${context.playbook.version}`;
 
   if (customerRecentlyRequestedPix(context) && context.payment.pix) {
@@ -753,7 +756,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
   ) {
     return closedReasonDecision(context, 'UNANSWERED_QUESTION', HANDOFF_CUSTOMER_MESSAGES.QUESTION);
   }
-  return salesReplyDecision(context);
+  return emergencyGoesOn(context) ? emergencyFollowUp(context) : salesReplyDecision(context);
 }
 
 /**

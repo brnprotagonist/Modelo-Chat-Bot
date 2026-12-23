@@ -2,6 +2,7 @@ import { POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
+import { reportsEmergency } from './emergency.js';
 import { bringsNewRequest } from './pending-chase.js';
 import { currentCustomerTurnText, sameQuoteItem } from './price-authorization.js';
 import { promisesBookingConfirmation } from './unconfirmed-time.js';
@@ -348,7 +349,8 @@ export async function openHandoffPendency(
     pendency.kind === 'UNANSWERED_QUESTION' ||
     (pendency.kind === 'CRITICAL_BLOCK' && pendency.reasonCode === 'KNOWLEDGE_GAP');
   const latestRequest =
-    pendency.kind === 'UNANSWERED_QUESTION' && bringsNewRequest(recentMessages)
+    pendency.kind === 'UNANSWERED_QUESTION' &&
+    (bringsNewRequest(recentMessages) || reportsEmergency(recentMessages))
       ? currentCustomerTurnText({ recent_messages: recentMessages })
       : null;
   if (questionPendency && latestRequest === null) {

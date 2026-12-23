@@ -21,6 +21,12 @@ import {
   REPLY_PARTS_LIMIT,
   salesTurnDecisionSchema,
 } from './contracts.js';
+import {
+  emergencyDecision,
+  emergencyFollowUp,
+  emergencyGoesOn,
+  withoutEmergencyRisk,
+} from './emergency.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { asksAnotherSubject } from './pending-chase.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
@@ -2149,7 +2155,25 @@ function leavesQuestionWaiting(decision: SalesTurnDecision, context: ContextPack
   return decision.proposed_action === 'HANDOFF' || decision.handoff.requested;
 }
 
+/**
+ * Porta única de toda fala ao cliente. Numa emergência com o pet o backend
+ * responde sozinho; nas mensagens seguintes a fala do modelo só sai sem promessa
+ * de atendimento, diagnóstico ou remédio, e a espera genérica nunca sai.
+ */
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
+  const emergency = emergencyDecision(context);
+  if (emergency) return emergency;
+  const decision = validateOrdinaryDecision(input, context);
+  if (!emergencyGoesOn(context)) return decision;
+  const text = decision.reply_parts.join('\n');
+  const genericWait =
+    isWaitingMessageReply(decision.reply_parts) ||
+    text === HANDOFF_CUSTOMER_MESSAGES.QUESTION ||
+    text === CONTINUATION_WITHOUT_GREETING_REPLY;
+  return genericWait ? emergencyFollowUp(context) : withoutEmergencyRisk(decision, context);
+}
+
+function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
     logDecisionSchemaIssues(parsed.error.issues, input);
