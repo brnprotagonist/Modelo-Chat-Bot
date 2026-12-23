@@ -41,7 +41,27 @@ type Message = ['cliente' | 'empresa', string];
 type Catalog = NonNullable<ContextPack['approved_catalog']>;
 
 function petshop(messages: Message[], extraItems: Catalog = []): Promise<ContextPack> {
-  const catalogEntries = [...companyConfiguration.catalogEntries, ...extraItems];
+  return shop(messages, [...companyConfiguration.catalogEntries, ...extraItems]);
+}
+
+/** O mesmo pet shop com outro catálogo: `[nome, centavos, escopo?]`. */
+function shopSelling(
+  messages: Message[],
+  items: Array<[name: string, priceCents: number, scope?: string]>,
+): Promise<ContextPack> {
+  return shop(
+    messages,
+    items.map(([name, priceCents, scope = name]) => ({
+      ...companyConfiguration.catalogEntries[0]!,
+      name,
+      priceCents,
+      scope,
+      chargedBy: 'por atendimento',
+    })),
+  );
+}
+
+function shop(messages: Message[], catalogEntries: Catalog): Promise<ContextPack> {
   return buildSalesRoundContext(
     {
       tenant: { id: 'tenant-petshop', name: 'Patinhas Pet Shop', slug: 'patinhas' },
@@ -295,6 +315,156 @@ describe('preço publicado em linguagem informal', () => {
     expect(() =>
       validateSalesDecision(raw(['O banho simples com corte de unha fica R$ 40']), context),
     ).toThrow(/unapproved price/);
+  });
+
+  it.each<[string, string, string]>([
+    [
+      'complemento antes dos dois-pontos',
+      'qto é o banho com hidratação? ele é porte médio',
+      'Banho porte médio + hidratação: R$ 70',
+    ],
+    [
+      'lista de serviços antes dos dois-pontos',
+      'qto é banho, hidratação e corte de unha? ele é porte médio',
+      'Banho médio, hidratação e corte de unha: R$ 70',
+    ],
+    [
+      'complemento antes do item',
+      'qto é o banho com hidratação? ele é porte médio',
+      'Hidratação + banho normal médio: R$ 70',
+    ],
+    [
+      'complemento numa linha e preço na outra',
+      'qto é o banho com hidratação? ele é porte médio',
+      'Banho médio + hidratação\nR$ 70',
+    ],
+    ['quantidade', 'qto fica o banho dos meus dois? porte médio', '2 banhos porte médio: R$ 70'],
+    ['sinal', 'qto é o sinal do banho? porte médio', 'Sinal do banho médio: R$ 70'],
+    ['sinal antes do valor', 'qto é o sinal? porte médio', 'Sinal: R$ 70 do banho médio'],
+    ['dois serviços do catálogo', 'qto fica tudo?', 'Leva e traz + banho médio: R$ 70'],
+    ['adjetivo que não é porte', 'Uma pequena dúvida, qto é o banho?', 'O banho fica R$ 50'],
+    ['dúvida com possessivo', 'tenho uma pequena dúvida, qto é o banho?', 'O banho fica R$ 50'],
+    ['despedida', 'qto é o banho? um grande abraço', 'O banho fica R$ 95'],
+    ['preço médio', 'qual o preço médio do banho?', 'O banho fica R$ 70'],
+    ['casa pequena', 'minha casa é pequena, qto é o banho?', 'O banho fica R$ 50'],
+    [
+      'adjetivo da própria resposta',
+      'qto é o banho?',
+      'Uma pequena observação: o banho fica R$ 50',
+    ],
+  ])('não aceita o preço do item com %s', async (_, customer, reply) => {
+    const context = await petshop([['cliente', customer]]);
+    expect(() => validateSalesDecision(raw(reply.split('\n')), context)).toThrow(
+      /unapproved price/,
+    );
+  });
+
+  const DOG_ONLY: Array<[string, number]> = [['Banho cachorro porte pequeno', 5000]];
+  const LETTER_SIZES: Array<[string, number]> = [
+    ['Banho P', 5000],
+    ['Banho M', 7000],
+    ['Banho G', 9500],
+  ];
+
+  it.each<[string, Array<[string, number, string?]>, string, string]>([
+    ['outra espécie', DOG_ONLY, 'qto é o banho pro meu gato?', 'O banho pro gato fica R$ 50'],
+    [
+      'outra espécie com o porte',
+      DOG_ONLY,
+      'qto é o banho da minha gatinha? porte pequeno',
+      'O banho porte pequeno pra gatinha fica R$ 50',
+    ],
+    [
+      'espécie que só o cliente disse',
+      DOG_ONLY,
+      'tenho um gato pequeno, qto é o banho?',
+      'O banho pequeno normal fica R$ 50',
+    ],
+    [
+      'espécie do escopo',
+      [['Banho porte pequeno', 5000, 'Banho para cachorro']],
+      'qto é o banho pro gato? porte pequeno',
+      'O banho pro gato fica R$ 50',
+    ],
+    [
+      'porte que o único item não tem',
+      DOG_ONLY,
+      'qto é o banho do meu cachorro? porte grande',
+      'O banho do cachorro fica R$ 50',
+    ],
+    ['tosa higiênica', [['Tosa higiênica', 4000]], 'qto é a tosa?', 'A tosa fica R$ 40'],
+    [
+      'consulta de retorno',
+      [['Consulta retorno', 8000]],
+      'qto é a consulta?',
+      'A consulta fica R$ 80',
+    ],
+    [
+      'consulta e retorno',
+      [['Consulta retorno', 8000]],
+      'qto é a consulta e o retorno?',
+      'A consulta fica R$ 80',
+    ],
+    [
+      'reciclagem',
+      [['Treinamento NR-35 reciclagem', 9000]],
+      'qto é o treinamento de NR-35?',
+      'O treinamento NR-35 fica R$ 90',
+    ],
+    ['"p" de "para"', LETTER_SIZES, 'qto é o banho p cachorro?', 'O banho fica R$ 50'],
+    ['"p" na resposta', LETTER_SIZES, 'qto é o banho?', 'O banho p cachorro fica R$ 50'],
+  ])('não aceita o preço de outro item: %s', async (_, catalog, customer, reply) => {
+    const context = await shopSelling([['cliente', customer]], catalog);
+    expect(() => validateSalesDecision(raw([reply]), context)).toThrow(/unapproved price/);
+  });
+
+  it.each<[string, Array<[string, number]>, Message[], string]>([
+    [
+      'a mesma espécie',
+      DOG_ONLY,
+      [['cliente', 'qto é o banho pro meu cachorrinho? porte pequeno']],
+      'O banho pro cachorro fica R$ 50',
+    ],
+    [
+      'a palavra omitida que o cliente disse',
+      [['Tosa higiênica', 4000]],
+      [['cliente', 'qto é a tosa higiênica?']],
+      'A tosa fica R$ 40',
+    ],
+    [
+      'o porte em letra',
+      LETTER_SIZES,
+      [['cliente', 'qto é o banho? ele é porte P']],
+      'O banho normal fica R$ 50',
+    ],
+    [
+      'a letra junto do serviço',
+      LETTER_SIZES,
+      [['cliente', 'qto é o banho M?']],
+      'O banho fica R$ 70',
+    ],
+  ])('continua aceitando %s', async (_, catalog, messages, reply) => {
+    const { reply_parts } = await turn(await shopSelling(messages, catalog), raw([reply]));
+    expect(reply_parts).toEqual([reply]);
+  });
+
+  it.each([
+    'pequeno',
+    'é pequeno',
+    'acho que é pequeno',
+    'ela é bem pequena',
+    'o porte dele é pequeno',
+    'é um shih tzu, porte pequeno',
+    'meu cachorro é pequeno',
+    'cachorro pequeno peludo',
+  ])('lê o porte em "%s"', async (answer) => {
+    const context = await petshop([
+      ['cliente', 'qto é o banho?'],
+      ['empresa', 'Qual o porte do seu pet?'],
+      ['cliente', answer],
+    ]);
+    const reply = 'O banho normal fica R$ 50 por banho';
+    expect((await turn(context, raw([reply]))).reply_parts).toEqual([reply]);
   });
 
   it('a recusa de um porte só vira a pergunta do porte, nunca a espera fixa', async () => {
