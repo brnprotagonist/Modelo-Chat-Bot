@@ -345,6 +345,38 @@ describeWithDatabase('comprovante de reserva da agenda', () => {
     }
   });
 
+  it.each([
+    'Segue o comprovante, se não der certo vcs devolvem o dinheiro né',
+    'Comprovante de Pix. Em caso de erro, solicite a devolução do valor',
+    'fiz o pix! quero agendar pra sexta, se chover devolvem o sinal?',
+  ])(
+    'o comprovante que cita a devolução abre a verificação e pausa a reserva: %s',
+    async (text) => {
+      const reservationId = await insertReservation({
+        tenantId: tenantA,
+        conversationId: conversationA,
+      });
+      const say = (body: string) =>
+        admin.query(
+          `UPDATE messages SET text_body = $3 WHERE tenant_id = $1 AND external_message_id = $2`,
+          [tenantA, receiptA, body],
+        );
+      try {
+        await say(text);
+        await expect(database.ensurePaymentVerificationForIncoming(jobA)).resolves.toEqual(
+          expect.any(String),
+        );
+        const paused = await admin.query(
+          `SELECT hold_paused_at IS NOT NULL AS paused FROM calendar_reservations WHERE id = $1`,
+          [reservationId],
+        );
+        expect(paused.rows).toEqual([{ paused: true }]);
+      } finally {
+        await say('Segue o comprovante do Pix');
+      }
+    },
+  );
+
   it('não abre verificação para reserva vencida, expirada ou cancelada', async () => {
     const reservationId = await insertReservation({
       tenantId: tenantA,

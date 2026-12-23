@@ -2,7 +2,7 @@ import { POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
-import { reportsEmergency } from './emergency.js';
+import { openEmergencyReport, reportsEmergency } from './emergency.js';
 import { bringsNewRequest } from './pending-chase.js';
 import { currentCustomerTurnText, sameQuoteItem } from './price-authorization.js';
 import { promisesBookingConfirmation } from './unconfirmed-time.js';
@@ -348,17 +348,21 @@ export async function openHandoffPendency(
   const questionPendency =
     pendency.kind === 'UNANSWERED_QUESTION' ||
     (pendency.kind === 'CRITICAL_BLOCK' && pendency.reasonCode === 'KNOWLEDGE_GAP');
+  // Uma emergência que continua não some do item: o pedido novo entra depois dela.
+  const newEmergency = reportsEmergency(recentMessages);
   const latestRequest =
-    pendency.kind === 'UNANSWERED_QUESTION' &&
-    (bringsNewRequest(recentMessages) || reportsEmergency(recentMessages))
+    pendency.kind === 'UNANSWERED_QUESTION' && (newEmergency || bringsNewRequest(recentMessages))
       ? currentCustomerTurnText({ recent_messages: recentMessages })
       : null;
-  if (questionPendency && latestRequest === null) {
-    const alreadyOpen = await database
-      .hasOpenQuestionPendency(job.tenantId, job.conversationId)
-      .catch(() => false);
-    if (alreadyOpen) return { status: 'opened' };
-  }
+  const openEmergency =
+    latestRequest === null || newEmergency ? null : openEmergencyReport(recentMessages);
+  const alreadyOpen =
+    questionPendency &&
+    (latestRequest === null || openEmergency !== null) &&
+    (await database.hasOpenQuestionPendency(job.tenantId, job.conversationId).catch(() => false));
+  if (alreadyOpen && latestRequest === null) return { status: 'opened' };
+  const requestText =
+    alreadyOpen && openEmergency !== null ? `${openEmergency}\n${latestRequest}` : latestRequest;
   const input = {
     tenantId: job.tenantId,
     kind: pendency.kind,
@@ -370,7 +374,7 @@ export async function openHandoffPendency(
     reasonCode: pendency.reasonCode,
     rejectionRule: pendency.rejectionRule,
     rejectedText: pendency.rejectedText,
-    ...(latestRequest === null ? {} : { requestText: latestRequest, replaceRequest: true }),
+    ...(requestText === null ? {} : { requestText, replaceRequest: true }),
   };
   let failure: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {

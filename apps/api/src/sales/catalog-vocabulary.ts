@@ -1,0 +1,255 @@
+import { isNeutralQuestionWord } from './catalog-specificity.js';
+import type { ContextPack } from './contracts.js';
+
+export type CatalogItem = NonNullable<ContextPack['approved_catalog']>[number];
+export type Tokens = readonly string[];
+
+/** Itens que só mudam no porte: "Banho porte pequeno", "médio" e "grande". */
+export type Family = {
+  /** Palavras do nome, sem o porte; a primeira é a mais genérica ("consulta"). */
+  core: Tokens;
+  /** "Banho e tosa" só é citado inteiro: "tosa" sozinha é outro serviço. */
+  compound: boolean;
+  items: Array<{ item: CatalogItem; size: string | null }>;
+};
+
+export const ATTRIBUTE_LABELS = new Set(['porte', 'tamanho']);
+const SIZES = ['pequeno', 'medio', 'grande', 'mini', 'gigante', 'pp', 'p', 'm', 'g', 'gg'];
+export const NAME_CONNECTIVES = new Set(
+  'a o as os e ou de da do das dos em na no nas nos para por com ao'.split(' '),
+);
+/** "Praia Grande" é endereço e "em média" é cálculo: nenhum dos dois é porte. */
+const NOT_A_SIZE_AFTER = new Set(['praia', 'campo', 'rio', 'varzea', 'vargem', 'em']);
+
+/** Palavras que podem cercar o item na frase do preço sem mudar o serviço. */
+export const FILLER = new Set(
+  tokensOf(`
+    a o as os um uma e ou de da do das dos em na no nas nos pra pro para por ao aos com
+    que se mas ja la ai aqui so somente apenas mesmo msm tambem tb tbm entao assim agora
+    eu ele ela eles elas voce vc voces vcs te me lhe gente dele dela deles delas seu sua seus
+    suas meu minha nosso nossa nossos nossas esse essa este esta isso desse dessa outro outra
+    oi ola opa oie bom boa dia tarde noite bem sim claro certo beleza show perfeito otimo legal
+    maravilha entendi obrigado obrigada segue
+    eh sao foi era seria ta esta estao fica ficam ficou ficaria sai saem saiu sairia custa custam
+    custaria cobra cobram cobramos vai vao tem temos fazemos faz damos da dao oferecemos
+    comeca varia variam depende dependem conforme acordo partir ate entre
+    preco precos valor valores fixo tabelado custo investimento tabela servico servicos opcao opcoes
+    normal comum simples tradicional avulso avulsa cada unidade carinho prazer
+    pix cartao dinheiro debito credito
+    pet pets bichinho animal raca
+  `),
+);
+/** O preço do banho de cachorro não é o do gato: `stem` reduz cada bicho a um destes. */
+export const SPECIES = new Set(['cachorro', 'gato']);
+const CUSTOMER_FILLER = new Set(
+  tokensOf(`
+    hoje amanha segunda terca quarta quinta sexta sabado domingo feira manha
+    qto qnto qnt qt quero queria gostaria agendar marcar pfv blz
+  `),
+);
+const ARTICLES = new Set(['a', 'o', 'os', 'um', 'uma']);
+/** Depois delas, uma palavra desconhecida muda o serviço: "banho com hidratação". */
+const MODIFIER_LINKS = new Set(tokensOf('com c de sem mais'));
+
+/** De quem é o porte: "pet pequeno", "filhote grande". */
+const PET_WORDS = new Set([...SPECIES, ...tokensOf('pet bicho bichinho animal filhote raca')]);
+/** Palavras entre o dono do porte e o porte: "o porte dele é bem pequeno". */
+const SIZE_LINKS = new Set(
+  tokensOf(`
+    e eh sao era ser seja seria ta esta fica deve acho creio que q so bem muito mto mais meio tipo
+    um uma o a os as de do da dos no na em p pra pro para ele ela eles elas dele dela deles delas
+    meu minha meus minhas seu sua tenho tem temos eu vc voce sim oi ola opa entao ai aqui
+    quero queria qto quanto normal comum simples considerado considerada
+  `),
+);
+const COPULAS = new Set(tokensOf('eh sao era ta esta bem muito mto mais meio'));
+const LETTER_SIZES = new Set(['pp', 'p', 'm', 'g', 'gg']);
+/** Depois de "banho P": em "banho p cachorro" e "banho p ele", o "p" é "para". */
+const AFTER_LETTER_SIZE = new Set(
+  tokensOf('e eh fica ficam sai saem custa custam por qto quanto pra pro para do da no na'),
+);
+/** "Minha casa é pequena" e "tenho uma pequena dúvida" não falam do pet. */
+const NOT_A_PET = new Set(
+  tokensOf(`
+    duvida pergunta questao problema pedido interesse pressa urgencia horario orcamento plano nome
+    casa apartamento ape ap predio quintal carro loja filho filha marido esposa mulher mae pai amigo
+    amiga vizinho vizinha
+  `),
+);
+
+/** Sem acento, o verbo "é" ficaria igual ao "e" que separa dois serviços. */
+export function plain(text: string): string {
+  return text
+    .normalize('NFC')
+    .replace(/(?<!\p{L})é(?!\p{L})/giu, 'eh')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase();
+}
+
+function stem(word: string): string {
+  if (
+    /^(?:cachorr(?:[oa]|inh[oa])|cadel(?:a|inha)|dog(?:u?inho)?|cao|cae|caozinho)s?$/.test(word)
+  ) {
+    return 'cachorro';
+  }
+  if (/^gat(?:[oa]|inh[oa])s?$/.test(word)) return 'gato';
+  if (word.length < 4) return word;
+  if (/^pequen/.test(word)) return 'pequeno';
+  if (/^medi[oa]s?$/.test(word)) return 'medio';
+  if (/^grand(?:es?|ao|ona)$/.test(word)) return 'grande';
+  const singular = word.replace(/(\p{L})\1/gu, '$1').replace(/s$/, '');
+  // "Veterinário" e "veterinária"; em palavra curta a vogal separa "banho" de "banha".
+  return singular.length >= 7 ? singular.replace(/[ao]$/, '') : singular;
+}
+
+/** Palavras sem acento, plural nem hífen: "anti-rábicas" e "antirrábica" são iguais. */
+export function tokensOf(text: string): string[] {
+  const joined = plain(text)
+    .replace(/\banti[\s-]+(?=r)/g, 'anti')
+    .replace(/\bp\//g, 'pra ')
+    .replace(/\b([b-df-hj-np-tv-z]{1,3})[\s-]+(?=\d)/g, '$1');
+  return (joined.match(/[\p{L}\p{N}]+/gu) ?? []).map(stem);
+}
+
+export const includesAll = (words: Tokens, wanted: Tokens) =>
+  wanted.every((word) => words.includes(word));
+
+function familiesOf(catalog: readonly CatalogItem[]): Family[] {
+  const families = new Map<string, Family>();
+  for (const item of catalog) {
+    const words = tokensOf(item.name);
+    const label = words.findIndex((word) => ATTRIBUTE_LABELS.has(word));
+    const size =
+      (label < 0 ? undefined : words[label + 1]) ??
+      words.find((word) => SIZES.includes(word)) ??
+      null;
+    const core = words.filter(
+      (word) => word !== size && !ATTRIBUTE_LABELS.has(word) && !NAME_CONNECTIVES.has(word),
+    );
+    const key = [...core].sort().join(' ');
+    const compound = /\s(?:e|ou)\s|[+/]/.test(plain(item.name));
+    const family = families.get(key) ?? { core, compound, items: [] };
+    family.items.push({ item, size });
+    families.set(key, family);
+  }
+  return [...families.values()];
+}
+
+/** Nome do pet na resposta: "pro Thor", "do Paçoca". */
+export function petNames(text: string): string[] {
+  const pattern = /(?<!\p{L})(?:d[oa]|pr[oa]|para)\s+(?:[oa]\s+)?(\p{Lu}\p{Ll}+)/gu;
+  return [...text.matchAll(pattern)].flatMap((match) => tokensOf(match[1]!));
+}
+
+/** A raça ou o bicho que o cliente disse ter: "do meu shih tzu", "tenho um golden". */
+export function petsOf(customerText: string, catalog: readonly CatalogItem[]): string[] {
+  const services = new Set(catalog.flatMap(({ name }) => tokensOf(name)));
+  const pattern =
+    /\b(?:meu|minha|tenho uma?) (?:(?:pequeno|medio|grande) )?(\p{L}+)(?: (\p{L}+))?/gu;
+  return [...tokensOf(customerText).join(' ').matchAll(pattern)].flatMap(([, pet, breed]) =>
+    (services.has(pet!) && !SPECIES.has(pet!)) || NOT_A_PET.has(pet!)
+      ? []
+      : [pet!, breed ?? ''].filter((word) => !services.has(word) && !SIZES.includes(word)),
+  );
+}
+
+/** Palavra comum numa mensagem do cliente, que não cita um serviço. */
+export function isCustomerWord(token: string): boolean {
+  return CUSTOMER_FILLER.has(token) || isNeutralQuestionWord(token);
+}
+
+/** O que cada palavra quer dizer neste catálogo. */
+export class Vocabulary {
+  readonly families: Family[];
+  private readonly coreWords: ReadonlySet<string>;
+  private readonly sizeWords: ReadonlySet<string>;
+  private readonly known: ReadonlySet<string>;
+
+  constructor(
+    catalog: readonly CatalogItem[],
+    private readonly names: Tokens,
+  ) {
+    this.families = familiesOf(catalog);
+    this.coreWords = new Set(this.families.flatMap(({ core }) => core));
+    this.sizeWords = new Set([
+      ...SIZES,
+      ...this.families.flatMap(({ items }) => items.flatMap(({ size }) => size ?? [])),
+    ]);
+    this.known = new Set([
+      ...FILLER,
+      ...SPECIES,
+      ...ATTRIBUTE_LABELS,
+      ...this.coreWords,
+      ...this.sizeWords,
+      ...names,
+      ...catalog.flatMap(({ chargedBy }) => tokensOf(chargedBy ?? '')),
+    ]);
+  }
+
+  coreIn(tokens: Tokens): string[] {
+    return [...new Set(tokens.filter((token) => this.coreWords.has(token)))];
+  }
+
+  isSize(token: string): boolean {
+    return this.sizeWords.has(token);
+  }
+
+  isKnown(token: string): boolean {
+    return this.known.has(token);
+  }
+
+  /** Os portes ditos nas orações: "porte médio", "cachorro pequeno", "é grande". */
+  sizesIn(clauses: readonly Tokens[]): string[] {
+    const sizes = clauses.flatMap((clause) =>
+      clause.filter((token, at) => this.isSize(token) && this.isSizeOfPet(clause, at)),
+    );
+    return [...new Set(sizes)];
+  }
+
+  /** "Uma pequena dúvida", "preço médio" e "banho p cachorro" não dizem o porte. */
+  private isSizeOfPet(clause: Tokens, at: number): boolean {
+    const previous = clause[at - 1] ?? '';
+    const next = clause[at + 1];
+    if (NOT_A_SIZE_AFTER.has(previous)) return false;
+    const owner = clause
+      .slice(0, at)
+      .filter((token) => !SIZE_LINKS.has(token) && !this.isSize(token))
+      .at(-1);
+    if (ATTRIBUTE_LABELS.has(owner ?? '') || ATTRIBUTE_LABELS.has(next ?? '')) return true;
+    if (LETTER_SIZES.has(clause[at]!) && next && !AFTER_LETTER_SIZE.has(next)) return false;
+    const qualifiesNext = next !== undefined && !this.isKnown(next) && !isCustomerWord(next);
+    if (owner === undefined) return !qualifiesNext || COPULAS.has(previous);
+    const describesPet =
+      PET_WORDS.has(owner) || this.names.includes(owner) || this.coreWords.has(owner);
+    return describesPet && !(qualifiesNext && ARTICLES.has(previous));
+  }
+
+  /** O único serviço que estas palavras citam; `null` em qualquer dúvida. */
+  familyOf(words: Tokens): Family | null {
+    const exact = this.families.find(
+      ({ core }) => core.length === words.length && includesAll(core, words),
+    );
+    if (exact) return exact;
+    const partial = this.families.filter(
+      ({ core, compound }) => !compound && includesAll(core, words),
+    );
+    if (partial.length === 1) return partial[0]!;
+    // "Banho pro cachorro" cita o banho mesmo num catálogo com "Ração para cachorro".
+    const specific = words.filter((word) => !FILLER.has(word) && !SPECIES.has(word));
+    return specific.length > 0 && specific.length < words.length ? this.familyOf(specific) : null;
+  }
+
+  /** "Banho medicinal", "banho com hidratação", "banho e hidratação". */
+  changesService(tokens: Tokens, alsoKnown: (token: string) => boolean = () => false): boolean {
+    return tokens.some((token, at) => {
+      if (this.isKnown(token) || alsoKnown(token)) return false;
+      if (this.coreWords.has(tokens[at - 1] ?? '')) return true;
+      const link = at - (ARTICLES.has(tokens[at - 1] ?? '') ? 2 : 1);
+      return (
+        MODIFIER_LINKS.has(tokens[link] ?? '') ||
+        (/^eh?$/.test(tokens[link] ?? '') && this.coreWords.has(tokens[link - 1] ?? ''))
+      );
+    });
+  }
+}

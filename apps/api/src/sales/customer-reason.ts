@@ -15,9 +15,15 @@ const PERSON_REASONS: ReadonlyArray<string | null | undefined> = [
   'PAID_RESCHEDULE_OR_CANCEL',
 ];
 
-const NEW_DAY = String.raw`(?:pra|para|pro)\s+(?:[oa]\s+)?(?:segunda|terca|quarta|quinta|sexta|sabado|domingo|hoje|amanha|dia|outr[oa])`;
+const NEW_DAY = String.raw`(?:pra|para|pro)\s+(?:[oa]\s+)?(?:(?:segunda|terca|quarta|quinta|sexta)(?!\s+(?:dose|opcao|via|parcela))|sabado|domingo|hoje|amanha|dia|outr[oa]s?\s+(?:dia|data|horario|hora|semana|mes|momento|periodo|turno))`;
+/** "Trocar o tecido" e "passar o Pix" não mudam um horário. */
+const NOT_BOOKED = String.raw`(?:pix|pagamento|sinal|valor|dinheiro|preco|cartao|boleto|conta|comprovante|orcamento|racao|tecido|produto|peca|cor|marca|modelo|tamanho|endereco|numero|contato|foto|lista|dados)`;
 const RESCHEDULE_PATTERN = new RegExp(
-  String.raw`\b(?:remarc|reagend)\w*|\b(?:troc|mud|adi|antecip)ar?\b.{0,20}\b(?:(?:de|o|a)\s+(?:dia|data|horario|hora)|${NEW_DAY})\b|\bpassar?\b.{0,20}\b${NEW_DAY}\b`,
+  [
+    String.raw`\b(?:remarc|reagend)\w*`,
+    String.raw`\b(?:troc|mud|adi|antecip)ar?\s+(?:(?:de|[oa]|meu|minha|esse|essa|nosso|nossa)\s+)*(?:dia|data|horario|hora)\b`,
+    String.raw`\b(?:(?:troc|mud|adi|antecip)ar?|passar?)\b(?:(?!\b${NOT_BOOKED}s?\b)[^,.;!?\n]){0,20}\b(?:${NEW_DAY}|de\s+(?:dia|data|horario))\b`,
+  ].join('|'),
 );
 const RESCHEDULE_FEE_PATTERN = /\b(?:taxa|multa|cobra\w*|custa|paga\w*)\b/;
 
@@ -96,7 +102,8 @@ const GRANTED_PATTERN =
 /**
  * Pedido de remarcação sem agenda: só o dono pode mudar o horário. O turno abre a
  * mesma Pendência de um horário que a equipe confirma, e a fala do backend entra
- * antes da primeira pergunta do modelo.
+ * antes da primeira pergunta do modelo. Um pedido de orçamento já leva o turno ao
+ * dono e nunca é trocado pela remarcação.
  */
 export function withRescheduleForOwner(
   decision: SalesTurnDecision,
@@ -104,6 +111,8 @@ export function withRescheduleForOwner(
 ): SalesTurnDecision {
   if (
     decision.proposed_action === 'HANDOFF' ||
+    decision.proposed_action === 'REQUEST_QUOTE' ||
+    decision.quote_request ||
     decision.handoff.requested ||
     decision.agendaAction ||
     !asksUnseenReschedule(context)

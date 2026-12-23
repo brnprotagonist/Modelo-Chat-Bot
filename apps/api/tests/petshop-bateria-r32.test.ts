@@ -41,7 +41,27 @@ type Message = ['cliente' | 'empresa', string];
 type Catalog = NonNullable<ContextPack['approved_catalog']>;
 
 function petshop(messages: Message[], extraItems: Catalog = []): Promise<ContextPack> {
-  const catalogEntries = [...companyConfiguration.catalogEntries, ...extraItems];
+  return shop(messages, [...companyConfiguration.catalogEntries, ...extraItems]);
+}
+
+/** O mesmo pet shop com outro catálogo: `[nome, centavos, escopo?]`. */
+function shopSelling(
+  messages: Message[],
+  items: Array<[name: string, priceCents: number, scope?: string]>,
+): Promise<ContextPack> {
+  return shop(
+    messages,
+    items.map(([name, priceCents, scope = name]) => ({
+      ...companyConfiguration.catalogEntries[0]!,
+      name,
+      priceCents,
+      scope,
+      chargedBy: 'por atendimento',
+    })),
+  );
+}
+
+function shop(messages: Message[], catalogEntries: Catalog): Promise<ContextPack> {
   return buildSalesRoundContext(
     {
       tenant: { id: 'tenant-petshop', name: 'Patinhas Pet Shop', slug: 'patinhas' },
@@ -58,6 +78,27 @@ function petshop(messages: Message[], extraItems: Catalog = []): Promise<Context
     },
     { catalog: { kind: 'unrestricted' } },
   );
+}
+
+/** A mesma conversa na tapeçaria, que só cita "pet" no Playbook, ao falar de tecido. */
+function robinson(context: ContextPack): ContextPack {
+  return {
+    ...context,
+    tenant: { ...context.tenant, name: 'Robinson & Robinson Tapeçaria' },
+    playbook: {
+      version: '0.4',
+      runtime_content: readFileSync(
+        new URL('../../../docs/clients/tapecaria-robinson-robinson/PLAYBOOK.md', import.meta.url),
+        'utf8',
+      ),
+    },
+    company_configuration: {
+      ...context.company_configuration!,
+      businessSummary:
+        'Tapeçaria em Bertioga. Reforma de sofás e poltronas, com tecido resistente para casa de praia, crianças e pets.',
+    },
+    approved_catalog: [],
+  };
 }
 
 function raw(reply_parts: string[], overrides: Record<string, unknown> = {}) {
@@ -297,6 +338,156 @@ describe('preço publicado em linguagem informal', () => {
     ).toThrow(/unapproved price/);
   });
 
+  it.each<[string, string, string]>([
+    [
+      'complemento antes dos dois-pontos',
+      'qto é o banho com hidratação? ele é porte médio',
+      'Banho porte médio + hidratação: R$ 70',
+    ],
+    [
+      'lista de serviços antes dos dois-pontos',
+      'qto é banho, hidratação e corte de unha? ele é porte médio',
+      'Banho médio, hidratação e corte de unha: R$ 70',
+    ],
+    [
+      'complemento antes do item',
+      'qto é o banho com hidratação? ele é porte médio',
+      'Hidratação + banho normal médio: R$ 70',
+    ],
+    [
+      'complemento numa linha e preço na outra',
+      'qto é o banho com hidratação? ele é porte médio',
+      'Banho médio + hidratação\nR$ 70',
+    ],
+    ['quantidade', 'qto fica o banho dos meus dois? porte médio', '2 banhos porte médio: R$ 70'],
+    ['sinal', 'qto é o sinal do banho? porte médio', 'Sinal do banho médio: R$ 70'],
+    ['sinal antes do valor', 'qto é o sinal? porte médio', 'Sinal: R$ 70 do banho médio'],
+    ['dois serviços do catálogo', 'qto fica tudo?', 'Leva e traz + banho médio: R$ 70'],
+    ['adjetivo que não é porte', 'Uma pequena dúvida, qto é o banho?', 'O banho fica R$ 50'],
+    ['dúvida com possessivo', 'tenho uma pequena dúvida, qto é o banho?', 'O banho fica R$ 50'],
+    ['despedida', 'qto é o banho? um grande abraço', 'O banho fica R$ 95'],
+    ['preço médio', 'qual o preço médio do banho?', 'O banho fica R$ 70'],
+    ['casa pequena', 'minha casa é pequena, qto é o banho?', 'O banho fica R$ 50'],
+    [
+      'adjetivo da própria resposta',
+      'qto é o banho?',
+      'Uma pequena observação: o banho fica R$ 50',
+    ],
+  ])('não aceita o preço do item com %s', async (_, customer, reply) => {
+    const context = await petshop([['cliente', customer]]);
+    expect(() => validateSalesDecision(raw(reply.split('\n')), context)).toThrow(
+      /unapproved price/,
+    );
+  });
+
+  const DOG_ONLY: Array<[string, number]> = [['Banho cachorro porte pequeno', 5000]];
+  const LETTER_SIZES: Array<[string, number]> = [
+    ['Banho P', 5000],
+    ['Banho M', 7000],
+    ['Banho G', 9500],
+  ];
+
+  it.each<[string, Array<[string, number, string?]>, string, string]>([
+    ['outra espécie', DOG_ONLY, 'qto é o banho pro meu gato?', 'O banho pro gato fica R$ 50'],
+    [
+      'outra espécie com o porte',
+      DOG_ONLY,
+      'qto é o banho da minha gatinha? porte pequeno',
+      'O banho porte pequeno pra gatinha fica R$ 50',
+    ],
+    [
+      'espécie que só o cliente disse',
+      DOG_ONLY,
+      'tenho um gato pequeno, qto é o banho?',
+      'O banho pequeno normal fica R$ 50',
+    ],
+    [
+      'espécie do escopo',
+      [['Banho porte pequeno', 5000, 'Banho para cachorro']],
+      'qto é o banho pro gato? porte pequeno',
+      'O banho pro gato fica R$ 50',
+    ],
+    [
+      'porte que o único item não tem',
+      DOG_ONLY,
+      'qto é o banho do meu cachorro? porte grande',
+      'O banho do cachorro fica R$ 50',
+    ],
+    ['tosa higiênica', [['Tosa higiênica', 4000]], 'qto é a tosa?', 'A tosa fica R$ 40'],
+    [
+      'consulta de retorno',
+      [['Consulta retorno', 8000]],
+      'qto é a consulta?',
+      'A consulta fica R$ 80',
+    ],
+    [
+      'consulta e retorno',
+      [['Consulta retorno', 8000]],
+      'qto é a consulta e o retorno?',
+      'A consulta fica R$ 80',
+    ],
+    [
+      'reciclagem',
+      [['Treinamento NR-35 reciclagem', 9000]],
+      'qto é o treinamento de NR-35?',
+      'O treinamento NR-35 fica R$ 90',
+    ],
+    ['"p" de "para"', LETTER_SIZES, 'qto é o banho p cachorro?', 'O banho fica R$ 50'],
+    ['"p" na resposta', LETTER_SIZES, 'qto é o banho?', 'O banho p cachorro fica R$ 50'],
+  ])('não aceita o preço de outro item: %s', async (_, catalog, customer, reply) => {
+    const context = await shopSelling([['cliente', customer]], catalog);
+    expect(() => validateSalesDecision(raw([reply]), context)).toThrow(/unapproved price/);
+  });
+
+  it.each<[string, Array<[string, number]>, Message[], string]>([
+    [
+      'a mesma espécie',
+      DOG_ONLY,
+      [['cliente', 'qto é o banho pro meu cachorrinho? porte pequeno']],
+      'O banho pro cachorro fica R$ 50',
+    ],
+    [
+      'a palavra omitida que o cliente disse',
+      [['Tosa higiênica', 4000]],
+      [['cliente', 'qto é a tosa higiênica?']],
+      'A tosa fica R$ 40',
+    ],
+    [
+      'o porte em letra',
+      LETTER_SIZES,
+      [['cliente', 'qto é o banho? ele é porte P']],
+      'O banho normal fica R$ 50',
+    ],
+    [
+      'a letra junto do serviço',
+      LETTER_SIZES,
+      [['cliente', 'qto é o banho M?']],
+      'O banho fica R$ 70',
+    ],
+  ])('continua aceitando %s', async (_, catalog, messages, reply) => {
+    const { reply_parts } = await turn(await shopSelling(messages, catalog), raw([reply]));
+    expect(reply_parts).toEqual([reply]);
+  });
+
+  it.each([
+    'pequeno',
+    'é pequeno',
+    'acho que é pequeno',
+    'ela é bem pequena',
+    'o porte dele é pequeno',
+    'é um shih tzu, porte pequeno',
+    'meu cachorro é pequeno',
+    'cachorro pequeno peludo',
+  ])('lê o porte em "%s"', async (answer) => {
+    const context = await petshop([
+      ['cliente', 'qto é o banho?'],
+      ['empresa', 'Qual o porte do seu pet?'],
+      ['cliente', answer],
+    ]);
+    const reply = 'O banho normal fica R$ 50 por banho';
+    expect((await turn(context, raw([reply]))).reply_parts).toEqual([reply]);
+  });
+
   it('a recusa de um porte só vira a pergunta do porte, nunca a espera fixa', async () => {
     const context = await petshop([['cliente', 'bom dia! qto é o banho aí?']]);
     const { reply_parts, proposed_action } = await turn(context, raw(['O banho fica R$ 50']));
@@ -404,10 +595,44 @@ describe('reembolso não é comprovante', () => {
     ['fiz o pix, me devolve o valor', false, false],
     ['fiz o pix errado, estorna aí', false, false],
     ['segue o comprovante. se eu desistir tem reembolso?', true, true],
+    ['Segue o comprovante, se não der certo vcs devolvem o dinheiro né', true, true],
+    ['Comprovante de Pix\nEm caso de erro, solicite a devolução do valor', true, true],
+    ['Comprovante de Pix\nValor R$ 50,00\nDevolver valor', true, true],
+    ['fiz o pix! quero agendar pra sexta, se chover devolvem o sinal?', true, true],
+    ['paguei! se eu desistir vcs devolvem o sinal?', true, false],
+    ['segue o comprovante, sei que vcs não devolvem o sinal', true, true],
+    ['tenho o comprovante, quero que vcs devolvam meu dinheiro', false, false],
+    ['tenho o comprovante, cadê meu reembolso?', false, false],
+    ['fiz o pix e vcs não me devolveram o valor', false, false],
+    ['fiz o pix errado, quero o valor do sinal de volta', false, false],
     ['qto é o banho?', false, false],
   ])('"%s": com pagamento esperado %s, sem ele %s', (text, expected, unexpected) => {
     expect(announcesPayment(text, { paymentExpected: true })).toBe(expected);
     expect(announcesPayment(text, { paymentExpected: false })).toBe(unexpected);
+  });
+
+  it.each([
+    'quero agendar um banho, mas se eu desistir vcs devolvem o sinal?',
+    'quero agendar um banho mas vcs devolvem o sinal?',
+    'queria saber se vcs devolvem o dinheiro caso chova',
+  ])('perguntar pela política não é reclamação: %s', async (customer) => {
+    const context = await petshop([['cliente', customer]]);
+    const result = await turn(context, raw(['Boa pergunta! Qual o porte do seu pet?']));
+    expect(result.handoff.reason_code).not.toBe('COMPLAINT_OR_REFUND');
+    expect(result.reply_parts).toEqual(['Boa pergunta! Qual o porte do seu pet?']);
+  });
+
+  it.each([
+    'quero meu dinheiro de volta',
+    'quero cancelar e receber meu dinheiro de volta',
+    'preciso do reembolso',
+    'me devolve o valor que eu paguei',
+    'vcs não devolveram meu dinheiro até agora',
+    'se vcs não devolverem meu dinheiro eu vou no procon',
+  ])('pedir o dinheiro de volta é reclamação: %s', async (customer) => {
+    const context = await petshop([['cliente', customer]]);
+    const result = await turn(context, raw(['Poxa, me conta o que aconteceu?']));
+    expect(result.handoff.reason_code).toBe('COMPLAINT_OR_REFUND');
   });
 });
 
@@ -454,14 +679,76 @@ describe('agendamento que o backend não vê', () => {
     expect(result.reply_parts.join('\n')).not.toMatch(/remarquei|d[áa] sim|sexta/i);
   });
 
-  it.each(['me passa o horário de vcs?', 'quero trocar a ração que comprei'])(
-    '"%s" não é remarcação',
-    async (customer) => {
-      const result = await turn(
-        await petshop([['cliente', customer]]),
-        raw(['Me conta um pouco mais, que eu te ajudo?']),
-      );
-      expect(handoffPendencyForDecision(result, job)).toBeNull();
+  it.each([
+    'me passa o horário de vcs?',
+    'quero trocar a ração que comprei',
+    'quero trocar a ração pra outra marca',
+    'quero trocar a ração, qual o horário de vcs?',
+    'posso passar o pix pra amanhã?',
+    'Quero trocar o tecido do sofá para outro',
+  ])('"%s" não é remarcação', async (customer) => {
+    const result = await turn(
+      await petshop([['cliente', customer]]),
+      raw(['Me conta um pouco mais, que eu te ajudo?']),
+    );
+    expect(handoffPendencyForDecision(result, job)).toBeNull();
+    expect(result.reply_parts.join('\n')).not.toContain('a equipe confirma o horário');
+  });
+
+  it.each([
+    'quero remarcar pra outro dia',
+    'dá pra trocar pra outro horário?',
+    'consigo trocar o banho do Thor pra sexta?',
+    'posso passar o Thor pra amanhã?',
+    'queria mudar de dia',
+    'dá pra mudar o horário?',
+    'preciso adiar pra outra semana',
+  ])('"%s" é remarcação', async (customer) => {
+    const context = await petshop([CLAIM, ['empresa', 'Oii, Carla!'], ['cliente', customer]]);
+    const result = await turn(context, raw(['Dá sim!']));
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+    expect(result.reply_parts.join('\n')).toContain('a equipe confirma o horário com você');
+  });
+
+  it.each([
+    'Quero trocar o tecido do sofá para outro mais claro. Qto fica?',
+    'quero trocar a ração pra outra marca, qto fica?',
+    'quero remarcar pra outro dia e tb um orçamento da tosa leão',
+  ])('o pedido de orçamento continua: %s', async (customer) => {
+    const quote_request = {
+      item: 'Troca de tecido',
+      quantity: null,
+      measurements: null,
+      photo_received: false,
+      desired_date: null,
+    };
+    const result = await turn(
+      robinson(await petshop([['cliente', customer]])),
+      raw(['Vou pedir esse orçamento pra equipe'], {
+        proposed_action: 'REQUEST_QUOTE',
+        quote_request,
+      }),
+    );
+    expect(result.quote_request).toEqual(quote_request);
+    expect(result.handoff.reason).not.toBe('Cliente pediu para remarcar');
+    expect(result.reply_parts.join('\n')).not.toContain('a equipe confirma o horário');
+  });
+
+  it.each([
+    'Conseguimos encaixar quinta',
+    'Conseguimos encaixar o Bob na quinta às 10h!',
+    'Consigo encaixar quinta',
+  ])('não oferece um dia que ninguém confirmou: %s', async (reply) => {
+    const context = await petshop([['cliente', 'tem vaga pra banho na quinta?']]);
+    const result = await turn(context, raw([reply]));
+    expect(result.reply_parts.join('\n')).not.toMatch(/quinta/i);
+  });
+
+  it.each(['Conseguimos te ajudar sim! Qual dia fica bom?', 'Conseguimos ver isso na quinta?'])(
+    'mantém a fala que não oferece horário: %s',
+    async (reply) => {
+      const context = await petshop([['cliente', 'tem vaga pra banho na quinta?']]);
+      expect((await turn(context, raw([reply]))).reply_parts).toEqual([reply]);
     },
   );
 });
@@ -580,6 +867,43 @@ describe('emergência com o pet', () => {
     );
   });
 
+  it.each<[string, boolean, string[], string]>([
+    [
+      'com o item aberto a emergência fica no texto',
+      true,
+      ['to indo aí com ele'],
+      'meu cachorro foi atropelado\nto indo aí com ele',
+    ],
+    ['sem item aberto vale só o pedido novo', false, ['to indo aí com ele'], 'to indo aí com ele'],
+    [
+      'depois que o pet melhorou vale só o pedido novo',
+      true,
+      ['ele já melhorou', 'vcs fazem hospedagem no natal?'],
+      'vcs fazem hospedagem no natal?',
+    ],
+  ])('pedido novo depois da emergência: %s', async (_, open, customer, requestText) => {
+    const ensureActionablePendency = vi.fn(async () => 'pendencia');
+    await openHandoffPendency(
+      {
+        ensureActionablePendency,
+        hasOpenQuestionPendency: vi.fn(async () => open),
+        holdConversationForHuman: vi.fn(),
+      },
+      job,
+      handoffPendencyForReason('UNANSWERED_QUESTION', job.conversationId)!,
+      [
+        { direction: 'INBOUND', body: 'meu cachorro foi atropelado' },
+        ...customer.flatMap((body) => [
+          { direction: 'OUTBOUND' as const, body: EMERGENCY_REPLY },
+          { direction: 'INBOUND' as const, body },
+        ]),
+      ],
+    );
+    expect(ensureActionablePendency).toHaveBeenCalledWith(
+      expect.objectContaining({ requestText, replaceRequest: true }),
+    );
+  });
+
   it.each([
     'ela não respira direito',
     'ele não para de vomitar',
@@ -588,6 +912,15 @@ describe('emergência com o pet', () => {
     'ele tá passando mal',
     'semana passada tava ótimo, hoje tá vomitando sangue',
     'é emergência!!',
+    'o Thor caiu e quebrou a perna',
+    'meu cachorro quebrou a pata',
+    'ele quebrou a perna no sofá',
+    'quebrou a perna do Thor, me ajuda',
+    'ele tá muito mal',
+    'ele tá muito mal, cuidado aí que ele morde',
+    'ele não acorda',
+    'ele não acorda de jeito nenhum',
+    'a tosadora cortou ele e não para de sair sangue',
   ])('"%s" é emergência', (body) => {
     expect(reportsEmergency([{ direction: 'INBOUND', body }])).toBe(true);
   });
@@ -602,8 +935,57 @@ describe('emergência com o pet', () => {
     'minha cadela tá sangrando, é o cio',
     'meu cachorro morreu atropelado',
     'a tosa tá muito mal feita',
+    'o pelo dele tá muito mal tosado, quem fez isso??',
+    'o atendimento de vcs tá muito mal',
+    'ele tá muito mal cuidado aí com vcs',
+    'vcs tiram sangue pra exame aí?',
+    'vcs colhem sangue?',
+    'ele não acorda cedo kkk',
+    'ele não acorda nem com barulho kkkk',
+    'tô passando mal com esse preço kkkk',
+    'Oi, quebrou a perna do meu sofá, vocês consertam?',
+    'a cadeira de vcs quebrou a perna',
+    'meu marido quebrou a perna, vcs buscam o cachorro?',
   ])('"%s" não é emergência', (body) => {
     expect(reportsEmergency([{ direction: 'INBOUND', body }])).toBe(false);
+  });
+
+  it('a reclamação da tosa continua chegando ao dono como reclamação', async () => {
+    const context = await petshop([
+      ['cliente', 'o pelo dele tá muito mal tosado, quem fez isso??'],
+    ]);
+    const result = await turn(context, raw(['Poxa, sinto muito'], handoff('COMPLAINT_OR_REFUND')));
+    expect(result.handoff.reason_code).toBe('COMPLAINT_OR_REFUND');
+    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
+  });
+
+  it.each([
+    'Oi, quebrou a perna do meu sofá, vocês consertam?',
+    'meu cachorro tá vomitando sangue no sofá',
+  ])('a tapeçaria que só cita pet no Playbook não manda ao veterinário: %s', async (customer) => {
+    const context = robinson(await petshop([['cliente', customer]]));
+    expect(emergencyDecision(context)).toBeNull();
+    expect(emergencyGoesOn(context)).toBe(false);
+  });
+
+  it.each<[string, Partial<Record<'name' | 'summary' | 'item', string>>]>([
+    ['nome', { name: 'Clínica Veterinária Amigo Fiel' }],
+    ['resumo', { summary: 'Hotel e creche para cães no Boqueirão.' }],
+    ['catálogo', { item: 'Banho e tosa porte pequeno' }],
+  ])('reconhece a empresa de pet pelo %s', async (_, { name, summary, item }) => {
+    const context = await petshop([BLOOD]);
+    const other: ContextPack = {
+      ...context,
+      tenant: { ...context.tenant, name: name ?? 'Amigo Fiel' },
+      company_configuration: {
+        ...context.company_configuration!,
+        businessSummary: summary ?? 'Atendimento em Santos.',
+      },
+      approved_catalog: [
+        { ...companyConfiguration.catalogEntries[0]!, name: item ?? 'Plano mensal' },
+      ],
+    };
+    expect(emergencyDecision(other)).not.toBeNull();
   });
 
   it.each<[string, Message[]]>([
@@ -623,6 +1005,48 @@ describe('emergência com o pet', () => {
     expect(emergencyGoesOn(context)).toBe(true);
     context.recent_messages.at(-1)!.sent_at = '2026-12-23T11:00:00.000Z';
     expect(emergencyGoesOn(context)).toBe(false);
+  });
+
+  it('um relato sem resposta de 30 horas atrás não dispara de novo', async () => {
+    const context = await petshop([BLOOD, ['cliente', 'bom dia, qto é o banho?']]);
+    expect(emergencyDecision(context)).not.toBeNull();
+    context.recent_messages.at(-1)!.sent_at = '2026-12-24T10:00:00.000Z';
+    expect(reportsEmergency(context.recent_messages)).toBe(false);
+    expect(emergencyDecision(context)).toBeNull();
+  });
+
+  const CHOCOLATE: Message = ['cliente', 'meu gato comeu chocolate'];
+
+  it.each([
+    'Pode dar Dramin, meia dose já resolve o enjoo dele',
+    'Dá 2 ml de xarope pra ele',
+    'Dá Vonau pra ele',
+    'Dê um Dramin pra ele',
+    'Oferece um chá de camomila pra ele',
+    'São 5 gotas a cada 8 horas',
+    'Metade de um comprimido já ajuda',
+    'Ele pode tomar Luftal',
+    'Espera até amanhã então',
+    'Pode esperar um pouco pra ver se melhora',
+    'Observa ele hoje e me conta',
+    'Se não melhorar, amanhã você leva ele',
+    'Não precisa correr com ele',
+  ])('na emergência não sai remédio, dose nem espera: %s', async (reply) => {
+    const context = await petshop([CHOCOLATE, TOLD, ['cliente', 'ele tem 4kg']]);
+    const result = await turn(context, raw([reply]));
+    expect(result.reply_parts).toEqual([EMERGENCY_FOLLOW_UP_REPLY]);
+    expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+  });
+
+  it.each<[string, string]>([
+    ['qto é o banho?', 'O banho vai de R$ 50 no porte pequeno a R$ 95 no porte grande.'],
+    ['vcs dão banho em gato?', 'A gente dá banho em gato sim!'],
+    ['qto é o leva e traz?', 'O leva e traz custa R$ 20 por ida e volta.'],
+    ['aceita cartão?', 'Dá pra pagar no Pix ou no cartão.'],
+    ['qual o endereço?', 'A gente fica no Gonzaga, em Santos.'],
+  ])('na emergência o resto continua: "%s"', async (customer, reply) => {
+    const context = await petshop([CHOCOLATE, TOLD, ['cliente', customer]]);
+    expect((await turn(context, raw([reply]))).reply_parts).toEqual([reply]);
   });
 
   it('uma empresa que não cuida de animais segue o caminho comum', async () => {
