@@ -4,7 +4,11 @@ const PART_TEXT_KEYS = ['text', 'body', 'content', 'message', 'reply', 'value', 
 /** Chaves que trazem a lista de bolhas dentro de um objeto. */
 const PART_LIST_KEYS = ['reply_parts', 'parts', 'items', 'messages', 'replies'] as const;
 
-/** Nomes alternativos da fala ao cliente na raiz da decisão. */
+/**
+ * Nomes alternativos da fala ao cliente na raiz da decisão: só variações de
+ * `reply_parts`. Um nome genérico (`message`, `response`) pode trazer uma nota
+ * interna, que nunca vai ao cliente.
+ */
 const REPLY_ALIAS_KEYS = [
   'reply_part',
   'replyParts',
@@ -13,10 +17,6 @@ const REPLY_ALIAS_KEYS = [
   'reply_text',
   'reply_message',
   'reply_messages',
-  'messages',
-  'message',
-  'response',
-  'resposta',
 ] as const;
 
 const MAX_DEPTH = 4;

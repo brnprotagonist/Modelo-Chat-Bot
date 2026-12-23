@@ -65,6 +65,38 @@ export function beneficiaryWords(text: string): string[] {
   );
 }
 
+/** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
+const NEUTRAL_QUESTION_WORD =
+  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|ficou|ficar|foi|era|vai|sai|saiu|sair|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite|cabeca|faz|fazem|tem|oferece|oferecem)$/;
+
+export function isNeutralQuestionWord(word: string): boolean {
+  return NEUTRAL_QUESTION_WORD.test(word);
+}
+
+/**
+ * O texto só tem o pedido de preço, os itens e para quem é ("pra um cachorro").
+ * O escopo do item não conta: "não inclui tosa" cita outro serviço.
+ */
+export function asksOnlyFor(text: string, items: readonly NamedItem[]): boolean {
+  const known = new Set([
+    ...items.flatMap((item) => commercialWords(item.name)),
+    ...beneficiaryWords(text),
+    ...['pra', 'para', 'pro', 'meu', 'minha'],
+  ]);
+  return commercialWords(text).every((word) => known.has(word) || isNeutralQuestionWord(word));
+}
+
+const SCOPE_EXCLUSION_WORDS = ['nao', 'sem', 'exceto', 'menos', 'nem', 'fora', 'parte'];
+
+/** Palavras do escopo que o item inclui; a frase "não inclui tosa" fica de fora. */
+export function includedScopeWords(scope: string): string[] {
+  return scope
+    .split(/[.;\n]/u)
+    .map(commercialWords)
+    .filter((words) => !words.some((word) => SCOPE_EXCLUSION_WORDS.includes(word)))
+    .flat();
+}
+
 function sameWord(left: string, right: string): boolean {
   if (left === right) return true;
   return left.length >= 5 && right.length >= 5 && left.slice(0, 5) === right.slice(0, 5);

@@ -5,8 +5,10 @@ import type {
   SalesTurnDecision,
 } from './contracts.js';
 import {
+  asksOnlyFor,
   beneficiaryWords,
   commercialWords,
+  includedScopeWords,
   itemNameWords,
   mostSpecificItem,
   withoutAttributeLabel,
@@ -1072,10 +1074,13 @@ function requestedItemAuthorizes(
   if (source === undefined) return false;
   const item = mostSpecificItem(source, catalogItemsNamedIn(source, context));
   if (!item || item.priceCents !== mention.cents) return false;
+  // A resposta que não nomeia o item responde ao pedido inteiro: "banho com
+  // hidratação" não é o "Banho" publicado.
+  if (source !== head && !asksOnlyFor(request, [item])) return false;
 
   const ownWords = new Set([
     ...commercialWords(item.name),
-    ...commercialWords(item.scope ?? ''),
+    ...includedScopeWords(item.scope ?? ''),
     ...commercialWords(item.chargedBy ?? ''),
   ]);
   const foreignWords = new Set(
@@ -1122,7 +1127,7 @@ export function catalogPriceAnswerForInbound(context: ContextPack): string | nul
   const text = plain(lastInbound?.body ?? '');
   if (!text || !priceQuestion.test(text)) return null;
   const item = mostSpecificItem(text, catalogItemsNamedIn(text, context));
-  if (!item) return null;
+  if (!item || !asksOnlyFor(text, [item])) return null;
   if (item.priceCents === null || !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0) {
     return null;
   }

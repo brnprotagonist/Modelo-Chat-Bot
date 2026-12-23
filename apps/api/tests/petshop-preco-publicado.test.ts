@@ -7,6 +7,7 @@ import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
   acceptSalesDecision,
   HANDOFF_CUSTOMER_MESSAGES,
+  PENDING_SUBJECT_WAITING_MESSAGES,
   RejectedDecisionError,
 } from '../src/sales/decision.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
@@ -37,6 +38,17 @@ const TURN_3: Message[] = [
   ['empresa', 'Essa eu vou confirmar e já te falo.'],
   ['cliente', GROOMING_PRICE],
 ];
+const BATH_CHASE: Message[] = [
+  ['cliente', BATH_PRICE],
+  ['empresa', 'Essa eu vou confirmar e já te falo.'],
+  ['cliente', 'E aí, quanto é o banho pra um cachorro pequeno?'],
+];
+const BATH_REPLY = 'Banho porte pequeno custa R$ 50,00 por banho. Quer seguir?';
+const bathWithoutGrooming = {
+  ...companyConfiguration.catalogEntries[0]!,
+  name: 'Banho',
+  scope: 'Banho simples, não inclui tosa',
+};
 
 function petshop(
   messages: Message[],
@@ -222,8 +234,110 @@ describe('fala do modelo com o preço publicado', () => {
     [TURN_2, 'O banho pra cachorro grande fica R$ 50'],
     [TURN_2, 'O laudo pra cachorro pequeno fica R$ 50'],
     [[['cliente', 'Quanto é o banho?']], 'Fica R$ 50'],
+    [
+      [['cliente', 'Quanto é o banho com hidratação pra cachorro pequeno?']],
+      'Pra porte pequeno, fica R$ 50',
+    ],
+    [
+      [['cliente', 'Quanto é o banho pra cachorro pequeno com hidratação?']],
+      'Fica R$ 50 por banho',
+    ],
   ])('%# continua barrada: %s', async (messages, reply) => {
     await expect(says(messages, reply)).rejects.toThrow(/unapproved price/);
+  });
+
+  it('as palavras do escopo do item não autorizam outro serviço', async () => {
+    const context = await petshop([['cliente', 'Quanto é o banho e tosa?']]);
+    context.approved_catalog = [bathWithoutGrooming];
+
+    await expect(
+      acceptSalesDecision(async () => raw({ reply_parts: ['O banho e tosa fica R$ 50'] }), context),
+    ).rejects.toThrow(/unapproved price/);
+  });
+});
+
+describe('assunto em espera com o dono', () => {
+  const chase = (reply: string) => raw({ chasing_pending_subject: true, reply_parts: [reply] });
+
+  it.each<[PendingSubject, string]>([
+    ['comprovante', 'PAYMENT_RECEIPT'],
+    ['condição', 'COMMERCIAL_POLICY_EXCEPTION'],
+    ['atendimento', 'CUSTOMER_ASKED_PERSON'],
+  ])('%s: a cobrança com Handoff %s recebe a espera, nunca o preço', async (pending, reason) => {
+    const result = await turn(
+      await petshop(BATH_CHASE, { pending }),
+      raw({ ...handoff(reason), chasing_pending_subject: true }),
+    );
+
+    expect(result.reply_parts).toEqual([PENDING_SUBJECT_WAITING_MESSAGES[pending]]);
+  });
+
+  it.each([
+    ['CUSTOMER_ASKED_PERSON', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+    ['COMPLAINT_OR_REFUND', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+    ['PAYMENT_RECEIPT', HANDOFF_CUSTOMER_MESSAGES.RECEIPT],
+    ['COMMERCIAL_POLICY_EXCEPTION', HANDOFF_CUSTOMER_MESSAGES.CONDITION],
+  ])(
+    'Handoff %s de um assunto que ainda não está em espera chega ao dono',
+    async (reason, reply) => {
+      const result = await turn(
+        await petshop(BATH_CHASE, { pending: 'pergunta' }),
+        raw({ ...handoff(reason), chasing_pending_subject: true }),
+      );
+
+      expect(result.reply_parts).toEqual([reply]);
+      expect(result.handoff).toMatchObject({ requested: true, reason_code: reason });
+    },
+  );
+
+  it.each<PendingSubject>(['atendimento', 'condição', 'orçamento'])(
+    '%s pode mudar o valor: a cobrança recebe a espera',
+    async (pending) => {
+      for (const reply of [
+        'Ainda estou vendo pra você',
+        PENDING_SUBJECT_WAITING_MESSAGES[pending],
+      ]) {
+        const result = await turn(await petshop(BATH_CHASE, { pending }), chase(reply));
+
+        expect(result.reply_parts).toEqual([PENDING_SUBJECT_WAITING_MESSAGES[pending]]);
+      }
+    },
+  );
+
+  it('comprovante em espera não segura o preço publicado', async () => {
+    const result = await turn(
+      await petshop(BATH_CHASE, { pending: 'comprovante' }),
+      chase('Ainda estou vendo pra você'),
+    );
+
+    expect(result.reply_parts).toEqual([BATH_REPLY]);
+  });
+
+  it('conflito entre as fontes nunca vira preço na cobrança', async () => {
+    const result = await turn(
+      await petshop(BATH_CHASE, { pending: 'pergunta' }),
+      raw({
+        chasing_pending_subject: true,
+        knowledge_status: 'CONFLICT',
+        reply_parts: ['Vou ver'],
+      }),
+    );
+
+    expect(result.reply_parts).toEqual([PENDING_SUBJECT_WAITING_MESSAGES.pergunta]);
+  });
+
+  it('a cobrança de um serviço fora do catálogo não recebe o preço do banho', async () => {
+    const context = await petshop(
+      [
+        ['cliente', 'Quanto é o banho com hidratação pra cachorro pequeno?'],
+        ['empresa', 'Essa eu vou confirmar e já te falo.'],
+        ['cliente', 'E aí, quanto é o banho com hidratação pra cachorro pequeno?'],
+      ],
+      { pending: 'pergunta' },
+    );
+    const result = await turn(context, chase('Ainda estou vendo pra você'));
+
+    expect(result.reply_parts).toEqual([PENDING_SUBJECT_WAITING_MESSAGES.pergunta]);
   });
 });
 
@@ -256,6 +370,32 @@ describe('o que continua com a pessoa', () => {
 
     expect(result.handoff.requested).toBe(true);
     expect(result.knowledge_status).toBe('CONFLICT');
+  });
+
+  it.each<[string, boolean]>([
+    ['Vocês abrem no sábado? E no pix tem desconto?', true],
+    ['Aceitam cartão? Dá pra fazer em 3 vezes?', true],
+    ['Vocês abrem no sábado?', false],
+    ['Aceitam pix ou cartão de crédito?', false],
+  ])('antes do preço, "%s": Handoff mantido = %s', async (earlier, kept) => {
+    const context = await petshop([
+      ['cliente', earlier],
+      ['empresa', 'Sim! Sobre o resto, vou confirmar e já te falo.'],
+      ['cliente', BATH_PRICE],
+    ]);
+    const result = await turn(context, raw(handoff('UNANSWERED_QUESTION')));
+
+    expect(result.handoff.requested).toBe(kept);
+    expect(result.reply_parts).toEqual([kept ? HANDOFF_CUSTOMER_MESSAGES.QUESTION : BATH_REPLY]);
+  });
+
+  it('o escopo "não inclui tosa" não transforma banho e tosa em banho', async () => {
+    const context = await ask('Quanto é o banho e tosa?');
+    context.approved_catalog = [bathWithoutGrooming];
+    const result = await turn(context, raw(handoff('UNANSWERED_QUESTION')));
+
+    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUESTION]);
+    expect(result.handoff.requested).toBe(true);
   });
 
   it('uma mensagem anterior do mesmo turno mantém o Handoff da IA', async () => {

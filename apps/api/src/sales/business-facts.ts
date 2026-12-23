@@ -10,18 +10,20 @@ const BOOKING_PATTERN =
 
 const DAY_OR_TIME = String.raw`(?:segunda|terca|quarta|quinta|sexta|sabados?|domingos?|fim de semana|que horas|hoje|amanha)`;
 
-/** Pergunta do cliente e a frase do dono que a responde. */
-const FACT_TOPICS: ReadonlyArray<{ question: RegExp; fact: RegExp }> = [
+/** Pergunta do cliente, a frase do dono que a responde e as palavras do assunto. */
+const FACT_TOPICS: ReadonlyArray<{ question: RegExp; fact: RegExp; words: RegExp }> = [
   {
     question: new RegExp(
       String.raw`\bhorarios? de (?:funcionamento|atendimento)\b|\b(?:abrem?|abert[oa]s?|fecham?)\b|\b(?:funcionam?|atendem?)\b[^.!?]{0,40}\b${DAY_OR_TIME}\b`,
     ),
     fact: /\b\d{1,2}\s*(?:h\b|h\d{2}\b|:\d{2}\b|horas\b)/,
+    words: new RegExp(String.raw`\b(?:horarios?|${DAY_OR_TIME})\b`, 'g'),
   },
   {
     question:
       /\b(?:formas?|meios?) de pagamento\b|\baceitam?\b[^.!?]{0,30}\b(?:pix|cartao|dinheiro|boleto)\b/,
     fact: /\b(?:pix|cartao|cartoes|dinheiro|boleto)\b/,
+    words: /\b(?:pagamentos?|pix|cartao|cartoes|credito|debito|dinheiro|boleto)\b/g,
   },
 ];
 
@@ -38,12 +40,25 @@ function businessSentences(context: ContextPack): string[] {
  * agendamento e feriado ficam de fora: a frase não os responde.
  */
 export function businessFactForRequest(context: ContextPack, customerText: string): string | null {
+  return answeredFact(context, plain(customerText))?.sentence ?? null;
+}
+
+/** O texto normalizado sem as palavras da pergunta que a frase do dono já responde. */
+export function withoutAnsweredFactWords(context: ContextPack, customerText: string): string {
   const question = plain(customerText);
+  const answered = answeredFact(context, question);
+  return answered ? question.replace(answered.words, ' ') : question;
+}
+
+function answeredFact(
+  context: ContextPack,
+  question: string,
+): { sentence: string; words: RegExp } | null {
   if (BOOKING_PATTERN.test(question) || /\bferiados?\b/.test(question)) return null;
   const topic = FACT_TOPICS.find((candidate) => candidate.question.test(question));
   if (!topic) return null;
   const facts = businessSentences(context).filter((sentence) => topic.fact.test(plain(sentence)));
-  return facts.length > 0 ? facts.join(' ') : null;
+  return facts.length > 0 ? { sentence: facts.join(' '), words: topic.words } : null;
 }
 
 const TIME = String.raw`\d{1,2}(?:\s*h(?:\s*\d{2})?|:\d{2})`;
