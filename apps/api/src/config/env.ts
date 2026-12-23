@@ -165,6 +165,11 @@ const salesProviderEnvSchema = z
     AI_GATEWAY_BASE_URL: z.string().url().default('https://ai-gateway.vercel.sh/v1'),
     AI_GATEWAY_MODEL: z.string().min(1).default('deepseek/deepseek-v4.1-flash-1214'),
     AI_GATEWAY_TRANSCRIPTION_MODEL: z.string().min(1).default('google/gemini-3.5-transcribe'),
+    // Saldo em US$ da conta do AI Gateway que dispara o aviso à plataforma.
+    AI_CREDIT_ALERT_THRESHOLD_USD: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.coerce.number().positive().default(3),
+    ),
     SALES_AGENT_RUNTIME: z.enum(['legacy', 'eve']).default('legacy'),
     ALLOW_AGENTIC_SALES_RUNTIME: z.enum(['0', '1']).default('0'),
     EVE_AGENT_URL: z.string().url().default('http://127.0.0.1:3002'),

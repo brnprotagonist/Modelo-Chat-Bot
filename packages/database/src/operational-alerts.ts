@@ -73,6 +73,16 @@ export type NewOperationalAlert = {
   createdAt?: Date;
 };
 
+/**
+ * Avisos do crédito do provedor de IA, que é da plataforma e não de uma
+ * empresa. Usam os tipos do teto de IA com o alerta sem `tenant_id`:
+ * `ai_budget_warn80` é o saldo baixo e `ai_budget_limit` é a recusa do provedor.
+ */
+export type PlatformAiAlertKind = Extract<
+  OperationalAlertKind,
+  'ai_budget_warn80' | 'ai_budget_limit'
+>;
+
 export type AlertChannel = {
   tenantId: string;
   phoneNumberId: string;
@@ -361,8 +371,58 @@ export function createOperationalAlertStore(pool: Pool) {
     },
 
     /**
-     * Alertas ainda não enviados, do mais antigo para o mais novo.
-     * `ai_budget_limit` é só faixa no painel e push único: sem e-mail.
+     * Abre o aviso de crédito de IA do dia de Brasília: um por tipo e por dia.
+     * No mesmo dia só atualiza o texto e reabre o que já foi resolvido, sem
+     * outro e-mail. O aviso aberto de um dia anterior dá lugar ao de hoje.
+     */
+    async openPlatformAiAlert(
+      kind: PlatformAiAlertKind,
+      message: string,
+      now: Date = new Date(),
+    ): Promise<{ alert: OperationalAlert; created: boolean }> {
+      return transactions.asWorker('alerts', null, async (client) => {
+        const opened = await client.query<AlertRow & { created: boolean }>(
+          `INSERT INTO operational_alerts (
+             kind, scope, tenant_id, kapso_account_id, period, occurrence,
+             message, action_url, created_at
+           ) VALUES (
+             $1, $2, NULL, NULL,
+             to_char($4::timestamptz AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM'),
+             to_char($4::timestamptz AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD'),
+             $3, NULL, $4
+           )
+           ON CONFLICT (kind, scope, period, occurrence) DO UPDATE
+             SET resolved_at = NULL, message = EXCLUDED.message
+           RETURNING ${projection}, (xmax = 0) AS created`,
+          [kind, alertScope({ tenantId: null, kapsoAccountId: null }), message, now],
+        );
+        const row = opened.rows[0]!;
+        await client.query(
+          `UPDATE operational_alerts SET resolved_at = $3
+           WHERE kind = $1 AND tenant_id IS NULL AND id <> $2 AND resolved_at IS NULL`,
+          [kind, row.id, now],
+        );
+        return { alert: mapAlert(row), created: row.created };
+      });
+    },
+
+    async resolvePlatformAiAlert(
+      kind: PlatformAiAlertKind,
+      resolvedAt: Date = new Date(),
+    ): Promise<void> {
+      await transactions.asWorker('alerts', null, async (client) => {
+        await client.query(
+          `UPDATE operational_alerts SET resolved_at = $2
+           WHERE kind = $1 AND tenant_id IS NULL AND resolved_at IS NULL`,
+          [kind, resolvedAt],
+        );
+      });
+    },
+
+    /**
+     * Alertas ainda não enviados, do mais antigo para o mais novo. O
+     * `ai_budget_limit` da empresa é só faixa no painel e push único: sem e-mail.
+     * O da plataforma vai por e-mail enquanto a IA segue parada.
      */
     async listPendingAlerts(limit = 50): Promise<OperationalAlert[]> {
       return transactions.asWorker('alerts', null, async (client) => {
@@ -370,7 +430,11 @@ export function createOperationalAlertStore(pool: Pool) {
           `SELECT ${projection}, health.reason_code AS reason_code
            FROM operational_alerts
            ${tenantReasonJoin}
-           WHERE emailed_at IS NULL AND kind <> 'ai_budget_limit'
+           WHERE emailed_at IS NULL
+             AND (
+               kind <> 'ai_budget_limit'
+               OR (operational_alerts.tenant_id IS NULL AND resolved_at IS NULL)
+             )
            ORDER BY created_at, id
            LIMIT $1`,
           [limit],

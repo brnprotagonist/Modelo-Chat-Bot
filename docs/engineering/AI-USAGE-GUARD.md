@@ -16,3 +16,20 @@ Entrega vertical: consumo observável e limite mensal de consultas iniciadas pel
 - Testar concorrência (N vagas, N aceitas), alteração de teto, fronteira do mês, reinício/resultado incerto, estorno apenas antes do envio, tenant cruzado, MEMBER, erro de medição, orçamento negado nos diferentes caminhos, nenhum fallback/retry automático e evidência E2E.
 
 Sem mudança de modelo, provider, identidade, cobrança, envio real, merge, deploy ou migração de produção. Não declarar C05 financeiro integral concluído: capacidade de teto financeiro estrito do provedor e sua contratação são uma frente distinta a ser avaliada com os números reais.
+
+## Aviso de crédito do provedor
+
+O dono da plataforma recebe dois avisos sobre a conta da Vercel AI Gateway. Os dois vão por e-mail para `PLATFORM_ALERT_EMAIL`. Eles também aparecem em **Orçamento de IA** e em **Contas Kapso**, na administração. Não existe push para o dono da plataforma: a inscrição de push pertence a uma empresa.
+
+| Aviso | Quando abre | Quando fecha |
+| --- | --- | --- |
+| Crédito da IA acabando | O saldo fica abaixo de `AI_CREDIT_ALERT_THRESHOLD_USD` (padrão: 3) | O saldo volta ao limite ou acima dele |
+| IA parada por falta de crédito | Um turno de venda termina com `AI_PROVIDER_BUDGET` | A IA responde ao próximo turno de venda |
+
+- A API lê o saldo quando sobe e depois a cada hora, em `GET {AI_GATEWAY_BASE_URL}/credits`. A rota é gratuita e não chama modelo.
+- A leitura só roda com `SALES_WORKER_ENABLED=true`, porque usa `AI_GATEWAY_API_KEY`.
+- Cada aviso envia no máximo um e-mail por dia de Brasília.
+- Uma leitura que falha registra `ai_credit_check_failed` no log, sem a chave. Ela não abre nem fecha aviso.
+- No banco, os dois avisos usam os tipos `ai_budget_warn80` e `ai_budget_limit` sem `tenant_id`. Com `tenant_id`, os mesmos tipos continuam sendo o teto da empresa.
+
+**Limite deste aviso.** A rota `/credits` informa só o saldo da conta. Ela não informa o orçamento do time nem o da chave. Em 03/12/2026, a chave parou no orçamento de US$ 3,00 com US$ 4,26 de saldo. Nesse caso, só o segundo aviso dispara. Mantenha os orçamentos da Vercel acima do gasto esperado do mês.

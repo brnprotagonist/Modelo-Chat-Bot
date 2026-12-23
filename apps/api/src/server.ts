@@ -203,6 +203,15 @@ const operationalAlerts = {
   platformAlertEmail: stripeEnv?.PLATFORM_ALERT_EMAIL ?? env.PLATFORM_ALERT_EMAIL ?? null,
   monthlyMessageLimit: env.KAPSO_MONTHLY_MESSAGE_LIMIT,
   ...(operationalAlertEmail ? { emailSender: operationalAlertEmail } : {}),
+  ...(providerEnv
+    ? {
+        aiCredit: {
+          apiKey: providerEnv.AI_GATEWAY_API_KEY,
+          baseUrl: providerEnv.AI_GATEWAY_BASE_URL,
+          alertThresholdUsd: providerEnv.AI_CREDIT_ALERT_THRESHOLD_USD,
+        },
+      }
+    : {}),
 };
 
 const app = await buildApp({
