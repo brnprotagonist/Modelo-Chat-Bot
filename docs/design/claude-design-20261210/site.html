@@ -630,9 +630,12 @@
     .price-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .price-top strong { font-size: 18px; }
     .price-top span { padding: 4px 10px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; }
-    .price-val { display: flex; align-items: baseline; gap: 8px; }
+    .price-val { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; white-space: nowrap; }
     .price-val b { font-size: 52px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+    .price-val s { flex-basis: 100%; font-size: 22px; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
     .price-val span { font-size: 15px; color: var(--muted); font-weight: 600; }
+    .price-after { margin: -10px 0 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
+    .price-after strong { color: #fff; }
     .price ul, .trial ol { list-style: none; margin: 0; padding: 18px 0 0; display: grid; gap: 12px; box-shadow: inset 0 1px 0 var(--line); }
     .price li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.45; }
     .price li .ui-icon { width: 19px; height: 19px; color: var(--accent-on-dark); flex: none; margin-top: 1px; }
@@ -1043,8 +1046,9 @@
           </div>
           <div class="price-wrap">
             <div class="price reveal">
-              <div class="price-top"><strong>Plano Pulso</strong><span>7 dias grátis</span></div>
-              <div class="price-val"><b>R$ 197</b><span>por mês</span></div>
+              <div class="price-top"><strong>Preço de inauguração</strong><span>7 dias grátis</span></div>
+              <div class="price-val"><s aria-label="de R$ 197">R$ 197</s><b>R$ 79,90</b><span>no 1º mês</span></div>
+              <p class="price-after"><strong>Você economiza R$ 117,10.</strong> Depois, R$&nbsp;197 por mês.</p>
               <ul>
                 <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Vendedora com IA no seu WhatsApp, 24 horas</li>
                 <li><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Integração com o Google Agenda</li>
@@ -1081,7 +1085,7 @@
           <details><summary>Posso responder o cliente eu mesmo?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Pode, pelo próprio WhatsApp. Quando você responde, a IA espera 15 minutos antes de voltar à conversa. O painel mostra quem está atendendo cada cliente.</p></details>
           <details><summary>Quem confirma os pagamentos?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Só você. A IA pede o comprovante e avisa no painel. A venda só vai para Comprou quando você confirma.</p></details>
           <details><summary>Preciso saber programar?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>Não. Você configura conversando: ela faz 7 perguntas sobre a empresa, mostra o que entendeu e você testa antes de ligar. Se tiver site, ela lê as páginas públicas para adiantar.</p></details>
-          <details><summary>Como funciona o teste grátis?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>São 7 dias com tudo liberado. Depois, o pagamento é mensal por Pix, pelo QR code no próprio painel.</p></details>
+          <details><summary>Como funciona o teste grátis?<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><p>São 7 dias com tudo liberado. Se continuar, o 1º mês sai por R$ 79,90, no preço de inauguração, e os seguintes por R$ 197. O pagamento é mensal por Pix, pelo QR code no próprio painel.</p></details>
         </div>
       </div>
     </section>
