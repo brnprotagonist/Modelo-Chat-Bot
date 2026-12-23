@@ -106,9 +106,7 @@ function addsService(after: Tokens, item: PublishedItem, vocabulary: Vocabulary)
   if (start < 0) return false;
   const length = words.slice(start).findIndex(isPlain);
   const phrase = words.slice(start, length < 0 ? undefined : start + length);
-  return !phrase.some(
-    (token) => item.words.has(token) || (COMPANIONS.has(token) && !isSold(token)),
-  );
+  return !phrase.some((token) => item.covers(token) || (COMPANIONS.has(token) && !isSold(token)));
 }
 
 /**

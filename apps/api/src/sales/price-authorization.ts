@@ -345,6 +345,11 @@ function priceMentions(text: string): PriceMention[] {
   return mentions;
 }
 
+/** Os valores escritos no texto, em centavos e na ordem; `null` no que não se lê. */
+export function statedCents(text: string): Array<number | null> {
+  return priceMentions(text).map(({ cents }) => cents);
+}
+
 export function hasCommercialValue(text: string): boolean {
   return priceMentions(text).length > 0 || commercialValuePattern.test(plain(text));
 }

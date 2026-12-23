@@ -1,11 +1,22 @@
-import type { CommercialValueCheck } from './price-authorization.js';
+import { type CommercialValueCheck, statedCents } from './price-authorization.js';
+import { splitsSentence } from './unapproved-price-part.js';
 
 const TOTAL_PATTERN =
   /(?:[,;–—]\s*)?(?:\be\s+)?(?:\b(?:no|em|d[aá]|fica|sai)\s+)*\b(?:juntos|juntas|total|tudo|somando|somados|ao\s+todo|os\s+dois|as\s+duas)\b/iu;
-const LAST_CLAUSE_PATTERN = /[,;–—][^,;–—]*$/u;
+/** Da última pausa até o fim; a vírgula de "R$ 115,00" não é pausa. */
+const LAST_CLAUSE_PATTERN = /(?:,(?!\d)|[;–—])(?:[^,;–—]|,(?=\d))*$/u;
 
 function sentencesOf(part: string): string[] {
   return part.split(/(?<=[.!?…])\s+|\n+/u).filter((sentence) => sentence.trim());
+}
+
+/** "R$ 95 o banho e R$ 20 o leva e traz. Dá R$ 115": o último valor soma os anteriores. */
+function endsWithSum(text: string): boolean {
+  const cents = statedCents(text);
+  const sum = cents.pop();
+  return (
+    cents.length > 1 && sum === cents.reduce<number>((total, value) => total + (value ?? 0), 0)
+  );
 }
 
 /**
@@ -22,11 +33,14 @@ export function withoutUnpublishedTotal(
 
   for (const [partIndex, part] of replyParts.entries()) {
     const sentences = sentencesOf(part);
+    const continues = partIndex > 0 && splitsSentence(replyParts[partIndex - 1]!, part);
     for (const [index, sentence] of sentences.entries()) {
       const total = TOTAL_PATTERN.exec(sentence);
-      if (!total) continue;
+      const untilHere = [...replyParts.slice(0, partIndex), ...sentences.slice(0, index + 1)];
+      const isWholeSentence = index > 0 || !continues;
+      if (!total && !(isWholeSentence && endsWithSum(untilHere.join('\n')))) continue;
       const shorter = [
-        sentence.slice(0, total.index),
+        ...(total ? [sentence.slice(0, total.index)] : []),
         sentence.replace(LAST_CLAUSE_PATTERN, ''),
         '',
       ];
@@ -37,7 +51,7 @@ export function withoutUnpublishedTotal(
           .map((other, at) => (at === partIndex ? text.filter(Boolean).join(' ') : other))
           .filter(Boolean);
         const rest = check(candidate.join('\n'));
-        if (rest?.authorized && rest.values > 0) return candidate;
+        if (rest?.authorized && rest.values > 0 && rest.values < whole.values) return candidate;
       }
     }
   }

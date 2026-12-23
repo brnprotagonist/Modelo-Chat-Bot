@@ -41,7 +41,7 @@ import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
 import { bookingRequestReply } from './booking-request-reply.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
-import { withoutUnapprovedPriceParts } from './unapproved-price-part.js';
+import { withoutRefusedComplements, withoutUnapprovedPriceParts } from './unapproved-price-part.js';
 import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
 import { withoutUnpublishedClaims, withUnpublishedQuestionForOwner } from './unpublished-claim.js';
 import { withoutUnpublishedTotal } from './unpublished-total.js';
@@ -2326,6 +2326,24 @@ function withPetSafety(decision: SalesTurnDecision, context: ContextPack): Sales
     : withoutEmergencyRisk(decision, context, clinicalAdviceCheck(context));
 }
 
+/**
+ * O modelo levou uma pergunta ao dono e errou a outra metade do par: pediu o Handoff
+ * com `REQUEST_QUOTE` (bateria de 23/12/2026) ou propôs `HANDOFF` sem marcar o
+ * pedido. O motivo fechado diz o que ele quis. `null` quando o par já é coerente,
+ * quando o motivo é outro (a fala fixa dele apagaria a resposta) ou quando há uma
+ * ação de agenda, que o worker aplicaria junto com o Handoff.
+ */
+function asQuestionHandoff(input: unknown, decision: SalesTurnDecision): unknown {
+  if (!isDecisionRecord(input) || !isDecisionRecord(input.handoff)) return null;
+  if (decision.handoff.reason_code !== 'UNANSWERED_QUESTION' || decision.agendaAction) return null;
+  if (input.proposed_action === 'HANDOFF' && input.handoff.requested === true) return null;
+  return {
+    ...input,
+    proposed_action: 'HANDOFF',
+    handoff: { ...input.handoff, requested: true },
+  };
+}
+
 function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
@@ -2348,14 +2366,18 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
       promisesReturn: (text) => waitingPromisePattern.test(plainText(text)),
     },
   );
+  const readValues = (text: string) => commercialReplyValues(text, context).values;
+  const customerMessages = context.recent_messages
+    .filter(({ direction }) => direction === 'INBOUND')
+    .map(({ body }) => body ?? '');
   const priced = withPaymentReason(
     withoutUnapprovedPrices(
       withoutInventedFee(
         {
           ...answered,
           reply_parts: withoutUnpublishedTotal(
-            answered.reply_parts,
-            (text) => commercialReplyValues(text, context).values,
+            withoutRefusedComplements(answered.reply_parts, customerMessages, readValues),
+            readValues,
           ),
         },
         context,
@@ -2632,6 +2654,12 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     decision.handoff.reason_code === 'UNCATALOGUED_QUOTE' &&
     decision.handoff.requested === true;
   if (handoffAction !== decision.handoff.requested && !quoteRequestHandoff) {
+    // A resposta passa de novo por todas as travas, agora como o Handoff que ela é.
+    const question = asQuestionHandoff(input, decision);
+    if (question) {
+      console.warn(JSON.stringify({ event: 'sales_decision_question_handoff_repaired' }));
+      return validateOrdinaryDecision(question, context);
+    }
     throw new RejectedDecisionError('AI decision has inconsistent handoff state');
   }
   // Handoff só por motivo fechado. Sem motivo conhecido, o backend troca por
