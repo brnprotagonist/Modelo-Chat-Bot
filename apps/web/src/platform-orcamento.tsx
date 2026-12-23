@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from './api.js';
+import { KAPSO_ALERTS_PATH, KapsoAlertsList } from './platform-kapso.js';
 import type {
   PlatformAiBudgets,
   PlatformAiBudgetTenant,
   PlatformAiCapUpdated,
+  PlatformAlert,
+  PlatformAlertsResponse,
   PlatformTenant,
 } from './platform-types.js';
 
@@ -100,6 +103,20 @@ export async function loadPlatformAiBudgets(): Promise<PlatformAiBudgets | null>
   }
 }
 
+/** Avisos do crédito do provedor de IA entre os alertas abertos; `null` se a leitura falhar. */
+export async function loadPlatformAiCreditAlerts(): Promise<PlatformAlert[] | null> {
+  try {
+    const response = await apiFetch(KAPSO_ALERTS_PATH);
+    if (!response.ok) return null;
+    const { alerts } = (await response.json()) as PlatformAlertsResponse;
+    return alerts.filter(
+      (alert) => alert.kind === 'ai_budget_warn80' || alert.kind === 'ai_budget_limit',
+    );
+  } catch {
+    return null;
+  }
+}
+
 export type SavePlatformAiCapResult =
   | ({ status: 'ok' } & PlatformAiCapUpdated)
   | { status: 'conflict' }
@@ -168,6 +185,8 @@ export const AI_CAP_CONFLICT_MESSAGE =
 
 export type OrcamentoPageContentProps = {
   budgets: PlatformAiBudgets | null;
+  /** Avisos do crédito do provedor; `null` quando a leitura falhou. */
+  creditAlerts?: PlatformAlert[] | null;
   /** Leitura em andamento: mostra o carregando em vez do erro. */
   loading?: boolean;
   /** Nova tentativa da leitura; sem ela, o estado de erro não tem botão. */
@@ -217,6 +236,7 @@ function BudgetIcon() {
 export function OrcamentoPageContent(props: OrcamentoPageContentProps) {
   const {
     budgets,
+    creditAlerts = [],
     loading,
     editingTenantId,
     capDraft,
@@ -402,6 +422,10 @@ export function OrcamentoPageContent(props: OrcamentoPageContentProps) {
         </div>
       </div>
 
+      {creditAlerts === null || creditAlerts.length > 0 ? (
+        <KapsoAlertsList alerts={creditAlerts} failed={creditAlerts === null} />
+      ) : null}
+
       <div
         className="pa-table pa-budget-table"
         role="table"
@@ -546,6 +570,7 @@ export function OrcamentoPage({ budgets: budgetsProp }: OrcamentoPageProps) {
   const [defaultCapDraft, setDefaultCapDraft] = useState('');
   const [defaultCapError, setDefaultCapError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [creditAlerts, setCreditAlerts] = useState<PlatformAlert[] | null>([]);
   const fetchingOwn = budgetsProp === undefined;
 
   useEffect(() => {
@@ -565,6 +590,16 @@ export function OrcamentoPage({ budgets: budgetsProp }: OrcamentoPageProps) {
       active = false;
     };
   }, [attempt, fetchingOwn]);
+
+  useEffect(() => {
+    let active = true;
+    void loadPlatformAiCreditAlerts().then((loaded) => {
+      if (active) setCreditAlerts(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const budgets = fetchingOwn ? ownBudgets : budgetsProp;
   const loading = fetchingOwn && phase === 'loading';
@@ -606,6 +641,7 @@ export function OrcamentoPage({ budgets: budgetsProp }: OrcamentoPageProps) {
   return (
     <OrcamentoPageContent
       budgets={budgets}
+      creditAlerts={creditAlerts}
       loading={loading}
       onRetry={fetchingOwn ? () => setAttempt((value) => value + 1) : undefined}
       editingTenantId={editingTenantId}

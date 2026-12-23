@@ -182,6 +182,8 @@ export function kapsoReserveSummary(
 /** Rótulos dos tipos de alerta, como no legado (inclui o limite de 1.600 mensagens). */
 export const KAPSO_ALERT_KIND_LABELS: Record<string, string> = {
   account_message_limit: 'Conta com 1.600 mensagens',
+  ai_budget_limit: 'IA parada por falta de crédito',
+  ai_budget_warn80: 'Crédito da IA acabando',
   connection_attention: 'WhatsApp com atenção',
   connection_down: 'WhatsApp desconectado',
   reserve_low: 'Reserva com 1 conta',
@@ -815,7 +817,9 @@ export function KapsoAlertsTimeline({ alerts }: { alerts: PlatformAlert[] | null
 type KapsoAlertTone = 'danger' | 'warning';
 
 function kapsoAlertTone(kind: string): KapsoAlertTone {
-  return kind === 'reserve_empty' || kind === 'connection_down' ? 'danger' : 'warning';
+  return kind === 'reserve_empty' || kind === 'connection_down' || kind === 'ai_budget_limit'
+    ? 'danger'
+    : 'warning';
 }
 
 /** Lista completa de alertas do servidor, com motivo e origem de cada um (D7). */

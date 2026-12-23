@@ -14,6 +14,7 @@ import {
   countAiCapAttention,
   formatUsdMicroUsd,
   loadPlatformAiBudgets,
+  loadPlatformAiCreditAlerts,
   parseUsdInput,
   setPlatformDefaultAiCap,
   setPlatformTenantAiCap,
@@ -23,6 +24,7 @@ import {
 import type {
   PlatformAiBudgets,
   PlatformAiBudgetTenant,
+  PlatformAlert,
   PlatformTenant,
 } from '../src/platform-types';
 
@@ -492,6 +494,37 @@ describe('OrcamentoPageContent', () => {
 describe('OrcamentoPage', () => {
   beforeEach(() => {
     apiFetchMock.mockReset();
+  });
+
+  const creditAlert: PlatformAlert = {
+    id: '55555555-5555-4555-8555-555555555555',
+    kind: 'ai_budget_warn80',
+    period: '2026-12',
+    message: 'O crédito da Vercel AI Gateway está em US$ 1,39, abaixo de US$ 3,00.',
+    actionUrl: null,
+    createdAt: '2026-12-23T12:00:00.000Z',
+    reason: null,
+    tenantName: null,
+    phoneLast4: null,
+    kapsoAccountLabel: null,
+  };
+
+  it('busca só os avisos do crédito da IA e trata a falha como null', async () => {
+    const reserve = { ...creditAlert, id: 'reserva', kind: 'reserve_low' };
+    apiFetchMock.mockResolvedValueOnce(Response.json({ alerts: [reserve, creditAlert] }));
+    expect(await loadPlatformAiCreditAlerts()).toEqual([creditAlert]);
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/platform/alerts');
+    apiFetchMock.mockResolvedValueOnce(new Response('', { status: 500 }));
+    expect(await loadPlatformAiCreditAlerts()).toBeNull();
+  });
+
+  it('mostra o aviso de crédito só quando existe um aberto ou quando a leitura falha', () => {
+    const render = (creditAlerts?: PlatformAlert[] | null) =>
+      renderToStaticMarkup(createElement(OrcamentoPageContent, { budgets, creditAlerts }));
+    expect(render([creditAlert])).toContain('Crédito da IA acabando');
+    expect(render([creditAlert])).toContain('US$ 1,39');
+    expect(render([])).not.toContain('kapso-alerts-title');
+    expect(render(null)).toContain('Não foi possível carregar os alertas');
   });
 
   it('expõe o título e o subtítulo da decisão para o esqueleto', () => {
