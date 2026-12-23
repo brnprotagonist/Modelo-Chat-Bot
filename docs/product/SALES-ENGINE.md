@@ -592,6 +592,10 @@ O texto do modelo não chega ao cliente nesses turnos: o backend troca a respost
 
 A terceira exceção é o Handoff que repete um assunto já em espera quando o cliente perguntou outra coisa ("qto é a consulta?" com a reclamação aberta). A Pendência já existe, então o turno segue como uma resposta comum, com todas as travas de uma resposta comum. Só sai a frase que fala de reembolso, cancelamento, remarcação ou serviço refeito. Com `knowledge_status` diferente de `SUFFICIENT` ou com `CUSTOMER_ASKED_PERSON`, a pergunta nova vai ao dono como `UNANSWERED_QUESTION`, com o texto do modelo. Com o orçamento em espera, só uma pergunta sobre fato ou condição publicada conta como outra coisa, e o pedido de orçamento continua atualizado. A mensagem fixa fica quando nenhuma frase responde ao cliente e quando ele cobra ou repete o assunto em espera.
 
+Um Handoff incoerente com motivo `UNANSWERED_QUESTION`, em que a ação proposta e `handoff.requested` não combinam, vira um Handoff completo desse motivo e segue a segunda exceção. Com ação de agenda no mesmo turno ou com outro motivo, a decisão continua barrada.
+
+A trava de preço tira só o trecho sem fonte quando os outros preços da resposta têm fonte. Sai a soma que o Playbook não publica. Sai também o complemento sem preço que o modelo acrescentou a um preço publicado, se o cliente não perguntou por ele. O preço publicado fica. Um valor inventado na mesma bolha de um preço publicado ainda barra a bolha inteira.
+
 Handoff proposto por qualquer outro motivo é substituído por uma resposta de venda determinística, sem Pendência. Falha de estilo depois do reparo determinístico não vira Handoff: a resposta reparada é enviada e o código fica no log `sales_decision_style_warning`. Só as travas de conteúdo continuam barrando: preço ou desconto não aprovado, confirmação de pagamento, chave Pix omitida e promessa sobre assunto em espera. A frase "Avisei a equipe, alguém vai te responder por aqui." não é enviada a cliente.
 
 ### 15.1 Pergunta em espera — DECIDIDA em 01/12/2026
