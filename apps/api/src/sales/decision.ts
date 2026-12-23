@@ -21,6 +21,7 @@ import {
   salesTurnDecisionSchema,
 } from './contracts.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
+import { missingSchedulingDataQuestion } from './scheduling-question.js';
 import {
   catalogPriceAnswerForInbound,
   checkCommercialValues,
@@ -1221,12 +1222,11 @@ function withoutFixedWaitingText(text: string): string {
 }
 
 /**
- * Parte da resposta do modelo que pode acompanhar a repetição: responde outra
- * pergunta do turno sem falar de valor, pagamento, prazo ou condição por conta
- * própria. O valor repetido vem só da linha montada com o orçamento enviado;
- * uma parte com outro valor comercial é descartada inteira, nunca enviada.
+ * Parte da resposta do modelo que pode sair junto de uma fala do backend: não
+ * fala de valor, pagamento, prazo ou condição por conta própria. Uma parte com
+ * valor comercial é descartada inteira, nunca enviada.
  */
-function sentQuoteFollowUpPart(part: string, context: ContextPack): string | null {
+function guardedReplyText(part: string, context: ContextPack): string | null {
   const text = withoutFixedWaitingText(part);
   if (!text) return null;
   if (hasCommercialValue(text)) return null;
@@ -1264,7 +1264,7 @@ function sentQuoteRepeatReplyParts(
   context: ContextPack,
 ): string[] {
   const followUps = replyParts
-    .map((part) => sentQuoteFollowUpPart(softenColdTechnicalLanguage(part), context))
+    .map((part) => guardedReplyText(softenColdTechnicalLanguage(part), context))
     .filter((part): part is string => part !== null);
   return followUps.length > 0 ? [repeatedSentQuote, followUps.join(' ')] : [repeatedSentQuote];
 }
@@ -2204,6 +2204,17 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       chasing_pending_subject: false,
     };
     console.warn(JSON.stringify({ event: 'sales_decision_catalog_reply' }));
+  }
+  // O Handoff continua: o dono recebe o pedido e o cliente, a pergunta (#539).
+  const schedulingQuestion = missingSchedulingDataQuestion(
+    decision,
+    withoutRepeatedGreeting(parsed.data.reply_parts, context).map(softenColdTechnicalLanguage),
+    context,
+    (text) => guardedReplyText(text, context),
+  );
+  if (schedulingQuestion) {
+    decision = { ...decision, reply_parts: [schedulingQuestion] };
+    console.warn(JSON.stringify({ event: 'sales_decision_scheduling_question' }));
   }
   let replyText = decision.reply_parts.join('\n');
   let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
