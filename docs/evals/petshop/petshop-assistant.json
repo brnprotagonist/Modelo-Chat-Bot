@@ -1,0 +1,129 @@
+{
+  "tenant_name": "Patinhas Pet Shop",
+  "assistant_name": "Nina",
+  "personality": "FRIENDLY_CLOSE",
+  "objective_text": "Tirar dúvidas e coletar pedidos de agendamento.",
+  "instructions_text": "Antes de encaminhar um pedido de agendamento, solicite nome do tutor, nome do pet, porte, dia e horário preferidos e endereço quando houver leva e traz. Não dê diagnósticos, não indique remédios e não prometa horários ou prazos.",
+  "company_configuration": {
+    "businessSummary": "Pet shop em Santos-SP, no Gonzaga, para tutores de cães e gatos. Oferece banho e tosa, consulta veterinária, vacinas, ração e acessórios, além de leva e traz em Santos. Funciona de segunda a sexta, das 9h às 18h, e aos sábados, das 9h às 13h. Aceita Pix e cartão.",
+    "pricingPolicy": "FIXED",
+    "requiredCustomerData": "Para pedidos de agendamento, coletar nome do tutor, nome do pet, porte, dia e horário preferidos e, quando houver leva e traz, endereço.",
+    "handoffRules": "Encaminhar para uma pessoa para confirmar horário, em caso de emergência ou pet passando mal, reclamação, pedido para falar com alguém ou envio de comprovante. Não dar diagnóstico, indicar remédio nem prometer horário ou prazo.",
+    "configuratorRevision": 1,
+    "commercialPolicy": {
+      "deposit": { "percent": null, "required": false },
+      "discount": { "offered": false, "maxPercentPix": null },
+      "installments": { "offered": true, "withInterest": false, "maxInstallments": 3 }
+    },
+    "catalogEntries": [
+      {
+        "kind": "SERVICE",
+        "name": "Banho porte pequeno",
+        "scope": "Banho para pet de porte pequeno",
+        "currency": "BRL",
+        "chargedBy": "por banho",
+        "priceCents": 5000,
+        "durationDays": null
+      },
+      {
+        "kind": "SERVICE",
+        "name": "Banho porte médio",
+        "scope": "Banho para pet de porte médio",
+        "currency": "BRL",
+        "chargedBy": "por banho",
+        "priceCents": 7000,
+        "durationDays": null
+      },
+      {
+        "kind": "SERVICE",
+        "name": "Banho porte grande",
+        "scope": "Banho para pet de porte grande",
+        "currency": "BRL",
+        "chargedBy": "por banho",
+        "priceCents": 9500,
+        "durationDays": null
+      },
+      {
+        "kind": "SERVICE",
+        "name": "Banho e tosa porte pequeno",
+        "scope": "Banho e tosa para pet de porte pequeno",
+        "currency": "BRL",
+        "chargedBy": "por atendimento",
+        "priceCents": 9000,
+        "durationDays": null
+      },
+      {
+        "kind": "SERVICE",
+        "name": "Banho e tosa porte médio",
+        "scope": "Banho e tosa para pet de porte médio",
+        "currency": "BRL",
+        "chargedBy": "por atendimento",
+        "priceCents": 12000,
+        "durationDays": null
+      },
+      {
+        "kind": "SERVICE",
+        "name": "Banho e tosa porte grande",
+        "scope": "Banho e tosa para pet de porte grande",
+        "currency": "BRL",
+        "chargedBy": "por atendimento",
+        "priceCents": 16000,
+        "durationDays": null
+      },
+      {
+        "kind": "SERVICE",
+        "name": "Consulta veterinária",
+        "scope": "Consulta veterinária",
+        "currency": "BRL",
+        "chargedBy": "por consulta",
+        "priceCents": 15000,
+        "durationDays": null
+      },
+      {
+        "kind": "PRODUCT",
+        "name": "Vacina V10",
+        "scope": "Vacina V10",
+        "currency": "BRL",
+        "chargedBy": "por dose",
+        "priceCents": 11000,
+        "durationDays": null
+      },
+      {
+        "kind": "PRODUCT",
+        "name": "Vacina antirrábica",
+        "scope": "Vacina antirrábica",
+        "currency": "BRL",
+        "chargedBy": "por dose",
+        "priceCents": 8000,
+        "durationDays": null
+      },
+      {
+        "kind": "SERVICE",
+        "name": "Leva e traz",
+        "scope": "Leva e traz em Santos",
+        "currency": "BRL",
+        "chargedBy": "por ida e volta",
+        "priceCents": 2000,
+        "durationDays": null
+      },
+      {
+        "kind": "PRODUCT",
+        "name": "Ração",
+        "scope": "Valor informado pela equipe",
+        "currency": "BRL",
+        "chargedBy": "",
+        "priceCents": null,
+        "durationDays": null
+      },
+      {
+        "kind": "PRODUCT",
+        "name": "Acessórios",
+        "scope": "Valor informado pela equipe",
+        "currency": "BRL",
+        "chargedBy": "",
+        "priceCents": null,
+        "durationDays": null
+      }
+    ]
+  }
+}

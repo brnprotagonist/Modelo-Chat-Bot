@@ -146,6 +146,30 @@ test('um erro de renderização mostra a ErrorBoundary sem derrubar o menu', asy
   await expect(page.getByRole('button', { name: 'Mais ajustes', exact: true })).toBeVisible();
 });
 
+test('com o painel inteiro quebrado, o botão recarrega a página', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/me', async (route) => {
+    const response = await route.fetch();
+    const session = (await response.json()) as { tenant: Record<string, unknown> };
+    // Um objeto no lugar do nome da empresa faz o shell lançar ao renderizar.
+    await route.fulfill({
+      response,
+      json: { ...session, tenant: { ...session.tenant, name: { quebrado: true } } },
+    });
+  });
+  await page.reload();
+  const boundary = page.getByTestId('error-boundary');
+  await expect(boundary).toContainText('O painel não carregou.');
+
+  await page.unroute('**/api/me');
+  const reloaded = page.waitForEvent('load');
+  await boundary.getByRole('button', { name: 'Recarregar o painel', exact: true }).click();
+  await reloaded;
+
+  await expect(page.locator('.app-header')).toBeVisible();
+  await expect(boundary).toHaveCount(0);
+});
+
 test('falha ao carregar o progresso não tira o cliente do tutorial', async ({ page }) => {
   let setupFailures = 0;
   await page.route(setupEndpoint, async (route) => {

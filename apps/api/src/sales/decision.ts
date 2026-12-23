@@ -1,3 +1,7 @@
+import { withoutBusinessHours } from './business-facts.js';
+import { catalogReplyInsteadOfWaiting } from './catalog-price-request.js';
+import { resolveKnowledgeSource } from './knowledge-source.js';
+import { aliasedReplyTexts, replyTexts } from './reply-shape.js';
 import type { ContactStage, PendingSubject } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
 import {
@@ -1527,22 +1531,19 @@ function splitReplyPart(text: string, limit: number): string[] {
 /**
  * Ajusta `reply_parts` ao schema estrito antes do parse. O schema do modelo não
  * repete `maxLength`/`maxItems` para a Eve não descartar o `final_output`
- * inteiro por causa de uma bolha; a normalização é do backend: lista ou texto
- * solto vira lista de textos, item vazio ou de outro tipo é descartado, bolha
- * acima do limite é dividida e o excesso de bolhas é cortado na palavra. Nada
- * disso inventa conteúdo: só reduz o que veio do modelo ao formato aceito.
+ * inteiro por causa de uma bolha; a normalização é do backend: qualquer formato
+ * com texto (`reply-shape.ts`) vira lista de textos, item vazio é descartado,
+ * bolha acima do limite é dividida e o excesso de bolhas é cortado na palavra.
+ * Sem `reply_parts`, vale a fala que o modelo escreveu com outro nome na raiz.
+ * Nada disso inventa conteúdo: só reduz o que veio do modelo ao formato aceito.
  */
-function normalizeReplyParts(decision: Record<string, unknown>): void {
-  const value = decision.reply_parts;
-  const items = typeof value === 'string' ? [value] : Array.isArray(value) ? value : null;
-  if (!items) return;
-  const parts: string[] = [];
-  for (const item of items) {
-    if (typeof item !== 'string') continue;
-    const text = item.trim();
-    if (!text) continue;
-    parts.push(...splitReplyPart(text, REPLY_PART_LIMIT));
-  }
+function normalizeReplyParts(
+  decision: Record<string, unknown>,
+  raw: Record<string, unknown>,
+): void {
+  const written = replyTexts(decision.reply_parts);
+  const texts = written.length > 0 ? written : aliasedReplyTexts(raw);
+  const parts = texts.flatMap((text) => splitReplyPart(text, REPLY_PART_LIMIT));
   if (parts.length === 0) {
     delete decision.reply_parts;
     return;
@@ -1851,15 +1852,17 @@ function normalizeAgendaAction(value: unknown): unknown {
  * Fontes citadas pelo modelo são referência, não decisão: uma citação
  * malformada ou inventada não pode derrubar o turno inteiro e calar a IA.
  * Cada entrada é aparada e perde o espaço ao redor do primeiro dois-pontos;
- * uma citação a qualquer parte do Playbook vira a versão que está no Context
- * Pack, e o resto que não está na lista permitida é descartado. Só as
- * contagens entram no log, nunca os valores citados.
+ * uma citação a uma seção aprovada do Context Pack ou a um item do catálogo vira
+ * a fonte permitida correspondente (`knowledge-source.ts`), e o resto é
+ * descartado. Só as contagens entram no log, nunca os valores citados.
  */
 function normalizeKnowledgeSources(decision: Record<string, unknown>, context: ContextPack): void {
   const items = decision.knowledge_sources_used;
   if (!Array.isArray(items)) return;
-  const playbookSource = `playbook:${context.playbook.version}`;
-  const allowedSources = new Set([playbookSource, ...context.approved_sources]);
+  const allowedSources = new Set([
+    `playbook:${context.playbook.version}`,
+    ...context.approved_sources,
+  ]);
   const seen = new Set<string>();
   const normalized: unknown[] = [];
   let mapped = 0;
@@ -1870,16 +1873,12 @@ function normalizeKnowledgeSources(decision: Record<string, unknown>, context: C
       continue;
     }
     const source = item.trim().replace(/\s*:\s*/u, ':');
-    let resolved: string;
-    if (allowedSources.has(source)) {
-      resolved = source;
-    } else if (source.startsWith('playbook:')) {
-      resolved = playbookSource;
-      mapped++;
-    } else {
+    const resolved = allowedSources.has(source) ? source : resolveKnowledgeSource(source, context);
+    if (resolved === null) {
       dropped++;
       continue;
     }
+    if (resolved !== source) mapped++;
     if (seen.has(resolved)) {
       dropped++;
       continue;
@@ -1954,7 +1953,7 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   // O formato bruto é ajustado ao schema estrito (texto solto vira lista, bolha
   // longa é dividida) antes de decidir se falta resposta: o schema da Eve não
   // repete esses limites, senão a Eve descartaria a decisão inteira.
-  normalizeReplyParts(decision);
+  normalizeReplyParts(decision, clamped);
   // Sem fala do modelo, a ação que o backend sabe compor vence o fallback
   // genérico. Qualquer outra decisão sem resposta continua recusada pelo
   // schema estrito, sem texto inventado aqui. Nenhuma chamada extra ao modelo.
@@ -1980,13 +1979,32 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
  */
 function logDecisionSchemaIssues(
   issues: ReadonlyArray<{ path: readonly PropertyKey[]; code: string }>,
+  input: unknown,
 ): void {
   console.warn(
     JSON.stringify({
       event: 'sales_decision_schema_rejected',
       issues: issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code })),
+      ...(issues.some((issue) => issue.path[0] === 'reply_parts')
+        ? replyShapeLogFields(input)
+        : {}),
     }),
   );
+}
+
+/**
+ * Tipo de `reply_parts` e nomes de chave desconhecidos, nunca o valor recebido.
+ * Sem `replyShape` no log, o modelo só omitiu o campo.
+ */
+function replyShapeLogFields(input: unknown): Record<string, unknown> {
+  if (!isDecisionRecord(input)) return {};
+  const value = input.reply_parts;
+  const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  const unknownKeys = Object.keys(input)
+    .filter((key) => !DECISION_KEYS.includes(key) && /^[a-z_]{1,40}$/i.test(key))
+    .slice(0, 8);
+  if (type === 'undefined' && unknownKeys.length === 0) return {};
+  return { replyShape: { type, unknownKeys } };
 }
 
 /**
@@ -2031,10 +2049,45 @@ function unsafeAgendaLeadIn(text: string, context: ContextPack): boolean {
   return false;
 }
 
+/** Assunto do Handoff que só o dono resolve; `null` quando o catálogo pode responder. */
+function ownerHandoffSubject(decision: SalesTurnDecision): PendingSubject | null {
+  switch (handoffCustomerMessage(decision.handoff.reason_code)) {
+    case HANDOFF_CUSTOMER_MESSAGES.PERSON:
+      return 'atendimento';
+    case HANDOFF_CUSTOMER_MESSAGES.CONDITION:
+      return 'condição';
+    case HANDOFF_CUSTOMER_MESSAGES.RECEIPT:
+      return 'comprovante';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Assuntos em espera que não mudam um preço publicado. Orçamento e condição
+ * decidem valor, e `atendimento` inclui o conflito entre fontes aprovadas.
+ */
+const PRICE_NEUTRAL_SUBJECTS: readonly PendingSubject[] = ['pergunta', 'comprovante'];
+
+/**
+ * O turno passaria a pergunta para o dono ou repetiria a espera. Pedido de
+ * pessoa, reclamação, comprovante, condição comercial e conflito entre fontes
+ * nunca entram aqui, nem a cobrança de um assunto que pode mudar o preço.
+ */
+function leavesQuestionWaiting(decision: SalesTurnDecision, context: ContextPack): boolean {
+  if (decision.knowledge_status === 'CONFLICT' || ownerHandoffSubject(decision)) return false;
+  if (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts)) {
+    return (context.open_pendencies ?? []).every(({ subject }) =>
+      PRICE_NEUTRAL_SUBJECTS.includes(subject),
+    );
+  }
+  return decision.proposed_action === 'HANDOFF' || decision.handoff.requested;
+}
+
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const parsed = salesTurnDecisionSchema.safeParse(normalizeDecisionForParse(input, context));
   if (!parsed.success) {
-    logDecisionSchemaIssues(parsed.error.issues);
+    logDecisionSchemaIssues(parsed.error.issues, input);
     throw new SchemaRejectedDecisionError(
       `SalesTurnDecision failed schema validation [${schemaIssueSummary(parsed.error.issues)}]`,
     );
@@ -2135,6 +2188,23 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (receiptReservationTemplate) {
     decision = { ...decision, reply_parts: [RESERVATION_RECEIPT_REPLY] };
   }
+  const catalogReply = leavesQuestionWaiting(decision, context)
+    ? catalogReplyInsteadOfWaiting(context)
+    : null;
+  if (catalogReply) {
+    decision = {
+      ...decision,
+      reply_parts: [catalogReply],
+      proposed_action: 'REPLY_ONLY',
+      handoff: { requested: false, reason: null, reason_code: null },
+      knowledge_status: 'SUFFICIENT',
+      missing_required_fields: [],
+      quote_request: null,
+      agendaAction: undefined,
+      chasing_pending_subject: false,
+    };
+    console.warn(JSON.stringify({ event: 'sales_decision_catalog_reply' }));
+  }
   let replyText = decision.reply_parts.join('\n');
   let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -2154,14 +2224,24 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     context.open_pendencies && context.open_pendencies.length > 0
       ? waitingMessageForSubject(context.open_pendencies[0]!.subject)
       : null;
+  // Um Handoff de outro assunto do dono (pedido de pessoa com uma pergunta em
+  // espera) ainda não tem Pendência: a espera fixa o faria sumir.
+  const ownerSubject = ownerHandoffSubject(decision);
+  const opensAnotherSubject =
+    decision.proposed_action === 'HANDOFF' &&
+    ownerSubject !== null &&
+    !context.open_pendencies?.some(({ subject }) => subject === ownerSubject);
   if (
     openPendencyWaiting &&
+    !opensAnotherSubject &&
     (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts))
   ) {
     // O assunto em espera é outro: se o cliente acabou de pedir o preço de um
     // item publicado no catálogo, a espera não pode engolir essa resposta
     // (r8 de 09/12/2026). O valor vem do catálogo, nunca de uma inferência.
-    const catalogPrice = catalogPriceAnswerForInbound(context);
+    const catalogPrice = leavesQuestionWaiting(decision, context)
+      ? catalogPriceAnswerForInbound(context)
+      : null;
     if (catalogPrice) {
       decision = {
         ...decision,
@@ -2305,7 +2385,10 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
 
   // Um horário na resposta precisa existir na oferta do backend; com ação de
   // agenda o texto é substituído pelo template, então o guard só vale sem ação.
-  if (!decision.agendaAction && mentionsUnavailableTime(replyText, context)) {
+  if (
+    !decision.agendaAction &&
+    mentionsUnavailableTime(withoutBusinessHours(replyText, context), context)
+  ) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new AgendaTimeRejectedError('AI reply mentioned a time outside the offered agenda slots');
   }

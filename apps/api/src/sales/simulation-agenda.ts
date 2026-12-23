@@ -34,7 +34,10 @@ export type SimulationAgendaInput = {
 };
 
 export type SimulationAgenda = {
-  loadAgenda(context: ContextPack): Promise<ContextPack['agenda'] | null>;
+  loadAgenda(
+    context: ContextPack,
+    catalog: NonNullable<ContextPack['approved_catalog']>,
+  ): Promise<ContextPack['agenda'] | null>;
   applyAction(input: {
     tenantId: string;
     agenda: SalesAgendaContext;
@@ -210,12 +213,12 @@ export function createSimulationAgenda(
   };
 
   return {
-    async loadAgenda(context) {
+    async loadAgenda(context, catalog) {
       const loaded = await loadSalesAgenda({
         deps,
         tenantId: context.tenant.id,
         conversationId: 'simulation',
-        catalog: context.approved_catalog ?? [],
+        catalog,
         paymentPix: input.paymentPix
           ? {
               label: input.paymentPix.label,

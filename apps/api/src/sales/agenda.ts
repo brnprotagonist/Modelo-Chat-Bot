@@ -30,6 +30,7 @@ import type {
   SalesTurnDecision,
 } from './contracts.js';
 import { AI_CONTACT_STAGES } from './contracts.js';
+import { relatedItems } from './catalog-specificity.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -124,6 +125,18 @@ function uniquePricedService(
   const item = matches[0]!;
   if (item.priceCents === null) return null;
   return { name: item.name, priceCents: item.priceCents };
+}
+
+/** Até `MAX_AGENDA_SERVICES` serviços; os que a conversa cita vêm antes. */
+function servicesForTurn<T extends { name: string }>(
+  priced: readonly T[],
+  messages: ContextPack['recent_messages'],
+): T[] {
+  if (priced.length <= MAX_AGENDA_SERVICES) return [...priced];
+  const conversation = messages.map((message) => message.body ?? '').join(' ');
+  const lastInbound = [...messages].reverse().find((message) => message.direction === 'INBOUND');
+  const related = relatedItems(priced, lastInbound?.body ?? '', conversation);
+  return [...new Set([...related, ...priced])].slice(0, MAX_AGENDA_SERVICES);
 }
 
 export type LoadSalesAgendaInput = {
@@ -272,8 +285,7 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
       const match = uniquePricedService(service, input.catalog);
       return match ? { service, name: match.name, priceCents: match.priceCents } : null;
     })
-    .filter((item): item is NonNullable<typeof item> => item !== null)
-    .slice(0, MAX_AGENDA_SERVICES);
+    .filter((item): item is NonNullable<typeof item> => item !== null);
   if (!priced.length) return omit('no_priced_service');
   if (!input.paymentPix) return omit('no_pix_key');
 
@@ -285,7 +297,7 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
   );
 
   const servicesWithReservations = await Promise.all(
-    priced.map(async (item) => ({
+    servicesForTurn(priced, input.recentMessages ?? []).map(async (item) => ({
       ...item,
       reservations: await deps.database.listActiveReservations(
         input.tenantId,

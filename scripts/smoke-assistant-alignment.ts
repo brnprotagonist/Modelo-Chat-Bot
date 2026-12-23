@@ -10,7 +10,7 @@ import { simulateAssistant } from '../apps/api/src/assistant-simulation.js';
 import { createEveSalesDecider } from '../apps/api/src/sales/eve.js';
 import { parseSalesProviderEnv } from '../apps/api/src/config/env.js';
 
-// Explicit synthetic smoke: at most one transcription, one Luna extraction and one sales turn.
+// Explicit synthetic smoke: at most one transcription, one configurator extraction and one sales turn.
 const calls = { transcription: 0, configuration: 0, sales: 0 };
 let stage = 'setup';
 try {
@@ -135,8 +135,8 @@ try {
       transcript: transcription.text,
       extractedServices: entries,
       salesReply: reply,
-      lunaInputTokens: result.inputTokens,
-      lunaOutputTokens: result.outputTokens,
+      configuratorInputTokens: result.inputTokens,
+      configuratorOutputTokens: result.outputTokens,
       externalSend: false,
       databaseWrites: false,
     }),

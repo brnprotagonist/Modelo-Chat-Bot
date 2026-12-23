@@ -6,6 +6,7 @@ import {
 } from '@pulso/database';
 import type { ContactRelationship, ContextPack, QuoteContextState } from './contracts.js';
 import { companyConfigurationSchema } from '../assistant-company.js';
+import { relatedItems } from './catalog-specificity.js';
 
 /**
  * Regras do Motor por turno (#478).
@@ -292,17 +293,40 @@ function messageText(message: ContextPackRecentMessage): string {
 
 /**
  * Catálogo do turno. Até `CATALOG_INLINE_LIMIT` itens, entram todos; acima
- * disso, só os citados nas mensagens recentes, por nome sem acento e sem
- * diferença de caixa. Item não citado fica de fora e o modelo pede o nome,
- * nunca inventa preço (#478).
+ * disso, os citados pelo nome nas mensagens recentes e até
+ * `CATALOG_INLINE_LIMIT` itens ligados ao pedido ("banho pra um cachorro
+ * pequeno" traz os banhos). Item alheio à conversa fica de fora e o modelo pede
+ * o nome, nunca inventa preço (#478).
  */
 function catalogForTurn<T extends { name: string }>(
   catalog: T[],
   messages: readonly ContextPackRecentMessage[],
+  customerText: string,
 ): T[] {
   if (catalog.length <= CATALOG_INLINE_LIMIT) return catalog;
   const conversation = normalize(messages.map(messageText).join('\n'));
-  return catalog.filter((entry) => conversation.includes(normalize(entry.name)));
+  const cited = new Set(catalog.filter((entry) => conversation.includes(normalize(entry.name))));
+  const related = new Set(
+    relatedItems(catalog, customerText, conversation).slice(0, CATALOG_INLINE_LIMIT),
+  );
+  return catalog.filter((entry) => cited.has(entry) || related.has(entry));
+}
+
+function parseCompanyConfiguration(value: unknown) {
+  return value == null
+    ? null
+    : companyConfigurationSchema.parse(normalizeCompanyConfiguration(value as object));
+}
+
+/** Catálogo inteiro da empresa, antes do recorte do turno. */
+export function fullCatalog(input: {
+  companyConfiguration?: unknown;
+  approvedCatalog?: NonNullable<ContextPack['approved_catalog']> | undefined;
+}): NonNullable<ContextPack['approved_catalog']> {
+  return (
+    parseCompanyConfiguration(input.companyConfiguration)?.catalogEntries ??
+    normalizeCatalogEntries(input.approvedCatalog ?? [])
+  );
 }
 
 /** Regras que dependem do estado e dos dados deste turno (#478). */
@@ -422,12 +446,7 @@ export function buildContextPack(input: {
   const needsSecondaryReference = /catalogo|tecido|material|cor(?:es)?|referencia|mostruario/.test(
     normalize(customerText),
   );
-  const companyConfiguration =
-    input.companyConfiguration == null
-      ? null
-      : companyConfigurationSchema.parse(
-          normalizeCompanyConfiguration(input.companyConfiguration as object),
-        );
+  const companyConfiguration = parseCompanyConfiguration(input.companyConfiguration);
   const preview = input.configurationSource === 'DRAFT_PREVIEW';
   const configuredPolicy = companyConfiguration?.commercialPolicy ?? null;
   // Pergunta em aberto não entra no Context Pack: sem nenhuma das três
@@ -437,14 +456,15 @@ export function buildContextPack(input: {
     (configuredPolicy.discount || configuredPolicy.installments || configuredPolicy.deposit)
       ? configuredPolicy
       : null;
-  const catalog =
-    companyConfiguration?.catalogEntries ?? normalizeCatalogEntries(input.approvedCatalog ?? []);
+  const catalog = fullCatalog(input);
   const draftOnlyCatalog = preview && companyConfiguration != null;
   const catalogFiltered = !draftOnlyCatalog && catalog.length > CATALOG_INLINE_LIMIT;
   // Uma única representação do catálogo no pacote: `approved_catalog` (o
   // caminho do rascunho já usa `simulation.draft_catalog`). Os mesmos fatos não
   // se repetem como texto dentro de `playbook.runtime_content` (#478).
-  const catalogForPack = draftOnlyCatalog ? [] : catalogForTurn(catalog, recentMessages);
+  const catalogForPack = draftOnlyCatalog
+    ? []
+    : catalogForTurn(catalog, recentMessages, customerText);
   const contactMemory = freshFirstContact ? [] : (input.contactMemory ?? []);
   const effectiveContactName = freshFirstContact ? null : input.contact.name;
   const approvedQuote = freshFirstContact ? null : (input.approvedQuote ?? null);

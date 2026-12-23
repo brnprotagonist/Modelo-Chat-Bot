@@ -20,7 +20,7 @@ export default defineAgent({
   defaultTools: false,
   model: defineDynamic({
     events: {
-      'session.started': () => process.env.AI_GATEWAY_MODEL ?? 'deepseek/deepseek-v4.1-flash',
+      'session.started': () => process.env.AI_GATEWAY_MODEL ?? 'deepseek/deepseek-v4.1-flash-1214',
     },
   }),
   reasoning: EVE_SESSION_BUDGET.reasoning,

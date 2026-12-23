@@ -378,3 +378,78 @@ test.describe('administração da plataforma', () => {
     await expect(item).toContainText('Criado em 22/11/2026');
   });
 });
+
+test.describe('link para os clientes', () => {
+  const bareLink = 'https://wa.me/5513999990352';
+
+  async function openWhatsAppTab(page: Page) {
+    await signIn(page);
+    await openProfile(page);
+    await page.getByRole('tab', { name: 'WhatsApp', exact: true }).click();
+    await expect(
+      page.getByRole('region', { name: 'Conexão do WhatsApp', exact: true }),
+    ).toBeVisible();
+  }
+
+  const card = (page: Page) =>
+    page.getByRole('region', { name: 'Link para seus clientes', exact: true });
+
+  test('mostra, copia e abre o link, com a mensagem inicial', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await mockChannel(page, 'connected', { mockSettings: false });
+    await openWhatsAppTab(page);
+
+    const link = card(page).getByTestId('whatsapp-link');
+    const open = card(page).getByRole('link', { name: 'Abrir', exact: true });
+    await expect(link).toHaveText(bareLink);
+    await expect(open).toHaveAttribute('href', bareLink);
+    await expect(open).toHaveAttribute('target', '_blank');
+    await expect(open).toHaveAttribute('rel', 'noopener');
+
+    const message = card(page).getByLabel('Mensagem inicial (opcional)');
+    await message.fill('Olá! Vim pelo Instagram');
+    const withText = `${bareLink}?text=Ol%C3%A1!%20Vim%20pelo%20Instagram`;
+    await expect(link).toHaveText(withText);
+    await expect(open).toHaveAttribute('href', withText);
+
+    await card(page).getByRole('button', { name: 'Copiar link', exact: true }).click();
+    await expect(card(page).getByRole('status')).toHaveText('Copiado');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(withText);
+
+    await message.fill('');
+    await expect(link).toHaveText(bareLink);
+    await expect(open).toHaveAttribute('href', bareLink);
+    await expect(card(page).getByRole('status')).toHaveCount(0);
+  });
+
+  test('no celular, sem área de transferência, seleciona o link', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('denied')) },
+      });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockChannel(page, 'connected', { mockSettings: false });
+    await openWhatsAppTab(page);
+
+    await card(page)
+      .getByLabel('Mensagem inicial (opcional)')
+      .fill('Olá! Vim pelo Instagram e quero saber o preço do banho e da tosa');
+    await card(page).getByRole('button', { name: 'Copiar link', exact: true }).click();
+
+    await expect(card(page).getByRole('alert')).toContainText('O link está selecionado');
+    const link = await card(page).getByTestId('whatsapp-link').innerText();
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(link);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('sem número conectado não há cartão', async ({ page }) => {
+    await mockChannel(page, 'never', { mockSettings: false });
+    await openWhatsAppTab(page);
+    await expect(card(page)).toHaveCount(0);
+  });
+});

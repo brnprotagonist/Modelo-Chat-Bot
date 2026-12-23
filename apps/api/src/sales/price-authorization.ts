@@ -4,6 +4,15 @@ import type {
   QuoteRequestDetails,
   SalesTurnDecision,
 } from './contracts.js';
+import {
+  asksOnlyFor,
+  beneficiaryWords,
+  commercialWords,
+  includedScopeWords,
+  itemNameWords,
+  mostSpecificItem,
+  withoutAttributeLabel,
+} from './catalog-specificity.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -645,9 +654,11 @@ function catalogItemsNamedIn(text: string, context: ContextPack) {
   );
   if (exact.length > 0) return exact;
   return catalog.filter((item) => {
-    const words = label(item.name)
-      .split(' ')
-      .filter((word) => word.length >= 3 && !catalogConnectives.has(word));
+    const words = withoutAttributeLabel(
+      label(item.name)
+        .split(' ')
+        .filter((word) => word.length >= 3 && !catalogConnectives.has(word)),
+    );
     return words.length > 0 && words.every((word) => full.includes(` ${word} `));
   });
 }
@@ -952,6 +963,34 @@ function textStatesPhrase(text: string, phrase: string): boolean {
   );
 }
 
+/** A base de cobrança e a duração ditas são as que o dono publicou para o item. */
+function itemTermsCover(
+  item: { chargedBy?: string | undefined; durationDays?: number | null | undefined },
+  clause: string,
+  priceTail: string,
+): boolean {
+  const basis = plain(item.chargedBy ?? '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const unsupportedCovered = [
+    ...priceTail.matchAll(new RegExp(unsupportedCatalogUnit.source, 'gu')),
+  ].every((mention) => basisCovers(basis, mention[0]));
+  const knownBasesCovered = ['por sessao', 'por unidade', 'por curso'].every(
+    (phrase) => !textStatesPhrase(priceTail, phrase) || basisCovers(basis, phrase),
+  );
+  const inventedBasis =
+    !basis && /\bpor\s+(?:aula|atendimento|visita|projeto|item|servico)\b/u.test(priceTail);
+  return (
+    unsupportedCovered &&
+    knownBasesCovered &&
+    !inventedBasis &&
+    (!basisWords(basis).includes('curso') ||
+      [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
+        (duration) => Number(duration[1]) === item.durationDays,
+      ))
+  );
+}
+
 /** O preço precisa do item aprovado na mesma oração, com unidade e duração do catálogo. */
 function catalogAuthorizes(
   text: string,
@@ -983,17 +1022,6 @@ function catalogAuthorizes(
     if (!named) return false;
     const predicate = clause.slice(named.position + named.variant.length).trim();
     const name = variants[0] ?? label(item.name);
-    const basis = plain(item.chargedBy ?? '')
-      .replace(/\s+/gu, ' ')
-      .trim();
-    const unsupportedCovered = [
-      ...priceTail.matchAll(new RegExp(unsupportedCatalogUnit.source, 'gu')),
-    ].every((mention) => basisCovers(basis, mention[0]));
-    const knownBasesCovered = ['por sessao', 'por unidade', 'por curso'].every(
-      (phrase) => !textStatesPhrase(priceTail, phrase) || basisCovers(basis, phrase),
-    );
-    const inventedBasis =
-      !basis && /\bpor\s+(?:aula|atendimento|visita|projeto|item|servico)\b/u.test(priceTail);
     return (
       item.priceCents === cents &&
       /^(?:(?:custa|custam|fica|ficam|sai|saem|tem|o|um|valor|preco|total|por|pelo|a|partir|esta|em|apenas|so|e)\s*)*$/u.test(
@@ -1007,15 +1035,79 @@ function catalogAuthorizes(
         );
         return otherName !== name && Math.max(...otherPositions) > named.position;
       }) &&
-      unsupportedCovered &&
-      knownBasesCovered &&
-      !inventedBasis &&
-      (!basisWords(basis).includes('curso') ||
-        [...(clause + ' ' + priceTail).matchAll(/\b(\d+)\s*dias\b/gu)].every(
-          (duration) => Number(duration[1]) === item.durationDays,
-        ))
+      itemTermsCover(item, clause, priceTail)
     );
   });
+}
+
+/** Termos que transformam o valor em outra coisa que não o preço do item. */
+const notItemPrice =
+  /\b(?:nao|nem|sem|sinal|entrada|taxa|multa|juros|parcel\w*|descont\w*|cada|total|tudo)\b/u;
+
+/**
+ * Preço do item que o cliente acabou de pedir quando a resposta não repete o
+ * nome publicado ("Pra porte grande, fica R$ 160"). Só vale com um único item
+ * identificado, o preço publicado exato e nenhuma palavra que aponte para outro
+ * item ou assunto. Quantidade pedida e orçamento em jogo ficam na regra estrita.
+ */
+function requestedItemAuthorizes(
+  text: string,
+  mentions: readonly PriceMention[],
+  index: number,
+  context: ContextPack,
+): boolean {
+  const mention = mentions[index]!;
+  if (mention.cents === null || mention.count !== undefined || context.approved_quote) return false;
+  const request = currentCustomerTurnText(context);
+  if (customerCountValues(request).some((value) => value !== 1)) return false;
+  const head =
+    text
+      .slice(mentions[index - 1]?.end ?? 0, mention.start)
+      .split(/[.!?;\n]/u)
+      .at(-1) ?? '';
+  const tail = valueScopeTail(text, mention.end, mentions[index + 1]?.start ?? text.length);
+  if (notItemPrice.test(plain(`${head} ${tail}`))) return false;
+
+  const catalog = catalogFor(context);
+  const sources = [head, request, `${head} ${request}`];
+  const source = sources.find((candidate) => catalogItemsNamedIn(candidate, context).length > 0);
+  if (source === undefined) return false;
+  const item = mostSpecificItem(source, catalogItemsNamedIn(source, context));
+  if (!item || item.priceCents !== mention.cents) return false;
+  // A resposta que não nomeia o item responde ao pedido inteiro: "banho com
+  // hidratação" não é o "Banho" publicado.
+  if (source !== head && !asksOnlyFor(request, [item])) return false;
+
+  const ownWords = new Set([
+    ...commercialWords(item.name),
+    ...includedScopeWords(item.scope ?? ''),
+    ...commercialWords(item.chargedBy ?? ''),
+  ]);
+  const foreignWords = new Set(
+    catalog.flatMap((other) => itemNameWords(other.name)).filter((word) => !ownWords.has(word)),
+  );
+  const statedWords = commercialWords(`${head} ${tail}`);
+  const statesOtherTerm = (word: string) =>
+    foreignWords.has(word) || (/\d/u.test(word) && !ownWords.has(word));
+  if (statedWords.some(statesOtherTerm)) return false;
+  const subject = namedSubjectWords(head) ?? [];
+  const tailSubject = namedSubjectAfterValue(tail) ?? [];
+  const beneficiaries = new Set(
+    context.recent_messages
+      .filter((message) => message.direction === 'INBOUND')
+      .flatMap((message) => beneficiaryWords(message.body ?? '')),
+  );
+  if (![...subject, ...tailSubject].every((word) => ownWords.has(word) || beneficiaries.has(word)))
+    return false;
+  // "Banho fica R$ 160" para quem pediu banho e tosa atribui o preço a outro
+  // serviço; só um complemento ("pra porte grande fica") dispensa o nome inteiro.
+  const complement = /(?:^|[,:])\s*(?:pra|para|pro)\b/u.test(plain(head).trim());
+  if (subject.length > 0 && source !== head && !complement) return false;
+  return itemTermsCover(
+    item,
+    label(head),
+    plain(`${text.slice(mention.start, mention.end)}${tail}`),
+  );
 }
 
 const priceQuestion = /\b(?:quanto|preco|valores?|custa|custam|custo|orcamento)\b/u;
@@ -1034,9 +1126,8 @@ export function catalogPriceAnswerForInbound(context: ContextPack): string | nul
     .find((message) => message.direction === 'INBOUND');
   const text = plain(lastInbound?.body ?? '');
   if (!text || !priceQuestion.test(text)) return null;
-  const named = catalogItemsNamedIn(text, context);
-  if (named.length !== 1) return null;
-  const item = named[0]!;
+  const item = mostSpecificItem(text, catalogItemsNamedIn(text, context));
+  if (!item || !asksOnlyFor(text, [item])) return null;
   if (item.priceCents === null || !Number.isSafeInteger(item.priceCents) || item.priceCents <= 0) {
     return null;
   }
@@ -1089,6 +1180,8 @@ export function checkCommercialValues(
     // autorizado pelo valor de outro orçamento.
     if (catalogAllowed && catalogAuthorizes(text, mentions, index, context)) fromCatalog += 1;
     else if (quoteAuthorizes(text, mentions, index, quote, context)) fromQuote += 1;
+    else if (catalogAllowed && requestedItemAuthorizes(text, mentions, index, context))
+      fromCatalog += 1;
     else unauthorized += 1;
     remainder += text.slice(cursor, mention.start) + ' ';
     cursor = mention.end;

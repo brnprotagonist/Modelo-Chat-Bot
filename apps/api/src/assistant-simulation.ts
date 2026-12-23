@@ -166,7 +166,7 @@ export async function simulateAssistantTurn(
       ],
       ...(simulationAgenda
         ? {
-            loadAgenda: (context) => simulationAgenda.loadAgenda(context),
+            loadAgenda: (context, catalog) => simulationAgenda.loadAgenda(context, catalog),
             onAgendaUnavailable: () => undefined,
           }
         : {}),
@@ -179,6 +179,12 @@ export async function simulateAssistantTurn(
       // dono vê no teste o que o cliente veria, sem nova chamada ao modelo.
       acceptSalesDecision(input.decider.decide, context).catch((error: unknown) => {
         if (!(error instanceof RejectedDecisionError)) throw error;
+        console.warn(
+          JSON.stringify({
+            event: 'sales_decision_simulation_rejected',
+            reason: error.message,
+          }),
+        );
         return { decision: rejectedDecisionFallback(context), styleWarnings: null };
       }),
       new Promise<never>((_, reject) => {

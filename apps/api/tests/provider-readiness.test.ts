@@ -107,11 +107,11 @@ describe('paid-provider readiness', () => {
     expect(html).not.toContain('Cliente <Novo> & Filhos');
   });
 
-  it('uses the approved Luna default and normalizes internal notification recipients', () => {
+  it('uses the approved DeepSeek default and normalizes internal notification recipients', () => {
     const parsed = parseSalesProviderEnv(baseProviderEnv);
 
     expect(parsed.AI_GATEWAY_BASE_URL).toBe('https://ai-gateway.vercel.sh/v1');
-    expect(parsed.AI_GATEWAY_MODEL).toBe('openai/gpt-5.6-luna');
+    expect(parsed.AI_GATEWAY_MODEL).toBe('deepseek/deepseek-v4.1-flash-1214');
     expect(parsed.AI_GATEWAY_TRANSCRIPTION_MODEL).toBe('google/gemini-3.5-transcribe');
     expect(
       parseSalesProviderEnv({
@@ -220,7 +220,7 @@ describe('paid-provider readiness', () => {
       metaGraphApiVersion: 'v26.0',
       aiGatewayApiKey: 'test-gateway-key',
       aiGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1',
-      aiGatewayModel: 'openai/gpt-5.6-luna',
+      aiGatewayModel: 'deepseek/deepseek-v4.1-flash-1214',
       transcriptionModel: 'openai/gpt-4o-mini-transcribe',
       objectStorageAccessKeyId: 'b2-access',
       objectStorageSecretAccessKey: 'b2-secret',
@@ -281,7 +281,7 @@ describe('paid-provider readiness', () => {
       metaGraphApiVersion: 'v26.0',
       aiGatewayApiKey: 'test-gateway-key',
       aiGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1',
-      aiGatewayModel: 'openai/gpt-5.6-luna',
+      aiGatewayModel: 'deepseek/deepseek-v4.1-flash-1214',
       transcriptionModel: 'google/gemini-3.5-transcribe',
       objectStorageAccessKeyId: 'b2-access',
       objectStorageSecretAccessKey: 'b2-secret',
@@ -318,7 +318,7 @@ describe('paid-provider readiness', () => {
       metaGraphApiVersion: 'v26.0',
       aiGatewayApiKey: 'test-gateway-key',
       aiGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1',
-      aiGatewayModel: 'openai/gpt-5.6-luna',
+      aiGatewayModel: 'deepseek/deepseek-v4.1-flash-1214',
       transcriptionModel: 'openai/gpt-4o-mini-transcribe',
       objectStorageAccessKeyId: 'b2-access',
       objectStorageSecretAccessKey: 'b2-secret',
@@ -375,7 +375,7 @@ describe('paid-provider readiness', () => {
       metaGraphApiVersion: 'v26.0',
       aiGatewayApiKey: 'test-gateway-key',
       aiGatewayBaseUrl: 'https://ai-gateway.vercel.sh/v1',
-      aiGatewayModel: 'openai/gpt-5.6-luna',
+      aiGatewayModel: 'deepseek/deepseek-v4.1-flash-1214',
       transcriptionModel: 'google/gemini-3.5-transcribe',
       objectStorageAccessKeyId: 'b2-access',
       objectStorageSecretAccessKey: 'b2-secret',

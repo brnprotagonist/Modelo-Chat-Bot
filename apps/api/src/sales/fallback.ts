@@ -14,29 +14,21 @@ import {
   HANDOFF_CUSTOMER_MESSAGES,
   validateSalesDecision,
 } from './decision.js';
+import { businessFactForRequest } from './business-facts.js';
+import {
+  catalogFor,
+  catalogItemsNamedIn,
+  chargedBySuffix,
+  formatPrice,
+  humanPricingWordsPattern,
+  isBarePriceQuestion,
+  missingAttributeQuestion,
+  normalize,
+  priceRequestPattern,
+  publishedPriceReply,
+} from './catalog-price-request.js';
+import { mostSpecificItem } from './catalog-specificity.js';
 import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
-
-/** Sufixo da base do dono, exatamente como ele escreveu; vazio quando não há base. */
-const chargedBySuffix = (chargedBy: string | undefined) =>
-  chargedBy?.trim() ? ` ${chargedBy.trim()}` : '';
-
-const priceRequestPattern =
-  /\b(?:quanto|preco|precos|valor|valores|orcamento|custa|custam|custo)\b/;
-
-/**
- * Assunto que pede uma pessoa: condição de pagamento, desconto, prazo, data,
- * entrega, modalidade ou quantidade. As palavras valem para as 3 últimas
- * mensagens do cliente; o número solto (`\b\d+\b`) só vale para a última (F6).
- * Um número colado no nome, como "NR17", não conta como quantidade.
- */
-const humanPricingWordsPattern =
-  /\b(?:descontos?|parcel\w*|negoci\w*|barat\w*|abaix\w*|em conta|vista|vezes|cartao|credito|debito|boleto|pix|prazo|tempo|demora|quando|data|hoje|amanha|semana|mes|sabado|domingo|segunda|terca|quarta|quinta|sexta|horario|agenda\w*|frete|entrega|online|presencial|remoto|distancia|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta|quarenta|cinquenta|cem|cento|mil|condic\w*|pagament\w*|pag(?:ar|ando|o|a)|promo\w*|cupo\w*|juros|entrada|mensal\w*|por mes|assinatur\w*|sinal|adiantad\w*|reembols\w*|garantia|contrato)\b|%/;
-
-const humanPricingQuantityPattern = /\b\d+\b/;
-
-/** Palavras de um pedido de preço sem assunto próprio, como "e aí, quanto custa?". */
-const bareQuestionWord =
-  /^(?:e|ai|oi|ola|entao|me|diz|fala|passa|qual|quais|o|a|os|as|um|uma|eh|e|fica|ficou|ficar|foi|era|vai|sai|saiu|sair|seria|ficaria|quanto|custa|custam|custo|preco|precos|valor|valores|orcamento|isso|ele|dele|desse|nesse|so|mesmo|mais|ou|menos|por|favor|pf|pfv|gostaria|queria|quero|saber|ter|ideia|de|do|da|pode|poderia|informar|vc|voce|vcs|voces|tudo|bem|bom|boa|dia|tarde|noite|cabeca)$/;
 
 /** Abertura interrogativa quando a mensagem chega sem o ponto de interrogação. */
 const directQuestionStart =
@@ -49,12 +41,6 @@ const directQuestionStart =
 function isDirectQuestion(text: string): boolean {
   if (!text.trim()) return false;
   return /\?/.test(text) || directQuestionStart.test(normalize(text));
-}
-
-/** Pedido de preço sem assunto próprio: nenhuma palavra identifica um item. */
-function isBarePriceQuestion(text: string): boolean {
-  const words = text.split(' ').filter(Boolean);
-  return words.length > 0 && words.every((word) => bareQuestionWord.test(word));
 }
 
 const scheduleRequestPattern = /\b(?:horarios?|agenda\w*|marca\w*|reserva\w*|vagas?|disponi\w*)\b/;
@@ -129,120 +115,6 @@ function discountPolicyReply(context: ContextPack): string | null {
   return `No Pix, damos até ${discount.maxPercentPix}% de desconto.`;
 }
 
-function normalize(text: string) {
-  return text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}%]+/gu, ' ')
-    .trim();
-}
-
-/** Catálogo desta rodada: o publicado e, no simulador isolado, o rascunho. */
-function catalogFor(context: ContextPack) {
-  return [
-    ...(context.approved_catalog ?? []),
-    ...(context.simulation?.isolated === true ? context.simulation.draft_catalog : []),
-  ];
-}
-
-/** Conectivos que não identificam um item ("Curso de Espanhol"). */
-const catalogNameStopwords = new Set([
-  'a',
-  'o',
-  'as',
-  'os',
-  'de',
-  'da',
-  'das',
-  'do',
-  'dos',
-  'em',
-  'na',
-  'nas',
-  'no',
-  'nos',
-  'para',
-  'por',
-  'com',
-  'e',
-  'ou',
-  'ao',
-]);
-
-/**
- * Palavras que identificam o item. Um qualificador curto como "NR-17" não
- * entra: "treinamento" continua casando com "Treinamento NR-17".
- */
-function distinctiveNameWords(name: string): string[] {
-  return normalize(name)
-    .split(' ')
-    .filter((word) => word.length >= 3 && !catalogNameStopwords.has(word));
-}
-
-/** Itens do catálogo citados no texto; o nome exato vence a correspondência parcial. */
-function catalogItemsNamedIn(
-  catalog: ReturnType<typeof catalogFor>,
-  text: string,
-): ReturnType<typeof catalogFor> {
-  const full = ` ${normalize(text)} `;
-  const exact = catalog.filter((item) => full.includes(` ${normalize(item.name)} `));
-  if (exact.length > 0) return exact;
-  // Correspondência parcial: o texto precisa conter todas as palavras que
-  // identificam o item. "curso de inglês" nunca casa com "Curso de Espanhol",
-  // porque falta "espanhol".
-  return catalog.filter((item) => {
-    const words = distinctiveNameWords(item.name);
-    return words.length > 0 && words.every((word) => full.includes(` ${word} `));
-  });
-}
-
-/**
- * O preço publicado que o fallback pode repetir quando a resposta da IA foi
- * bloqueada. Vale só quando todas as condições abaixo valem:
- *
- * - nenhum orçamento do painel está em jogo;
- * - a última mensagem pede preço;
- * - nenhuma das 3 últimas mensagens traz condição, prazo ou data, e só a
- *   última mensagem é barrada por número (um "NR-17" anterior não é quantidade);
- * - a última mensagem cita um único item do catálogo, mesmo por nome parcial,
- *   ou não tem assunto próprio ("quanto custa?") e as mensagens anteriores
- *   citam um único item;
- * - esse item tem preço publicado.
- *
- * Em qualquer dúvida, o Handoff continua.
- */
-export function catalogPriceForRequest(
-  context: ContextPack,
-): { name: string; price: string; chargedBy: string } | null {
-  if (context.quote_state && context.quote_state.status !== 'CANCELLED') return null;
-  const inbound = [...context.recent_messages]
-    .reverse()
-    .filter((message) => message.direction === 'INBOUND')
-    .slice(0, 3)
-    .map((message) => normalize(message.body ?? ''));
-  const lastInbound = inbound[0] ?? '';
-  if (!priceRequestPattern.test(lastInbound)) return null;
-  if (humanPricingWordsPattern.test(lastInbound) || humanPricingQuantityPattern.test(lastInbound))
-    return null;
-  if (inbound.slice(1).some((text) => humanPricingWordsPattern.test(text))) return null;
-
-  const catalog = catalogFor(context);
-  const namedNow = catalogItemsNamedIn(catalog, lastInbound);
-  let item = namedNow.length === 1 ? namedNow[0] : null;
-  if (namedNow.length === 0) {
-    const bare = isBarePriceQuestion(lastInbound);
-    const namedBefore = catalogItemsNamedIn(catalog, inbound.slice(1).join(' '));
-    if (bare && namedBefore.length === 1) item = namedBefore[0];
-  }
-  if (!item || item.priceCents === null) return null;
-  return {
-    name: item.name,
-    price: formatPrice(item.priceCents),
-    chargedBy: chargedBySuffix(item.chargedBy),
-  };
-}
-
 /**
  * Pergunta de aderência: "Vocês fazem o treinamento?", "A empresa atende isso?".
  * A resposta existe no catálogo publicado quando o item citado é único.
@@ -273,20 +145,13 @@ export function catalogFitForRequest(
   ) {
     return null;
   }
-  const named = catalogItemsNamedIn(catalogFor(context), lastInbound);
-  if (named.length !== 1) return null;
-  const item = named[0]!;
+  const item = mostSpecificItem(lastInbound, catalogItemsNamedIn(catalogFor(context), lastInbound));
+  if (!item) return null;
   return {
     name: item.name,
     price: item.priceCents === null ? null : formatPrice(item.priceCents),
     chargedBy: chargedBySuffix(item.chargedBy),
   };
-}
-
-function formatPrice(priceCents: number): string {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-    priceCents / 100,
-  );
 }
 
 /** Novo, Comprou e Sem interesse voltam a Em atendimento; as outras Etapas ficam. */
@@ -724,8 +589,8 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     if (quoteDecision) return quoteDecision;
   }
 
-  const quoted = catalogPriceForRequest(context);
-  if (quoted) {
+  const priceReply = publishedPriceReply(context);
+  if (priceReply) {
     // O simulador isolado cita o catálogo do rascunho; o WhatsApp cita o aprovado.
     const catalogSource = context.approved_sources.includes('catalog:owner-draft-preview')
       ? 'catalog:owner-draft-preview'
@@ -734,7 +599,7 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       // Sem segunda inferência: o backend repete o valor publicado no formato validado.
       return validateSalesDecision(
         {
-          reply_parts: [`${quoted.name} custa ${quoted.price}${quoted.chargedBy}. Quer seguir?`],
+          reply_parts: [priceReply],
           intent: 'PRICE',
           // Preço publicado não depende de pessoa: a conversa segue com a IA, e a
           // Etapa atual fica, para um reprocessamento nunca rebaixar o contato.
@@ -760,6 +625,21 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     } catch {
       // Se nem o preço publicado passar na validação, a equipe assume.
     }
+  }
+
+  const attributeQuestion = missingAttributeQuestion(context);
+  if (attributeQuestion) {
+    const questionDecision = validatedFallbackReply(context, {
+      reply: attributeQuestion,
+      intent: 'PRICE',
+      commercial_stage: 'Em atendimento',
+      contact_stage: priceFallbackStage(context.contact.stage),
+      signals: ['cliente pediu preço sem dizer qual opção do catálogo'],
+      classification_reason: 'Fallback determinístico que pede o dado que define o preço.',
+      source,
+      next_best_action: 'Aguardar o dado que falta para dizer o preço publicado.',
+    });
+    if (questionDecision) return questionDecision;
   }
 
   // Pergunta de aderência a um serviço que existe no catálogo publicado recebe
@@ -804,6 +684,21 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     } catch {
       // Se a resposta de aderência não passar na validação, o Handoff continua.
     }
+  }
+
+  const fact = businessFactForRequest(context, lastInboundMessage?.body ?? '');
+  if (fact) {
+    const factDecision = validatedFallbackReply(context, {
+      reply: fact,
+      intent: 'BUSINESS_FACT',
+      commercial_stage: 'Em atendimento',
+      contact_stage: priceFallbackStage(context.contact.stage),
+      signals: ['cliente perguntou um dado da empresa'],
+      classification_reason: 'Fallback determinístico com a frase do dono sobre a empresa.',
+      source,
+      next_best_action: 'Aguardar a resposta do cliente ao dado informado.',
+    });
+    if (factDecision) return factDecision;
   }
 
   // Saudação isolada recebe uma saudação curta só na primeira resposta;
