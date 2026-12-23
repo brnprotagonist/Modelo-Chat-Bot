@@ -775,6 +775,85 @@ describe('condição em espera e pergunta sobre desconto', () => {
   });
 });
 
+describe('parte da resposta barrada por uma trava', () => {
+  const ASKS_KEY = 'tá bom vai, me manda a chave pix';
+  const ASKS_DATA =
+    'Enquanto isso, me diz o nome do tutor e o nome do pet pra eu já deixar seu banho e tosa porte médio encaminhado? 🐾';
+  const WITHOUT_CONNECTIVE =
+    'Me diz o nome do tutor e o nome do pet pra eu já deixar seu banho e tosa porte médio encaminhado?';
+  const KEY_HANDOFF = {
+    ...handoff('UNANSWERED_QUESTION', 'Cliente pediu a chave Pix, que não está configurada'),
+    intent:
+      'Cliente aceitou o serviço e pediu a chave Pix; falta o dado de pagamento e os dados do agendamento.',
+    missing_required_fields: [
+      'nome do tutor',
+      'nome do pet',
+      'porte',
+      'dia preferido',
+      'horário preferido',
+    ],
+  };
+
+  it('a chave que a equipe confirma chega antes da pergunta', async () => {
+    const parts = [
+      'A chave Pix eu não tenho aqui pra passar, quem confirma isso é a equipe, já te aviso.',
+      ASKS_DATA,
+    ];
+    const decision = await turn(await paymentTalk(ASKS_KEY), raw(parts, KEY_HANDOFF));
+
+    expect(decision.reply_parts).toEqual(parts);
+    expect(decision.handoff.reason_code).toBe('UNANSWERED_QUESTION');
+  });
+
+  it.each([
+    'A chave Pix é 13 99999-0000, a equipe confirma.',
+    'A chave Pix é patinhas@pet.com, a equipe confirma.',
+    'A chave Pix é o nome da loja, a equipe confirma.',
+    'O favorecido é o João, a equipe confirma o Pix.',
+    'Pix confirmado, já te aviso.',
+  ])('sem "%s", a pergunta sai sem o conectivo', async (part) => {
+    const { reply_parts } = await turn(
+      await paymentTalk(ASKS_KEY),
+      raw([part, ASKS_DATA], KEY_HANDOFF),
+    );
+    expect(reply_parts.join(' ')).toContain(WITHOUT_CONNECTIVE);
+    expect(reply_parts.join(' ')).not.toMatch(/enquanto isso|favorecido|chave|confirm/i);
+  });
+
+  it.each([
+    ['Além disso, aceitamos cartão.', 'Aceitamos cartão.'],
+    ['Mas a gente aceita cartão.', 'A gente aceita cartão.'],
+    ['E aí, qual o porte dele?', 'Qual o porte dele?'],
+    ['Então me diz o porte dele?', 'Me diz o porte dele?'],
+    ['Aí você me diz o porte dele?', 'Você me diz o porte dele?'],
+    ['É banho e tosa que você quer?', 'É banho e tosa que você quer?'],
+  ])('depois de uma parte barrada, "%s" vira "%s"', async (sentence, expected) => {
+    const context = await petshop([['cliente', 'vcs têm ração pra gato?']]);
+    const { reply_parts } = await turn(
+      context,
+      raw(['Pagamento confirmado!', sentence], handoff('UNANSWERED_QUESTION')),
+    );
+    expect(reply_parts).toEqual([expected]);
+  });
+
+  it('o conectivo fica quando a frase anterior também chega', async () => {
+    const parts = ['Aceitamos Pix. E aceitamos cartão também.', 'Mas dinheiro não, tá?'];
+    const context = await petshop([['cliente', 'aceita pix?']]);
+    const { reply_parts } = await turn(context, raw(parts));
+    expect(reply_parts).toEqual(parts);
+  });
+
+  it('o conectivo que abre a resposta do modelo fica', async () => {
+    const context = await petshop([
+      ['cliente', 'oi'],
+      ['empresa', 'Oi! Como posso ajudar?'],
+      ['cliente', 'aceita pix?'],
+    ]);
+    const { reply_parts } = await turn(context, raw(['Então, aceitamos Pix sim!']));
+    expect(reply_parts).toEqual(['Então, aceitamos Pix sim!']);
+  });
+});
+
 describe('recorte do catálogo com 12 itens', () => {
   it.each([
     'vcs buscam o cachorro em casa?',

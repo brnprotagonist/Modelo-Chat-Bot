@@ -5,6 +5,7 @@ import { currentCustomerTurnText } from './price-authorization.js';
 import {
   ASKING_PATTERN,
   asksForScheduling,
+  customerAsksForScheduling,
   plain,
   schedulingDataQuestion,
 } from './scheduling-question.js';
@@ -201,6 +202,15 @@ export function hasAgendaSlot({ agenda }: ContextPack): boolean {
   );
 }
 
+function namesMoment(context: ContextPack): boolean {
+  return MOMENT_PATTERN.test(plain(currentCustomerTurnText(context)));
+}
+
+/** A própria mensagem do cliente pede a marcação ou cita um dia ou uma hora. */
+export function turnIsAboutScheduling(context: ContextPack): boolean {
+  return customerAsksForScheduling(context) || namesMoment(context);
+}
+
 function wordCount(text: string): number {
   return (text.match(/\p{L}{2,}/gu) ?? []).length;
 }
@@ -257,7 +267,7 @@ export function withoutUnconfirmedTime(
       .some((sentence) =>
         APPOINTMENT_PATTERN.test(outsideOpeningHours(clausesOf(sentence), context)),
       );
-  const customerNamesMoment = MOMENT_PATTERN.test(plain(currentCustomerTurnText(context)));
+  const customerNamesMoment = namesMoment(context);
   const state: TurnState = { context, scheduling, momentInPlay, customerNamesMoment };
 
   let blocked = false;
