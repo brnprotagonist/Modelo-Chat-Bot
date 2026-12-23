@@ -186,6 +186,29 @@ describe('horário sem vaga da agenda', () => {
     expect(reply).toBe(`Banho e tosa porte pequeno sai por R$ 90 ${BACKEND_QUESTION}`);
   });
 
+  it('não esconde das outras travas um preço sem fonte na mesma frase', async () => {
+    await expect(
+      replyFor(['Fechado, sexta às 14h por R$ 45', QUESTION], {
+        overrides: { chasing_pending_subject: false },
+      }),
+    ).rejects.toThrow(/unapproved price/);
+  });
+
+  it('a repetição do orçamento enviado não leva junto a confirmação do horário', async () => {
+    const approved_quote = {
+      amountCents: 12000,
+      conditions: 'Atendimento na sexta às 14h.',
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      item: 'Banho e tosa',
+      quantity: null,
+    } as unknown as ContextPack['approved_quote'];
+    const reply = await replyFor(['Sai por R$ 45', 'Fechado, sexta às 14h'], {
+      context: { approved_quote },
+    });
+    expect(reply).toContain('Atendimento na sexta às 14h.');
+    expect(reply).not.toContain('Fechado');
+  });
+
   it('agenda conectada sem vaga não autoriza confirmar o dia', async () => {
     const agenda = { ...AGENDA, services: [] };
     expect(await replyFor(['Agendado pra sexta', QUESTION], { context: { agenda } })).toBe(

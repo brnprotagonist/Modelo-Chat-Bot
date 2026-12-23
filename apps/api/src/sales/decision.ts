@@ -2036,8 +2036,18 @@ function survivingAgendaLeadIn(
   return composed.length > template.length ? composed[0]! : null;
 }
 
-/** A abertura fala de preço, pagamento, promessa ou Pix sem fonte aprovada. */
-function unsafeAgendaLeadIn(text: string, context: ContextPack): boolean {
+/** Resposta sem o dia ou a hora que nenhuma vaga da agenda sustenta. */
+function withConfirmableTime(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
+  const reply_parts = withoutUnconfirmedTime(decision, context, (text) =>
+    guardedReplyText(text, context),
+  );
+  if (reply_parts === decision.reply_parts) return decision;
+  console.warn(JSON.stringify({ event: 'sales_decision_unconfirmed_time_removed' }));
+  return { ...decision, reply_parts };
+}
+
+/** O texto fala de preço, pagamento, promessa ou Pix sem fonte aprovada. */
+function statesUnsourcedClaim(text: string, context: ContextPack): boolean {
   const commercial = commercialReplyValues(text, context);
   if (commercial.policy.violation) return true;
   if (commercial.values && !commercial.values.authorized) return true;
@@ -2094,15 +2104,11 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     );
   }
 
-  const confirmableParts = withoutUnconfirmedTime(parsed.data, context, (text) =>
-    guardedReplyText(text, context),
-  );
-  if (confirmableParts !== parsed.data.reply_parts) {
-    console.warn(JSON.stringify({ event: 'sales_decision_unconfirmed_time_removed' }));
-  }
+  // Preço, pagamento, promessa ou Pix sem fonte recusa o turno inteiro abaixo:
+  // tirar a frase do horário antes esconderia a violação dessas travas.
+  const hasUnsourcedClaim = statesUnsourcedClaim(parsed.data.reply_parts.join('\n'), context);
   let decision = repairStyleDeterministically({
-    ...parsed.data,
-    reply_parts: confirmableParts,
+    ...(hasUnsourcedClaim ? parsed.data : withConfirmableTime(parsed.data, context)),
     owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
   });
   // No meio da conversa a abertura não se repete: a saudação e a
@@ -2145,7 +2151,11 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   if (repeatedSentQuote) {
     decision = {
       ...decision,
-      reply_parts: sentQuoteRepeatReplyParts(decision.reply_parts, repeatedSentQuote, context),
+      reply_parts: sentQuoteRepeatReplyParts(
+        withConfirmableTime(decision, context).reply_parts,
+        repeatedSentQuote,
+        context,
+      ),
       proposed_action: 'REPLY_ONLY',
       contact_stage: sentQuoteContactStage(context.contact.stage),
       handoff: { requested: false, reason: null, reason_code: null },
@@ -2344,7 +2354,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     return {
       ...decision,
       reply_parts:
-        leadIn !== null && unsafeAgendaLeadIn(leadIn, context) ? [] : decision.reply_parts,
+        leadIn !== null && statesUnsourcedClaim(leadIn, context) ? [] : decision.reply_parts,
       memory_updates: sanitizePersistentMemoryUpdates(decision.memory_updates),
     };
   }
