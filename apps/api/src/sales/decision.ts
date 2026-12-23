@@ -11,7 +11,11 @@ import {
   mentionsUnavailableTime,
 } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
-import { withPaymentReason, withRescheduleForOwner } from './customer-reason.js';
+import {
+  withPaymentReason,
+  withPixKeyFromTeam,
+  withRescheduleForOwner,
+} from './customer-reason.js';
 import {
   AI_CONTACT_STAGES,
   DECISION_TEXT_LIMIT,
@@ -2271,7 +2275,7 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     );
   }
 
-  const proposed = withPaymentReason(
+  const priced = withPaymentReason(
     withoutUnapprovedPrices(
       {
         ...parsed.data,
@@ -2284,6 +2288,9 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     ),
     context,
   );
+  const proposed = customerRecentlyRequestedPix(context)
+    ? withPixKeyFromTeam(priced, context)
+    : priced;
   // Preço, pagamento, promessa ou Pix sem fonte recusa o turno inteiro abaixo:
   // tirar a frase do horário antes esconderia a violação dessas travas. O
   // Handoff de pergunta não recusa o turno: ele tira só a parte barrada e por
