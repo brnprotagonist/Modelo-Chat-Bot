@@ -21,7 +21,7 @@ function sameSentence(left: string, right: string): boolean {
   );
 }
 
-function withoutConnective(sentence: string): string {
+export function withoutConnective(sentence: string): string {
   let rest = sentence.normalize('NFC');
   while (CONNECTIVE_PATTERN.test(rest)) rest = rest.replace(CONNECTIVE_PATTERN, '$1');
   if (key(rest).split(' ').length < 2) return sentence;

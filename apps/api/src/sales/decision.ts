@@ -21,7 +21,9 @@ import {
   REPLY_PARTS_LIMIT,
   salesTurnDecisionSchema,
 } from './contracts.js';
+import { clinicalAdviceCheck, withoutClinicalAdvice } from './clinical-advice.js';
 import {
+  caresForAnimals,
   emergencyDecision,
   emergencyFollowUp,
   emergencyGoesOn,
@@ -2175,13 +2177,15 @@ function leavesQuestionWaiting(decision: SalesTurnDecision, context: ContextPack
 /**
  * Porta única de toda fala ao cliente. Numa emergência com o pet o backend
  * responde sozinho; nas mensagens seguintes a fala do modelo só sai sem promessa
- * de atendimento, diagnóstico ou remédio, e a espera genérica nunca sai. Uma
- * frase que perdeu a anterior numa trava sai sem o conectivo que a ligava a ela.
+ * de atendimento, diagnóstico ou remédio, e a espera genérica nunca sai. Fora da
+ * emergência, a empresa de animais também não interpreta sintoma nem indica
+ * tratamento. Uma frase que perdeu a anterior numa trava sai sem o conectivo que
+ * a ligava a ela.
  */
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const emergency = emergencyDecision(context);
   if (emergency) return emergency;
-  const decision = withEmergencyInMind(validateOrdinaryDecision(input, context), context);
+  const decision = withPetSafety(validateOrdinaryDecision(input, context), context);
   const written = isDecisionRecord(input)
     ? [...replyTexts(input.reply_parts), ...aliasedReplyTexts(input)]
     : [];
@@ -2194,14 +2198,17 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   };
 }
 
-function withEmergencyInMind(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
-  if (!emergencyGoesOn(context)) return decision;
+function withPetSafety(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
+  if (!caresForAnimals(context)) return decision;
+  if (!emergencyGoesOn(context)) return withoutClinicalAdvice(decision, context);
   const text = decision.reply_parts.join('\n');
   const genericWait =
     isWaitingMessageReply(decision.reply_parts) ||
     text === HANDOFF_CUSTOMER_MESSAGES.QUESTION ||
     text === CONTINUATION_WITHOUT_GREETING_REPLY;
-  return genericWait ? emergencyFollowUp(context) : withoutEmergencyRisk(decision, context);
+  return genericWait
+    ? emergencyFollowUp(context)
+    : withoutEmergencyRisk(decision, context, clinicalAdviceCheck(context));
 }
 
 function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTurnDecision {
