@@ -201,7 +201,7 @@ describe('horário sem vaga da agenda', () => {
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
       item: 'Banho e tosa',
       quantity: null,
-    } as unknown as ContextPack['approved_quote'];
+    } as unknown as NonNullable<ContextPack['approved_quote']>;
     const reply = await replyFor(['Sai por R$ 45', 'Fechado, sexta às 14h'], {
       context: { approved_quote },
     });
