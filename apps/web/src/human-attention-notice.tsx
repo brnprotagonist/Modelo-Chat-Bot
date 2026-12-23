@@ -3,6 +3,7 @@ import { apiFetch, getSessionGeneration } from './api.js';
 import { notifyConversationChanged, onConversationChanged } from './conversation-events.js';
 import { parseAmountCents } from './crm-quote-card.js';
 import { formatElapsedMinutes } from './duration.js';
+import { isEmergencyReason, URGENT_BADGE } from './pendency-labels.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
 import { Field } from './ui/field.js';
@@ -51,6 +52,7 @@ const KIND: Record<WaitingKind, KindMeta> = {
 
 /** Etiqueta curta do tipo do item, como no design. */
 function kindOf(item: WaitingItem): KindMeta {
+  if (isEmergencyReason(item.reasonCode)) return URGENT_BADGE;
   if (item.kind === 'HUMAN_REQUEST' && complaint(item)) {
     return { badge: 'Reclamação', tone: 'danger' };
   }
@@ -90,6 +92,8 @@ export function waitingCustomerDetail(item: WaitingItem): string {
         ? `enviou comprovante de ${money.format(item.payment.amountCents / 100)}`
         : 'enviou um comprovante para conferir';
     case 'UNANSWERED_QUESTION':
+      if (isEmergencyReason(item.reasonCode))
+        return `relatou uma emergência: “${item.requestText ?? 'com o pet'}”`;
       return `perguntou: “${item.requestText ?? 'uma pergunta'}”`;
     default:
       return complaint(item) ? 'fez uma reclamação' : 'quer falar com você';
@@ -114,6 +118,7 @@ export function waitingCustomerHeadline(item: WaitingItem): string {
     case 'PAYMENT_VERIFICATION':
       return item.payment ? 'Confirmação do pagamento' : 'Comprovante para conferir';
     case 'UNANSWERED_QUESTION':
+      if (isEmergencyReason(item.reasonCode)) return 'Emergência: fale com o cliente agora';
       return item.requestText?.trim() || 'Pergunta sem resposta';
     default:
       return complaint(item) ? 'Cliente fez uma reclamação' : 'Cliente quer falar com você';
@@ -124,11 +129,11 @@ export function waitingCustomerHeadline(item: WaitingItem): string {
 function waitingQuote(item: WaitingItem): { label: string; text: string } | null {
   const text = item.requestText?.trim();
   if (!text) return null;
-  if (item.kind === 'UNANSWERED_QUESTION')
+  if (item.kind === 'UNANSWERED_QUESTION' && !isEmergencyReason(item.reasonCode))
     return { label: `${firstName(waitingName(item))} perguntou`, text };
   if (item.kind === 'QUOTE_REQUEST')
     return { label: `${firstName(waitingName(item))} disse`, text };
-  if (item.kind === 'HUMAN_REQUEST')
+  if (item.kind === 'HUMAN_REQUEST' || item.kind === 'UNANSWERED_QUESTION')
     return { label: `${firstName(waitingName(item))} disse`, text };
   return null;
 }
@@ -150,13 +155,14 @@ function errorForStatus(status: number, action: 'quote' | 'condition' | 'answer'
 /**
  * Pop-up único "Clientes esperando você" (#463).
  *
- * Abre em todo acesso ao painel enquanto houver item aberto, do mais antigo
- * para o mais novo. Cada linha responde ali mesmo: orçamento envia o valor,
- * condição aceita ou recusa, comprovante com valor confirma ou não identifica,
- * comprovante sem orçamento nem reserva recebe a resposta do dono e pergunta
- * recebe resposta. A lista recarrega sozinha, então o item some para todos na
- * próxima atualização. Com `?conversa=<id>` (clique no aviso do celular), o
- * item daquela conversa fica destacado.
+ * Abre em todo acesso ao painel enquanto houver item aberto: a emergência
+ * primeiro, depois do mais antigo para o mais novo. Cada linha responde ali
+ * mesmo: orçamento envia o valor, condição aceita ou recusa, comprovante com
+ * valor confirma ou não identifica, comprovante sem orçamento nem reserva
+ * recebe a resposta do dono e pergunta recebe resposta. A lista recarrega
+ * sozinha, então o item some para todos na próxima atualização. Com
+ * `?conversa=<id>` (clique no aviso do celular), o item daquela conversa fica
+ * destacado.
  */
 export function HumanAttentionNotice({
   onOpenConversation,
@@ -691,7 +697,7 @@ export function HumanAttentionNotice({
                         />
                       )}
                     />
-                    {item.kind === 'UNANSWERED_QUESTION' ? (
+                    {item.kind === 'UNANSWERED_QUESTION' && !isEmergencyReason(item.reasonCode) ? (
                       <label className="human-attention-check">
                         <input
                           type="checkbox"

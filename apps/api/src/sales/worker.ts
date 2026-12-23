@@ -1162,9 +1162,10 @@ async function runSalesJob(
       database,
       job,
       handoffPendency,
-      deliveryData.recentMessages.map(({ direction, body, media }) => ({
+      deliveryData.recentMessages.map(({ direction, body, media, sentAt }) => ({
         direction,
         body: body || media?.transcript || null,
+        sentAt,
       })),
     );
     if (opened.status === 'held') {

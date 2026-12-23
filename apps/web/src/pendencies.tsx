@@ -11,10 +11,12 @@ import { parseAmountCents } from './crm-quote-card.js';
 import { formatElapsedMinutes } from './duration.js';
 import { QuoteSendUncertainActions } from './quote-send-resolution.js';
 import {
+  isEmergencyReason,
   PENDENCY_LATE_MINUTES,
   pendencyDetail,
   pendencyKindLabel,
   pendencyTitle,
+  URGENT_BADGE,
   type PendencyKind,
 } from './pendency-labels.js';
 import { useNow } from './relative-time.js';
@@ -206,6 +208,8 @@ type QueueItem = {
   pendencyKind: 'HUMAN_REQUEST' | 'CRITICAL_BLOCK' | null;
   /** `true` mostra a caixa de resposta no cartão humano. */
   answerable: boolean;
+  /** Emergência com o pet: etiqueta "Urgente" e primeiro lugar na lista. */
+  urgent?: boolean;
 };
 
 type QueueSeed = Omit<QueueItem, 'since' | 'age' | 'ageMinutes' | 'late'> & { at: string };
@@ -289,6 +293,9 @@ function waitingItemDetail(item: WaitingItem): string {
       ? `Comprovante recebido · ${money.format(item.payment.amountCents / 100)}`
       : 'Comprovante recebido. Responda o cliente avisando que vai conferir.';
   }
+  if (isEmergencyReason(item.reasonCode)) {
+    return 'Fale com o cliente agora. Sua resposta vai direto ao cliente.';
+  }
   if (item.kind === 'UNANSWERED_QUESTION') {
     return 'A IA não soube responder. Sua resposta vai direto ao cliente.';
   }
@@ -359,7 +366,8 @@ function buildWaitingSeeds(
       };
     }
     const answerable = item.kind !== 'POLICY_EXCEPTION';
-    const question = item.kind === 'UNANSWERED_QUESTION';
+    const urgent = isEmergencyReason(item.reasonCode);
+    const question = item.kind === 'UNANSWERED_QUESTION' && !urgent;
     return {
       key: `human:${item.id}`,
       kind: 'human' as const,
@@ -384,6 +392,7 @@ function buildWaitingSeeds(
       // ensinar a IA valem para ela, como no pop-up.
       pendencyKind: question ? ('CRITICAL_BLOCK' as const) : ('HUMAN_REQUEST' as const),
       answerable,
+      urgent,
     };
   });
 }
@@ -618,11 +627,17 @@ function QueueRow({ item, onOpen, onRetry, onReturnNotice }: { item: QueueItem }
       <div className="today-queue-main">
         <div className="today-queue-title">
           {item.title}
-          <Badge
-            tone={item.kind === 'quote' ? 'brand' : item.kind === 'payment' ? 'warning' : 'neutral'}
-          >
-            {KIND_BADGE[item.kind].badge}
-          </Badge>
+          {item.urgent ? (
+            <Badge tone={URGENT_BADGE.tone}>{URGENT_BADGE.badge}</Badge>
+          ) : (
+            <Badge
+              tone={
+                item.kind === 'quote' ? 'brand' : item.kind === 'payment' ? 'warning' : 'neutral'
+              }
+            >
+              {KIND_BADGE[item.kind].badge}
+            </Badge>
+          )}
         </div>
         <p className="today-queue-text">
           <strong>{item.contact}</strong>
@@ -963,7 +978,7 @@ function PendencyCard({
   onReturnNotice,
 }: { item: QueueItem; index: number } & RowActions) {
   const { returning, returnError, returnToAi } = useReturnToAi(item, onRetry, onReturnNotice);
-  const look = KIND_BADGE[item.kind];
+  const look = item.urgent ? URGENT_BADGE : KIND_BADGE[item.kind];
 
   function resolvedUncertainQuote(message: string) {
     onReturnNotice(message);
@@ -1108,9 +1123,14 @@ export function PendencyList({
   const hasData = actionCenter !== null || waitingCustomers.length > 0;
   const [returnNotice, setReturnNotice] = useState('');
   const cards = layout === 'cards';
-  // A aba Pendências promete "do mais antigo para o mais novo"; a fila da Hoje
-  // mantém a ordem que já existia para não mexer no que foi aprovado no D3.
-  const cardQueue = cards ? [...queue].sort((a, b) => a.since - b.since) : queue;
+  // A aba Pendências mostra a emergência e depois do mais antigo para o mais novo;
+  // a fila da Hoje mantém a ordem que já existia para não mexer no que foi
+  // aprovado no D3.
+  const cardQueue = cards
+    ? [...queue].sort(
+        (a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)) || a.since - b.since,
+      )
+    : queue;
 
   return (
     <>

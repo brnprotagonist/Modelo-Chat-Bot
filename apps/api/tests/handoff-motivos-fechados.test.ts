@@ -4,10 +4,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   configureWhatsAppIntegration,
   createDatabase,
+  EMERGENCY_REASON_CODE,
   migrate,
   OPEN_HANDOFF_PENDENCY_SQL,
   POLICY_EXCEPTION_REASON_CODE,
 } from '@pulso/database';
+import { pushPayloadFor } from '../src/notifications/worker.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
   acceptSalesDecision,
@@ -189,7 +191,12 @@ describe('Handoff só por motivos fechados (#458)', () => {
             reason_code: reasonCode,
           },
         }),
-        context(),
+        context({
+          recent_messages: context().recent_messages.map((inbound) => ({
+            ...inbound,
+            body: 'Quero falar com uma pessoa',
+          })),
+        }),
       );
 
       expect(accepted.reply_parts).toEqual([message]);
@@ -688,6 +695,80 @@ describeWithDatabase('Pergunta nova não é calada por outro assunto aberto (G2b
     expect(await items()).toEqual([
       { tenant_id: tenantId, request_text: booking, push_sequence: 1 },
       { tenant_id: otherTenantId, request_text: 'Vocês vendem aquário?', push_sequence: 1 },
+    ]);
+  });
+
+  it('a emergência deixa a pergunta de ontem urgente e com a própria hora, só neste tenant', async () => {
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    const inbound = (body: string, sentAt: Date) => ({
+      direction: 'INBOUND' as const,
+      body,
+      sentAt,
+    });
+    const openItem = async (tenant = tenantId) =>
+      (
+        await pool.query(
+          `SELECT reason_code, request_text, opened_at, push_sequence, next_push_at <= now() AS due
+           FROM actionable_pendencies WHERE tenant_id = $1 AND status = 'OPEN'`,
+          [tenant],
+        )
+      ).rows;
+    const first = [inbound('Vocês atendem coelho?', minutesAgo(700))];
+    await openHandoffPendency(database, jobFor(), question, first);
+    await openHandoffPendency(
+      database,
+      jobFor(otherTenantId, otherConversationId),
+      { ...question, dedupeKey: otherConversationId },
+      first,
+    );
+    await pool.query(
+      `UPDATE actionable_pendencies
+       SET opened_at = $2, push_sequence = 2, next_push_at = 'infinity'
+       WHERE tenant_id = ANY($1::uuid[])`,
+      [[tenantId, otherTenantId], minutesAgo(700)],
+    );
+
+    const reportedAt = minutesAgo(2);
+    const report = 'socorro, o Thor comeu uma barra de chocolate agora!!';
+    const emergency = { ...question, reasonCode: EMERGENCY_REASON_CODE };
+    const messages = [...first, inbound(report, reportedAt)];
+    await openHandoffPendency(database, jobFor(), emergency, messages);
+    const urgent = {
+      reason_code: EMERGENCY_REASON_CODE,
+      request_text: expect.stringContaining(report),
+      opened_at: reportedAt,
+      push_sequence: 0,
+      due: true,
+    };
+    expect(await openItem()).toEqual([urgent]);
+    expect(await openItem(otherTenantId)).toMatchObject([
+      { reason_code: 'Pergunta sem resposta', push_sequence: 2, due: false },
+    ]);
+
+    const [dispatch] = await database.claimPushDispatches({ tenantId });
+    expect(pushPayloadFor(dispatch!).title).toBe('Urgente: Cliente G2b relatou uma emergência 🚨');
+
+    // Uma pergunta no meio da emergência entra no item sem tirar a urgência.
+    const reply = {
+      direction: 'OUTBOUND' as const,
+      body: 'Isso é urgente!',
+      sentAt: minutesAgo(1),
+    };
+    const next = [...messages, reply, inbound('Quanto custa a consulta?', minutesAgo(0))];
+    await openHandoffPendency(database, jobFor(), question, next);
+    expect(await openItem()).toEqual([
+      { ...urgent, request_text: expect.stringMatching(/chocolate[^]*Quanto custa a consulta/) },
+    ]);
+
+    // Depois que o pet melhorou, o item volta a ser uma pergunta comum.
+    const later = [...next, reply, inbound('ele já melhorou, tá ótimo', minutesAgo(0))];
+    await openHandoffPendency(database, jobFor(), question, [
+      ...later,
+      reply,
+      inbound('Vocês fazem hospedagem no natal?', minutesAgo(0)),
+    ]);
+    expect(await openItem()).toMatchObject([
+      { reason_code: 'Pergunta sem resposta', request_text: 'Vocês fazem hospedagem no natal?' },
     ]);
   });
 

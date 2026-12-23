@@ -238,16 +238,43 @@ export function promisesBookingConfirmation({
   });
 }
 
+/** Promete confirmar o horário, sem falar de outro assunto. */
+function promisesOnlyBooking(sentence: string): boolean {
+  return (
+    !OTHER_SUBJECT_PATTERN.test(plain(sentence)) &&
+    (RETURN_PROMISE_PATTERN.test(plain(sentence)) ||
+      promisesBookingConfirmation({ reply_parts: [sentence], intent: 'agendamento' }))
+  );
+}
+
+/** "Vou passar seu pedido pro dono confirmar sexta às 14h": o modelo já repetiu o pedido. */
+function forwardsBooking(sentence: string): boolean {
+  return APPOINTMENT_PATTERN.test(plain(sentence)) && promisesOnlyBooking(sentence);
+}
+
+/** Sem a promessa de confirmar o horário, que o pedido repetido já traz. */
+function withoutBookingWait(parts: readonly string[]): string[] {
+  return parts
+    .map((part) => {
+      const sentences = sentencesOf(part);
+      const rest = sentences.filter((sentence) => !promisesOnlyBooking(sentence));
+      return rest.length === sentences.length ? part : rest.join(' ');
+    })
+    .filter((part) => wordCount(part) >= 2);
+}
+
 /**
  * Resposta do modelo sem a frase que confirma um dia ou uma hora que nenhuma
  * vaga do Context Pack sustenta. O que sobra sai sozinho quando já conduz o
- * cliente; senão, o backend pede os dados que faltam ou diz que a equipe
- * confirma. Com vaga real, a trava de horário da agenda decide.
+ * cliente; senão, o backend pede os dados que faltam, repete o pedido completo
+ * (`bookingRequest`) ou diz que a equipe confirma. Com vaga real, a trava de
+ * horário da agenda decide.
  */
 export function withoutUnconfirmedTime(
   decision: SalesTurnDecision,
   context: ContextPack,
   guard: (text: string) => string | null,
+  bookingRequest: string | null,
 ): string[] {
   const parts = decision.reply_parts;
   if (
@@ -288,6 +315,9 @@ export function withoutUnconfirmedTime(
     return useful;
   }
   if (question) return [...useful, question];
+  if (bookingRequest && !useful.flatMap(sentencesOf).some(forwardsBooking)) {
+    return [bookingRequest, ...withoutBookingWait(useful)];
+  }
   return useful.some((part) => PENDING_PATTERN.test(plain(part)))
     ? useful
     : [TIME_PREFERENCE_REPLY, ...useful];

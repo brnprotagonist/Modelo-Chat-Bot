@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { waitingCustomerLine } from '../src/human-attention-notice.js';
+import { waitingCustomerHeadline, waitingCustomerLine } from '../src/human-attention-notice.js';
 
 const openedAt = new Date(Date.now() - 12.5 * 60_000).toISOString();
 
@@ -88,6 +88,18 @@ describe('linha de Clientes esperando você', () => {
         item({ kind: 'UNANSWERED_QUESTION', requestText: 'Vocês trabalham com couro?' }),
       ),
     ).toBe('Talita perguntou: “Vocês trabalham com couro?” · há 12 min');
+  });
+
+  it('mostra a emergência com o pet como relato, não como pergunta', () => {
+    const emergency = item({
+      kind: 'UNANSWERED_QUESTION',
+      reasonCode: 'Emergência com o pet do cliente',
+      requestText: 'o Thor comeu chocolate agora!!',
+    });
+    expect(waitingCustomerLine(emergency)).toBe(
+      'Talita relatou uma emergência: “o Thor comeu chocolate agora!!” · há 12 min',
+    );
+    expect(waitingCustomerHeadline(emergency)).toBe('Emergência: fale com o cliente agora');
   });
 
   it('distingue pedido de pessoa de reclamação', () => {

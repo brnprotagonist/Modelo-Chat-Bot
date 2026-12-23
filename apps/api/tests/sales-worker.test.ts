@@ -301,7 +301,13 @@ describe('sales decision guardrails', () => {
           reason: 'Cliente aceitou avançar.',
         },
       },
-      guardrailContext,
+      {
+        ...guardrailContext,
+        recent_messages: guardrailContext.recent_messages.map((message) => ({
+          ...message,
+          body: 'Quero falar com uma pessoa',
+        })),
+      },
     );
 
     expect(decision.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);

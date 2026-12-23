@@ -373,6 +373,22 @@ describe('reply_parts acima dos limites do schema estrito', () => {
     expect(decision.reply_parts[0]!.toLowerCase().startsWith('palavra0 palavra1')).toBe(true);
   });
 
+  it('junta a quarta bolha do modelo na terceira com ponto, sem emendar as frases', () => {
+    const decision = validateSalesDecision(
+      decisionWithParts([
+        'Oi Fernanda, boa noite!',
+        'Sobre cartão: aceitamos sim',
+        'Aceitamos Pix e cartão',
+        'Me diz o nome do pet pra eu anotar no pedido',
+      ]),
+      contextWithAgenda(),
+    );
+
+    const joined = decision.reply_parts.join(' ');
+    expect(joined).toContain('Pix e cartão. Me diz');
+    expect(joined).not.toContain('cartão Me diz');
+  });
+
   it('aceita texto solto no lugar da lista e descarta item vazio', () => {
     const decision = validateSalesDecision(
       decisionWithParts('Consigo sim, qual horário fica melhor?'),

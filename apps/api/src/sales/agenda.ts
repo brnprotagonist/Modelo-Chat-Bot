@@ -838,7 +838,7 @@ function normalizeChoiceText(text: string): string {
  * Recusa, comparação, hesitação ou troca em qualquer parte da mensagem: o
  * horário citado não é uma escolha ("fica difícil", "depois das 11:30").
  */
-const slotChoiceRefusalPattern =
+export const slotChoiceRefusalPattern =
   /\b(?:nao|nem|outr[oa]s?|depois|antes|apos|ate|ou|dificil|impossivel|ruim|complicado|reuniao|compromisso|ocupad[oa]s?|talvez|sera|acho|trocar|mudar|cancel\w*|desmarc\w*|nenhum\w*|mais tarde|mais cedo)\b/;
 /** Aceite logo antes do horário ("pode ser às 11:30", "fico com 11:30"). */
 const slotChoicePrefixCues = [

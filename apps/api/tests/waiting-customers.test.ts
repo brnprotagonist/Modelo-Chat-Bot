@@ -1,7 +1,7 @@
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDatabase, migrate } from '@pulso/database';
+import { createDatabase, EMERGENCY_REASON_CODE, migrate } from '@pulso/database';
 import type { ClaimedSalesJob } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { SalesTurnDecision } from '../src/sales/contracts.js';
@@ -366,6 +366,31 @@ suite('painel: clientes esperando você responde no pop-up (#463)', () => {
     expect(other.statusCode).toBe(200);
     expect(other.json().items).toHaveLength(1);
     expect(other.json().items[0].contact.name).toBe('Cliente other');
+  });
+
+  it('a emergência com o pet vem antes de quem espera há mais tempo', async () => {
+    const base = await seedConversation(tenant, phoneA, 'emergency');
+    const pendency = await admin.query<{ id: string }>(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code, request_text
+       ) VALUES ($1, 'UNANSWERED_QUESTION', $2::text, 'CONVERSATION', $2::uuid, $2::uuid,
+         'ASSUMIR_CHAT', $3, 'o Thor comeu chocolate agora')
+       RETURNING id`,
+      [tenant, base.conversationId, EMERGENCY_REASON_CODE],
+    );
+
+    const list = await owner.inject(app, { method: 'GET', url: '/api/waiting-customers' });
+    expect(list.statusCode, list.body).toBe(200);
+    const names = (list.json().items as Array<{ contact: { name: string } }>).map(
+      (item) => item.contact.name,
+    );
+    expect(names.slice(0, 2)).toEqual(['Cliente emergency', 'Cliente person']);
+    expect(list.json().items[0]).toMatchObject({
+      kind: 'UNANSWERED_QUESTION',
+      reasonCode: EMERGENCY_REASON_CODE,
+    });
+    await admin.query('DELETE FROM actionable_pendencies WHERE id = $1', [pendency.rows[0]!.id]);
   });
 
   it('mostra a mensagem e o assunto que abriram cada Pendência, não a última mensagem', async () => {

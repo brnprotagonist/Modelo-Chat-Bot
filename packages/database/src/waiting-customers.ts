@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { POLICY_EXCEPTION_CODE, POLICY_EXCEPTION_REASON_CODE } from './handoff.js';
+import {
+  EMERGENCY_REASON_CODE,
+  POLICY_EXCEPTION_CODE,
+  POLICY_EXCEPTION_REASON_CODE,
+} from './handoff.js';
 import type { ActorScope } from './principal.js';
 import { PUSH_ATTEND_PERMISSION } from './push-subscriptions.js';
 import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
@@ -369,8 +373,9 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
                  AND actionable_pendencies.reason_code IN ('KNOWLEDGE_GAP', 'KNOWLEDGE_CONFLICT')
                )
              )
-           ORDER BY actionable_pendencies.opened_at`,
-          [tenantId],
+           ORDER BY (actionable_pendencies.reason_code = $2) IS TRUE DESC,
+                    actionable_pendencies.opened_at`,
+          [tenantId, EMERGENCY_REASON_CODE],
         );
 
         const items: WaitingCustomerItem[] = waiting.rows.map((row) => {

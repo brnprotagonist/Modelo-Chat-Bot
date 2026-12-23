@@ -12,6 +12,7 @@ import {
 } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
+  withoutUnaskedPerson,
   withPaymentReason,
   withPixKeyFromTeam,
   withRescheduleForOwner,
@@ -38,6 +39,7 @@ import { grantsHeldCondition } from './condition-grant.js';
 import { asksAnotherSubject } from './pending-chase.js';
 import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
+import { bookingRequestReply } from './booking-request-reply.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
 import { withoutUnapprovedPriceParts } from './unapproved-price-part.js';
 import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
@@ -1584,17 +1586,33 @@ function normalizeReplyParts(
 ): void {
   const written = replyTexts(decision.reply_parts);
   const texts = written.length > 0 ? written : aliasedReplyTexts(raw);
-  const parts = texts.flatMap((text) => splitReplyPart(text, REPLY_PART_LIMIT));
+  // `ends` marca o último pedaço de cada texto do modelo: só ali cabe um ponto
+  // ao juntar o excedente, nunca no meio de um texto longo dividido.
+  const pieces = texts.flatMap((text) =>
+    splitReplyPart(text, REPLY_PART_LIMIT).map((part, index, all) => ({
+      part,
+      ends: index === all.length - 1,
+    })),
+  );
+  const parts = pieces.map(({ part }) => part);
   if (parts.length === 0) {
     delete decision.reply_parts;
     return;
   }
   if (parts.length > REPLY_PARTS_LIMIT) {
     // O excedente continua no começo da última bolha; só o fim do texto é cortado.
+    const rest = pieces.slice(REPLY_PARTS_LIMIT - 1);
     parts.splice(
       REPLY_PARTS_LIMIT - 1,
       parts.length,
-      truncateAtWordBoundary(parts.slice(REPLY_PARTS_LIMIT - 1).join(' '), REPLY_PART_LIMIT),
+      truncateAtWordBoundary(
+        rest
+          .map(({ part, ends }, index) =>
+            ends && index < rest.length - 1 && /[\p{L}\p{N})]$/u.test(part) ? `${part}.` : part,
+          )
+          .join(' '),
+        REPLY_PART_LIMIT,
+      ),
     );
   }
   decision.reply_parts = parts;
@@ -2085,14 +2103,36 @@ function survivingAgendaLeadIn(
   return composed.length > template.length ? composed[0]! : null;
 }
 
-/** Resposta sem o dia ou a hora que nenhuma vaga da agenda sustenta. */
+/**
+ * Resposta sem o dia ou a hora que nenhuma vaga da agenda sustenta. O pedido
+ * completo repetido ao cliente é uma pergunta para o dono: um Handoff sem motivo
+ * da lista fechada trocaria essa fala pela espera genérica.
+ */
 function withConfirmableTime(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
-  const reply_parts = withoutUnconfirmedTime(decision, context, (text) =>
-    guardedReplyText(text, context),
+  const bookingRequest = bookingRequestReply(decision, context);
+  const reply_parts = withoutUnconfirmedTime(
+    decision,
+    context,
+    (text) => guardedReplyText(text, context),
+    bookingRequest,
   );
   if (reply_parts === decision.reply_parts) return decision;
-  console.warn(JSON.stringify({ event: 'sales_decision_unconfirmed_time_removed' }));
-  return { ...decision, reply_parts };
+  const requestRepeated = bookingRequest !== null && reply_parts.includes(bookingRequest);
+  console.warn(
+    JSON.stringify({ event: 'sales_decision_unconfirmed_time_removed', requestRepeated }),
+  );
+  const needsReason =
+    requestRepeated &&
+    decision.proposed_action === 'HANDOFF' &&
+    !decision.agendaAction &&
+    !handoffCustomerMessage(decision.handoff.reason_code);
+  return {
+    ...decision,
+    reply_parts,
+    handoff: needsReason
+      ? { ...decision.handoff, reason_code: 'UNANSWERED_QUESTION' }
+      : decision.handoff,
+  };
 }
 
 /** O texto fala de preço, condição, pagamento, promessa ou Pix sem fonte aprovada. */
@@ -2297,10 +2337,22 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   // isso parte sempre da resposta sem o horário que ninguém confirmou.
   const hasUnsourcedClaim = statesUnsourcedClaim(proposed.reply_parts.join('\n'), context);
   const confirmable = withRescheduleForOwner(withConfirmableTime(proposed, context), context);
-  let decision = repairStyleDeterministically({
-    ...(hasUnsourcedClaim ? proposed : confirmable),
-    owner_summary: sanitizeOwnerSummary(proposed.owner_summary),
-  });
+  // Um Handoff que o modelo também marcou fora do escopo continua com o dono: a
+  // recusa dele ao cliente contradiria a Pendência, e a fala fixa fica.
+  const questionReplyParts = (question: SalesTurnDecision) =>
+    isDecisionRecord(input) && input.out_of_scope === true
+      ? null
+      : questionHandoffReplyParts(question, confirmable.reply_parts, context);
+  let decision = repairStyleDeterministically(
+    withoutUnaskedPerson(
+      {
+        ...(hasUnsourcedClaim ? proposed : confirmable),
+        owner_summary: sanitizeOwnerSummary(proposed.owner_summary),
+      },
+      context,
+      (question) => questionReplyParts(question) !== null,
+    ),
+  );
   // No meio da conversa a abertura não se repete: a saudação e a
   // autoapresentação saem da primeira bolha (o resto da resposta fica) e uma
   // resposta que era só saudação vira uma continuação neutra. Na primeira
@@ -2420,12 +2472,7 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
     context,
     (text) => guardedReplyText(text, context),
   );
-  // Um Handoff que o modelo também marcou fora do escopo continua com o dono: a
-  // recusa dele ao cliente contradiria a Pendência, e a fala fixa fica.
-  const handoffReplyParts =
-    isDecisionRecord(input) && input.out_of_scope === true
-      ? null
-      : questionHandoffReplyParts(decision, confirmable.reply_parts, context);
+  const handoffReplyParts = questionReplyParts(decision);
   // O cliente pediu outra coisa (a chave Pix) e o modelo a respondeu antes de
   // pedir os dados: só a pergunta deixaria o pedido dele sem resposta.
   const answersBeforeAsking =

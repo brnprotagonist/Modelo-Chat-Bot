@@ -1,3 +1,4 @@
+import { EMERGENCY_REASON_CODE } from '@pulso/database';
 import type { ContextPack, SalesTurnDecision } from './contracts.js';
 import { REPLY_PARTS_LIMIT } from './contracts.js';
 import { plain } from './scheduling-question.js';
@@ -194,13 +195,13 @@ export function caresForAnimals(context: ContextPack): boolean {
  * melhorou, e nenhuma pessoa da empresa liberou o atendimento. A IA nunca libera,
  * então uma fala enviada que libera veio de uma pessoa.
  */
-export function openEmergencyReport(messages: readonly TurnMessage[]): string | null {
-  return recentOf(messages).reduce<string | null>((report, message) => {
+export function openEmergencyReport<T extends TurnMessage>(messages: readonly T[]): T | null {
+  return recentOf(messages).reduce<T | null>((report, message) => {
     const text = writtenText(message);
     if (message.direction === 'OUTBOUND') {
       return ATTENDANCE_PATTERN.test(plain(text)) ? null : report;
     }
-    if (emergencyAfter(false, text)) return text;
+    if (emergencyAfter(false, text)) return message;
     return emergencyAfter(true, text) ? report : null;
   }, null);
 }
@@ -227,7 +228,7 @@ function emergencyHandoff(context: ContextPack, reply_parts: string[]): SalesTur
     proposed_action: 'HANDOFF',
     handoff: {
       requested: true,
-      reason: 'Emergência com o pet do cliente',
+      reason: EMERGENCY_REASON_CODE,
       reason_code: 'UNANSWERED_QUESTION',
     },
     memory_updates: [],

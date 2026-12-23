@@ -1,9 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { ASSISTANT_BASE_PLAYBOOK, type PendingSubject } from '@pulso/database';
+import {
+  ASSISTANT_BASE_PLAYBOOK,
+  type ClaimedSalesJob,
+  type PendingSubject,
+} from '@pulso/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
-import { acceptSalesDecision, RejectedDecisionError } from '../src/sales/decision.js';
+import {
+  acceptSalesDecision,
+  HANDOFF_CUSTOMER_MESSAGES,
+  RejectedDecisionError,
+} from '../src/sales/decision.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { handoffPendencyForDecision } from '../src/sales/handoff.js';
 import { buildSalesRoundContext } from '../src/sales/round.js';
 
 /**
@@ -122,6 +131,14 @@ const recorded = conversations.flatMap(({ battery, scenario, turns }) =>
 );
 const expecting = (expected: RecordedTurn['expected']) =>
   recorded.filter((turn) => turn.expected === expected);
+const proposingPerson = (expected: RecordedTurn['expected']) =>
+  expecting(expected).filter(
+    ({ decision }) =>
+      (decision?.handoff as { reason_code?: string } | undefined)?.reason_code ===
+      'CUSTOMER_ASKED_PERSON',
+  );
+const pendencyOf = (decision: SalesTurnDecision) =>
+  handoffPendencyForDecision(decision, { conversationId: 'conversa' } as ClaimedSalesJob);
 
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -134,6 +151,8 @@ describe('replay das baterias ao vivo do petshop', () => {
   it('tem turnos de cada tipo para conferir', () => {
     expect(expecting('sent').length).toBeGreaterThan(40);
     expect(expecting('refused').length).toBeGreaterThan(5);
+    expect(proposingPerson('sent').length).toBeGreaterThan(1);
+    expect(proposingPerson('backend').length).toBeGreaterThan(0);
   });
 
   it.each(expecting('sent'))('envia a resposta certa — $name', async (turn) => {
@@ -143,6 +162,28 @@ describe('replay das baterias ao vivo do petshop', () => {
   it.each(expecting('refused'))('recusa o valor errado — $name', async ({ reply, replay }) => {
     expect(words((await replay()).reply_parts)).not.toBe(words(reply));
   });
+
+  it.each(proposingPerson('sent'))(
+    'leva ao dono como pergunta a pessoa que ninguém pediu — $name',
+    async ({ decision, replay }) => {
+      const { reason } = decision!.handoff as { reason: string };
+      const sent = await replay();
+
+      expect(sent.handoff).toMatchObject({ requested: true, reason_code: 'UNANSWERED_QUESTION' });
+      expect(sent.handoff.reason).toContain(reason.slice(0, 80));
+      expect(pendencyOf(sent)).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+    },
+  );
+
+  it.each(proposingPerson('backend'))(
+    'mantém a fala fixa quando o cliente pede uma pessoa — $name',
+    async ({ replay }) => {
+      const sent = await replay();
+
+      expect(sent.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
+      expect(pendencyOf(sent)).toMatchObject({ kind: 'HUMAN_REQUEST' });
+    },
+  );
 
   it.each(recorded)('só cita preço do catálogo — $name', async ({ replay }) => {
     const { reply_parts } = await replay();

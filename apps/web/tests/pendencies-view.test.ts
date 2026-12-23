@@ -304,6 +304,40 @@ describe('Pendências com a lista do pop-up', () => {
     expect(markup).toContain('Enviar resposta');
   });
 
+  it.each(['cards', 'list'] as const)(
+    'a emergência com o pet abre a lista marcada como Urgente (%s)',
+    (layout) => {
+      const old = waiting({
+        id: 'pendency-old',
+        contact: { name: 'Carlos Lima', whatsappUserId: '5513999990010' },
+        openedAt: new Date(Date.now() - 700 * 60_000).toISOString(),
+      });
+      const emergency = waiting({
+        reasonCode: 'Emergência com o pet do cliente',
+        requestText: 'o Thor comeu chocolate agora!!',
+      });
+      // A API já devolve a emergência primeiro; o cartão ordena de novo pela espera.
+      const markup = renderToStaticMarkup(
+        createElement(PendencyList, {
+          layout,
+          actionCenter: emptyActionCenter,
+          conversations: [],
+          waitingCustomers: [emergency, old],
+          loading: false,
+          error: '',
+          onRetry: () => undefined,
+          onOpenConversation: () => undefined,
+          emptyState: createElement('p', null, 'vazio'),
+        }) as ReactNode,
+      );
+      expect(markup.indexOf('Bianca Souza')).toBeLessThan(markup.indexOf('Carlos Lima'));
+      expect(markup.match(/Urgente/g)).toHaveLength(1);
+      expect(markup).toContain('Emergência com o pet do cliente');
+      expect(markup).toContain('Fale com o cliente agora.');
+      expect(markup).not.toContain('Bianca perguntou');
+    },
+  );
+
   it('mostra o comprovante sem orçamento como resposta, nunca como Confirmar pagamento', () => {
     const receipt = waiting({
       id: 'pendency-receipt',
