@@ -588,7 +588,7 @@ A IA só leva um assunto ao dono por sete motivos, informados em `handoff.reason
 | Comprovante para conferir | `PAYMENT_RECEIPT` | texto do fluxo do Pix, sem confirmar pagamento | `PAYMENT_VERIFICATION` |
 | Pergunta sem resposta | `UNANSWERED_QUESTION` | Essa eu vou confirmar e já te falo. | `UNANSWERED_QUESTION` (leve) |
 
-O texto do modelo não chega ao cliente nesses turnos: o backend troca a resposta pela mensagem fixa e grava o motivo legível na Pendência. Há uma exceção: um pedido de agendamento com `UNANSWERED_QUESTION` e `missing_required_fields` (#539). O cliente recebe a pergunta pelos dados que faltam, sem confirmação de horário, e a Pendência continua com o dono. Vale a pergunta do modelo que passa em todas as travas; sem ela, o backend monta a pergunta com os campos que o cliente pode informar. Sem dado a pedir, a mensagem fixa continua. `UNANSWERED_QUESTION` é leve; todas as Pendências abertas deixam o assunto com o dono e a IA continua o resto (`open_pendencies`). `KNOWLEDGE_CONFLICT` continua bloqueante.
+O texto do modelo não chega ao cliente nesses turnos: o backend troca a resposta pela mensagem fixa e grava o motivo legível na Pendência. Há uma exceção: um pedido de agendamento com `UNANSWERED_QUESTION` e `missing_required_fields` (#539). O cliente recebe a pergunta pelos dados que faltam, sem confirmação de horário, e a Pendência continua com o dono. Vale a pergunta do modelo que passa em todas as travas; sem ela, o backend monta a pergunta com os campos que o cliente pode informar. A segunda exceção é a resposta do modelo em `UNANSWERED_QUESTION`: as partes que passam em todas as travas de conteúdo chegam ao cliente, e só a parte barrada sai. A mensagem fixa fica quando nada seguro sobra, no conflito entre fontes e no turno marcado `out_of_scope`. `UNANSWERED_QUESTION` é leve; todas as Pendências abertas deixam o assunto com o dono e a IA continua o resto (`open_pendencies`). `KNOWLEDGE_CONFLICT` continua bloqueante.
 
 Handoff proposto por qualquer outro motivo é substituído por uma resposta de venda determinística, sem Pendência. Falha de estilo depois do reparo determinístico não vira Handoff: a resposta reparada é enviada e o código fica no log `sales_decision_style_warning`. Só as travas de conteúdo continuam barrando: preço ou desconto não aprovado, confirmação de pagamento, chave Pix omitida e promessa sobre assunto em espera. A frase "Avisei a equipe, alguém vai te responder por aqui." não é enviada a cliente.
 
@@ -604,6 +604,10 @@ A decisão do turno carrega `chasing_pending_subject`: `true` quando o cliente c
 | condição | Ainda estou avaliando a condição que você pediu, já te retorno! |
 | comprovante | Ainda estou conferindo seu comprovante, já te retorno! |
 | atendimento ou pergunta | Ainda estou cuidando do seu pedido, já te retorno! |
+
+O backend confere essa marca. Uma pergunta nova sobre outro assunto não recebe a espera fixa, mesmo com `chasing_pending_subject: true`: sai a resposta do modelo ou, quando uma trava a barra, o fallback com os fatos publicados. Na dúvida, a espera fixa continua.
+
+Um Handoff `UNANSWERED_QUESTION` com pedido novo atualiza a Pendência **Pergunta sem resposta** já aberta na conversa: ela passa a mostrar esse pedido e o dono é avisado de novo. Uma cobrança não muda a Pendência.
 
 A mensagem de espera sai no máximo uma vez por conversa a cada 30 minutos; dentro da janela o turno não envia nada e a cobrança fica só no histórico do cliente. O silêncio da IA depende apenas de uma pessoa no controle da conversa: 15 minutos depois de uma mensagem ou ação humana (painel ou app do WhatsApp) e o **Assumir conversa** explícito, que dura até **Devolver para a IA**.
 

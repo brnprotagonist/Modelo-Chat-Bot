@@ -455,7 +455,8 @@ describe('sales agenda decision guardrail', () => {
     ).toThrow(/unapproved price/);
     const withoutAgenda = contextWithAgenda();
     delete withoutAgenda.agenda;
-    expect(() => validateSalesDecision(reserve, withoutAgenda)).toThrow(/unapproved price/);
+    // Sem agenda, a frase da reserva com o preço sai antes; a chave errada barra o resto.
+    expect(() => validateSalesDecision(reserve, withoutAgenda)).toThrow(/Pix data different/);
     expect(() =>
       validateSalesDecision(
         { ...reserve, proposed_action: 'HANDOFF', handoff: { requested: false, reason: null } },

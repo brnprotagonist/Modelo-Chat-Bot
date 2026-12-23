@@ -1158,7 +1158,15 @@ async function runSalesJob(
     // O aviso já saiu: mesmo que a Pendência falhe, a IA não pode voltar a
     // falar depois de prometer uma pessoa. A falha fica registrada aqui e em
     // `conversation_jobs.last_error`.
-    const opened = await openHandoffPendency(database, job, handoffPendency);
+    const opened = await openHandoffPendency(
+      database,
+      job,
+      handoffPendency,
+      deliveryData.recentMessages.map(({ direction, body, media }) => ({
+        direction,
+        body: body || media?.transcript || null,
+      })),
+    );
     if (opened.status === 'held') {
       const reason = `handoff pendency failed: ${opened.error}`;
       if (logger) {

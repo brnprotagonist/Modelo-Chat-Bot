@@ -32,6 +32,11 @@ export type ActionablePendencyInput = {
   requestText?: string | null;
   /** Assunto curto da Pendência (ex.: item do orçamento), não a última mensagem. */
   requestDetail?: string | null;
+  /**
+   * `requestText` é um pedido novo do cliente: a Pendência já aberta passa a
+   * mostrá-lo e o aviso ao dono sai de novo. Sem isto, vale o pedido original.
+   */
+  replaceRequest?: boolean;
 };
 
 export type NotificationDispatch = {
@@ -108,7 +113,25 @@ export async function ensureActionablePendency(
      DO UPDATE SET updated_at = now(),
        rejection_rule = COALESCE(EXCLUDED.rejection_rule, actionable_pendencies.rejection_rule),
        rejected_text = COALESCE(EXCLUDED.rejected_text, actionable_pendencies.rejected_text),
-       request_text = COALESCE(actionable_pendencies.request_text, EXCLUDED.request_text),
+       request_text = CASE
+         WHEN $13::boolean THEN EXCLUDED.request_text
+         ELSE COALESCE(actionable_pendencies.request_text, EXCLUDED.request_text)
+       END,
+       push_sequence = CASE
+         WHEN $13 AND actionable_pendencies.request_text IS DISTINCT FROM EXCLUDED.request_text
+           THEN 0
+         ELSE actionable_pendencies.push_sequence
+       END,
+       next_push_at = CASE
+         WHEN $13 AND actionable_pendencies.request_text IS DISTINCT FROM EXCLUDED.request_text
+           THEN now()
+         ELSE actionable_pendencies.next_push_at
+       END,
+       next_notification_at = CASE
+         WHEN $13 AND actionable_pendencies.request_text IS DISTINCT FROM EXCLUDED.request_text
+           THEN now()
+         ELSE actionable_pendencies.next_notification_at
+       END,
        request_detail = COALESCE(actionable_pendencies.request_detail, EXCLUDED.request_detail)
      RETURNING id`,
     [
@@ -124,6 +147,7 @@ export async function ensureActionablePendency(
       input.rejectedText ?? null,
       input.requestText ?? null,
       input.requestDetail ?? null,
+      input.replaceRequest ?? false,
     ],
   );
   return result.rows[0]!.id;

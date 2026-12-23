@@ -899,6 +899,76 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     expect(currentSends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
   });
 
+  it('mostra ao dono o pedido novo quando uma pergunta antiga ainda está aberta', async () => {
+    const from = '5513997700042';
+    const oldRequest = 'Oi, vi vocês no Instagram! Vocês fazem banho e tosa?';
+    const booking =
+      'Sou a Ana, ele é porte médio, preciso do leva e traz. Rua das Flores, 100, Gonzaga';
+    const notice = 'Vou passar seu pedido pro dono confirmar o horário e já te aviso por aqui.';
+
+    let conversationId = '';
+    const sends: string[] = [];
+    const runTurn = async (id: string, body: string) => {
+      // As mensagens do teste têm o mesmo `sent_at`: as anteriores ficam mais antigas.
+      await pool.query(
+        `UPDATE messages SET sent_at = sent_at - interval '1 minute'
+         WHERE tenant_id = $1 AND conversation_id = NULLIF($2, '')::uuid`,
+        [tenantId, conversationId],
+      );
+      await ingest(from, id, body);
+      conversationId = await conversationIdForWhatsappUser(from);
+      const outcome = await processSalesJob({
+        database,
+        job: await claimJobFor(conversationId),
+        catalogTenantSlug: '*',
+        adapters: {
+          decide: async () =>
+            validDecision({
+              reply_parts: [notice],
+              proposed_action: 'HANDOFF',
+              handoff: {
+                requested: true,
+                reason: 'Confirmar o horário',
+                reason_code: 'UNANSWERED_QUESTION',
+              },
+            }),
+          sendWhatsAppText: async ({ body: sent }) => {
+            sends.push(sent);
+            return { messageId: `sent-${id}` };
+          },
+        },
+      });
+      expect(outcome.outcome).toBe('delivered');
+    };
+    const openQuestions = async () =>
+      (
+        await pool.query<{ request_text: string; alert_due: boolean }>(
+          `SELECT request_text, push_sequence = 0 AND next_push_at <= now() AS alert_due
+           FROM actionable_pendencies
+           WHERE tenant_id = $1 AND conversation_id = $2
+             AND kind = 'UNANSWERED_QUESTION' AND status = 'OPEN'`,
+          [tenantId, conversationId],
+        )
+      ).rows;
+
+    await runTurn('wamid.worker-pedido-novo.1', oldRequest);
+    expect(await openQuestions()).toEqual([{ request_text: oldRequest, alert_due: true }]);
+    // O aviso e o lembrete da pergunta antiga já saíram.
+    await pool.query(
+      `UPDATE actionable_pendencies SET push_sequence = 2, next_push_at = 'infinity'
+       WHERE tenant_id = $1 AND conversation_id = $2`,
+      [tenantId, conversationId],
+    );
+
+    await runTurn('wamid.worker-pedido-novo.2', booking);
+    expect(await openQuestions()).toEqual([{ request_text: booking, alert_due: true }]);
+
+    // A cobrança depois dele não apaga o pedido.
+    await runTurn('wamid.worker-pedido-novo.3', 'Alguém pode me responder?');
+    expect(await openQuestions()).toEqual([{ request_text: booking, alert_due: true }]);
+    expect(sends).toContain(notice);
+  });
+
   it('bloqueia valor prometido com orçamento em espera e troca pela espera fixa (#459)', async () => {
     const from = '5513997700022';
     await ingest(from, 'wamid.worker-espera.11', 'Quanto fica o corte?');

@@ -97,7 +97,7 @@ export function includedScopeWords(scope: string): string[] {
     .flat();
 }
 
-function sameWord(left: string, right: string): boolean {
+export function sameWord(left: string, right: string): boolean {
   if (left === right) return true;
   return left.length >= 5 && right.length >= 5 && left.slice(0, 5) === right.slice(0, 5);
 }
