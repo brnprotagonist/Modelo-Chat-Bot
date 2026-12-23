@@ -1,0 +1,99 @@
+import { normalize, priceRequestPattern } from './catalog-price-request.js';
+import { sameWord } from './catalog-specificity.js';
+import { topicWords } from './pending-chase.js';
+import type { CommercialValueCheck } from './price-authorization.js';
+import { sentencesOf } from './unconfirmed-time.js';
+
+type PriceReading = {
+  policy: { violation: string | null; approved: boolean };
+  values: CommercialValueCheck | null;
+};
+
+export interface ReplyPartChecks {
+  /** Condição e valores que o texto cita, conferidos contra as fontes aprovadas. */
+  readPrice: (text: string) => PriceReading;
+  /** O texto passa em todas as travas de conteúdo, inclusive a de preço. */
+  canStandAlone: (text: string) => boolean;
+}
+
+const CONDITION_REQUEST_PATTERN =
+  /\b(?:descont\w*|abat\w*|negoci\w*|barat\w*|abaix\w*|promo\w*|cupo\w*|condic\w*|parcel\w*|vezes|juros|sinal|entrada|\d+ ?x)\b/;
+
+const ENDED_PATTERN = /(?:[.!?…)]|[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}])\s*$/u;
+const LEFT_OPEN_PATTERN =
+  /(?:[,:;+=(–—-]|\b(?:total|juntos|juntas|tudo|valor|preco|ficam?|sai|saem|custam?|seria|sao|dao?|eh?|ou|mas|mais|com|por|pr[ao]|para|que|d?[ao]s?|n[ao]s?|de|em|uma?))\s*$/u;
+const CONTINUES_PATTERN = /^[^\p{L}\p{N}]*(?:R\$|\p{N}|\p{Ll})/u;
+
+/** Só faz sentido ao lado do preço dito antes: "Esse valor já inclui o leva e traz". */
+const REFERS_BACK_PATTERN =
+  /\b(?:[dn]?ess[ea]s?|[dn]?isso|(?:[dn]?est[ea]|mesm[oa]) (?:valor|preco)|junt[oa]s|no total|ao todo|ambos|ambas|os dois|as duas)\b|^(?:(?:e|ja|mas|tudo) )*(?:inclu\w*|com)\b/;
+
+/** Uma frase cortada em duas bolhas: "No total fica" / "R$ 115". */
+function splitsSentence(before: string, after: string): boolean {
+  if (ENDED_PATTERN.test(before)) return false;
+  const open = before.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return CONTINUES_PATTERN.test(after) || LEFT_OPEN_PATTERN.test(open);
+}
+
+/**
+ * O que sobrou responde ao cliente: traz um preço ou uma condição com fonte, ou
+ * afirma algo sobre o que ele perguntou. Quem pediu o preço precisa receber um
+ * preço; sem isso, o fallback publicado responde melhor do que a sobra.
+ */
+function answersCustomer(
+  parts: readonly string[],
+  request: string,
+  { readPrice }: ReplyPartChecks,
+): boolean {
+  const readings = parts.map(readPrice);
+  if (readings.some(({ values }) => values?.authorized)) return true;
+  if (priceRequestPattern.test(normalize(request))) return false;
+  if (readings.some(({ policy }) => policy.approved)) return true;
+  const asked = topicWords(request);
+  return parts
+    .flatMap(sentencesOf)
+    .filter((sentence) => !sentence.includes('?'))
+    .some((sentence) =>
+      topicWords(sentence).some((word) => asked.some((said) => sameWord(word, said))),
+    );
+}
+
+/**
+ * Tira da resposta as partes com preço, desconto, parcela ou total sem fonte e
+ * mantém as que valem sozinhas. `null` quando nada muda: a resposta inteira tem
+ * fonte ("O leva e traz é em Santos" / "R$ 20 por ida e volta"), a sobra não
+ * responde ao cliente, a frase continua na bolha barrada ou o cliente pediu uma
+ * condição fora da política, que é decisão do dono.
+ */
+export function withoutUnapprovedPriceParts(
+  replyParts: readonly string[],
+  request: string,
+  checks: ReplyPartChecks,
+): { parts: string[]; reason: string } | null {
+  const refusal = (text: string) => {
+    const { policy, values } = checks.readPrice(text);
+    return policy.violation ?? (values?.authorized === false ? 'unapproved_price' : null);
+  };
+  if (refusal(replyParts.join('\n')) === null) return null;
+  const refusals = replyParts.map(refusal).filter((reason) => reason !== null);
+  const reason = refusals[0];
+  if (reason === undefined) return null;
+  const breaksPolicy = refusals.some((other) => other !== 'unapproved_price');
+  if (breaksPolicy && CONDITION_REQUEST_PATTERN.test(normalize(request))) return null;
+
+  const kept: boolean[] = [];
+  for (const [index, part] of replyParts.entries()) {
+    const orphan = kept[index - 1] === false && REFERS_BACK_PATTERN.test(normalize(part));
+    kept.push(!orphan && checks.canStandAlone(part));
+  }
+  const cutsSentence = replyParts.some(
+    (part, index) =>
+      index > 0 && kept[index] !== kept[index - 1] && splitsSentence(replyParts[index - 1]!, part),
+  );
+  const parts = replyParts.filter((_, index) => kept[index]);
+  if (cutsSentence || parts.length === 0) return null;
+  if (!checks.canStandAlone(parts.join('\n')) || !answersCustomer(parts, request, checks)) {
+    return null;
+  }
+  return { parts, reason };
+}

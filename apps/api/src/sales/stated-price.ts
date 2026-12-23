@@ -2,13 +2,16 @@ import { commercialWords, isNeutralQuestionWord } from './catalog-specificity.js
 
 type Message = { direction: 'INBOUND' | 'OUTBOUND'; body: string | null };
 
-const SAME_PRICE_PATTERN = /\bmesm[oa] (?:valor|preco)\b/;
+const SAME_PRICE_PATTERN = /\bmesm[oa] (?:valor|preco)\b|\b(?:valor|preco)\b.*\bmesmo jeito\b/;
 const SENTENCE_WORD =
-  /^(?:a|ai|aqui|ambos|ao|cartao|continua|credito|de|debito|dinheiro|do|e|eh|em|entao|esta|fica|mantem|mesmo|mesma|na|no|nos|o|os|ou|para|pelo|pix|por|pra|preco|quanto|sai|segue|sera|seria|sim|so|ta|tambem|tanto|tb|valor|vc|viu|vista|voce)$/;
+  /^(?:a|ai|aqui|ambos|ao|cartao|continua|credito|de|debito|dinheiro|do|e|eh|em|entao|esta|fica|jeito|mantem|mesmo|mesma|na|no|nos|o|os|ou|para|pelo|pix|por|pra|preco|quanto|sai|segue|sera|seria|sim|so|ta|tambem|tanto|tb|valor|vc|viu|vista|voce)$/;
 const PAYMENT_WORD =
   /^(?:pag\w*|pix|cartao|credito|debito|dinheiro|vista|descont\w*|parcel\w*|vez|vezes|juros|barat\w*|abaix\w*|se|eu|em|no|na|pra|mim|consegue|conseguem|da|ok|sim|obrigad[oa]|uns|\d{1,3}x?|x)$/;
 
-/** "Aqui no Pix é o mesmo valor": retoma um preço sem dizer de qual serviço. */
+/**
+ * "Aqui no Pix é o mesmo valor" ou "O valor fica do mesmo jeito": retoma um preço
+ * sem dizer de qual serviço.
+ */
 export function saysSamePrice(sentence: string): boolean {
   const words = commercialWords(sentence);
   return (

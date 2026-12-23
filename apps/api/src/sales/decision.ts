@@ -33,6 +33,7 @@ import { asksAnotherSubject } from './pending-chase.js';
 import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
+import { withoutUnapprovedPriceParts } from './unapproved-price-part.js';
 import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
 import { withoutUnpublishedTotal } from './unpublished-total.js';
 import {
@@ -2104,6 +2105,42 @@ function passesReplyGuards(text: string, context: ContextPack): boolean {
 }
 
 /**
+ * Resposta sem as partes que citam um preço sem fonte, quando o resto responde ao
+ * cliente sozinho. Um pagamento dado como confirmado continua recusando a
+ * resposta inteira: o fallback leva a conferência ao dono, e a sobra a esconderia.
+ */
+function withoutUnapprovedPrices(
+  decision: SalesTurnDecision,
+  context: ContextPack,
+): SalesTurnDecision {
+  if (decision.proposed_action === 'HANDOFF' || decision.handoff.requested) return decision;
+  if (decision.agendaAction) return decision;
+  const plainText = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const reply = plainText(decision.reply_parts.join('\n'));
+  if (unauthorizedPaymentConfirmation.test(reply) || paidOrderPattern.test(reply)) return decision;
+
+  const result = withoutUnapprovedPriceParts(
+    decision.reply_parts,
+    currentCustomerTurnText(context),
+    {
+      readPrice: (text) => commercialReplyValues(text, context),
+      canStandAlone: (text) =>
+        passesReplyGuards(text, context) && !waitingPromisePattern.test(plainText(text)),
+    },
+  );
+  if (!result) return decision;
+  console.warn(
+    JSON.stringify({
+      event: 'sales_decision_price_parts_dropped',
+      reason: result.reason,
+      dropped: decision.reply_parts.length - result.parts.length,
+      kept: result.parts.length,
+    }),
+  );
+  return { ...decision, reply_parts: result.parts };
+}
+
+/**
  * Resposta do modelo num Handoff de pergunta: as partes que passam nas travas
  * de conteúdo chegam ao cliente, que lê o próprio pedido anotado. `null` quando
  * não sobra uma frase: a fala fixa do motivo continua. No conflito entre fontes
@@ -2214,13 +2251,16 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   }
 
   const proposed = withPaymentReason(
-    {
-      ...parsed.data,
-      reply_parts: withoutUnpublishedTotal(
-        parsed.data.reply_parts,
-        (text) => commercialReplyValues(text, context).values,
-      ),
-    },
+    withoutUnapprovedPrices(
+      {
+        ...parsed.data,
+        reply_parts: withoutUnpublishedTotal(
+          parsed.data.reply_parts,
+          (text) => commercialReplyValues(text, context).values,
+        ),
+      },
+      context,
+    ),
     context,
   );
   // Preço, pagamento, promessa ou Pix sem fonte recusa o turno inteiro abaixo:

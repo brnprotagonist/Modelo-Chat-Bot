@@ -35,7 +35,8 @@ function plain(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-function topicWords(text: string): string[] {
+/** Palavras que dizem de que assunto o texto trata. */
+export function topicWords(text: string): string[] {
   const words = commercialWords(text).filter(
     (word) =>
       (word.length >= 4 || /\d/u.test(word)) &&
