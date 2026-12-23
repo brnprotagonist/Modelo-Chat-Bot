@@ -22,7 +22,7 @@ import {
 } from './contracts.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { asksAnotherSubject } from './pending-chase.js';
-import { missingSchedulingDataQuestion } from './scheduling-question.js';
+import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
 import { withoutUnconfirmedTime } from './unconfirmed-time.js';
 import {
   catalogPriceAnswerForInbound,
@@ -2064,12 +2064,15 @@ function statesUnsourcedClaim(text: string, context: ContextPack): boolean {
 const paidOrderPattern =
   /\b(?:pedido|compra|fatura)\b[^.!?\n]{0,40}\b(?:pago|paga|quitado|quitada)\b/i;
 
-/** O texto passa em todas as travas de conteúdo de uma resposta da IA. */
+/**
+ * O texto passa em todas as travas de conteúdo de uma resposta da IA. O Handoff
+ * deixa o assunto com o dono neste turno, então decidi-lo é barrado mesmo sem
+ * Pendência anterior.
+ */
 function passesReplyGuards(text: string, context: ContextPack): boolean {
-  if (unsafeAgendaLeadIn(text, context) || internalDecisionFieldPattern.test(text)) return false;
+  if (statesUnsourcedClaim(text, context) || internalDecisionFieldPattern.test(text)) return false;
   const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  if (paidOrderPattern.test(normalized)) return false;
-  if (context.open_pendencies?.length && pendingSubjectDecisionPattern.test(normalized)) {
+  if (paidOrderPattern.test(normalized) || pendingSubjectDecisionPattern.test(normalized)) {
     return false;
   }
   return !mentionsUnavailableTime(withoutBusinessHours(text, context), context);
@@ -2079,7 +2082,8 @@ function passesReplyGuards(text: string, context: ContextPack): boolean {
  * Resposta do modelo num Handoff de pergunta: as partes que passam nas travas
  * de conteúdo chegam ao cliente, que lê o próprio pedido anotado. `null` quando
  * não sobra uma frase: a fala fixa do motivo continua. No conflito entre fontes
- * o texto do modelo pode afirmar a versão errada e nunca sai.
+ * o texto do modelo pode afirmar a versão errada e nunca sai. Cancelar ou
+ * devolver dinheiro é decisão do dono, e a fala fixa também fica.
  */
 function questionHandoffReplyParts(
   decision: SalesTurnDecision,
@@ -2090,7 +2094,8 @@ function questionHandoffReplyParts(
     decision.proposed_action !== 'HANDOFF' ||
     decision.handoff.reason_code !== 'UNANSWERED_QUESTION' ||
     decision.knowledge_status === 'CONFLICT' ||
-    decision.agendaAction
+    decision.agendaAction ||
+    asksForCancellation(context)
   ) {
     return null;
   }
@@ -2152,10 +2157,13 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   }
 
   // Preço, pagamento, promessa ou Pix sem fonte recusa o turno inteiro abaixo:
-  // tirar a frase do horário antes esconderia a violação dessas travas.
+  // tirar a frase do horário antes esconderia a violação dessas travas. O
+  // Handoff de pergunta não recusa o turno: ele tira só a parte barrada e por
+  // isso parte sempre da resposta sem o horário que ninguém confirmou.
   const hasUnsourcedClaim = statesUnsourcedClaim(parsed.data.reply_parts.join('\n'), context);
+  const confirmable = withConfirmableTime(parsed.data, context);
   let decision = repairStyleDeterministically({
-    ...(hasUnsourcedClaim ? parsed.data : withConfirmableTime(parsed.data, context)),
+    ...(hasUnsourcedClaim ? parsed.data : confirmable),
     owner_summary: sanitizeOwnerSummary(parsed.data.owner_summary),
   });
   // No meio da conversa a abertura não se repete: a saudação e a
@@ -2283,7 +2291,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
   } else if (!isDecisionRecord(input) || input.out_of_scope !== true) {
     // Um Handoff que o modelo também marcou fora do escopo continua com o dono:
     // a recusa dele ao cliente contradiria a Pendência, e a fala fixa fica.
-    const handoffReplyParts = questionHandoffReplyParts(decision, confirmableParts, context);
+    const handoffReplyParts = questionHandoffReplyParts(decision, confirmable.reply_parts, context);
     if (handoffReplyParts) decision = { ...decision, reply_parts: handoffReplyParts };
   }
   let replyText = decision.reply_parts.join('\n');
@@ -2312,16 +2320,15 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     context.open_pendencies && context.open_pendencies.length > 0 && !anotherSubject
       ? waitingMessageForSubject(context.open_pendencies[0]!.subject)
       : null;
-  if (
+  const waitingTurn =
+    decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts);
+  const newQuestionOnHold =
     anotherSubject &&
+    waitingTurn &&
     decision.proposed_action !== 'HANDOFF' &&
-    (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts)) &&
     decision.reply_parts.every((part) =>
       waitingPromisePattern.test(part.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()),
-    )
-  ) {
-    throw new RejectedDecisionError('AI reply put a new question on hold', { decision });
-  }
+    );
   // Um Handoff de outro assunto do dono (pedido de pessoa com uma pergunta em
   // espera) ainda não tem Pendência: a espera fixa o faria sumir.
   const ownerSubject = ownerHandoffSubject(decision);
@@ -2329,11 +2336,7 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     decision.proposed_action === 'HANDOFF' &&
     ownerSubject !== null &&
     !context.open_pendencies?.some(({ subject }) => subject === ownerSubject);
-  if (
-    openPendencyWaiting &&
-    !opensAnotherSubject &&
-    (decision.chasing_pending_subject === true || isWaitingMessageReply(decision.reply_parts))
-  ) {
+  if (newQuestionOnHold || (openPendencyWaiting && !opensAnotherSubject && waitingTurn)) {
     // O assunto em espera é outro: se o cliente acabou de pedir o preço de um
     // item publicado no catálogo, a espera não pode engolir essa resposta
     // (r8 de 09/12/2026). O valor vem do catálogo, nunca de uma inferência.
@@ -2350,8 +2353,10 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
       };
       replyText = decision.reply_parts.join('\n');
       normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-    } else {
+    } else if (openPendencyWaiting) {
       return withWaitingReply(decision, openPendencyWaiting);
+    } else {
+      throw new RejectedDecisionError('AI reply put a new question on hold', { decision });
     }
   }
   // O aviso do orçamento sai uma vez por orçamento (#461): com o assunto já em
