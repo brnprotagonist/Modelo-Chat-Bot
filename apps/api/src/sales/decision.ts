@@ -41,7 +41,7 @@ import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
 import { bookingRequestReply } from './booking-request-reply.js';
 import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
-import { withoutUnapprovedPriceParts } from './unapproved-price-part.js';
+import { withoutRefusedComplements, withoutUnapprovedPriceParts } from './unapproved-price-part.js';
 import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
 import { withoutUnpublishedClaims, withUnpublishedQuestionForOwner } from './unpublished-claim.js';
 import { withoutUnpublishedTotal } from './unpublished-total.js';
@@ -2348,14 +2348,18 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
       promisesReturn: (text) => waitingPromisePattern.test(plainText(text)),
     },
   );
+  const readValues = (text: string) => commercialReplyValues(text, context).values;
+  const customerMessages = context.recent_messages
+    .filter(({ direction }) => direction === 'INBOUND')
+    .map(({ body }) => body ?? '');
   const priced = withPaymentReason(
     withoutUnapprovedPrices(
       withoutInventedFee(
         {
           ...answered,
           reply_parts: withoutUnpublishedTotal(
-            answered.reply_parts,
-            (text) => commercialReplyValues(text, context).values,
+            withoutRefusedComplements(answered.reply_parts, customerMessages, readValues),
+            readValues,
           ),
         },
         context,
