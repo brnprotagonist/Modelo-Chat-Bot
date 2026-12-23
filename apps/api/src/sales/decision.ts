@@ -36,7 +36,7 @@ import {
 } from './emergency.js';
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { grantsHeldCondition } from './condition-grant.js';
-import { asksAnotherSubject } from './pending-chase.js';
+import { asksAnotherSubject, withChangeForOwner } from './pending-chase.js';
 import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
 import { bookingRequestReply } from './booking-request-reply.js';
@@ -2485,6 +2485,12 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   } else if (handoffReplyParts) {
     decision = { ...decision, reply_parts: handoffReplyParts };
   }
+  decision = withChangeForOwner(
+    decision,
+    context,
+    HANDOFF_CUSTOMER_MESSAGES.PERSON,
+    isWaitingMessageReply(decision.reply_parts) ? '' : decision.reply_parts.join(' '),
+  );
   let replyText = decision.reply_parts.join('\n');
   let normalizedReply = replyText.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -2553,12 +2559,15 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   // O aviso do orçamento sai uma vez por orçamento (#461): com o assunto já em
   // espera, um novo pedido de orçamento vira a espera fixa, que é limitada a uma
   // mensagem a cada 30 minutos. O Handoff continua para o backend atualizar o
-  // escopo (o cliente pode ter corrigido medidas).
+  // escopo (o cliente pode ter corrigido medidas). Outro item não é cobrança: a
+  // espera falaria do orçamento antigo e, dentro da janela, nem sairia.
   const quoteAlreadyPending = (context.open_pendencies ?? []).some(
     (pendency) => pendency.subject === 'orçamento',
   );
+  const asksAnotherQuote = anotherSubject && answeredBeforeThisTurn(context);
   if (
     quoteAlreadyPending &&
+    !asksAnotherQuote &&
     decision.handoff.reason_code === 'UNCATALOGUED_QUOTE' &&
     decision.proposed_action === 'HANDOFF'
   ) {

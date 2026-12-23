@@ -407,6 +407,18 @@ export function currentCustomerTurnText(context: {
   return [...messages].reverse().find((message) => message.direction === 'INBOUND')?.body ?? '';
 }
 
+/** O que o cliente escreveu antes do turno atual. */
+export function customerTextsBeforeTurn(
+  messages: ReadonlyArray<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null }>,
+): string[] {
+  const directions = messages.map(({ direction }) => direction);
+  const previousReply = directions.lastIndexOf('OUTBOUND', directions.lastIndexOf('INBOUND'));
+  return messages
+    .slice(0, Math.max(0, previousReply))
+    .filter(({ direction }) => direction === 'INBOUND')
+    .map(({ body }) => body ?? '');
+}
+
 /** Qualificadores entre parênteses do nome do item ("PGR (NR-35)" → "nr 35"). */
 function itemQualifiers(value: string | null | undefined): string[] {
   return [...(value ?? '').matchAll(/\(([^)]*)\)/g)]
