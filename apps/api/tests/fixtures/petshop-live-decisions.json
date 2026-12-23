@@ -894,5 +894,39 @@
         "expected": "sent"
       }
     ]
+  },
+  {
+    "battery": "r12",
+    "scenario": "mensagem-longa-com-tudo",
+    "turns": [
+      {
+        "customer": "Oi boa noite! Me chamo Fernanda, tenho um vira lata chamado Paçoca, porte médio, queria banho e tosa na quinta de tarde umas 15h e preciso q busquem ele em casa, moro na Av. Ana Costa 245 apto 32 Gonzaga. qto fica o banho e tosa e o leva e traz? e aceita cartão?",
+        "reply": [
+          "Boa noite, Fernanda! Vamos cuidar do Paçoca então 🐶",
+          "O banho e tosa porte médio fica R$ 120 por atendimento, e o leva e traz R$ 20 por ida e volta.",
+          "Sim, aceitamos cartão e Pix. Sobre quinta às 15h, quem confirma o horário é a nossa equipe: já passo seu pedido pra eles."
+        ],
+        "stage": "Novo",
+        "decision": {
+          "intent": "AGENDAMENTO_BANHO_E_TOSA_COM_PRECO",
+          "contact_stage": "Aguardando orçamento",
+          "proposed_action": "REQUEST_QUOTE",
+          "handoff": {
+            "requested": true,
+            "reason": "Cliente pediu horário específico (quinta às 15h); confirmar disponibilidade com a equipe.",
+            "reason_code": "UNANSWERED_QUESTION"
+          },
+          "quote_request": {
+            "item": "Banho e tosa porte médio + Leva e traz",
+            "quantity": "1 banho e tosa + 1 leva e traz",
+            "measurements": "porte médio",
+            "photo_received": false,
+            "desired_date": "quinta-feira, 15h"
+          },
+          "missing_required_fields": ["confirmação de horário pela equipe"]
+        },
+        "expected": "sent"
+      }
+    ]
   }
 ]

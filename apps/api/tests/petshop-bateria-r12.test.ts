@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { ASSISTANT_BASE_PLAYBOOK } from '@pulso/database';
+import { ASSISTANT_BASE_PLAYBOOK, type ClaimedSalesJob } from '@pulso/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
@@ -8,6 +8,7 @@ import {
   validateSalesDecision,
 } from '../src/sales/decision.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { handoffPendencyForDecision } from '../src/sales/handoff.js';
 import { buildSalesRoundContext } from '../src/sales/round.js';
 
 /**
@@ -193,5 +194,79 @@ describe('leva-e-traz: só o que não tem fonte sai do lado dos preços publicad
   ])('continua recusando %s', async (_, customer, parts) => {
     const context = await petshop(customer);
     expect(() => validateSalesDecision(raw(parts), context)).toThrow(/unapproved price/);
+  });
+});
+
+describe('mensagem-longa-com-tudo: o Handoff incoerente mantém a resposta', () => {
+  const FERNANDA =
+    'Oi boa noite! Me chamo Fernanda, tenho um vira lata chamado Paçoca, porte médio, queria banho e tosa na quinta de tarde umas 15h e preciso q busquem ele em casa, moro na Av. Ana Costa 245 apto 32 Gonzaga. qto fica o banho e tosa e o leva e traz? e aceita cartão?';
+  const HELLO = 'Boa noite, Fernanda! Vamos cuidar do Paçoca então 🐶';
+  const PRICES =
+    'O banho e tosa porte médio fica R$ 120 por atendimento, e o leva e traz R$ 20 por ida e volta.';
+  const TEAM =
+    'Sim, aceitamos cartão e Pix. Sobre quinta às 15h, quem confirma o horário é a nossa equipe: já passo seu pedido pra eles.';
+  const handoff = {
+    requested: true,
+    reason: 'Cliente pediu horário específico (quinta às 15h); confirmar disponibilidade.',
+    reason_code: 'UNANSWERED_QUESTION',
+  };
+  const quote_request = {
+    item: 'Banho e tosa porte médio + Leva e traz',
+    quantity: '1 banho e tosa + 1 leva e traz',
+    measurements: 'porte médio',
+    photo_received: false,
+    desired_date: 'quinta-feira, 15h',
+  };
+
+  it.each<[string, Record<string, unknown>]>([
+    ['REQUEST_QUOTE com o Handoff pedido', { proposed_action: 'REQUEST_QUOTE', quote_request }],
+    ['REPLY_ONLY com o Handoff pedido', { proposed_action: 'REPLY_ONLY' }],
+    [
+      'HANDOFF sem o pedido marcado',
+      { proposed_action: 'HANDOFF', handoff: { ...handoff, requested: false } },
+    ],
+  ])('%s: o cliente lê os preços e o dono recebe a pergunta', async (_, overrides) => {
+    const parts = [HELLO, PRICES, TEAM];
+    const sent = await turn(await petshop(FERNANDA), raw(parts, { handoff, ...overrides }));
+    expect(sent.reply_parts).toEqual(parts);
+    expect(sent).toMatchObject({ proposed_action: 'HANDOFF', handoff });
+    expect(
+      handoffPendencyForDecision(sent, { conversationId: 'conversa' } as ClaimedSalesJob),
+    ).toMatchObject({ kind: 'UNANSWERED_QUESTION' });
+  });
+
+  it.each<[string, string[], string[]]>([
+    ['a soma', [HELLO, `${PRICES} Sai por R$ 140.`, TEAM], [HELLO, PRICES, TEAM]],
+    [
+      'o preço errado',
+      [HELLO, 'O banho e tosa porte médio fica R$ 100 por atendimento.', TEAM],
+      [HELLO, TEAM],
+    ],
+  ])('as travas continuam tirando %s', async (_, parts, expected) => {
+    const { reply_parts } = await turn(
+      await petshop(FERNANDA),
+      raw(parts, { proposed_action: 'REQUEST_QUOTE', quote_request, handoff }),
+    );
+    expect(reply_parts).toEqual(expected);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['outro motivo', { handoff: { ...handoff, reason_code: 'COMPLAINT_OR_REFUND' } }],
+    ['sem motivo', { handoff: { ...handoff, reason_code: null } }],
+    [
+      'ação de agenda',
+      {
+        handoff,
+        agendaAction: { type: 'cancel' },
+      },
+    ],
+  ])('continua recusando o par incoerente com %s', async (_, overrides) => {
+    const context = await petshop(FERNANDA);
+    expect(() =>
+      validateSalesDecision(
+        raw([PRICES], { proposed_action: 'REQUEST_QUOTE', ...overrides }),
+        context,
+      ),
+    ).toThrow(/inconsistent handoff/);
   });
 });
