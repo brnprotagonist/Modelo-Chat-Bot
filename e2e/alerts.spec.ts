@@ -341,6 +341,34 @@ test('platform admin sees the platform alerts with kind, month and created date'
   await expect(timeline).toContainText('Reserva com 1 conta');
 });
 
+test('platform admin sees the AI credit alert on the AI budget page', async ({ page }) => {
+  await mockAlerts(page, {
+    platform: [
+      ...platformAlerts,
+      {
+        id: 'alert-ai-credit',
+        kind: 'ai_budget_warn80',
+        period: '2026-12',
+        message:
+          'O crédito da Vercel AI Gateway está em US$ 1,39, abaixo de US$ 3,00. Adicione crédito antes que a IA pare de responder.',
+        actionUrl: null,
+        createdAt: '2026-12-23T12:00:00.000Z',
+      },
+    ],
+  });
+  await signInPlatform(page);
+  await page
+    .getByRole('navigation', { name: 'Páginas', exact: true })
+    .getByRole('link', { name: /^Orçamento de IA/ })
+    .click();
+
+  const list = page.getByRole('region', { name: 'Alertas', exact: true });
+  await expect(list.locator('.pa-issue')).toHaveCount(1);
+  await expect(list).toContainText('Crédito da IA acabando');
+  await expect(list).toContainText('US$ 1,39, abaixo de US$ 3,00');
+  await expectNoHorizontalOverflow(page);
+});
+
 test('platform admin without alerts reads that none is open', async ({ page }) => {
   await mockAlerts(page, { platform: [] });
   await signInPlatform(page);

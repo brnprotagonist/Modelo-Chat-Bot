@@ -8,17 +8,20 @@ import type {
 import {
   ACCOUNT_MESSAGE_ALERT_THRESHOLD,
   AI_PAUSED_MESSAGE,
+  AI_PROVIDER_BLOCKED_MESSAGE,
   BOT_MESSAGE_ALERT_THRESHOLD,
   BOT_MESSAGE_LIMIT_MESSAGE,
   CONNECTION_ATTENTION_MESSAGE,
   CONNECTION_DOWN_MESSAGE,
   META_BILLING_URL,
+  aiCreditLowMessage,
   buildAlertEmail,
   connectionDownActionUrl,
   reserveMessage,
   type OperationalAlertEmail,
 } from './messages.js';
 import { resolvePanelPath } from '../panel-url.js';
+import { readAiCreditBalanceUsd, type AiCreditOptions } from './ai-credit.js';
 import { operationalPeriod } from './period.js';
 
 type Database = ReturnType<typeof createDatabase>;
@@ -38,6 +41,8 @@ export function createOperationalAlertsService(options: {
   platformAlertEmail: string | null;
   monthlyMessageLimit: number;
   emailSender?: OperationalAlertEmailSender | null;
+  /** Conta do provedor de IA; sem ela o saldo não é conferido. */
+  aiCredit?: AiCreditOptions | undefined;
   logger?: OperationalAlertsLogger;
   clock?: () => Date;
 }) {
@@ -47,6 +52,7 @@ export function createOperationalAlertsService(options: {
     platformAlertEmail,
     monthlyMessageLimit,
     emailSender = null,
+    aiCredit,
     logger,
     clock = () => new Date(),
   } = options;
@@ -202,6 +208,20 @@ export function createOperationalAlertsService(options: {
         });
       }
 
+      const balanceUsd = aiCredit ? await readAiCreditBalanceUsd(aiCredit, logger) : null;
+      if (aiCredit && balanceUsd !== null) {
+        if (balanceUsd < aiCredit.alertThresholdUsd) {
+          const opened = await database.openPlatformAiAlert(
+            'ai_budget_warn80',
+            aiCreditLowMessage(balanceUsd, aiCredit.alertThresholdUsd),
+            now,
+          );
+          if (opened.created) created += 1;
+        } else {
+          await database.resolvePlatformAiAlert('ai_budget_warn80', now);
+        }
+      }
+
       const emailed = (await notifyPendingAlerts()) + (await notifyConnectionReminders(now));
       return { created, emailed };
     },
@@ -249,6 +269,20 @@ export function createOperationalAlertsService(options: {
       });
       const emailed = opened ? await deliver(opened, input.now) : false;
       return { opened: opened ? kind : null, emailed };
+    },
+
+    /** O provedor recusou a IA por orçamento: a plataforma é avisada na hora. */
+    async reportAiProviderBlocked(now: Date = clock()): Promise<void> {
+      const { alert } = await database.openPlatformAiAlert(
+        'ai_budget_limit',
+        AI_PROVIDER_BLOCKED_MESSAGE,
+        now,
+      );
+      await deliver(alert, now);
+    },
+
+    async resolveAiProviderBlocked(now: Date = clock()): Promise<void> {
+      await database.resolvePlatformAiAlert('ai_budget_limit', now);
     },
 
     /** Envio imediato do alerta criado pelo webhook de conexão. */

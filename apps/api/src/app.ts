@@ -60,6 +60,7 @@ import {
   type OperationalAlertEmailSender,
 } from './alerts/service.js';
 import { startOperationalAlertsWorker } from './alerts/worker.js';
+import { withAiProviderBlockAlert, type AiCreditOptions } from './alerts/ai-credit.js';
 import { createConnectionMonitor, createKapsoHealthProbe } from './alerts/connection-monitor.js';
 import { registerAlertRoutes } from './alerts/routes.js';
 import { registerWhatsAppHealthRoutes } from './whatsapp-health-routes.js';
@@ -179,6 +180,7 @@ export type BuildAppOptions = {
     platformAlertEmail: string | null;
     monthlyMessageLimit: number;
     emailSender?: OperationalAlertEmailSender | null;
+    aiCredit?: AiCreditOptions;
     autoStart?: boolean;
   };
 };
@@ -287,6 +289,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         platformAlertEmail: options.operationalAlerts.platformAlertEmail,
         monthlyMessageLimit: options.operationalAlerts.monthlyMessageLimit,
         emailSender: options.operationalAlerts.emailSender ?? null,
+        aiCredit: options.operationalAlerts.aiCredit,
         logger: app.log,
       })
     : null;
@@ -434,7 +437,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   salesWorker = salesAdapters
     ? startSalesWorker(
         database,
-        salesAdapters,
+        operationalAlertsService
+          ? {
+              ...salesAdapters,
+              decide: withAiProviderBlockAlert(
+                salesAdapters.decide,
+                operationalAlertsService,
+                app.log,
+              ),
+            }
+          : salesAdapters,
         mediaWorkerAdapters ?? undefined,
         options.salesAllowedWhatsappUserIds,
         options.salesFirstContactSince,

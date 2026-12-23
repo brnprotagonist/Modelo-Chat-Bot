@@ -431,6 +431,8 @@ describe('lista completa de alertas (D7)', () => {
     expect(kapsoAlertKindLabel('connection_down')).toBe('WhatsApp desconectado');
     expect(kapsoAlertKindLabel('reserve_low')).toBe('Reserva com 1 conta');
     expect(kapsoAlertKindLabel('reserve_empty')).toBe('Reserva vazia');
+    expect(kapsoAlertKindLabel('ai_budget_warn80')).toBe('Crédito da IA acabando');
+    expect(kapsoAlertKindLabel('ai_budget_limit')).toBe('IA parada por falta de crédito');
     expect(kapsoAlertKindLabel('ai_paused')).toBe('Alerta');
   });
 

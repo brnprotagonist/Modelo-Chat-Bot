@@ -161,7 +161,9 @@ export type PlatformAlertKind =
   | 'account_message_limit_reached'
   | 'reserve_low'
   | 'reserve_empty'
-  | 'ai_paused';
+  | 'ai_paused'
+  | 'ai_budget_warn80'
+  | 'ai_budget_limit';
 
 export type PlatformAlert = {
   id: string;
