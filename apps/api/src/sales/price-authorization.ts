@@ -381,7 +381,9 @@ function sameWords(left: readonly string[], right: readonly string[]): boolean {
  * última resposta enviada. É a única fonte para decidir se ele escreveu uma
  * quantidade; o que o modelo preencheu em `quote_request` não conta.
  */
-export function currentCustomerTurnText(context: ContextPack): string {
+export function currentCustomerTurnText(context: {
+  recent_messages: ReadonlyArray<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null }>;
+}): string {
   const messages = context.recent_messages;
   let lastOutbound = -1;
   for (let index = messages.length - 1; index >= 0; index -= 1) {

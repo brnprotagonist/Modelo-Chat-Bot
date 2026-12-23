@@ -170,13 +170,14 @@ describe('Handoff só por motivos fechados (#458)', () => {
       'Condição fora da política comercial',
     ],
     [
+      // A fala do modelo que passa nas travas fica; a Pendência é a mesma.
       'UNANSWERED_QUESTION',
-      HANDOFF_CUSTOMER_MESSAGES.QUESTION,
+      'Texto livre do modelo',
       'UNANSWERED_QUESTION',
       'Pergunta sem resposta',
     ],
   ] as const)(
-    'motivo %s usa a mensagem e a Pendência fixas',
+    'motivo %s usa a própria mensagem e a Pendência fixa',
     (reasonCode, message, kind, reason) => {
       const accepted = validateSalesDecision(
         decision({
@@ -653,6 +654,41 @@ describeWithDatabase('Pergunta nova não é calada por outro assunto aberto (G2b
 
     expect(result).toEqual({ status: 'opened' });
     expect(await pendenciesOf(tenantId, conversationId)).toEqual([{ kind, reason_code: reason }]);
+  });
+
+  it('o pedido novo troca o texto do item uma vez e só neste tenant', async () => {
+    const booking = 'Quero agendar banho e tosa pro Thor na sexta às 14h';
+    const messages = [{ direction: 'INBOUND' as const, body: booking }];
+    await openHandoffPendency(database, jobFor(), question, [
+      { direction: 'INBOUND', body: 'Vocês atendem coelho?' },
+    ]);
+    await openHandoffPendency(
+      database,
+      jobFor(otherTenantId, otherConversationId),
+      { ...question, dedupeKey: otherConversationId },
+      [{ direction: 'INBOUND', body: 'Vocês vendem aquário?' }],
+    );
+    const items = async () =>
+      (
+        await pool.query(
+          `SELECT tenant_id, request_text, push_sequence FROM actionable_pendencies
+           WHERE tenant_id = ANY($1::uuid[]) AND status = 'OPEN' ORDER BY tenant_id`,
+          [[tenantId, otherTenantId]],
+        )
+      ).rows;
+
+    await openHandoffPendency(database, jobFor(), question, messages);
+    await pool.query(
+      `UPDATE actionable_pendencies SET push_sequence = 1 WHERE tenant_id = ANY($1::uuid[])`,
+      [[tenantId, otherTenantId]],
+    );
+    // O retry do mesmo turno não avisa o dono de novo.
+    await openHandoffPendency(database, jobFor(), question, messages);
+
+    expect(await items()).toEqual([
+      { tenant_id: tenantId, request_text: booking, push_sequence: 1 },
+      { tenant_id: otherTenantId, request_text: 'Vocês vendem aquário?', push_sequence: 1 },
+    ]);
   });
 
   it('não deixa a pergunta de outro tenant suprimir a pergunta deste tenant', async () => {

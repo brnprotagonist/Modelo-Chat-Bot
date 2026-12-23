@@ -2,7 +2,8 @@ import { POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
-import { sameQuoteItem } from './price-authorization.js';
+import { bringsNewRequest } from './pending-chase.js';
+import { currentCustomerTurnText, sameQuoteItem } from './price-authorization.js';
 
 /**
  * Handoff do worker comercial.
@@ -127,6 +128,8 @@ const rejectionRuleByMessage: ReadonlyArray<readonly [RegExp, string]> = [
   [/Pix data different from the approved key/i, 'pix_key_mismatch'],
   [/omitted the approved Pix key/i, 'pix_key_omitted'],
   [/requested Pix data is not configured/i, 'pix_not_configured'],
+  [/put a new question on hold/i, 'new_question_on_hold'],
+  [/decide a subject on hold/i, 'held_subject_decision'],
 ];
 
 export type RejectionDetail = {
@@ -325,16 +328,22 @@ export async function openHandoffPendency(
   >,
   job: ClaimedSalesJob,
   pendency: HandoffPendency,
+  recentMessages: ReadonlyArray<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null }> = [],
 ): Promise<OpenHandoffPendencyResult> {
   // Um assunto de pergunta já em espera não abre uma segunda Pendência quando o
   // cliente cobra ("alguém pode me responder?"). O dono já tem o item daquela
   // conversa; uma pendência por assunto (achado D de 02/12/2026). Só outra
   // pergunta suprime: pagamento, orçamento ou condição abertos não engolem uma
-  // pergunta nova que a IA não soube responder.
+  // pergunta nova que a IA não soube responder. Um pedido novo não é cobrança:
+  // o item aberto passa a mostrar esse pedido e o dono é avisado de novo.
   const questionPendency =
     pendency.kind === 'UNANSWERED_QUESTION' ||
     (pendency.kind === 'CRITICAL_BLOCK' && pendency.reasonCode === 'KNOWLEDGE_GAP');
-  if (questionPendency) {
+  const latestRequest =
+    pendency.kind === 'UNANSWERED_QUESTION' && bringsNewRequest(recentMessages)
+      ? currentCustomerTurnText({ recent_messages: recentMessages })
+      : null;
+  if (questionPendency && latestRequest === null) {
     const alreadyOpen = await database
       .hasOpenQuestionPendency(job.tenantId, job.conversationId)
       .catch(() => false);
@@ -351,6 +360,7 @@ export async function openHandoffPendency(
     reasonCode: pendency.reasonCode,
     rejectionRule: pendency.rejectionRule,
     rejectedText: pendency.rejectedText,
+    ...(latestRequest === null ? {} : { requestText: latestRequest, replaceRequest: true }),
   };
   let failure: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
