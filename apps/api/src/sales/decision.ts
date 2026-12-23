@@ -1755,6 +1755,13 @@ function normalizeContactStage(record: Record<string, unknown>): void {
   if (stage) record.contact_stage = stage;
 }
 
+/** Rótulo interno do funil: um valor fora da lista vira o neutro `MORNO`. */
+function normalizeTemperature(record: Record<string, unknown>): void {
+  if (!salesTurnDecisionSchema.shape.temperature.safeParse(record.temperature).success) {
+    record.temperature = 'MORNO';
+  }
+}
+
 /**
  * O objeto `handoff` é obrigatório no schema estrito. Quando o modelo o omite
  * (a Eve não repete `required` no formato), o estado nasce desligado; quando
@@ -1838,7 +1845,9 @@ function normalizeDecisionShape(record: Record<string, unknown>): void {
   if (record.out_of_scope !== undefined && typeof record.out_of_scope !== 'boolean') {
     delete record.out_of_scope;
   }
+  if (record.contact_stage === null) delete record.contact_stage;
   normalizeContactStage(record);
+  normalizeTemperature(record);
   normalizeHandoff(record);
   normalizeQuoteRequest(record);
   for (const key of ['signals', 'media_observations', 'missing_required_fields']) {

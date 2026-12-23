@@ -205,27 +205,30 @@ describe('Eve sales decider', () => {
     expect(closesObject(schema)).toBe(false);
     expect(input.outputSchema).toEqual(salesDecisionOutputSchemaForEve(context));
 
+    // Todo campo aceita outro valor na Eve; o formato vai primeiro, como
+    // orientação ao modelo, e o backend é quem recusa.
+    const properties = schemaObject(schema, 'properties');
+    for (const key of Object.keys(properties)) {
+      expect(schemaValue(properties, key, 'anyOf', 1), key).toEqual({});
+    }
+    const format = (key: string, ...path: Array<string | number>) =>
+      schemaValue(properties, key, 'anyOf', 0, ...path);
+
     // Enums fechados continuam no formato: o backend depende deles.
-    expect(schemaValue(schema, 'properties', 'proposed_action', 'enum')).toEqual([
+    expect(format('proposed_action', 'enum')).toEqual([
       'REPLY_ONLY',
       'REQUEST_QUOTE',
       'HANDOFF',
       'NONE',
     ]);
-    expect(schemaValue(schema, 'properties', 'contact_stage', 'enum')).toEqual([
-      ...AI_CONTACT_STAGES,
-    ]);
-    expect(
-      schemaValue(schema, 'properties', 'handoff', 'properties', 'reason_code', 'anyOf'),
-    ).toEqual(expect.arrayContaining([{ type: 'string', enum: [...HANDOFF_REASON_CODES] }]));
+    expect(format('contact_stage', 'enum')).toEqual([...AI_CONTACT_STAGES]);
+    expect(format('handoff', 'properties', 'reason_code', 'anyOf')).toEqual(
+      expect.arrayContaining([{ type: 'string', enum: [...HANDOFF_REASON_CODES] }]),
+    );
     // O enum de fontes é o único aberto: a lista muda por turno e o backend
     // confere cada fonte contra o Context Pack.
-    expect(schemaValue(schema, 'properties', 'knowledge_sources_used', 'items')).toEqual({
-      type: 'string',
-    });
-    expect(
-      JSON.stringify(schemaValue(schema, 'properties', 'knowledge_sources_used')),
-    ).not.toContain('"enum"');
+    expect(format('knowledge_sources_used', 'items')).toEqual({ type: 'string' });
+    expect(JSON.stringify(format('knowledge_sources_used'))).not.toContain('"enum"');
 
     // Campos obrigatórios e descrições sobrevivem ao relaxamento. `reply_parts`
     // e `objection` continuam no formato, mas um Handoff fechado sem eles é
@@ -241,17 +244,16 @@ describe('Eve sales decider', () => {
     );
     expect(schemaValue(schema, 'required')).not.toContain('reply_parts');
     expect(schemaValue(schema, 'required')).not.toContain('objection');
-    expect(Object.keys(schemaObject(schema, 'properties'))[0]).toBe('reply_parts');
-    expect(schemaValue(schema, 'properties', 'objection')).toBeDefined();
+    expect(schemaValue(schema, 'required')).not.toContain('chasing_pending_subject');
+    expect(Object.keys(properties)[0]).toBe('reply_parts');
+    expect(format('objection')).toBeDefined();
     // Os limites de texto ficam na instrução estática e no parser; o schema
     // enviado ao modelo não repete "Até N caracteres." em cada campo.
-    expect(schemaValue(schema, 'properties', 'intent', 'description')).toBeUndefined();
-    expect(schemaValue(schema, 'properties', 'owner_summary', 'description')).toBeUndefined();
+    expect(format('intent', 'description')).toBeUndefined();
+    expect(format('owner_summary', 'description')).toBeUndefined();
     // A união discriminada de agenda vira um objeto único no schema do modelo;
     // o backend normaliza por tipo em `normalizeAgendaAction`.
-    expect(JSON.stringify(schemaValue(schema, 'properties', 'agendaAction'))).not.toContain(
-      'oneOf',
-    );
+    expect(JSON.stringify(format('agendaAction'))).not.toContain('oneOf');
   });
 
   it('fails closed when Eve finishes without a structured decision', async () => {
