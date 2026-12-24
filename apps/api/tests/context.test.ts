@@ -184,7 +184,7 @@ describe('generic Playbook context selection', () => {
       approvedSources: ['PLAYBOOK.md'],
       opportunitySummary: null,
       reentryAfterIdle: true,
-      recentMessages: [{ direction: 'INBOUND', body: 'Oi', sentAt: new Date(0) }],
+      recentMessages: [{ direction: 'INBOUND', body: 'Oi, voltei', sentAt: new Date(0) }],
     });
 
     expect(context.contact).toEqual({ name: 'Bryan', relationship: 'CLIENT', stage: 'Novo' });

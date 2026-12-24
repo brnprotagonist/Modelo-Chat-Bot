@@ -325,7 +325,11 @@ describe('Rodada de vendas', () => {
       paymentPix: null,
       quoteState: null,
       recentMessages: [
-        { direction: 'INBOUND' as const, body: 'oi', sentAt: new Date('2026-09-22T12:00:00.000Z') },
+        {
+          direction: 'INBOUND' as const,
+          body: 'oi, tudo pronto?',
+          sentAt: new Date('2026-09-22T12:00:00.000Z'),
+        },
       ],
     };
     const simulation = await buildSalesRoundContext(
