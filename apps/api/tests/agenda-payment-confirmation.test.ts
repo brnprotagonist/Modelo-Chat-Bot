@@ -274,7 +274,7 @@ describeWithDatabase('payment confirmation of a calendar reservation (#442)', ()
     expect(sender.mock.calls[0]?.[0]).toMatchObject({
       phoneNumberId,
       to: '5513990000111',
-      body: `Pagamento confirmado! Corte de cabelo agendado para quarta, ${slotDay} às 11:00. ✅`,
+      body: `Pagamento confirmado! Corte de cabelo agendado para quarta, ${slotDay} às 11:00. ✅ Se tiver alguma dúvida ou precisar de mais alguma coisa, é só me chamar por aqui.`,
     });
     expect(sender.mock.calls[0]?.[0]?.body).not.toContain('equipe');
     const patch = google.state.patches[0]!;

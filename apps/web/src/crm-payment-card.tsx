@@ -1,6 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { apiFetch } from './api.js';
 import { usePanelResource } from './panel-resource.js';
+import {
+  confirmPayment,
+  PaymentAmount,
+  ReceiptButton,
+  usePaymentAmount,
+  type ReceiptMedia,
+} from './payment-receipt.js';
 import { Button } from './ui/index.js';
 import './crm-contact.css';
 
@@ -15,6 +22,7 @@ export type PaymentCardItem = {
   expectedAmountCents: number | null;
   receiptReceivedAt: string;
   notIdentifiedMessage: string | null;
+  receipt?: ReceiptMedia | null;
 };
 
 export type PaymentCardsResponse = {
@@ -70,44 +78,27 @@ export function CrmReceiptActions({
   onChanged: () => void;
 }) {
   const name = item.contactName || item.whatsappUserId;
-  const amount = item.expectedAmountCents ?? item.quoteAmountCents;
+  const amount = usePaymentAmount(item.expectedAmountCents ?? item.quoteAmountCents);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<DecisionDraft | null>(null);
 
   async function decide(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    const result = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value');
-    if (!result) return;
-    setBusy(result);
+    if (busy || amount.amountCents === null) return;
+    setBusy('CONFIRMED');
     setError('');
     try {
-      const response = await apiFetch(
-        `/api/payment-verifications/${encodeURIComponent(item.id)}/decision`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ result, amountCents: amount }),
-        },
-      );
-      if (!response.ok) {
+      const result = await confirmPayment(item.id, amount.amountCents);
+      if (!result.ok) {
         setError(
-          response.status === 403
+          result.status === 403
             ? 'Seu acesso não permite confirmar pagamentos.'
             : 'Não foi possível concluir a decisão. Recarregue antes de tentar novamente.',
         );
         return;
       }
-      const body = (await response.json().catch(() => null)) as {
-        reservationWarning?: string;
-        reservationLabel?: string | null;
-      } | null;
-      onNotice(
-        body?.reservationWarning === 'horario_indisponivel'
-          ? `O horário de ${body.reservationLabel ?? 'reserva'} não está mais livre. Combine outro horário com o cliente.`
-          : 'Pagamento confirmado. O contato foi para Comprou.',
-      );
+      onNotice(result.message);
       onChanged();
     } catch {
       setError('Não foi possível concluir a decisão. Verifique sua conexão.');
@@ -156,16 +147,23 @@ export function CrmReceiptActions({
 
   return (
     <div className="crm-receipt" aria-label={`Comprovante de ${name}`}>
+      <div className="payment-receipt">
+        <PaymentAmount amount={amount} disabled={Boolean(busy) || Boolean(disabled)} />
+        <ReceiptButton
+          conversationId={item.conversationId}
+          receipt={item.receipt ?? null}
+          contactName={name}
+          size="sm"
+        />
+      </div>
       <form className="crm-card-actions" onSubmit={(event) => void decide(event)}>
         <Button
           type="submit"
-          name="result"
-          value="CONFIRMED"
           variant="success"
           size="sm"
-          disabled={Boolean(busy) || disabled}
+          disabled={Boolean(busy) || disabled || amount.amountCents === null}
         >
-          Confirmar pagamento
+          {busy === 'CONFIRMED' ? 'Confirmando…' : 'Confirmar pagamento'}
         </Button>
         <Button
           variant="danger-ghost"

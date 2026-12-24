@@ -14,6 +14,9 @@ type Seeded = {
   pendencyId: string;
   name: string;
   quoteRequestId?: string;
+  verificationId?: string;
+  mediaId?: string;
+  phone: string;
 };
 
 type Kind =
@@ -111,6 +114,47 @@ async function seed(
     quoteRequestId = quote.rows[0]!.id;
     targetId = quoteRequestId;
   }
+  let verificationId: string | undefined;
+  let mediaId: string | undefined;
+  if (input.kind === 'PAYMENT_VERIFICATION') {
+    // Preço publicado: o cliente pagou sem orçamento e sem reserva.
+    verificationId = randomUUID();
+    mediaId = randomUUID();
+    const opportunityId = randomUUID();
+    await pool.query(
+      `INSERT INTO message_media (
+         id, tenant_id, message_id, external_media_id, kind, mime_type, filename, storage_key,
+         storage_status
+       ) SELECT $1, tenant_id, id, $3, 'IMAGE', 'image/png', 'comprovante.png', $3, 'STORED'
+         FROM messages WHERE tenant_id = $2 AND external_message_id = $4`,
+      [mediaId, tenant, `popup-media-${suffix}`, `wamid.popup.in.${suffix}`],
+    );
+    await pool.query(
+      `INSERT INTO opportunities (
+         id, tenant_id, conversation_id, contact_id, commercial_stage, temperature,
+         signals, signal_history, classification_reason, next_best_action,
+         proposed_action, summary
+       ) VALUES ($1, $2, $3, $4, 'CLOSING', 'QUENTE', '[]', '[]', 'Comprovante enviado',
+         'Conferir pagamento', 'REPLY_ONLY', '{"facts":[],"updates":[],"objection":null}')`,
+      [opportunityId, tenant, conversationId, contactId],
+    );
+    await pool.query(
+      `INSERT INTO payment_verifications (
+         id, tenant_id, contact_id, conversation_id, opportunity_id,
+         source_external_message_id, receipt_received_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, now() - ($7 * interval '1 minute'))`,
+      [
+        verificationId,
+        tenant,
+        contactId,
+        conversationId,
+        opportunityId,
+        `wamid.popup.in.${suffix}`,
+        input.minutesAgo,
+      ],
+    );
+    targetId = verificationId;
+  }
   const pendency = await pool.query<{ id: string }>(
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
@@ -122,7 +166,9 @@ async function seed(
       tenant,
       input.kind,
       `popup-${suffix}`,
-      input.kind === 'QUOTE_REQUEST' ? 'QUOTE_REQUEST' : 'CONVERSATION',
+      input.kind === 'QUOTE_REQUEST' || input.kind === 'PAYMENT_VERIFICATION'
+        ? input.kind
+        : 'CONVERSATION',
       targetId,
       conversationId,
       input.kind === 'QUOTE_REQUEST'
@@ -134,7 +180,7 @@ async function seed(
         (input.kind === 'QUOTE_REQUEST'
           ? 'Orçamento fora do catálogo'
           : input.kind === 'PAYMENT_VERIFICATION'
-            ? 'COMPROVANTE_SEM_ORCAMENTO'
+            ? 'Cliente enviou comprovante para conferir'
             : input.kind === 'UNANSWERED_QUESTION'
               ? 'Pergunta sem resposta'
               : 'Cliente pediu para falar com uma pessoa'),
@@ -149,6 +195,9 @@ async function seed(
     pendencyId: pendency.rows[0]!.id,
     name: input.name,
     quoteRequestId,
+    verificationId,
+    mediaId,
+    phone,
   };
 }
 
@@ -167,6 +216,10 @@ async function cleanup(pool: Pool, seeded: Seeded) {
       seeded.quoteRequestId,
     ]);
   }
+  await pool.query('DELETE FROM payment_verifications WHERE tenant_id=$1 AND conversation_id=$2', [
+    tenant,
+    seeded.conversationId,
+  ]);
   await pool.query('DELETE FROM opportunities WHERE tenant_id=$1 AND conversation_id=$2', [
     tenant,
     seeded.conversationId,
@@ -513,60 +566,89 @@ test('a emergência com o pet atualiza a pergunta de ontem e aparece como Urgent
   }
 });
 
-test('comprovante sem orçamento não confirma pagamento e resolve pela resposta do dono', async ({
-  page,
-}) => {
-  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
-  const receipt = await seed(pool, {
-    kind: 'PAYMENT_VERIFICATION',
-    name: 'Clara Comprovante',
-    text: 'Paguei, segue o comprovante.',
-    minutesAgo: 6,
+const receiptPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5V8AAAAASUVORK5CYII=',
+  'base64',
+);
+
+for (const surface of ['pop-up', 'Pendências'] as const) {
+  test(`comprovante de preço publicado: vê o arquivo, confirma e a IA avisa o cliente (${surface})`, async ({
+    page,
+  }) => {
+    const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    const name = surface === 'pop-up' ? 'Clara Comprovante' : 'Paula Comprovante';
+    const receipt = await seed(pool, {
+      kind: 'PAYMENT_VERIFICATION',
+      name,
+      text: 'Paguei, segue o comprovante.',
+      minutesAgo: 6,
+    });
+    try {
+      await page.route(
+        `**/api/conversations/${receipt.conversationId}/media/${receipt.mediaId}`,
+        (route) => route.fulfill({ status: 200, contentType: 'image/png', body: receiptPng }),
+      );
+      await page.setViewportSize(
+        surface === 'pop-up' ? { width: 390, height: 844 } : { width: 1440, height: 1000 },
+      );
+      await signIn(page);
+      const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
+      await expect(popup).toBeVisible();
+      if (surface === 'Pendências') {
+        await popup.getByRole('button', { name: 'Resolver depois', exact: true }).click();
+        await page.getByRole('button', { name: 'Pendências', exact: true }).click();
+      }
+      const item = (
+        surface === 'pop-up'
+          ? popup.getByTestId('waiting-customer-item')
+          : page.getByTestId('today-queue-item')
+      ).filter({ hasText: name });
+      await expect(item).toContainText('Paguei, segue o comprovante.');
+      await expect(item).not.toContainText('R$ 0,00');
+      // Conferir pagamento é ver e confirmar, não escrever uma resposta.
+      await expect(item.getByLabel('Sua resposta')).toHaveCount(0);
+
+      await item.getByRole('button', { name: `Ver comprovante · ${name}`, exact: true }).click();
+      const viewer = page.getByRole('dialog', { name: `Comprovante de ${name}`, exact: true });
+      await expect(viewer.getByRole('img')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(viewer).toHaveCount(0);
+      // O Esc fecha só o comprovante; o item continua aberto para decidir.
+      if (surface === 'pop-up') await expect(popup).not.toHaveAttribute('data-closing', 'true');
+      await expect(item).toBeVisible();
+
+      const confirm = item.getByRole('button', { name: /^Confirmar pagamento/ });
+      await expect(confirm).toBeDisabled();
+      await item.getByLabel('Valor recebido (R$)').fill('189,90');
+      await expectNoOverflow(page);
+      await confirm.click();
+      await expect(item).toHaveCount(0);
+
+      const notices = async () =>
+        (await sentMessages()).filter((message) => message.to === receipt.phone);
+      await expect.poll(async () => (await notices()).length).toBe(1);
+      expect((await notices())[0]!.body).toContain('Seu pagamento de R$ 189,90 foi confirmado.');
+      const saved = await pool.query(
+        `SELECT payment_verifications.status, confirmed_amount_cents, stage, control_state
+         FROM payment_verifications
+         JOIN contacts ON contacts.tenant_id = payment_verifications.tenant_id
+          AND contacts.id = payment_verifications.contact_id
+         JOIN conversations ON conversations.tenant_id = payment_verifications.tenant_id
+          AND conversations.id = payment_verifications.conversation_id
+         WHERE payment_verifications.id = $1`,
+        [receipt.verificationId],
+      );
+      expect(saved.rows).toEqual([
+        {
+          status: 'CONFIRMED',
+          confirmed_amount_cents: '18990',
+          stage: 'Comprou',
+          control_state: 'AI_ACTIVE',
+        },
+      ]);
+    } finally {
+      await cleanup(pool, receipt);
+      await pool.end();
+    }
   });
-  try {
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await signIn(page);
-
-    const popup = page.getByRole('dialog', { name: 'Clientes esperando você', exact: true });
-    await expect(popup).toBeVisible();
-    const item = popup
-      .getByTestId('waiting-customer-item')
-      .filter({ hasText: 'Clara Comprovante' });
-    await expect(item).toContainText('Comprovante para conferir');
-    await expect(item).not.toContainText('R$ 0,00');
-    await expect(
-      item.getByRole('button', { name: 'Confirmar pagamento', exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      item.getByRole('button', { name: 'Pagamento não identificado', exact: true }),
-    ).toHaveCount(0);
-
-    const answer = 'Recebi o comprovante, obrigado! Vou conferir e te retorno.';
-    await item.getByLabel('Sua resposta').fill(answer);
-    await item.getByRole('button', { name: 'Enviar resposta', exact: true }).click();
-
-    await expect(item).toHaveCount(0);
-    await expect
-      .poll(async () => (await sentMessages()).some((message) => message.body === answer))
-      .toBe(true);
-
-    const pendency = await pool.query<{ status: string }>(
-      'SELECT status FROM actionable_pendencies WHERE tenant_id=$1 AND id=$2',
-      [tenant, receipt.pendencyId],
-    );
-    expect(pendency.rows[0]?.status).toBe('RESOLVED');
-    const control = await pool.query<{ control_state: string }>(
-      'SELECT control_state FROM conversations WHERE tenant_id=$1 AND id=$2',
-      [tenant, receipt.conversationId],
-    );
-    expect(control.rows[0]?.control_state).toBe('AI_ACTIVE');
-    const verifications = await pool.query(
-      'SELECT 1 FROM payment_verifications WHERE tenant_id=$1 AND conversation_id=$2',
-      [tenant, receipt.conversationId],
-    );
-    expect(verifications.rowCount).toBe(0);
-  } finally {
-    await cleanup(pool, receipt);
-    await pool.end();
-  }
-});
+}

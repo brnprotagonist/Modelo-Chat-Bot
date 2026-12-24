@@ -559,7 +559,7 @@ describeWithDatabase('sales job interface', () => {
     expect(await openPendencyReasonCodes(row.conversation_id)).toEqual(['SALES_RETRY_BLOCKED']);
   });
 
-  it('never creates a payment verification from a receipt without a sent quote', async () => {
+  it('opens a verification that only the owner confirms from a receipt without a sent quote', async () => {
     await ingestInbound('5513992000005', 'wamid.job.payment', 'Já paguei, segue o comprovante');
     const job = await claimNextJob();
 
@@ -580,12 +580,14 @@ describeWithDatabase('sales job interface', () => {
 
     const pool = new Pool({ connectionString: databaseUrl! });
     try {
-      const verifications = await pool.query<{ count: number }>(
-        `SELECT count(*)::int AS count FROM payment_verifications
+      const verifications = await pool.query(
+        `SELECT status, quote_request_id, confirmed_amount_cents FROM payment_verifications
          WHERE tenant_id = $1 AND source_external_message_id = 'wamid.job.payment'`,
         [tenantId],
       );
-      expect(verifications.rows[0]?.count).toBe(0);
+      expect(verifications.rows).toEqual([
+        { status: 'PENDING_VERIFICATION', quote_request_id: null, confirmed_amount_cents: null },
+      ]);
     } finally {
       await pool.end();
     }

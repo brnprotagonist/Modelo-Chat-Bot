@@ -3,6 +3,10 @@ import { z } from 'zod';
 import type { ConfirmReservationForPaymentResult, createDatabase } from '@pulso/database';
 import type { ConfirmReservationAfterPaymentResult } from './integrations/calendar-reservations.js';
 import { reservationSlotLabel } from './integrations/calendar-reservations.js';
+import {
+  sendPaymentConfirmedNotice,
+  type PaymentConfirmedNotice,
+} from './payment-confirmed-notice.js';
 import type { WhatsAppTextSender } from './sales/contracts.js';
 import { resendApprovedQuote, sendApprovedQuote } from './whatsapp/outbound.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
@@ -55,6 +59,15 @@ export function renderQuoteProposal(input: {
     parts.push('A estimativa ainda depende da visita e das medidas finais.');
   }
   return parts.join(' ');
+}
+
+/** O aviso da reserva, no mesmo vocabulário do aviso de pagamento. */
+function reservationNotice(
+  confirmation: ConfirmReservationAfterPaymentResult,
+): PaymentConfirmedNotice | null {
+  if (confirmation.warning) return null;
+  if (confirmation.customerNotice === 'skipped') return 'window_closed';
+  return confirmation.customerNotice === 'none' ? null : confirmation.customerNotice;
 }
 
 export function registerQuotePaymentRoutes(
@@ -231,34 +244,49 @@ export function registerQuotePaymentRoutes(
         if (result.status === 'conflict')
           throw new TenantRouteError(409, { error: 'payment_already_decided' });
         let warning: ConfirmReservationAfterPaymentResult | null = null;
-        if (result.result === 'CONFIRMED' && reservationConfirmation) {
+        let customerNotice: PaymentConfirmedNotice | null = null;
+        if (result.result === 'CONFIRMED') {
+          // O pagamento já está confirmado: uma falha daqui em diante só muda o
+          // aviso ao cliente. A agenda ainda tem o retry da varredura.
           try {
-            const verification = await database.getPaymentVerification(
+            const found = await database.getPaymentVerification(
               actor.user.id,
               actor.tenant.id,
               verificationId,
               actor.scope,
             );
-            if (verification.status === 'ok') {
-              warning = await reservationConfirmation.confirmReservationAfterPayment({
-                tenantId: actor.tenant.id,
-                conversationId: verification.verification.conversationId,
-                sender: sender ?? null,
-                reservation: 'reservation' in result ? result.reservation : null,
-              });
+            if (found.status === 'ok') {
+              const { conversationId, confirmedAmountCents } = found.verification;
+              warning = reservationConfirmation
+                ? await reservationConfirmation.confirmReservationAfterPayment({
+                    tenantId: actor.tenant.id,
+                    conversationId,
+                    sender: sender ?? null,
+                    reservation: 'reservation' in result ? result.reservation : null,
+                  })
+                : null;
+              // A reserva confirmada já avisa o cliente com o horário.
+              customerNotice = warning?.reservation
+                ? reservationNotice(warning)
+                : await sendPaymentConfirmedNotice({
+                    database,
+                    sender,
+                    tenantId: actor.tenant.id,
+                    verificationId,
+                    conversationId,
+                    amountCents: confirmedAmountCents,
+                  });
             }
           } catch (error) {
-            // O pagamento já está confirmado; a agenda fica para o retry da varredura.
-            request.log.warn(
-              { err: error, verificationId },
-              'payment reservation confirmation failed',
-            );
+            customerNotice = 'failed';
+            request.log.warn({ err: error, verificationId }, 'payment confirmation notice failed');
           }
         }
         return {
           id: verificationId,
           status: result.result,
           idempotent: result.idempotent,
+          ...(customerNotice ? { customerNotice } : {}),
           ...(warning?.warning
             ? {
                 reservationWarning: warning.warning,

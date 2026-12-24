@@ -373,6 +373,9 @@ def rehearse(commit):
                                         "SELECT count(*) FROM conversations WHERE control_state='HUMAN_ACTIVE'"))
         takeover_migration_pending = not int(drill_scalar(
             container, password, "SELECT count(*) FROM schema_migrations WHERE version='0036_contact_stage'"))
+        plain_receipts = ("SELECT count(*) FROM actionable_pendencies WHERE status='OPEN' "
+                          "AND kind='PAYMENT_VERIFICATION' AND target_type='CONVERSATION'")
+        plain_receipts_before = int(drill_scalar(container, password, plain_receipts))
         config = WORK / 'private-drill-database.json'
         write_json(config, {'databaseUrl': 'postgresql://postgres:' + password + '@127.0.0.1:' + DRILL_PORT + '/pulso',
                             'runtimeFile': str(runtime_file), 'reportFile': str(WORK / 'private-drill-database-report.json')})
@@ -383,6 +386,9 @@ def rehearse(commit):
         expected = len(list((release / 'packages/database/migrations').glob('*.sql')))
         if after['migrations'] != expected:
             raise RuntimeError('DRILL_MIGRATIONS')
+        # Migration 0081 turns each plain receipt pendency into one payment verification.
+        converted = plain_receipts_before - int(drill_scalar(container, password, plain_receipts))
+        before['payment_verifications'] += converted
         for table in ['contacts', 'conversations', 'messages', 'opportunities', 'quote_requests',
                       'payment_verifications']:
             if after[table] != before[table]:

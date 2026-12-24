@@ -1019,6 +1019,79 @@ export function createSalesStore(pool: Pool) {
       });
     },
 
+    /**
+     * Comprovante sem orçamento enviado nem reserva: o cliente pagou um preço
+     * publicado. A conferência é a mesma dos outros comprovantes, sem valor
+     * previsto. O arquivo que chega depois do aviso se junta ao mesmo item.
+     * `null` quando a conversa não tem venda aberta para receber o pagamento.
+     */
+    async openReceiptVerification(
+      job: ClaimedSalesJob,
+      reasonCode: string | null,
+    ): Promise<string | null> {
+      return transactions.asWorker('sales', job.tenantId, async (client) => {
+        const sale = await client.query<{
+          opportunity_id: string;
+          contact_id: string;
+          sent_at: Date;
+        }>(
+          `SELECT opportunities.id AS opportunity_id, opportunities.contact_id, messages.sent_at
+           FROM opportunities
+           JOIN messages
+             ON messages.tenant_id = opportunities.tenant_id
+            AND messages.conversation_id = opportunities.conversation_id
+            AND messages.external_message_id = $3
+           WHERE opportunities.tenant_id = $1 AND opportunities.conversation_id = $2
+             AND opportunities.result IS NULL
+           ORDER BY opportunities.started_at DESC
+           LIMIT 1
+           FOR UPDATE OF opportunities`,
+          [job.tenantId, job.conversationId, job.latestExternalMessageId],
+        );
+        const row = sale.rows[0];
+        if (!row) return null;
+        const attached = await client.query<{ id: string }>(
+          `UPDATE payment_verifications
+           SET receipt_received_at = GREATEST(receipt_received_at, $3), updated_at = now()
+           WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'PENDING_VERIFICATION'
+             AND quote_request_id IS NULL AND calendar_reservation_id IS NULL
+           RETURNING id`,
+          [job.tenantId, job.conversationId, row.sent_at],
+        );
+        const created = attached.rows[0]
+          ? null
+          : await client.query<{ id: string }>(
+              `INSERT INTO payment_verifications (
+                 tenant_id, contact_id, conversation_id, opportunity_id,
+                 source_external_message_id, receipt_received_at
+               ) VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (tenant_id, source_external_message_id) DO NOTHING
+               RETURNING id`,
+              [
+                job.tenantId,
+                row.contact_id,
+                job.conversationId,
+                row.opportunity_id,
+                job.latestExternalMessageId,
+                row.sent_at,
+              ],
+            );
+        const verificationId = attached.rows[0]?.id ?? created?.rows[0]?.id ?? null;
+        if (!verificationId) return null;
+        await ensureActionablePendency(client, {
+          tenantId: job.tenantId,
+          kind: 'PAYMENT_VERIFICATION',
+          dedupeKey: verificationId,
+          targetType: 'PAYMENT_VERIFICATION',
+          targetId: verificationId,
+          conversationId: job.conversationId,
+          requiredPermission: 'APROVAR_PAGAMENTOS',
+          reasonCode,
+        });
+        return verificationId;
+      });
+    },
+
     async loadSalesContextData(job: ClaimedSalesJob): Promise<SalesContextData> {
       return transactions.asWorker('sales', job.tenantId, async (client) => {
         const header = await client.query<{

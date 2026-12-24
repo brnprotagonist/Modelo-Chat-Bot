@@ -260,18 +260,6 @@
   color: var(--ui-muted);
 }
 
-.pend-receipt {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.pend-amount {
-  color: var(--ui-text);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ---------- formulário do orçamento ---------- */
 
 .pend-form {
@@ -316,9 +304,13 @@
   cursor: pointer;
 }
 
-.pend-check input {
+.pend-check input[type='checkbox'] {
   flex: none;
-  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 1px 0 0;
+  padding: 0;
   accent-color: var(--ui-brand);
 }
 

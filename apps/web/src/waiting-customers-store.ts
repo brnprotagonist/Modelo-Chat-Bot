@@ -5,6 +5,8 @@
  * mesma coisa sem um segundo laço de requisições.
  */
 
+import type { ReceiptMedia } from './payment-receipt.js';
+
 export const WAITING_REFRESH_MS = 60_000;
 
 export type WaitingKind =
@@ -27,6 +29,7 @@ export type WaitingItem = {
     verificationId: string;
     amountCents: number;
     notIdentifiedMessage: string;
+    receipt?: ReceiptMedia | null;
   } | null;
   requestText: string | null;
   requestSubject: string | null;

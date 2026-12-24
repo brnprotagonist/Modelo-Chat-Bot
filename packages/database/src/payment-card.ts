@@ -2,6 +2,13 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { ActorScope } from './principal.js';
 import { closeActionablePendencies } from './notifications.js';
+import {
+  RECEIPT_MEDIA_COLUMNS,
+  receiptMedia,
+  receiptMediaJoin,
+  type ReceiptMedia,
+  type ReceiptMediaRow,
+} from './receipt-media.js';
 import { hasPermission, type TenantTransaction } from './tenant-transaction.js';
 
 /** Texto aprovado para o card "Pagamento não identificado" quando o tenant ainda não salvou o seu. */
@@ -47,6 +54,7 @@ export type PaymentCardItem = {
   receiptReceivedAt: Date;
   /** Texto fixo do botão para comprovante de reserva; `null` usa o texto do tenant. */
   notIdentifiedMessage: string | null;
+  receipt: ReceiptMedia | null;
 };
 
 export type PaymentCardList = {
@@ -144,24 +152,27 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
         if (!(await canDecide(client, actor))) {
           return { canDecide: false as const, defaultText, items: [] as PendingPaymentCard[] };
         }
-        const result = await client.query<{
-          id: string;
-          conversation_id: string;
-          contact_id: string;
-          display_name: string | null;
-          whatsapp_user_id: string;
-          stage: string;
-          amount_cents: string | null;
-          expected_amount_cents: string | null;
-          receipt_received_at: Date;
-          calendar_reservation_id: string | null;
-        }>(
+        const result = await client.query<
+          ReceiptMediaRow & {
+            id: string;
+            conversation_id: string;
+            contact_id: string;
+            display_name: string | null;
+            whatsapp_user_id: string;
+            stage: string;
+            amount_cents: string | null;
+            expected_amount_cents: string | null;
+            receipt_received_at: Date;
+            calendar_reservation_id: string | null;
+          }
+        >(
           `SELECT payment_verifications.id, payment_verifications.conversation_id,
                   payment_verifications.contact_id, contacts.display_name,
                   contacts.whatsapp_user_id, contacts.stage,
                   quote_versions.amount_cents, payment_verifications.expected_amount_cents,
                   payment_verifications.receipt_received_at,
-                  payment_verifications.calendar_reservation_id
+                  payment_verifications.calendar_reservation_id,
+                  ${RECEIPT_MEDIA_COLUMNS}
            FROM payment_verifications
            JOIN contacts
              ON contacts.tenant_id = payment_verifications.tenant_id
@@ -170,6 +181,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
              ON quote_versions.tenant_id = payment_verifications.tenant_id
             AND quote_versions.quote_request_id = payment_verifications.quote_request_id
             AND quote_versions.version = payment_verifications.quote_version
+           ${receiptMediaJoin('payment_verifications')}
            WHERE payment_verifications.tenant_id = $1
              AND payment_verifications.status = 'PENDING_VERIFICATION'
            ORDER BY payment_verifications.receipt_received_at
@@ -191,6 +203,7 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
               row.expected_amount_cents === null ? null : Number(row.expected_amount_cents),
             receiptReceivedAt: row.receipt_received_at,
             calendarReservationId: row.calendar_reservation_id,
+            receipt: receiptMedia(row),
           })),
         };
       });
@@ -265,6 +278,20 @@ export function createPaymentCardStore(transactions: TenantTransaction) {
           pixKey: await readDefaultPixKey(tenantId),
         }),
       };
+    },
+
+    /** Reivindica o único aviso "pagamento confirmado" desta verificação. */
+    async claimPaymentConfirmedNotice(tenantId: string, verificationId: string): Promise<boolean> {
+      return transactions.asWorker('sales', tenantId, async (client) => {
+        const claimed = await client.query(
+          `UPDATE payment_verifications
+           SET customer_notice_claimed_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND status = 'CONFIRMED'
+             AND customer_notice_claimed_at IS NULL`,
+          [tenantId, verificationId],
+        );
+        return claimed.rowCount === 1;
+      });
     },
 
     async savePaymentNotIdentifiedText(

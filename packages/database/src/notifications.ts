@@ -1,4 +1,5 @@
 import { Pool, type PoolClient } from 'pg';
+import { readCustomerRequestText } from './customer-request.js';
 import { HANDOFF_REMINDER_INTERVAL_MS, recordHumanHandoffAction } from './handoff.js';
 import { createTenantTransaction } from './tenant-transaction.js';
 
@@ -28,7 +29,7 @@ export type ActionablePendencyInput = {
    */
   rejectionRule?: string | null;
   rejectedText?: string | null;
-  /** Mensagem do cliente que abriu a Pendência; ausente usa a última inbound. */
+  /** Pedido do cliente que abriu a Pendência; ausente é lido da conversa. */
   requestText?: string | null;
   /** Assunto curto da Pendência (ex.: item do orçamento), não a última mensagem. */
   requestDetail?: string | null;
@@ -97,6 +98,14 @@ export async function ensureActionablePendency(
   client: PoolClient,
   input: ActionablePendencyInput,
 ): Promise<string> {
+  const requestText =
+    input.requestText ??
+    (input.conversationId
+      ? await readCustomerRequestText(client, {
+          tenantId: input.tenantId,
+          conversationId: input.conversationId,
+        })
+      : null);
   const result = await client.query<{ id: string }>(
     `INSERT INTO actionable_pendencies (
        tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
@@ -104,16 +113,7 @@ export async function ensureActionablePendency(
        request_text, request_detail, opened_at
      ) VALUES (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-       COALESCE($11, (
-         SELECT messages.text_body
-         FROM messages
-         WHERE messages.tenant_id = $1
-           AND messages.conversation_id = $6
-           AND messages.direction = 'INBOUND'
-           AND messages.text_body IS NOT NULL
-         ORDER BY messages.sent_at DESC
-         LIMIT 1
-       )),
+       $11,
        $12,
        LEAST(COALESCE($14::timestamptz, now()), now())
      )
@@ -161,7 +161,7 @@ export async function ensureActionablePendency(
       input.reasonCode ?? null,
       input.rejectionRule ?? null,
       input.rejectedText ?? null,
-      input.requestText ?? null,
+      requestText,
       input.requestDetail ?? null,
       input.replaceRequest ?? false,
       input.openedAt ?? null,

@@ -250,6 +250,8 @@ export function Popup({
 
   function keepFocusInside(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.key !== 'Tab') return;
+    // O Tab de um pop-up aberto por cima deste já foi tratado lá.
+    if ((event.target as HTMLElement).closest('dialog') !== event.currentTarget) return;
     const items = focusableItems(event.currentTarget);
     const next = cycleFocus(items, document.activeElement as HTMLElement | null, event.shiftKey);
     if (!next) return;
@@ -269,6 +271,8 @@ export function Popup({
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {
+        // No React o cancel sobe: o Esc de um pop-up aberto por cima não fecha este.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         close.current();
       }}

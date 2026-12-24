@@ -109,6 +109,7 @@ describeWithDatabase('comprovante sem orçamento nem reserva', () => {
     if (!databaseUrl) return;
     await pool.query(`DELETE FROM conversation_jobs WHERE tenant_id = $1`, [tenantId]);
     await pool.query(`DELETE FROM actionable_pendencies WHERE tenant_id = $1`, [tenantId]);
+    await pool.query(`DELETE FROM payment_verifications WHERE tenant_id = $1`, [tenantId]);
     await pool.query(`DELETE FROM messages WHERE tenant_id = $1`, [tenantId]);
   });
 
@@ -217,8 +218,10 @@ describeWithDatabase('comprovante sem orçamento nem reserva', () => {
       reason_code: string | null;
       required_permission: string;
       status: string;
+      target_type: string;
+      target_id: string;
     }>(
-      `SELECT kind, reason_code, required_permission, status
+      `SELECT kind, reason_code, required_permission, status, target_type, target_id
        FROM actionable_pendencies WHERE tenant_id = $1 AND conversation_id = $2`,
       [tenantId, conversationId],
     );
@@ -228,15 +231,35 @@ describeWithDatabase('comprovante sem orçamento nem reserva', () => {
         reason_code: 'Cliente enviou comprovante para conferir',
         required_permission: 'APROVAR_PAGAMENTOS',
         status: 'OPEN',
+        target_type: 'PAYMENT_VERIFICATION',
+        target_id: expect.any(String),
       },
     ]);
 
-    // Comprovante sozinho nunca confirma pagamento.
+    // Comprovante sozinho nunca confirma pagamento: a verificação só espera o dono.
     const verifications = await pool.query(
-      `SELECT 1 FROM payment_verifications WHERE tenant_id = $1 AND conversation_id = $2`,
+      `SELECT id, status, quote_request_id, calendar_reservation_id, confirmed_amount_cents
+       FROM payment_verifications WHERE tenant_id = $1 AND conversation_id = $2`,
       [tenantId, conversationId],
     );
-    expect(verifications.rowCount).toBe(0);
+    expect(verifications.rows).toEqual([
+      {
+        id: pendency.rows[0]!.target_id,
+        status: 'PENDING_VERIFICATION',
+        quote_request_id: null,
+        calendar_reservation_id: null,
+        confirmed_amount_cents: null,
+      },
+    ]);
+
+    // O dono abre o arquivo no próprio item; só o texto não inventa arquivo.
+    const list = await database.listWaitingCustomers(owner, tenantId);
+    const item = (list as { items: Array<{ payment: unknown }> }).items[0]!;
+    expect(item.payment).toMatchObject({
+      verificationId: verifications.rows[0]!.id,
+      amountCents: 0,
+      receipt: input.media ? { id: expect.any(String), kind: 'IMAGE' } : null,
+    });
     const contact = await pool.query<{ stage: string; relationship: string }>(
       `SELECT contacts.stage, contacts.relationship
        FROM contacts

@@ -4,6 +4,12 @@ import { notifyConversationChanged, onConversationChanged } from './conversation
 import { parseAmountCents } from './crm-quote-card.js';
 import { formatElapsedMinutes } from './duration.js';
 import { isEmergencyReason, URGENT_BADGE } from './pendency-labels.js';
+import {
+  confirmPayment,
+  PaymentAmount,
+  ReceiptButton,
+  usePaymentAmount,
+} from './payment-receipt.js';
 import { Badge } from './ui/badge.js';
 import { Button } from './ui/button.js';
 import { Field } from './ui/field.js';
@@ -88,7 +94,7 @@ export function waitingCustomerDetail(item: WaitingItem): string {
         ? `pediu ${item.requestText} · seu máximo é ${item.policyLimit}`
         : 'pediu uma condição fora da sua política';
     case 'PAYMENT_VERIFICATION':
-      return item.payment
+      return item.payment && item.payment.amountCents > 0
         ? `enviou comprovante de ${money.format(item.payment.amountCents / 100)}`
         : 'enviou um comprovante para conferir';
     case 'UNANSWERED_QUESTION':
@@ -125,15 +131,60 @@ export function waitingCustomerHeadline(item: WaitingItem): string {
   }
 }
 
+/** Comprovante no pop-up: ver o arquivo, conferir o valor e decidir. */
+function ReceiptDecision({
+  item,
+  payment,
+  busyId,
+  onConfirm,
+  onRefuse,
+}: {
+  item: WaitingItem;
+  payment: NonNullable<WaitingItem['payment']>;
+  busyId: string | null;
+  onConfirm: (amountCents: number) => void;
+  onRefuse: () => void;
+}) {
+  const amount = usePaymentAmount(payment.amountCents);
+  const { amountCents } = amount;
+  return (
+    <>
+      <div className="payment-receipt">
+        <PaymentAmount amount={amount} disabled={busyId !== null} />
+        <ReceiptButton
+          conversationId={item.conversationId}
+          receipt={payment.receipt ?? null}
+          contactName={waitingName(item)}
+        />
+      </div>
+      <div className="human-attention-foot">
+        <span className="human-attention-hint">Confira se o valor caiu na sua conta.</span>
+        <span className="human-attention-buttons">
+          <Button variant="danger-ghost" disabled={busyId !== null} onClick={onRefuse}>
+            {busyId === `${item.id}:NOT_IDENTIFIED` ? 'Enviando…' : 'Pagamento não identificado'}
+          </Button>
+          <Button
+            variant="success"
+            disabled={busyId !== null || amountCents === null}
+            onClick={() => {
+              if (amountCents !== null) onConfirm(amountCents);
+            }}
+          >
+            {busyId === `${item.id}:CONFIRMED` ? 'Confirmando…' : 'Confirmar pagamento'}
+          </Button>
+        </span>
+      </div>
+    </>
+  );
+}
+
 /** Fala do cliente que abre o balão do design, com o rótulo certo do verbo. */
 function waitingQuote(item: WaitingItem): { label: string; text: string } | null {
   const text = item.requestText?.trim();
   if (!text) return null;
   if (item.kind === 'UNANSWERED_QUESTION' && !isEmergencyReason(item.reasonCode))
     return { label: `${firstName(waitingName(item))} perguntou`, text };
-  if (item.kind === 'QUOTE_REQUEST')
-    return { label: `${firstName(waitingName(item))} disse`, text };
-  if (item.kind === 'HUMAN_REQUEST' || item.kind === 'UNANSWERED_QUESTION')
+  if (item.kind !== 'POLICY_EXCEPTION')
     return { label: `${firstName(waitingName(item))} disse`, text };
   return null;
 }
@@ -367,31 +418,20 @@ export function HumanAttentionNotice({
     }
   }
 
-  async function confirmPayment(item: WaitingItem) {
+  async function confirmReceipt(item: WaitingItem, amountCents: number) {
     const payment = item.payment;
     if (!payment) return;
-    if (!payment.amountCents) {
-      setError('O valor previsto deste comprovante está vazio. Abra a conversa para conferir.');
-      return;
-    }
     setBusyId(`${item.id}:CONFIRMED`);
     setError('');
     setNotice('');
     try {
-      const response = await apiFetch(
-        `/api/payment-verifications/${encodeURIComponent(payment.verificationId)}/decision`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ result: 'CONFIRMED', amountCents: payment.amountCents }),
-        },
-      );
-      if (!response.ok) {
-        setError(errorForStatus(response.status, 'payment'));
-        if (response.status === 409) await load().catch(() => undefined);
+      const result = await confirmPayment(payment.verificationId, amountCents);
+      if (!result.ok) {
+        setError(errorForStatus(result.status, 'payment'));
+        if (result.status === 409) await load().catch(() => undefined);
         return;
       }
-      await afterResolved(item.conversationId, 'Pagamento confirmado.');
+      await afterResolved(item.conversationId, result.message);
     } catch {
       setError('Não foi possível confirmar o pagamento. Verifique sua conexão.');
     } finally {
@@ -498,10 +538,6 @@ export function HumanAttentionNotice({
               item.kind === 'POLICY_EXCEPTION' && item.requestedCondition
                 ? { asked: item.requestedCondition, limit: item.policyLimit }
                 : null;
-            const receipt =
-              item.kind === 'PAYMENT_VERIFICATION' && item.payment && item.payment.amountCents > 0
-                ? item.payment.amountCents
-                : null;
             return (
               <li
                 key={item.id}
@@ -544,17 +580,6 @@ export function HumanAttentionNotice({
                     ) : null}
                   </div>
                 ) : null}
-                {receipt !== null ? (
-                  <div className="human-attention-quote human-attention-receipt">
-                    <span>Comprovante recebido</span>
-                    <span>
-                      Valor combinado:{' '}
-                      <strong className="human-attention-amount">
-                        {money.format(receipt / 100)}
-                      </strong>
-                    </span>
-                  </div>
-                ) : null}
                 {item.kind === 'QUOTE_REQUEST' && item.quote ? (
                   <form
                     className="human-attention-form"
@@ -595,7 +620,7 @@ export function HumanAttentionNotice({
                           <input
                             type="text"
                             autoComplete="off"
-                            placeholder="Ex.: inclui visita técnica"
+                            placeholder="Ex.: prazo ou condição"
                             value={quoteDraft.note}
                             disabled={busyId === item.id}
                             onChange={(event) =>
@@ -644,29 +669,13 @@ export function HumanAttentionNotice({
                   </div>
                 ) : null}
                 {item.kind === 'PAYMENT_VERIFICATION' && item.payment ? (
-                  <div className="human-attention-foot">
-                    <span className="human-attention-hint">
-                      Confira se o Pix caiu na sua conta.
-                    </span>
-                    <span className="human-attention-buttons">
-                      <Button
-                        variant="danger-ghost"
-                        disabled={busyId !== null}
-                        onClick={() => void notIdentified(item)}
-                      >
-                        {busyId === `${item.id}:NOT_IDENTIFIED`
-                          ? 'Enviando…'
-                          : 'Pagamento não identificado'}
-                      </Button>
-                      <Button
-                        variant="success"
-                        disabled={busyId !== null}
-                        onClick={() => void confirmPayment(item)}
-                      >
-                        {busyId === `${item.id}:CONFIRMED` ? 'Confirmando…' : 'Confirmar pagamento'}
-                      </Button>
-                    </span>
-                  </div>
+                  <ReceiptDecision
+                    item={item}
+                    payment={item.payment}
+                    busyId={busyId}
+                    onConfirm={(amountCents) => void confirmReceipt(item, amountCents)}
+                    onRefuse={() => void notIdentified(item)}
+                  />
                 ) : null}
                 {item.kind === 'UNANSWERED_QUESTION' ||
                 item.kind === 'HUMAN_REQUEST' ||
@@ -684,7 +693,7 @@ export function HumanAttentionNotice({
                         <textarea
                           rows={2}
                           maxLength={2_000}
-                          placeholder="Ex.: Sim, o certificado sai no fim do treinamento."
+                          placeholder="Escreva como você responderia ao cliente"
                           value={answerDraft.message}
                           disabled={busyId === item.id}
                           onChange={(event) =>

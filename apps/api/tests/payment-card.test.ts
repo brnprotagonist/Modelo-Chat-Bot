@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InjectOptions } from 'fastify';
 import { Pool } from 'pg';
@@ -461,7 +462,14 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
       payload,
     });
     expect(first.statusCode, first.body).toBe(200);
-    expect(first.json()).toEqual(expect.objectContaining({ status: 'CONFIRMED' }));
+    expect(first.json()).toEqual(
+      expect.objectContaining({ status: 'CONFIRMED', customerNotice: 'sent' }),
+    );
+    const notice = {
+      to: '55119992',
+      body: 'Seu pagamento de R$ 1.000,00 foi confirmado. ✅ Se tiver alguma dúvida ou precisar de mais alguma coisa, é só me chamar por aqui.',
+    };
+    expect(sent.at(-1)).toEqual(notice);
 
     const retry = await member.inject(app, {
       method: 'POST',
@@ -471,8 +479,10 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
     });
     expect(retry.statusCode).toBe(200);
     expect(retry.json()).toEqual(
-      expect.objectContaining({ status: 'CONFIRMED', idempotent: true }),
+      expect.objectContaining({ status: 'CONFIRMED', idempotent: true, customerNotice: 'already' }),
     );
+    // Clicar de novo não manda o aviso duas vezes.
+    expect(sent.filter(({ to }) => to === notice.to)).toEqual([notice]);
 
     const contact = await admin.query<{ stage: string; relationship: string }>(
       `SELECT stage, relationship FROM contacts WHERE tenant_id = $1 AND id = $2`,
@@ -492,5 +502,143 @@ suite('card Comprovante enviado: confirma ou recusa com autorização e uma mens
       action: 'PAYMENT_CONFIRMED',
       actor_auth_subject: 'auth-payments-member',
     });
+  });
+
+  /** Cliente que pagou um preço publicado: sem orçamento e sem reserva. */
+  async function seedReceiptWithoutQuote(tenantId: string, suffix: string, hoursAgo: number) {
+    const contactId = randomUUID();
+    const conversationId = randomUUID();
+    const opportunityId = randomUUID();
+    const verificationId = randomUUID();
+    const mediaId = randomUUID();
+    const messageId = `wamid.published.${suffix}`;
+    const at = new Date(Date.now() - hoursAgo * 3_600_000);
+    await admin.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage)
+       VALUES ($1, $2, $3, $4, 'Comprovante enviado')`,
+      [contactId, tenantId, `5511888${suffix}`, `Cliente ${suffix}`],
+    );
+    await admin.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id, control_state)
+       VALUES ($1, $2, $3, $4, 'AI_ACTIVE')`,
+      [conversationId, tenantId, contactId, tenantId === tenant ? phoneA : phoneB],
+    );
+    const message = await admin.query<{ id: string }>(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, direction, message_type, sent_at,
+         received_at
+       ) VALUES ($1, $2, $3, 'INBOUND', 'image', $4, $4) RETURNING id`,
+      [tenantId, conversationId, messageId, at],
+    );
+    await admin.query(
+      `INSERT INTO message_media (
+         id, tenant_id, message_id, external_media_id, kind, mime_type, storage_key, storage_status
+       ) VALUES ($1, $2, $3, $4, 'IMAGE', 'image/jpeg', $4, 'STORED')`,
+      [mediaId, tenantId, message.rows[0]!.id, `media.${suffix}`],
+    );
+    await admin.query(
+      `INSERT INTO opportunities (
+         id, tenant_id, conversation_id, contact_id, commercial_stage, temperature, signals,
+         signal_history, classification_reason, next_best_action, proposed_action, summary
+       ) VALUES ($1, $2, $3, $4, 'CLOSING', 'QUENTE', '[]', '[]', 'Comprovante', 'Conferir',
+         'REPLY_ONLY', '{}')`,
+      [opportunityId, tenantId, conversationId, contactId],
+    );
+    await admin.query(
+      `INSERT INTO payment_verifications (
+         id, tenant_id, contact_id, conversation_id, opportunity_id,
+         source_external_message_id, receipt_received_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [verificationId, tenantId, contactId, conversationId, opportunityId, messageId, at],
+    );
+    await admin.query(
+      `INSERT INTO actionable_pendencies (
+         tenant_id, kind, dedupe_key, target_type, target_id, conversation_id,
+         required_permission, reason_code, opened_at
+       ) VALUES ($1, 'PAYMENT_VERIFICATION', $2::text, 'PAYMENT_VERIFICATION', $2::uuid, $3,
+         'APROVAR_PAGAMENTOS', 'Cliente enviou comprovante para conferir', $4)`,
+      [tenantId, verificationId, conversationId, at],
+    );
+    return { contactId, conversationId, verificationId, mediaId };
+  }
+
+  it.each([
+    { segment: 'pet shop', tenantId: tenant, subject: 'auth-payments-owner', suffix: '7' },
+    { segment: 'clínica', tenantId: otherTenant, subject: 'auth-payments-cross', suffix: '8' },
+  ])(
+    'opens the receipt, confirms the typed amount and tells the customer ($segment)',
+    async ({ tenantId, subject, suffix }) => {
+      const session = authenticatedSession(subject);
+      const seeded = await seedReceiptWithoutQuote(tenantId, suffix, 1);
+      const receipt = expect.objectContaining({ id: seeded.mediaId, kind: 'IMAGE' });
+
+      const waiting = await session.inject(app, { method: 'GET', url: '/api/waiting-customers' });
+      expect(waiting.statusCode, waiting.body).toBe(200);
+      const items = waiting.json().items as Array<{ conversationId: string; payment: unknown }>;
+      expect(items.find((item) => item.conversationId === seeded.conversationId)?.payment).toEqual(
+        expect.objectContaining({ verificationId: seeded.verificationId, amountCents: 0, receipt }),
+      );
+      const cards = await session.inject(app, { method: 'GET', url: '/api/crm/payment-cards' });
+      expect(cards.json().items).toContainEqual(
+        expect.objectContaining({ id: seeded.verificationId, receipt }),
+      );
+      const center = await session.inject(app, { method: 'GET', url: '/api/action-center' });
+      expect(center.json().paymentsAwaitingVerification.items).toContainEqual(
+        expect.objectContaining({ id: seeded.verificationId, receipt }),
+      );
+
+      const url = `/api/payment-verifications/${seeded.verificationId}/decision`;
+      const headers = { 'content-type': 'application/json' };
+      const outsider = authenticatedSession(
+        tenantId === tenant ? 'auth-payments-cross' : 'auth-payments-owner',
+      );
+      const payload = { result: 'CONFIRMED', amountCents: 18_990 };
+      const crossed = await outsider.inject(app, { method: 'POST', url, headers, payload });
+      expect(crossed.statusCode).toBe(404);
+
+      const confirmed = await session.inject(app, { method: 'POST', url, headers, payload });
+      expect(confirmed.statusCode, confirmed.body).toBe(200);
+      expect(confirmed.json()).toMatchObject({ status: 'CONFIRMED', customerNotice: 'sent' });
+      expect(sent.at(-1)).toEqual({
+        to: `5511888${suffix}`,
+        body: expect.stringMatching(/^Seu pagamento de R\$ 189,90 foi confirmado\. ✅ Se tiver/u),
+      });
+
+      const state = await admin.query(
+        `SELECT contacts.stage, conversations.control_state,
+                (SELECT text_body FROM messages
+                 WHERE tenant_id = $1 AND conversation_id = $2 AND direction = 'OUTBOUND') AS notice,
+                (SELECT status FROM actionable_pendencies
+                 WHERE tenant_id = $1 AND conversation_id = $2) AS pendency
+         FROM conversations JOIN contacts
+           ON contacts.tenant_id = conversations.tenant_id
+          AND contacts.id = conversations.contact_id
+         WHERE conversations.tenant_id = $1 AND conversations.id = $2`,
+        [tenantId, seeded.conversationId],
+      );
+      // A IA continua ligada e lê o aviso no histórico.
+      expect(state.rows[0]).toEqual({
+        stage: 'Comprou',
+        control_state: 'AI_ACTIVE',
+        notice: sent.at(-1)!.body,
+        pendency: 'RESOLVED',
+      });
+    },
+  );
+
+  it('confirms but asks the owner to notify when the 24-hour window is closed', async () => {
+    const seeded = await seedReceiptWithoutQuote(tenant, '9', 25);
+    const before = sent.length;
+    const confirmed = await owner.inject(app, {
+      method: 'POST',
+      url: `/api/payment-verifications/${seeded.verificationId}/decision`,
+      headers: { 'content-type': 'application/json' },
+      payload: { result: 'CONFIRMED', amountCents: 5_000 },
+    });
+    expect(confirmed.json()).toMatchObject({
+      status: 'CONFIRMED',
+      customerNotice: 'window_closed',
+    });
+    expect(sent).toHaveLength(before);
   });
 });
