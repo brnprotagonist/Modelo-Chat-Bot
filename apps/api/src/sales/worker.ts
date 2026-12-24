@@ -1158,16 +1158,36 @@ async function runSalesJob(
     // O aviso já saiu: mesmo que a Pendência falhe, a IA não pode voltar a
     // falar depois de prometer uma pessoa. A falha fica registrada aqui e em
     // `conversation_jobs.last_error`.
-    const opened = await openHandoffPendency(
-      database,
-      job,
-      handoffPendency,
-      deliveryData.recentMessages.map(({ direction, body, media, sentAt }) => ({
-        direction,
-        body: body || media?.transcript || null,
-        sentAt,
-      })),
-    );
+    // Todo comprovante abre a mesma conferência, com o arquivo e o botão de
+    // confirmar. A Pendência simples fica para a conversa sem venda aberta.
+    const receiptVerificationId =
+      handoffPendency.kind === 'PAYMENT_VERIFICATION'
+        ? await database
+            .openReceiptVerification(job, handoffPendency.reasonCode)
+            .catch((error: unknown) => {
+              logger?.warn(
+                {
+                  event: 'sales_receipt_verification_failed',
+                  ...salesLogBase(job),
+                  reason: error instanceof Error ? error.message : 'unknown error',
+                },
+                'receipt verification failed; opening the plain pendency',
+              );
+              return null;
+            })
+        : null;
+    const opened = receiptVerificationId
+      ? { status: 'opened' as const }
+      : await openHandoffPendency(
+          database,
+          job,
+          handoffPendency,
+          deliveryData.recentMessages.map(({ direction, body, media, sentAt }) => ({
+            direction,
+            body: body || media?.transcript || null,
+            sentAt,
+          })),
+        );
     if (opened.status === 'held') {
       const reason = `handoff pendency failed: ${opened.error}`;
       if (logger) {

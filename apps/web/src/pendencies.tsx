@@ -19,6 +19,13 @@ import {
   URGENT_BADGE,
   type PendencyKind,
 } from './pendency-labels.js';
+import {
+  confirmPayment,
+  PaymentAmount,
+  ReceiptButton,
+  usePaymentAmount,
+  type ReceiptMedia,
+} from './payment-receipt.js';
 import { useNow } from './relative-time.js';
 import { ReturnToAiNotice, returnToAiNotice, type ReturnToAiResponse } from './return-to-ai.js';
 import { Badge, Button, EmptyState, ErrorState, Field, Page, Skeleton } from './ui/index.js';
@@ -77,6 +84,7 @@ export type PaymentItem = {
   receiptReceivedAt: string;
   /** Texto do botão "Pagamento não identificado"; sem ele o botão não aparece. */
   notIdentifiedMessage?: string | null;
+  receipt?: ReceiptMedia | null;
 };
 
 export type HumanItem = {
@@ -177,8 +185,8 @@ type QueueItem = {
   quote: string | null;
   /** `true` usa "perguntou" no rótulo do balão; senão, "disse". */
   asked: boolean;
-  /** Contexto do balão de comprovante, sem rótulo. */
-  receipt: string | null;
+  /** Arquivo do comprovante; `null` quando o cliente só avisou que pagou. */
+  receipt: ReceiptMedia | null;
   /** Valor combinado do comprovante, para o bloco do design. */
   amountCents: number | null;
   /** Linha curta da fila compacta da Hoje. */
@@ -227,10 +235,11 @@ function finish(seed: QueueSeed, now: number): QueueItem {
   };
 }
 
-/** Fala do cliente já registrada na conversa; nunca inventa texto. */
-function lastWords(conversation: ConversationView | undefined): string | null {
-  const body = conversation?.lastMessage?.body?.trim();
-  return body ? body : null;
+/** Sem valor previsto, a linha não mostra "R$ 0,00": o dono informa quanto recebeu. */
+function receiptDetail(amountCents: number): string {
+  return amountCents > 0
+    ? `Comprovante recebido · ${money.format(amountCents / 100)}`
+    : 'Comprovante recebido';
 }
 
 /** Motivo em frase que descreve reclamação, como o pop-up já reconhece. */
@@ -290,7 +299,7 @@ function waitingItemDetail(item: WaitingItem): string {
   }
   if (item.kind === 'PAYMENT_VERIFICATION') {
     return item.payment
-      ? `Comprovante recebido · ${money.format(item.payment.amountCents / 100)}`
+      ? receiptDetail(item.payment.amountCents)
       : 'Comprovante recebido. Responda o cliente avisando que vai conferir.';
   }
   if (isEmergencyReason(item.reasonCode)) {
@@ -308,12 +317,10 @@ function waitingItemDetail(item: WaitingItem): string {
 /** Cartões que vêm da mesma resposta que abre o pop-up "Clientes esperando você". */
 function buildWaitingSeeds(
   waitingCustomers: WaitingItem[],
-  findConversation: (conversationId: string) => ConversationView | undefined,
   stageFor: (conversationId: string) => string | null,
 ): QueueSeed[] {
   return waitingCustomers.map((item) => {
     const detail = waitingItemDetail(item);
-    const conversation = findConversation(item.conversationId);
     if (item.kind === 'QUOTE_REQUEST' && item.quote) {
       return {
         key: `quote:${item.quote.requestId}`,
@@ -322,7 +329,7 @@ function buildWaitingSeeds(
         contact: waitingItemName(item),
         stage: stageFor(item.conversationId),
         expects: waitingItemExpects(item),
-        quote: lastWords(conversation),
+        quote: item.requestText?.trim() || null,
         asked: false,
         receipt: null,
         amountCents: null,
@@ -340,7 +347,7 @@ function buildWaitingSeeds(
       };
     }
     if (item.kind === 'PAYMENT_VERIFICATION' && item.payment) {
-      const { amountCents, verificationId, notIdentifiedMessage } = item.payment;
+      const { amountCents, verificationId, notIdentifiedMessage, receipt } = item.payment;
       return {
         key: `payment:${verificationId}`,
         kind: 'payment' as const,
@@ -348,9 +355,9 @@ function buildWaitingSeeds(
         contact: waitingItemName(item),
         stage: stageFor(item.conversationId),
         expects: 'Pagamento para confirmar',
-        quote: null,
+        quote: item.requestText?.trim() || null,
         asked: false,
-        receipt: 'Comprovante recebido',
+        receipt: receipt ?? null,
         amountCents,
         detail,
         at: item.openedAt,
@@ -375,7 +382,7 @@ function buildWaitingSeeds(
       contact: waitingItemName(item),
       stage: stageFor(item.conversationId),
       expects: waitingItemExpects(item),
-      quote: answerable ? item.requestText?.trim() || lastWords(conversation) : null,
+      quote: answerable ? item.requestText?.trim() || null : null,
       asked: true,
       receipt: null,
       amountCents: null,
@@ -411,7 +418,7 @@ export function buildPendencyQueue(
     const stage = findConversation(conversationId)?.contact.stage?.trim();
     return stage ? stage : null;
   };
-  const waitingSeeds = buildWaitingSeeds(waitingCustomers, findConversation, stageFor);
+  const waitingSeeds = buildWaitingSeeds(waitingCustomers, stageFor);
   const waitingKeys = new Set(waitingSeeds.map((seed) => seed.key));
   const seeds: QueueSeed[] = [...waitingSeeds];
   if (actionCenter) {
@@ -427,7 +434,7 @@ export function buildPendencyQueue(
             contact: contactName(quote.contact),
             stage: stageFor(quote.conversationId),
             expects: detail,
-            quote: lastWords(findConversation(quote.conversationId)),
+            quote: null,
             asked: false,
             receipt: null,
             amountCents: null,
@@ -457,9 +464,9 @@ export function buildPendencyQueue(
             expects: 'Pagamento para confirmar',
             quote: null,
             asked: false,
-            receipt: 'Comprovante recebido',
+            receipt: payment.receipt ?? null,
             amountCents,
-            detail: `Comprovante recebido · ${money.format(amountCents / 100)}`,
+            detail: receiptDetail(amountCents),
             at: payment.receiptReceivedAt,
             action: 'Confirmar pagamento',
             conversationId: payment.conversationId,
@@ -490,9 +497,7 @@ export function buildPendencyQueue(
             contact: nameFor(item.conversationId),
             stage: stageFor(item.conversationId),
             expects: humanLabel(item),
-            quote: answerable
-              ? item.requestText?.trim() || lastWords(findConversation(item.conversationId))
-              : null,
+            quote: answerable ? item.requestText?.trim() || null : null,
             asked: true,
             receipt: null,
             amountCents: null,
@@ -750,7 +755,7 @@ function QuoteForm({ item, onRetry }: { item: QueueItem; onRetry: () => void }) 
             <input
               type="text"
               autoComplete="off"
-              placeholder="Ex.: inclui visita técnica"
+              placeholder="Ex.: prazo ou condição"
               value={note}
               disabled={busy}
               onChange={(event) => setNote(event.target.value)}
@@ -785,55 +790,67 @@ function QuoteForm({ item, onRetry }: { item: QueueItem; onRetry: () => void }) 
  * confirmar nada) e "Confirmar pagamento" — a única ação que move o contato
  * para Comprou, com a autorização refeita pelo backend.
  */
-function PaymentAction({ item, onRetry }: { item: QueueItem; onRetry: () => void }) {
+function PaymentAction({
+  item,
+  onRetry,
+  onReturnNotice,
+}: { item: QueueItem } & Pick<RowActions, 'onRetry' | 'onReturnNotice'>) {
   const [busy, setBusy] = useState<'confirm' | 'not-identified' | null>(null);
   const [error, setError] = useState('');
+  const amount = usePaymentAmount(item.amountCents);
 
-  async function decide(result: 'CONFIRMED' | 'NOT_IDENTIFIED') {
-    if (busy || !item.paymentId) return;
-    if (result === 'CONFIRMED' && !item.amountCents) {
-      setError('O valor previsto deste comprovante está vazio. Abra a conversa para conferir.');
-      return;
-    }
-    if (result === 'NOT_IDENTIFIED' && !item.notIdentifiedMessage) return;
-    setBusy(result === 'CONFIRMED' ? 'confirm' : 'not-identified');
+  async function confirm() {
+    if (busy || !item.paymentId || amount.amountCents === null) return;
+    setBusy('confirm');
     setError('');
-    const url =
-      result === 'CONFIRMED'
-        ? `/api/payment-verifications/${encodeURIComponent(item.paymentId)}/decision`
-        : `/api/payment-verifications/${encodeURIComponent(item.paymentId)}/not-identified`;
     try {
-      const response = await apiFetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body:
-          result === 'CONFIRMED'
-            ? JSON.stringify({ result: 'CONFIRMED', amountCents: item.amountCents })
-            : JSON.stringify({
-                reason: 'Pagamento não identificado pela aba Pendências',
-                message: item.notIdentifiedMessage,
-              }),
-      });
+      const result = await confirmPayment(item.paymentId, amount.amountCents);
+      if (!result.ok) {
+        setError(
+          result.status === 403
+            ? 'Seu acesso não permite confirmar este pagamento.'
+            : 'Não foi possível confirmar o pagamento. Tente de novo.',
+        );
+        return;
+      }
+      onReturnNotice(result.message);
+      notifyConversationChanged(item.conversationId);
+      onRetry();
+    } catch {
+      setError('Não foi possível confirmar o pagamento. Verifique sua conexão.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function refuse() {
+    if (busy || !item.paymentId || !item.notIdentifiedMessage) return;
+    setBusy('not-identified');
+    setError('');
+    try {
+      const response = await apiFetch(
+        `/api/payment-verifications/${encodeURIComponent(item.paymentId)}/not-identified`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            reason: 'Pagamento não identificado pela aba Pendências',
+            message: item.notIdentifiedMessage,
+          }),
+        },
+      );
       if (!response.ok) {
         setError(
           response.status === 403
-            ? result === 'CONFIRMED'
-              ? 'Seu acesso não permite confirmar este pagamento.'
-              : 'Seu acesso não permite responder este pagamento.'
-            : result === 'CONFIRMED'
-              ? 'Não foi possível confirmar o pagamento. Tente de novo.'
-              : 'Não foi possível enviar a mensagem. Tente de novo.',
+            ? 'Seu acesso não permite responder este pagamento.'
+            : 'Não foi possível enviar a mensagem. Tente de novo.',
         );
         return;
       }
       notifyConversationChanged(item.conversationId);
       onRetry();
     } catch {
-      setError(
-        result === 'CONFIRMED'
-          ? 'Não foi possível confirmar o pagamento. Verifique sua conexão.'
-          : 'Não foi possível enviar a mensagem. Verifique sua conexão.',
-      );
+      setError('Não foi possível enviar a mensagem. Verifique sua conexão.');
     } finally {
       setBusy(null);
     }
@@ -841,20 +858,28 @@ function PaymentAction({ item, onRetry }: { item: QueueItem; onRetry: () => void
 
   return (
     <>
+      <div className="payment-receipt">
+        <PaymentAmount amount={amount} disabled={busy !== null} />
+        <ReceiptButton
+          conversationId={item.conversationId}
+          receipt={item.receipt}
+          contactName={item.contact}
+        />
+      </div>
       {error ? (
         <p className="pend-error" role="alert">
           {error}
         </p>
       ) : null}
       <div className="pend-foot">
-        <span className="pend-hint">Confira se o Pix caiu na sua conta.</span>
+        <span className="pend-hint">Confira se o valor caiu na sua conta.</span>
         <span className="pend-buttons">
           {item.notIdentifiedMessage ? (
             <Button
               variant="danger-ghost"
               aria-label={`Pagamento não identificado · ${item.contact}`}
               disabled={busy !== null}
-              onClick={() => void decide('NOT_IDENTIFIED')}
+              onClick={() => void refuse()}
             >
               {busy === 'not-identified' ? 'Enviando…' : 'Pagamento não identificado'}
             </Button>
@@ -862,8 +887,8 @@ function PaymentAction({ item, onRetry }: { item: QueueItem; onRetry: () => void
           <Button
             variant="success"
             aria-label={`Confirmar pagamento · ${item.contact}`}
-            disabled={busy !== null}
-            onClick={() => void decide('CONFIRMED')}
+            disabled={busy !== null || amount.amountCents === null}
+            onClick={() => void confirm()}
           >
             <Glyph name="send" />
             {busy === 'confirm' ? 'Confirmando…' : 'Confirmar pagamento'}
@@ -927,7 +952,7 @@ function HumanAnswer({ item, onRetry }: { item: QueueItem; onRetry: () => void }
           <textarea
             rows={2}
             maxLength={2_000}
-            placeholder="Ex.: Sim, o certificado sai no fim do treinamento."
+            placeholder="Escreva como você responderia ao cliente"
             value={message}
             disabled={busy}
             onChange={(event) => setMessage(event.target.value)}
@@ -985,8 +1010,7 @@ function PendencyCard({
     notifyConversationChanged(item.conversationId);
     onRetry();
   }
-  const hasQuote =
-    item.quote !== null && (item.kind === 'quote' || (item.kind === 'human' && item.answerable));
+  const hasQuote = item.quote !== null && (item.kind !== 'human' || item.answerable);
 
   return (
     <article
@@ -1020,17 +1044,10 @@ function PendencyCard({
           {item.quote}
         </div>
       ) : null}
-      {item.kind === 'payment' && item.amountCents !== null ? (
-        <div className="pend-quote pend-receipt">
-          <span>{item.receipt}</span>
-          <span>
-            Valor combinado:{' '}
-            <strong className="pend-amount">{money.format(item.amountCents / 100)}</strong>
-          </span>
-        </div>
-      ) : null}
       {item.kind === 'quote' ? <QuoteForm item={item} onRetry={onRetry} /> : null}
-      {item.kind === 'payment' ? <PaymentAction item={item} onRetry={onRetry} /> : null}
+      {item.kind === 'payment' ? (
+        <PaymentAction item={item} onRetry={onRetry} onReturnNotice={onReturnNotice} />
+      ) : null}
       {item.kind === 'human' ? (
         item.answerable ? (
           <>

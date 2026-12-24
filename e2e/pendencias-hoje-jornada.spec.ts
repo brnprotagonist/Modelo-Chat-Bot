@@ -245,9 +245,7 @@ test('Confirmar pagamento recarrega a lista, o card sai e a decisão aparece', a
   await expect(card).toBeVisible({ timeout: 10_000 });
   await card.getByRole('button', { name: 'Confirmar pagamento', exact: true }).click();
 
-  await expect(
-    page.getByText('Pagamento confirmado. O contato foi para Comprou.', { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText(/^Pagamento confirmado\./)).toBeVisible();
   await expect(card).toHaveCount(0);
   expect(reads).toBeGreaterThanOrEqual(2);
 });

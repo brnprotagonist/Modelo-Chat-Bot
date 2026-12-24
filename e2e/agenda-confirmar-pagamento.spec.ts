@@ -397,9 +397,7 @@ test('Confirmar pagamento confirma a reserva, o evento e avisa o cliente uma vez
   await expect(receipt).toBeVisible({ timeout: 10_000 });
   await receipt.getByRole('button', { name: 'Confirmar pagamento', exact: true }).click();
 
-  await expect(
-    page.getByText('Pagamento confirmado. O contato foi para Comprou.', { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText(/^Pagamento confirmado\./)).toBeVisible();
 
   await expect
     .poll(async () => (await reservation(page, paid.reservationId))?.status)

@@ -84,9 +84,7 @@ test('o card Comprovante enviado confirma o pagamento e move o contato para Comp
 
   await receipt.getByRole('button', { name: 'Confirmar pagamento', exact: true }).click();
 
-  await expect(
-    page.getByText('Pagamento confirmado. O contato foi para Comprou.', { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText(/^Pagamento confirmado\./)).toBeVisible();
   await expect(receipt).toHaveCount(0);
   await expect.poll(() => contactStage(page, '5513993420003')).toBe('Comprou');
 });

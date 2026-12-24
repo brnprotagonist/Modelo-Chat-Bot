@@ -1,4 +1,8 @@
-import { EMERGENCY_REASON_CODE, POLICY_EXCEPTION_REASON_CODE } from '@pulso/database';
+import {
+  customerRequestText,
+  EMERGENCY_REASON_CODE,
+  POLICY_EXCEPTION_REASON_CODE,
+} from '@pulso/database';
 import type { ClaimedSalesJob, createDatabase } from '@pulso/database';
 import type { HandoffReasonCode, SalesTurnDecision } from './contracts.js';
 import { salesTurnDecisionSchema } from './contracts.js';
@@ -334,31 +338,6 @@ export type OpenHandoffPendencyResult =
  * `AI_ACTIVE` sem alerta: a abertura é tentada de novo e, persistindo a falha,
  * o controle passa para uma pessoa e o motivo fica em `conversation_jobs`.
  */
-/**
- * Resposta curta a uma pergunta da IA ("Bryan", "porte grande") completa o
- * pedido anterior do cliente: o item mostra o pedido e a resposta, não só a
- * resposta (teste real de 23/12/2026).
- */
-function withAnsweredRequest(
-  messages: ReadonlyArray<{ direction: 'INBOUND' | 'OUTBOUND'; body: string | null }>,
-): string {
-  const current = currentCustomerTurnText({ recent_messages: messages });
-  if (current.includes('?') || current.trim().split(/\s+/u).length > 3) return current;
-  let end = messages.length;
-  while (end > 0 && messages[end - 1]!.direction === 'INBOUND') end -= 1;
-  let asked = end;
-  while (asked > 0 && messages[asked - 1]!.direction === 'OUTBOUND') asked -= 1;
-  if (!messages.slice(asked, end).some(({ body }) => body?.includes('?'))) return current;
-  let start = asked;
-  while (start > 0 && messages[start - 1]!.direction === 'INBOUND') start -= 1;
-  const request = messages
-    .slice(start, asked)
-    .map(({ body }) => body?.trim())
-    .filter(Boolean)
-    .join('\n');
-  return request ? `${request}\n${current}` : current;
-}
-
 export async function openHandoffPendency(
   database: Pick<
     Database,
@@ -387,7 +366,7 @@ export async function openHandoffPendency(
     pendency.kind === 'UNANSWERED_QUESTION' && (newEmergency || bringsNewRequest(recentMessages))
       ? newEmergency
         ? currentCustomerTurnText({ recent_messages: recentMessages })
-        : withAnsweredRequest(recentMessages)
+        : customerRequestText(recentMessages)
       : null;
   const emergencyReport = openEmergencyReport(recentMessages);
   const openEmergency = latestRequest === null || newEmergency ? null : emergencyReport;

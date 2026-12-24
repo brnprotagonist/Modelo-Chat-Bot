@@ -33,6 +33,15 @@ import { createAssistantStore } from './assistant.js';
 import { createCrmStore } from './crm.js';
 export { CrmConflictError, CrmPermissionError, CrmValidationError } from './crm.js';
 import { createContactStageStore } from './contact-stage.js';
+import {
+  RECEIPT_MEDIA_COLUMNS,
+  receiptMedia,
+  receiptMediaJoin,
+  type ReceiptMedia,
+  type ReceiptMediaRow,
+} from './receipt-media.js';
+export type { ReceiptMedia } from './receipt-media.js';
+export { customerRequestText } from './customer-request.js';
 import { createPaymentCardStore, DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 export { DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT } from './payment-card.js';
 export {
@@ -397,6 +406,8 @@ export type PaymentVerificationView = {
   verifiedByAuthSubject: string | null;
   verifiedAt: Date | null;
   decisionNote: string | null;
+  /** Arquivo do comprovante, só na lista do painel; `null` quando não veio. */
+  receipt?: ReceiptMedia | null;
 };
 
 export type PaymentDecisionInput = {
@@ -1166,26 +1177,28 @@ export function createDatabase(
           );
           const notIdentifiedMessage =
             paymentSettings.rows[0]?.not_identified_message ?? DEFAULT_PAYMENT_NOT_IDENTIFIED_TEXT;
-          const payments = await client.query<{
-            id: string;
-            status: PaymentVerificationView['status'];
-            conversation_id: string;
-            opportunity_id: string;
-            quote_request_id: string | null;
-            quote_version: number | null;
-            display_name: string | null;
-            whatsapp_user_id: string;
-            quote_amount_cents: string | null;
-            quote_conditions: string | null;
-            expected_amount_cents: string | null;
-            confirmed_amount_cents: string | null;
-            payment_purpose: string;
-            source_external_message_id: string;
-            receipt_received_at: Date;
-            verified_by_auth_subject: string | null;
-            verified_at: Date | null;
-            decision_note: string | null;
-          }>(
+          const payments = await client.query<
+            ReceiptMediaRow & {
+              id: string;
+              status: PaymentVerificationView['status'];
+              conversation_id: string;
+              opportunity_id: string;
+              quote_request_id: string | null;
+              quote_version: number | null;
+              display_name: string | null;
+              whatsapp_user_id: string;
+              quote_amount_cents: string | null;
+              quote_conditions: string | null;
+              expected_amount_cents: string | null;
+              confirmed_amount_cents: string | null;
+              payment_purpose: string;
+              source_external_message_id: string;
+              receipt_received_at: Date;
+              verified_by_auth_subject: string | null;
+              verified_at: Date | null;
+              decision_note: string | null;
+            }
+          >(
             `SELECT payment_verifications.id, payment_verifications.status,
                     payment_verifications.conversation_id, payment_verifications.opportunity_id,
                     payment_verifications.quote_request_id, payment_verifications.quote_version,
@@ -1199,7 +1212,8 @@ export function createDatabase(
                     payment_verifications.receipt_received_at,
                     payment_verifications.verified_by_auth_subject,
                     payment_verifications.verified_at,
-                    payment_verifications.decision_note
+                    payment_verifications.decision_note,
+                    ${RECEIPT_MEDIA_COLUMNS}
              FROM payment_verifications
              JOIN contacts
                ON contacts.tenant_id = payment_verifications.tenant_id
@@ -1208,6 +1222,7 @@ export function createDatabase(
                ON quote_versions.tenant_id = payment_verifications.tenant_id
               AND quote_versions.quote_request_id = payment_verifications.quote_request_id
               AND quote_versions.version = payment_verifications.quote_version
+             ${receiptMediaJoin('payment_verifications')}
              WHERE payment_verifications.tenant_id = $1
                AND payment_verifications.status = 'PENDING_VERIFICATION'
              ORDER BY payment_verifications.receipt_received_at`,
@@ -1233,6 +1248,7 @@ export function createDatabase(
             verifiedByAuthSubject: row.verified_by_auth_subject,
             verifiedAt: row.verified_at,
             decisionNote: row.decision_note,
+            receipt: receiptMedia(row),
             notIdentifiedMessage,
           }));
           const financial = await client.query<{ total: string }>(

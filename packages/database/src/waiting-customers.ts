@@ -1,3 +1,11 @@
+import { withFullRequestText } from './customer-request.js';
+import {
+  RECEIPT_MEDIA_COLUMNS,
+  receiptMedia,
+  receiptMediaJoin,
+  type ReceiptMedia,
+  type ReceiptMediaRow,
+} from './receipt-media.js';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
@@ -36,8 +44,11 @@ export type WaitingCustomerItem = {
   quote: { requestId: string; summary: string | null } | null;
   payment: {
     verificationId: string;
+    /** `0` quando nada previa o valor: o dono informa quanto recebeu. */
     amountCents: number;
     notIdentifiedMessage: string;
+    /** `null` quando o cliente só avisou que pagou, sem mandar o arquivo. */
+    receipt: ReceiptMedia | null;
   } | null;
   /**
    * Mensagem do cliente que abriu a Pendência — não a última da conversa
@@ -295,28 +306,29 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
         );
         const configuration = profile.rows[0]?.company_configuration ?? null;
 
-        const waiting = await client.query<{
-          id: string;
-          kind:
-            | 'QUOTE_REQUEST'
-            | 'PAYMENT_VERIFICATION'
-            | 'HUMAN_REQUEST'
-            | 'UNANSWERED_QUESTION'
-            | 'CRITICAL_BLOCK';
-          target_id: string;
-          reason_code: string | null;
-          opened_at: Date;
-          conversation_id: string;
-          scope_snapshot: unknown;
-          payment_verification_id: string | null;
-          expected_amount_cents: string | null;
-          quote_amount_cents: string | null;
-          display_name: string | null;
-          whatsapp_user_id: string;
-          request_text: string | null;
-          request_detail: string | null;
-          last_inbound: string | null;
-        }>(
+        const waiting = await client.query<
+          ReceiptMediaRow & {
+            id: string;
+            kind:
+              | 'QUOTE_REQUEST'
+              | 'PAYMENT_VERIFICATION'
+              | 'HUMAN_REQUEST'
+              | 'UNANSWERED_QUESTION'
+              | 'CRITICAL_BLOCK';
+            target_id: string;
+            reason_code: string | null;
+            opened_at: Date;
+            conversation_id: string;
+            scope_snapshot: unknown;
+            payment_verification_id: string | null;
+            expected_amount_cents: string | null;
+            quote_amount_cents: string | null;
+            display_name: string | null;
+            whatsapp_user_id: string;
+            request_text: string | null;
+            request_detail: string | null;
+          }
+        >(
           `SELECT actionable_pendencies.id, actionable_pendencies.kind,
                   actionable_pendencies.target_id, actionable_pendencies.reason_code,
                   actionable_pendencies.opened_at, actionable_pendencies.conversation_id,
@@ -327,7 +339,7 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
                   contacts.display_name, contacts.whatsapp_user_id,
                   actionable_pendencies.request_text,
                   actionable_pendencies.request_detail,
-                  last_inbound.text_body AS last_inbound
+                  ${RECEIPT_MEDIA_COLUMNS}
            FROM actionable_pendencies
            JOIN conversations
              ON conversations.tenant_id = actionable_pendencies.tenant_id
@@ -351,16 +363,7 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
                AND quote_versions.version = payments.quote_version
              LIMIT 1
            ) latest_version ON true
-           LEFT JOIN LATERAL (
-             SELECT messages.text_body
-             FROM messages
-             WHERE messages.tenant_id = conversations.tenant_id
-               AND messages.conversation_id = conversations.id
-               AND messages.direction = 'INBOUND'
-               AND messages.text_body IS NOT NULL
-             ORDER BY messages.sent_at DESC
-             LIMIT 1
-           ) last_inbound ON true
+           ${receiptMediaJoin('payments')}
            WHERE actionable_pendencies.tenant_id = $1
              AND actionable_pendencies.status = 'OPEN'
              AND actionable_pendencies.conversation_id IS NOT NULL
@@ -378,10 +381,20 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           [tenantId, EMERGENCY_REASON_CODE],
         );
 
+        const requestTexts = new Map<string, string | null>();
+        for (const row of waiting.rows) {
+          requestTexts.set(
+            row.id,
+            await withFullRequestText(client, {
+              tenantId,
+              conversationId: row.conversation_id,
+              openedAt: row.opened_at,
+              text: row.request_text,
+            }),
+          );
+        }
         const items: WaitingCustomerItem[] = waiting.rows.map((row) => {
-          // A mensagem que abriu a Pendência vence a última da conversa; a
-          // segunda só cobre as Pendências antigas, sem `request_text`.
-          const requestText = compactText(row.request_text ?? row.last_inbound);
+          const requestText = compactText(requestTexts.get(row.id) ?? null);
           if (row.kind === 'QUOTE_REQUEST') {
             return {
               id: row.id,
@@ -404,10 +417,9 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
           }
           if (row.kind === 'PAYMENT_VERIFICATION') {
             // Só uma verificação real tem `Confirmar pagamento` e `Pagamento
-            // não identificado`. O comprovante sem orçamento nem reserva abre
-            // a Pendência na conversa, sem valor para confirmar: o item é
-            // respondido pelo pop-up e nunca usa o id da conversa como id de
-            // verificação (revisão R1).
+            // não identificado`. Todo comprovante abre a sua; sem ela (conversa
+            // sem venda aberta), o item é respondido e nunca usa o id da
+            // conversa como id de verificação (revisão R1).
             const verificationId = row.payment_verification_id;
             return {
               id: row.id,
@@ -423,6 +435,7 @@ export function createWaitingCustomersStore(transactions: TenantTransaction) {
                     verificationId,
                     amountCents: Number(row.quote_amount_cents ?? row.expected_amount_cents ?? 0),
                     notIdentifiedMessage: defaultPaymentText,
+                    receipt: receiptMedia(row),
                   }
                 : null,
               requestText,
