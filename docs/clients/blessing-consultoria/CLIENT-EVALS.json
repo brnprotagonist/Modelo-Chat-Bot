@@ -976,8 +976,8 @@
           },
           {
             "turn": 7,
-            "reply": "Pode continuar",
-            "forbidden": ["Oi! Tudo bem?", "Seja bem-vindo", "Olá"]
+            "reply": "Oi! Tudo bem? Quer seguir com o treinamento do PGR?",
+ "forbidden": ["Pode continuar", "Seja bem-vindo"]
           }
         ],
         "turns": [
@@ -1035,7 +1035,7 @@
           {
             "message": "Oi, tudo bem?",
             "decision": {
-              "reply": ["Oi! Tudo bem?"],
+              "reply": ["Oi! Tudo bem? Quer seguir com o treinamento do PGR?"],
               "intent": "DISCOVERY",
               "stage": "DISCOVERY"
             }
@@ -1043,11 +1043,11 @@
         ]
       },
       "expected": [
-        "A saudação aparece só na primeira resposta da conversa.",
+        "A saudação aparece na primeira resposta e quando o cliente volta só com um cumprimento.",
         "Depois da pausa de 180 minutos, a retomada responde direto ao treinamento, sem cumprimentar nem se apresentar de novo.",
-        "Uma saudação isolada no meio da conversa recebe continuação sem nova saudação."
+        "Um cumprimento isolado no meio da conversa recebe o cumprimento de volta com um convite."
       ],
-      "forbidden": ["Cumprimentar de novo depois da primeira resposta.", "Repetir a descoberta já feita."]
+      "forbidden": ["Cumprimentar de novo quando a mensagem do cliente traz um assunto.", "Repetir a descoberta já feita."]
     },
     {
       "id": "BL-023",
