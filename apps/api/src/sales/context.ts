@@ -7,6 +7,7 @@ import {
 import type { ContactRelationship, ContextPack, QuoteContextState } from './contracts.js';
 import { companyConfigurationSchema } from '../assistant-company.js';
 import { relatedItems } from './catalog-specificity.js';
+import { isGreetingTurn } from './greeting-turn.js';
 
 /**
  * Regras do Motor por turno (#478).
@@ -51,6 +52,9 @@ export const MOTOR_RULES = {
     'reentry_after_idle marca somente uma nova sessão técnica, não um assunto novo: com mensagem vaga, retome pelo relationship (CLIENT, KNOWN_CONTACT) sem forçar uma escolha e sem nova saudação nem nova apresentação.',
   conversationContinued:
     'A conversa já começou: não cumprimente nem se apresente de novo e não repita o que já foi dito ou oferecido nesta conversa, salvo se o cliente pedir para repetir.',
+  /** Entra no lugar de `conversationContinued` e `reentry`: o cliente voltou só com um "oi". */
+  greetingTurn:
+    'O cliente voltou só com um cumprimento: cumprimente de volta com simpatia, pelo nome se houver, e convide com uma pergunta de quem atende nesta empresa, ligada ao que ele já queria ou, sem isso, ao que a empresa faz. Sem lista de serviços, sem se apresentar e sem repetir resposta antiga. Nunca se ponha só à disposição ("pode falar", "tô aqui", "tô te ouvindo").',
   playbookChanged:
     'Playbook atual substitui identidade, escopo e próxima ação; não retome automaticamente venda incompatível com ele.',
   contactMemory:
@@ -333,6 +337,7 @@ export function fullCatalog(input: {
 function motorRulesForTurn(input: {
   contactMemory: readonly { key: string; value: string }[];
   conversationContinued: boolean;
+  greetingTurn: boolean;
   reentryAfterIdle: boolean;
   playbookChanged: boolean;
   hasEntryRoute: boolean;
@@ -346,8 +351,12 @@ function motorRulesForTurn(input: {
     MOTOR_RULES.sensitiveAction,
     MOTOR_RULES.knowledgeStatus,
     MOTOR_RULES.capabilityAnswer,
-    ...(input.conversationContinued ? [MOTOR_RULES.conversationContinued] : []),
-    ...(input.reentryAfterIdle ? [MOTOR_RULES.reentry] : []),
+    ...(input.greetingTurn
+      ? [MOTOR_RULES.greetingTurn]
+      : [
+          ...(input.conversationContinued ? [MOTOR_RULES.conversationContinued] : []),
+          ...(input.reentryAfterIdle ? [MOTOR_RULES.reentry] : []),
+        ]),
     ...(input.playbookChanged ? [MOTOR_RULES.playbookChanged] : []),
     ...(input.contactMemory.length ? [MOTOR_RULES.contactMemory] : []),
     ...(input.hasEntryRoute ? [MOTOR_RULES.entryRoute] : []),
@@ -486,6 +495,8 @@ export function buildContextPack(input: {
     motor_rules: motorRulesForTurn({
       contactMemory,
       conversationContinued,
+      greetingTurn:
+        conversationContinued && isGreetingTurn(customerText, session.reentry_after_idle),
       reentryAfterIdle: session.reentry_after_idle,
       playbookChanged: session.playbook_changed_since_opportunity_started,
       hasEntryRoute: entryRoute != null,

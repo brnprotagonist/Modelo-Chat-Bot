@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import type { ContextPack } from '../src/sales/contracts.js';
-import { buildContextPack } from '../src/sales/context.js';
+import { buildContextPack, MOTOR_RULES } from '../src/sales/context.js';
 import {
   HANDOFF_CUSTOMER_MESSAGES,
   PENDING_SUBJECT_WAITING_MESSAGES,
@@ -9,6 +9,7 @@ import {
 } from '../src/sales/decision.js';
 import { RESERVATION_RECEIPT_REPLY } from '../src/sales/post-reservation.js';
 import { rejectedDecisionFallback } from '../src/sales/fallback.js';
+import { isGreetingTurn } from '../src/sales/greeting-turn.js';
 import { salesInstructions } from '../src/sales/openai.js';
 import { buildSalesRoundContext, type SalesRoundSource } from '../src/sales/round.js';
 
@@ -143,10 +144,36 @@ describe('decisão no meio da conversa', () => {
     expect(introduced.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.']);
   });
 
+  it.each(['oi', 'Oii!', 'Oi, tudo bem?', 'bom dia 🐾', 'Opa, boa tarde', 'oi\nboa noite'])(
+    'cliente que volta só com "%s" recebe o cumprimento de volta',
+    (greeting) => {
+      const reply = ['Oi, Cliente! Que bom falar com você de novo', 'Vamos seguir com o sofá?'];
+      const accepted = validateSalesDecision(decision(reply), startedContext(greeting));
+      expect(accepted.reply_parts).toEqual(reply);
+    },
+  );
+
+  it.each(['oi, e a espuma?', 'tudo bem', 'oi quero o orçamento', 'boa', 'beleza'])(
+    'cliente que diz "%s" não é só cumprimento: a saudação repetida continua saindo',
+    (text) => {
+      const accepted = validateSalesDecision(
+        decision(['Oi! Tudo bem? Sobre o sofá, a espuma dá pra trocar.']),
+        startedContext(text),
+      );
+      expect(accepted.reply_parts).toEqual(['Sobre o sofá, a espuma dá pra trocar.']);
+    },
+  );
+
+  it('"boa noite" logo depois da resposta é despedida, não reabordagem', () => {
+    expect(isGreetingTurn('Boa noite!', false)).toBe(false);
+    expect(isGreetingTurn('Boa noite!', true)).toBe(true);
+    expect(isGreetingTurn('Oi', false)).toBe(true);
+  });
+
   it('uma resposta que é só saudação no meio da conversa vira continuação sem cumprimentar', () => {
     const accepted = validateSalesDecision(
       decision(['Oi! Tudo bem?']),
-      startedContext('Oi, tudo bem?'),
+      startedContext('E a espuma?'),
     );
     expect(accepted.reply_parts.join(' ')).not.toMatch(/\boi\b|olá|tudo bem/i);
     expect(accepted.reply_parts.join(' ').trim()).not.toBe('');
@@ -217,10 +244,9 @@ describe('decisão no meio da conversa', () => {
 });
 
 describe('fallback determinístico de saudação isolada', () => {
-  it('não cumprimenta de novo quando a conversa já começou', () => {
+  it('cumprimenta de volta e convida quando o cliente volta só com um cumprimento', () => {
     const fallback = rejectedDecisionFallback(startedContext('Oi, tudo bem?'));
-    expect(fallback.reply_parts.join(' ')).not.toMatch(/^\s*(oi|olá)\b/i);
-    expect(fallback.reply_parts.join(' ')).not.toContain('Tudo bem?');
+    expect(fallback.reply_parts.join(' ')).toBe('Oi! Tudo bem? No que posso te ajudar hoje?');
   });
 
   it('cumprimenta apenas no primeiro contato', () => {
@@ -285,6 +311,30 @@ describe('Context Pack de conversa longa, com pausa, pendência e resposta do do
     );
     expect(context.motor_rules.join(' ')).toContain('não cumprimente');
     expect(context.motor_rules.join(' ')).toContain('não repita o que já foi dito');
+  });
+
+  it('cliente que volta só com "oi" troca a regra de não cumprimentar pela de reabordagem', () => {
+    const rulesFor = (body: string) =>
+      buildContextPack({
+        tenant: { id: 'tenant-saudacao', name: 'Empresa Teste' },
+        contact: { name: 'Cliente', relationship: 'KNOWN_CONTACT', stage: 'Em atendimento' },
+        playbookVersion: '1.0',
+        playbookMarkdown: PLAYBOOK,
+        approvedSources: ['PLAYBOOK.md'],
+        opportunitySummary: 'Cliente quer reformar sofá de três lugares.',
+        reentryAfterIdle: true,
+        recentMessages: [
+          { direction: 'OUTBOUND', body: 'Combinado.', sentAt: new Date(Date.UTC(2026, 11, 1)) },
+          { direction: 'INBOUND', body, sentAt: new Date(Date.UTC(2026, 11, 2)) },
+        ],
+      }).motor_rules;
+
+    expect(rulesFor('oi')).toContain(MOTOR_RULES.greetingTurn);
+    expect(rulesFor('oi')).not.toContain(MOTOR_RULES.conversationContinued);
+    expect(rulesFor('oi')).not.toContain(MOTOR_RULES.reentry);
+    expect(rulesFor('oi, e o sofá?')).not.toContain(MOTOR_RULES.greetingTurn);
+    expect(rulesFor('oi, e o sofá?')).toContain(MOTOR_RULES.conversationContinued);
+    expect(rulesFor('oi, e o sofá?')).toContain(MOTOR_RULES.reentry);
   });
 
   it('após pausa longa e com pendência aberta, o modelo recebe a resposta do dono e a regra de não repetir', async () => {

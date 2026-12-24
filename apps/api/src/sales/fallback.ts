@@ -11,6 +11,7 @@ import {
 import {
   answeredBeforeThisTurn,
   CONTINUATION_WITHOUT_GREETING_REPLY,
+  customerOnlyGreets,
   customerRecentlyRequestedPix,
   HANDOFF_CUSTOMER_MESSAGES,
   validateSalesDecision,
@@ -674,15 +675,16 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     if (factDecision) return factDecision;
   }
 
-  // Saudação isolada recebe uma saudação curta só na primeira resposta;
-  // no meio da conversa (depois de trocas, de uma pausa, de uma pendência
-  // em espera ou de uma resposta do dono) a fala continua sem cumprimentar
-  // de novo. Nenhuma Etapa silencia a IA.
+  // Saudação isolada recebe uma saudação curta com um convite, na primeira
+  // resposta e também quando o cliente volta só com um "oi". Nenhuma Etapa
+  // silencia a IA.
   if (isGreetingOnly(lastInbound)) {
     const greeting = validatedFallbackReply(context, {
-      reply: answeredBeforeThisTurn(context)
-        ? CONTINUATION_WITHOUT_GREETING_REPLY
-        : 'Oi! Tudo bem? Me conta, o que você tá procurando?',
+      reply: !answeredBeforeThisTurn(context)
+        ? 'Oi! Tudo bem? Me conta, o que você tá procurando?'
+        : customerOnlyGreets(context)
+          ? 'Oi! Tudo bem? No que posso te ajudar hoje?'
+          : CONTINUATION_WITHOUT_GREETING_REPLY,
       intent: 'GREETING',
       commercial_stage: 'Em atendimento',
       contact_stage: priceFallbackStage(context.contact.stage),

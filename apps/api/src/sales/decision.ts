@@ -58,6 +58,7 @@ import {
   withoutApprovedQuoteConditions,
   type CommercialValueCheck,
 } from './price-authorization.js';
+import { isGreetingTurn } from './greeting-turn.js';
 
 export class RejectedDecisionError extends Error {
   /** Decisão barrada pela trava: a Pendência do dono guarda o texto recusado. */
@@ -675,6 +676,11 @@ export function answeredBeforeThisTurn(context: ContextPack): boolean {
     .some((message) => message.direction === 'OUTBOUND');
 }
 
+/** O cliente mandou só um cumprimento neste turno (ver `greeting-turn.ts`). */
+export function customerOnlyGreets(context: ContextPack): boolean {
+  return isGreetingTurn(currentCustomerTurnText(context), context.session.reentry_after_idle);
+}
+
 /** Continuação neutra quando a resposta do modelo era só a saudação repetida. */
 export const CONTINUATION_WITHOUT_GREETING_REPLY = 'Pode continuar, tô te ouvindo.';
 
@@ -739,10 +745,11 @@ function stripLeadingGreeting(text: string, keepIntroduction = false): string {
  * novo (observação do dono em conversas reais). Vale para qualquer turno no
  * meio da conversa — depois de trocas, de uma pausa, de uma pendência em
  * espera ou de uma resposta do dono — porque `answeredBeforeThisTurn` só
- * olha se a empresa já respondeu antes da última mensagem do cliente.
+ * olha se a empresa já respondeu antes da última mensagem do cliente. A
+ * exceção é o cliente que manda só um cumprimento: ele recebe outro de volta.
  */
 function withoutRepeatedGreeting(replyParts: readonly string[], context: ContextPack): string[] {
-  if (!answeredBeforeThisTurn(context)) return [...replyParts];
+  if (!answeredBeforeThisTurn(context) || customerOnlyGreets(context)) return [...replyParts];
   const keepIntroduction = customerAsksIdentity(context);
   const cleaned = replyParts
     .map((part) => stripLeadingGreeting(part, keepIntroduction).trim())
