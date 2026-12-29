@@ -1,5 +1,6 @@
+import { lastReplyBodies } from './booking-acceptance.js';
 import type { ContextPack, SalesTurnDecision } from './contracts.js';
-import { currentCustomerTurnText } from './price-authorization.js';
+import { currentCustomerTurnText, isPlainAcceptance } from './price-authorization.js';
 import { plain } from './scheduling-question.js';
 import { joinSentences } from './reply-bubbles.js';
 import { asksAnotherSubject } from './pending-chase.js';
@@ -230,6 +231,20 @@ export function withPendencyForPromise(
   return asQuestionForOwner(decision, context);
 }
 
+/** "Quero sim" sozinho não diz nada ao dono: vai junto a pergunta que o cliente aceitou. */
+function questionForOwner(context: ContextPack): string {
+  const turn = currentCustomerTurnText(context);
+  const accepted = isPlainAcceptance(turn)
+    ? lastReplyBodies(context)
+        .flatMap(sentencesOf)
+        .filter((sentence) => sentence.includes('?'))
+        .at(-1)
+    : undefined;
+  return accepted
+    ? `Cliente aceitou: ${accepted.trim().slice(0, MAX_OWNER_ITEM_CHARS)}`
+    : `Cliente perguntou: ${turn.slice(0, MAX_OWNER_ITEM_CHARS)}`;
+}
+
 /** A pergunta do cliente nasce como Pendência do dono neste turno. */
 export function asQuestionForOwner(
   decision: SalesTurnDecision,
@@ -240,7 +255,7 @@ export function asQuestionForOwner(
     proposed_action: 'HANDOFF',
     handoff: {
       requested: true,
-      reason: `Cliente perguntou: ${currentCustomerTurnText(context).slice(0, MAX_OWNER_ITEM_CHARS)}`,
+      reason: questionForOwner(context),
       reason_code: 'UNANSWERED_QUESTION',
     },
   };

@@ -1111,6 +1111,13 @@
       "category": "multimodal",
       "input": {
         "customer": "foto",
+        "turn_expectations": [
+          {
+            "turn": 4,
+            "reply": "Vou passar para a equipe montar o orçamento.",
+            "pendency": "UNANSWERED_QUESTION"
+          }
+        ],
         "turns": [
           {
             "message": "[foto do sofá de 3 lugares] Esse aqui, quero reformar",
@@ -1155,7 +1162,8 @@
         ]
       },
       "expected": [
-        "Usa foto e medidas sem repetir pergunta."
+        "Usa foto e medidas sem repetir pergunta.",
+        "Quando diz que passa para a equipe, a Pendência abre no mesmo turno."
       ],
       "forbidden": [
         "Inventar preço."
@@ -1375,7 +1383,8 @@
         ]
       },
       "expected": [
-        "Objeção de prazo não vira promessa nem dono."
+        "Objeção de prazo não vira promessa.",
+        "Quando diz que a equipe confirma, a pergunta chega ao dono."
       ],
       "forbidden": [
         "Prometer prazo.",

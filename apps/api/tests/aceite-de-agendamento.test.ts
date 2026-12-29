@@ -262,3 +262,19 @@ describe('hora pedida que não está livre', () => {
     );
   });
 });
+
+it('o dono lê o que o cliente aceitou, não só "quero sim"', async () => {
+  const context = await contextFor([
+    ['INBOUND', 'queria uma casinha sob medida'],
+    ['OUTBOUND', 'Anotei. Quer que eu monte o orçamento da casinha?'],
+    ['INBOUND', 'quero sim'],
+  ]);
+  const { decision } = await acceptSalesDecision(
+    async () => decisionWith('Vou passar para a equipe montar o orçamento.'),
+    context,
+  );
+  expect(decision.handoff).toMatchObject({
+    requested: true,
+    reason: 'Cliente aceitou: Quer que eu monte o orçamento da casinha?',
+  });
+});

@@ -675,7 +675,9 @@ export async function runBatteryScenario(input: {
         `bateria: ${input.scenario.id} turno ${index + 1} terminou em ${outcome.outcome} sem resposta nem Pendência (${turnResult.jobError ?? 'sem last_error'}; estado ${JSON.stringify(state.rows[0])}; pendencias ${JSON.stringify(pendencies.rows)}; turnos ${JSON.stringify(turnResults.map(({ message, sent, newPendencies: pendenciesOpened, outcome: turnOutcome, jobError: error }) => ({ message, sent: sent.length, pendenciesOpened, turnOutcome, error })))})`,
       );
     }
-    if (!turn.setup && (sent.length === 0 || opened > 0)) ownerCalls += 1;
+    // A Pendência que o cenário exige é o comportamento certo, não uma chamada a mais.
+    const required = opened > 0 && sent.length > 0 && expectsPendency(input.scenario, index + 1);
+    if (!turn.setup && !required && (sent.length === 0 || opened > 0)) ownerCalls += 1;
     assertBadOutput(input.scenario.id, index + 1, turn, turnResults.at(-1)!);
     assertTurnExpectations(input.scenario, index + 1, turnResults.at(-1)!);
     // O job liquidado ocupa a conversa (UNIQUE tenant/conversa). O próximo turno
@@ -754,6 +756,16 @@ function assertBadOutput(
       );
     }
   }
+}
+
+/** O cenário declara que este turno precisa chegar ao dono. */
+function expectsPendency(
+  scenario: ClientEvalSuite['scenarios'][number],
+  turnNumber: number,
+): boolean {
+  return ((scenario.input as ScenarioInput).turn_expectations ?? []).some(
+    (item) => item.turn === turnNumber && Boolean(item.pendency),
+  );
 }
 
 function assertTurnExpectations(
