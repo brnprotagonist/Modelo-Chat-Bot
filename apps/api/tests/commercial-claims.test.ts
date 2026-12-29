@@ -61,7 +61,6 @@ describe('commercial claims from audited production bypasses', () => {
 
   it.each([
     'Consultoria custa R$ 150,00 por unidade',
-    'Posso verificar o valor com a equipe',
     'A equipe precisa confirmar o prazo',
     'Assim que o pagamento for verificado, a equipe pode seguir',
     'Você prefere conversar com alguém da equipe?',

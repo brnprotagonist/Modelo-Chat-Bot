@@ -6,6 +6,7 @@ import { loadSalesAgenda, type SalesAgendaDeps } from '../src/sales/agenda.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
   acceptSalesDecision,
+  FITTING_FIXED_TEXTS,
   HANDOFF_CUSTOMER_MESSAGES,
   PENDING_SUBJECT_WAITING_MESSAGES,
   RejectedDecisionError,
@@ -274,7 +275,7 @@ describe('assunto em espera com o dono', () => {
 
   it.each([
     ['CUSTOMER_ASKED_PERSON', HANDOFF_CUSTOMER_MESSAGES.PERSON],
-    ['COMPLAINT_OR_REFUND', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+    ['COMPLAINT_OR_REFUND', FITTING_FIXED_TEXTS.COMPLAINT],
     ['PAYMENT_RECEIPT', HANDOFF_CUSTOMER_MESSAGES.RECEIPT],
     ['COMMERCIAL_POLICY_EXCEPTION', HANDOFF_CUSTOMER_MESSAGES.CONDITION],
   ])(

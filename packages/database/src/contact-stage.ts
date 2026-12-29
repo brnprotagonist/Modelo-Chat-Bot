@@ -25,6 +25,23 @@ export class ContactStagePermissionError extends Error {}
 export class ContactStageValidationError extends Error {}
 export class ContactStageNotFoundError extends Error {}
 
+/**
+ * O cliente que já comprou pediu um orçamento novo: o card sai de `Comprou` e
+ * percorre o funil de novo. A venda anterior continua ganha na oportunidade
+ * dela. Agradecer, perguntar ou remarcar não passa por aqui e mantém `Comprou`.
+ */
+export async function reopenPurchasedContactForQuote(
+  c: PoolClient,
+  tenantId: string,
+  contactId: string,
+): Promise<void> {
+  await c.query(
+    `UPDATE contacts SET stage = 'Aguardando orçamento', updated_at = now()
+     WHERE tenant_id = $1 AND id = $2 AND stage = 'Comprou'`,
+    [tenantId, contactId],
+  );
+}
+
 type StageActor = { authSubject: string; tenantId: string; scope: ActorScope };
 
 export function createContactStageStore(transactions: TenantTransaction) {
@@ -50,9 +67,10 @@ export function createContactStageStore(transactions: TenantTransaction) {
   }
 
   /**
-   * Movimento automático da IA. `Comprou` só sai do contato por ação humana
-   * autorizada (ou por um novo pagamento confirmado): um reagendamento
-   * depois da venda não desfaz a venda (jornada real de 01/12/2026, #14).
+   * Movimento automático da IA. A fala do modelo nunca tira o contato de
+   * `Comprou`: um reagendamento depois da venda não desfaz a venda (jornada
+   * real de 01/12/2026, #14). Só uma pessoa autorizada ou um pedido de
+   * orçamento novo tiram (`reopenPurchasedContactForQuote`).
    */
   async function updateForAi(
     c: PoolClient,

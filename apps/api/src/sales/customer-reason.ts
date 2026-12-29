@@ -3,7 +3,7 @@ import type { ContextPack, HandoffReasonCode, SalesTurnDecision } from './contra
 import { leavesPixKeyToTeam } from './pix-data.js';
 import { currentCustomerTurnText } from './price-authorization.js';
 import { ASKING_PATTERN, plain } from './scheduling-question.js';
-import { hasAgendaSlot, promisesBookingConfirmation, sentencesOf } from './unconfirmed-time.js';
+import { promisesBookingConfirmation, sentencesOf } from './unconfirmed-time.js';
 
 /** Remarcação que só a equipe pode fazer: o cliente lê que o pedido foi anotado. */
 export const RESCHEDULE_REPLY =
@@ -48,7 +48,9 @@ export function currentTurnHasFile({ recent_messages: messages }: ContextPack): 
 export function asksUnseenReschedule(context: ContextPack): boolean {
   const text = plain(currentCustomerTurnText(context));
   return (
-    !hasAgendaSlot(context) && RESCHEDULE_PATTERN.test(text) && !RESCHEDULE_FEE_PATTERN.test(text)
+    !context.agenda?.openReservation &&
+    RESCHEDULE_PATTERN.test(text) &&
+    !RESCHEDULE_FEE_PATTERN.test(text)
   );
 }
 

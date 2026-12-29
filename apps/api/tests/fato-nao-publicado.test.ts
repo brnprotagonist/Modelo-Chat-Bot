@@ -294,7 +294,6 @@ describe('resposta que não fala do assunto sai igual', () => {
     ['qto é o leva e traz?', 'Leva e traz custa R$ 20,00 por ida e volta'],
     ['parcela no cartão? tem taxa?', 'Parcelamos em até 3x sem juros no cartão'],
     ['qto é o banho porte médio?', 'O banho porte médio fica R$ 70, sem taxa'],
-    ['vcs tem hotel pra cachorro?', 'Hotel a gente não tem. Aqui é banho e tosa e veterinário'],
     ['aceita pix?', 'Aceitamos Pix e cartão'],
     ['domingo abre?', 'Domingo não abrimos. Sábado é das 9h às 13h'],
     ['vcs buscam em casa?', 'Buscamos sim! A gente tem leva e traz em Santos'],

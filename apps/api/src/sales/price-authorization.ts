@@ -1163,6 +1163,78 @@ function repeatedPriceAuthorizes(
   return source.authorized && source.fromCatalog === source.values;
 }
 
+/** O cliente só aceitou ("sim, pode ser"), sem pedir outro item, dia ou quantidade. */
+const ACCEPTANCE_WORD =
+  /^(?:sim|s|ss|isso|quero|queria|pode|podemos|claro|ok|okay|beleza|blz|bora|vamos|perfeito|certo|combinado|fechado|show|top|otimo|ser|por|favor|pfv|pf|com|certeza|uhum|aham|obrigad[oa]|obg|vlw|valeu|ta|bom|boa|ja|marca|marcar|agenda|agendar|reserva|reservar|gostaria|e|a|o|gente|eu|vou|querer|mesmo|esse|essa|entao|ai)$/;
+const ACCEPTANCE_CORE =
+  /^(?:sim|s|ss|isso|quero|pode|podemos|claro|ok|okay|beleza|blz|bora|vamos|perfeito|certo|combinado|fechado|show|top|otimo|uhum|aham|gostaria|marca|marcar|agenda|agendar|reserva|reservar)$/;
+
+export function isPlainAcceptance(text: string): boolean {
+  if (text.includes('?')) return false;
+  const words = commercialWords(text);
+  return (
+    words.length > 0 &&
+    words.every((word) => ACCEPTANCE_WORD.test(word)) &&
+    words.some((word) => ACCEPTANCE_CORE.test(word))
+  );
+}
+
+/**
+ * "O banho do Thor fica R$ 95,00" depois do "sim" a "O banho do Thor, porte grande,
+ * fica R$ 95,00": o preço é o que a empresa acabou de dizer, para o mesmo item. Só
+ * vale quando o cliente apenas aceitou, o valor continua publicado e a frase não cita
+ * palavra de outro item nem assunto que a última resposta não tinha (29/12/2026).
+ */
+function acceptedPriceAuthorizes(
+  text: string,
+  mentions: readonly PriceMention[],
+  index: number,
+  context: ContextPack,
+): boolean {
+  const mention = mentions[index]!;
+  if (mention.cents === null || mention.count !== undefined) return false;
+  if (!isPlainAcceptance(currentCustomerTurnText(context))) return false;
+  const stated = lastPricedReply(
+    context.recent_messages.slice(0, lastOutboundEnd(context)),
+    (body) => priceMentions(body).length > 0,
+  );
+  if (!stated) return false;
+  const statedMentions = priceMentions(stated.body);
+  if (statedMentions.some(({ cents, count }) => cents !== mention.cents || count !== undefined)) {
+    return false;
+  }
+  const source = checkCommercialValues(
+    stated.body,
+    { ...context, recent_messages: stated.earlier },
+    false,
+  );
+  if (!source.authorized || source.fromCatalog !== source.values) return false;
+
+  const head =
+    text
+      .slice(mentions[index - 1]?.end ?? 0, mention.start)
+      .split(/[.!?;\n]/u)
+      .at(-1) ?? '';
+  const tail = valueScopeTail(text, mention.end, mentions[index + 1]?.start ?? text.length);
+  if (notItemPrice.test(plain(`${head} ${tail}`))) return false;
+  const known = new Set(commercialWords(stated.body));
+  const itemWords = new Set(catalogFor(context).flatMap((item) => itemNameWords(item.name)));
+  if (
+    commercialWords(`${head} ${tail}`).some(
+      (word) => !known.has(word) && (itemWords.has(word) || /\d/u.test(word)),
+    )
+  ) {
+    return false;
+  }
+  const subjects = [...(namedSubjectWords(head) ?? []), ...(namedSubjectAfterValue(tail) ?? [])];
+  return subjects.every((word) => known.has(word));
+}
+
+/** Fim da última resposta da empresa: o que vem depois é o turno atual do cliente. */
+function lastOutboundEnd(context: ContextPack): number {
+  return context.recent_messages.map(({ direction }) => direction).lastIndexOf('OUTBOUND') + 1;
+}
+
 const priceQuestion = /\b(?:quanto|qto|qnto|qnt|qt|preco|valores?|custa|custam|custo|orcamento)\b/u;
 
 const chargedBySuffix = (chargedBy: string | undefined) =>
@@ -1245,7 +1317,8 @@ export function checkCommercialValues(
       catalogAllowed &&
       (requestedItemAuthorizes(text, mentions, index, context) ||
         publishedPriceAuthorizes(text, mentions, index, context) ||
-        repeatedPriceAuthorizes(text, mentions, index, context))
+        repeatedPriceAuthorizes(text, mentions, index, context) ||
+        acceptedPriceAuthorizes(text, mentions, index, context))
     )
       fromCatalog += 1;
     else unauthorized += 1;

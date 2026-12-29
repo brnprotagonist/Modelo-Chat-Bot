@@ -469,6 +469,15 @@ suite('CRM tenant boundaries and persistent actions', () => {
       [tenant, request],
     );
     expect(await lastValue('crm-owner')).toBe(61000);
+    await admin.query(
+      `UPDATE quote_requests SET scope_snapshot='{"summary":"Ração Maximum · quantidade 1"}'
+       WHERE tenant_id=$1 AND id=$2`,
+      [tenant, request],
+    );
+    const card = (await db.getCrmBoard('crm-owner', tenant)).columns
+      .flatMap((column) => column.items)
+      .find((item) => item.contactId === contact);
+    expect(card?.lastQuoteItem).toBe('Ração Maximum');
     expect(await lastValue('crm-member')).toBeNull();
   });
   it('skips corrupt or outdated work without blocking the recovery batch', async () => {

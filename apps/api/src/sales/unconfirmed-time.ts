@@ -100,10 +100,12 @@ interface TurnState {
   customerNamesMoment: boolean;
 }
 
+/** "Av. Ana Costa" e "Dra. Nina" não terminam a frase no ponto. */
+const SENTENCE_BREAK =
+  /(?<=[.!?…])(?<!(?<!\p{L})(?:av|r|al|rod|dr|dra|sr|sra|prof|profa|apto|ap|n|nº|tel)\.)\s+|(?<=\p{Extended_Pictographic}\uFE0F?)\s+|\n+/iu;
+
 export function sentencesOf(part: string): string[] {
-  return part
-    .split(/(?<=[.!?…])\s+|(?<=\p{Extended_Pictographic}️?)\s+|\n+/u)
-    .filter((sentence) => sentence.trim());
+  return part.split(SENTENCE_BREAK).filter((sentence) => sentence.trim());
 }
 
 /** Orações da frase, sem os intervalos de dias ("segunda a sexta"). */
@@ -215,6 +217,23 @@ function wordCount(text: string): number {
   return (text.match(/\p{L}{2,}/gu) ?? []).length;
 }
 
+const TEAM_DECIDES_PATTERN = new RegExp(
+  [
+    String.raw`\bquem\s+(?:confirma|responde|decide|define|sabe)\b.{0,20}\b${TEAM}\b`,
+    String.raw`\bpreciso\s+(?:confirmar|ver|verificar|consultar)\b.{0,20}\bcom\b.{0,12}\b${TEAM}\b`,
+  ].join('|'),
+);
+
+/** A frase, sem acento, diz ao cliente que uma pessoa da empresa vai responder. */
+export function promisesTeamReturn(sentence: string): boolean {
+  const text = sentence.replace(CLOSING_TAG_PATTERN, '');
+  return (
+    !text.includes('?') &&
+    !BOOKING_OFFER_PATTERN.test(text) &&
+    (TEAM_PROMISE_PATTERN.test(text) || TEAM_DECIDES_PATTERN.test(text))
+  );
+}
+
 /**
  * A resposta diz ao cliente que a equipe ainda vai confirmar o agendamento. O
  * dono precisa saber, mesmo quando o turno não é um Handoff.
@@ -307,7 +326,7 @@ export function withoutUnconfirmedTime(
   });
   if (!blocked) return parts;
 
-  const question = scheduling ? schedulingDataQuestion(decision, guard) : null;
+  const question = scheduling ? schedulingDataQuestion(decision, context, guard) : null;
   const useful = kept.filter(
     (part) => wordCount(part) >= 2 && !(question && RETURN_PROMISE_PATTERN.test(plain(part))),
   );
@@ -321,4 +340,52 @@ export function withoutUnconfirmedTime(
   return useful.some((part) => PENDING_PATTERN.test(plain(part)))
     ? useful
     : [TIME_PREFERENCE_REPLY, ...useful];
+}
+
+/** "Sábado a gente fica até as 13h", "às 9h abre": o expediente publicado. */
+const HOURS_WORD_PATTERN =
+  /\b(?:ate|a partir d[aeo]s?|abr(?:e|imos)|fecha(?:mos)?|atendemos|funciona(?:mos)?|comeca(?:mos)?)\b/;
+
+function statesPublishedHours(sentence: string, context: ContextPack): boolean {
+  const text = plain(sentence);
+  return (
+    HOURS_WORD_PATTERN.test(text) &&
+    !BOOKING_PATTERN.test(text) &&
+    !VACANCY_PATTERN.test(text) &&
+    timesArePublished(sentence, context)
+  );
+}
+
+/**
+ * A resposta oferece ou confirma um horário que a agenda não tem. Repetir o horário
+ * que o cliente disse ("vou ver quinta às 15h com a equipe") e dizer o expediente
+ * ("sábado até as 13h") não oferecem vaga nenhuma.
+ */
+export function offersUnavailableTime(reply: string, context: ContextPack): boolean {
+  const text = withoutBusinessHours(reply, context);
+  if (!mentionsUnavailableTime(text, context)) return false;
+  const fromCustomer = new Set(
+    context.recent_messages
+      .filter(({ direction }) => direction === 'INBOUND')
+      .flatMap(({ body }) => mentionedTimes(body ?? '')),
+  );
+  const state: TurnState = {
+    context,
+    scheduling: true,
+    momentInPlay: true,
+    customerNamesMoment: namesMoment(context),
+  };
+  return sentencesOf(text)
+    .filter(
+      (sentence) =>
+        mentionsUnavailableTime(sentence, context) && !statesPublishedHours(sentence, context),
+    )
+    .some((sentence) => {
+      if (confirmsTime(sentence, state)) return true;
+      const unavailable = mentionedTimes(sentence).filter((time) =>
+        mentionsUnavailableTime(time, context),
+      );
+      if (unavailable.every((time) => fromCustomer.has(time))) return false;
+      return BOOKING_PATTERN.test(plain(sentence)) || !timesArePublished(sentence, context);
+    });
 }

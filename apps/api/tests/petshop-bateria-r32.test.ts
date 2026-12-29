@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextPack, HandoffReasonCode, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
   acceptSalesDecision,
+  FITTING_FIXED_TEXTS,
   HANDOFF_CUSTOMER_MESSAGES,
   RejectedDecisionError,
   validateSalesDecision,
@@ -561,20 +562,20 @@ describe('reembolso não é comprovante', () => {
     ]);
     const result = await workerTurn(context, decision);
     expect(result.handoff.reason_code).toBe('COMPLAINT_OR_REFUND');
-    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
+    expect(result.reply_parts).toEqual([FITTING_FIXED_TEXTS.COMPLAINT_AGAIN]);
     expect(handoffPendencyForDecision(result, job)).toMatchObject({ kind: 'HUMAN_REQUEST' });
   });
 
   it.each<[string, unknown, string]>([
     [
-      'a promessa do modelo vira a espera fixa',
+      'a promessa do modelo vira a fala fixa de reembolso',
       raw(['Pode deixar que vou aprovar seu reembolso.']),
-      waitingMessageForSubject('atendimento'),
+      FITTING_FIXED_TEXTS.COMPLAINT_AGAIN,
     ],
     [
       'o motivo de comprovante continua trocado pela reclamação',
       raw(['Recebi! Vou conferir'], handoff('PAYMENT_RECEIPT')),
-      HANDOFF_CUSTOMER_MESSAGES.PERSON,
+      FITTING_FIXED_TEXTS.COMPLAINT,
     ],
   ])('com a reclamação já em espera, %s', async (_, decision, expected) => {
     const context = await petshop([['cliente', REFUND]]);
@@ -1004,7 +1005,7 @@ describe('emergência com o pet', () => {
     ]);
     const result = await turn(context, raw(['Poxa, sinto muito'], handoff('COMPLAINT_OR_REFUND')));
     expect(result.handoff.reason_code).toBe('COMPLAINT_OR_REFUND');
-    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
+    expect(result.reply_parts).toEqual([FITTING_FIXED_TEXTS.COMPLAINT]);
   });
 
   it.each([

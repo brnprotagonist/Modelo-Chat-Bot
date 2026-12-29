@@ -1,3 +1,4 @@
+import { customerWantsSlot } from './slot-offer.js';
 import { AiUsageLimitError, beginMeteredAiCall, runMeteredAiCall } from '../ai-usage.js';
 import { AiProviderUnavailableError } from './ai-provider-error.js';
 import {
@@ -1007,7 +1008,7 @@ async function runSalesJob(
       );
       return { outcome: 'ai_provider_budget' };
     }
-    if (error instanceof AgendaTimeRejectedError) {
+    if (error instanceof AgendaTimeRejectedError && (!context || customerWantsSlot(context))) {
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
         // Sem segunda inferência: o backend lista os horários que ofereceu.
@@ -1048,7 +1049,7 @@ async function runSalesJob(
       );
       if (!context) return { outcome: 'discard', reason: error.message };
       try {
-        decision = rejectedDecisionFallback(context);
+        decision = rejectedDecisionFallback(context, error);
         handoffRejection = error;
         if (!(await database.saveSalesDecision(job, decision))) {
           return { outcome: 'superseded' };

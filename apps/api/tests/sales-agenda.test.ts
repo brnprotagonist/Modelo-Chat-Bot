@@ -37,6 +37,7 @@ import {
 import { createWorkerCalendarAvailability } from '../src/integrations/calendar-availability.js';
 import { encryptSecret } from '../src/kapso/crypto.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { RESCHEDULE_REPLY } from '../src/sales/customer-reason.js';
 import { buildSalesRoundContext } from '../src/sales/round.js';
 import {
   AgendaTimeRejectedError,
@@ -1281,7 +1282,8 @@ describeWithDatabase('sales agenda on the WhatsApp worker path', () => {
       ),
     });
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual(['Claro, me diga o novo horário.']);
+    // O aviso da reserva vencida não sai, e a mudança pedida chega ao dono.
+    expect(sends).toEqual([`Claro, me diga o novo horário. ${RESCHEDULE_REPLY}`]);
     const notice = await admin.query<{
       customer_notified_at: Date | null;
       customer_notice_skipped_reason: string | null;

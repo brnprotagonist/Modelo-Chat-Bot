@@ -581,7 +581,7 @@ A IA só leva um assunto ao dono por sete motivos, informados em `handoff.reason
 | Motivo | Código | Mensagem fixa ao cliente | Pendência |
 | --- | --- | --- | --- |
 | Pessoa | `CUSTOMER_ASKED_PERSON` | Claro! Já deixei seu pedido com o responsável, ele te responde por aqui em breve. | `HUMAN_REQUEST` |
-| Reclamação, reembolso ou ameaça de cancelar | `COMPLAINT_OR_REFUND` | mesma mensagem de pessoa | `HUMAN_REQUEST` |
+| Reclamação, reembolso ou ameaça de cancelar | `COMPLAINT_OR_REFUND` | Sinto muito por isso. Já deixei seu caso com o responsável, ele te responde por aqui em breve. No cancelamento, a mensagem de pessoa | `HUMAN_REQUEST` |
 | Remarcar ou cancelar depois de pago | `PAID_RESCHEDULE_OR_CANCEL` | mesma mensagem de pessoa | `HUMAN_REQUEST` |
 | Condição fora da política comercial | `COMMERCIAL_POLICY_EXCEPTION` | Vou avaliar essa condição e já te retorno. | `HUMAN_REQUEST` |
 | Orçamento fora do catálogo | `UNCATALOGUED_QUOTE` | Um momento, vou avaliar com a equipe e já te retorno com o valor. | `QUOTE_REQUEST` |
@@ -598,11 +598,24 @@ A trava de preço tira só o trecho sem fonte quando os outros preços da respos
 
 Handoff proposto por qualquer outro motivo é substituído por uma resposta de venda determinística, sem Pendência. Falha de estilo depois do reparo determinístico não vira Handoff: a resposta reparada é enviada e o código fica no log `sales_decision_style_warning`. Só as travas de conteúdo continuam barrando: preço ou desconto não aprovado, confirmação de pagamento, chave Pix omitida e promessa sobre assunto em espera. A frase "Avisei a equipe, alguém vai te responder por aqui." não é enviada a cliente.
 
+### 15.0 Atendimento básico — DECIDIDA em 29/12/2026
+
+Estas regras valem para toda resposta. `apps/api/tests/conversas-gravadas.test.ts` repassa 210 conversas gravadas, com e sem agenda, e barra a versão que quebrar uma delas.
+
+- **Item sem preço publicado.** A resposta nunca diz que o item não está no catálogo ou na tabela. O cliente lê "Sobre a tosa leão, vou ver com a equipe e já te retorno com o valor.". O orçamento abre no mesmo turno, sem pedir licença ao cliente.
+- **Serviço ou produto que a empresa não publicou.** A IA não diz "não temos". O cliente lê "Sobre hotel, vou ver com a equipe e já te retorno." e a Pendência **Pergunta sem resposta** abre no mesmo turno. O que o Playbook diz que a empresa não faz continua sendo dito. O pedido fora do ramo segue a seção 15.2.
+- **Promessa de retorno.** Toda resposta que diz que a equipe vai ver ou retornar abre a Pendência no mesmo turno.
+- **Pedido de horário com agenda.** O cliente recebe os horários livres na mesma resposta. A hora que ele pediu entra na oferta quando está livre. Quando não está, a resposta diz isso e lista as vagas mais perto dela.
+- **"Sim" para uma oferta de agendamento.** A conversa segue para o horário. A fala genérica de início de conversa nunca sai no meio de um atendimento.
+- **Balões.** Uma frase nunca é dividida entre dois balões. Uma resposta tem no máximo três.
+- **Repetição.** A mesma fala de espera não sai em dois turnos seguidos; a segunda usa uma variação.
+- **Reembolso e descaso com a Pendência aberta.** O cliente lê "Sinto muito por isso. Passei essa parte pro responsável também, ele te responde por aqui." ou "Sinto muito pela demora. O responsável já está com o seu pedido e te responde por aqui.". Cada uma sai uma vez; depois volta a espera fixa.
+
 ### 15.1 Pergunta em espera — DECIDIDA em 01/12/2026
 
 Pendência aberta não cala a IA. O Context Pack recebe `open_pendencies`, uma lista `{ subject, since }` com o assunto em espera (`orçamento`, `condição`, `comprovante`, `atendimento` ou `pergunta`) e desde quando ele está aberto. A IA nunca decide nem promete o assunto em espera: valor, desconto, aprovação, reembolso, remarcação e confirmação de pagamento continuam com o dono, e o guard determinístico do backend troca essas respostas pela mensagem fixa de espera quando há Pendência aberta.
 
-A decisão do turno carrega `chasing_pending_subject`: `true` quando o cliente cobra apenas o assunto em espera ("e aí?", "alguém pode me responder?", o valor do orçamento pendente). Nesse caso o backend descarta o texto do modelo e responde a espera fixa do assunto mais antigo:
+A decisão do turno carrega `chasing_pending_subject`: `true` quando o cliente cobra apenas o assunto em espera ("e aí?", "alguém pode me responder?", o valor do orçamento pendente). Nesse caso o backend descarta o texto do modelo e responde a espera fixa do assunto mais antigo. Quando o cliente fala do Pix ou do comprovante e um comprovante está em espera, vale a espera do comprovante:
 
 | Assunto | Mensagem |
 | --- | --- |
@@ -629,5 +642,5 @@ A mensagem de espera sai no máximo uma vez por conversa a cada 30 minutos; dent
 
 Pedido claramente sem relação com o ramo da empresa descrito no Context Pack/Playbook (ex.: "lavagem de carro" numa consultoria de segurança do trabalho) ou mensagem para outro número ("acho que errei o número") não é orçamento nem Handoff. A decisão do turno carrega `out_of_scope: true` (opcional; ausente vale `false`, para decisões antigas continuarem válidas) e o backend impõe o resto: derruba `quote_request`, Handoff e ação de agenda, responde só com a recusa curta — que a empresa não faz o pedido, em uma cláusula o que ela faz e oferecendo ajuda nessa área — e não muda a Etapa (nunca vira _Sem interesse_ por este turno). Fala vazia ou com promessa de retorno ("vou avaliar com a equipe e já te retorno") é trocada pela recusa curta do backend; a recusa boa do modelo é mantida.
 
-Conservadorismo: na dúvida, ou quando o Playbook/catálogo lista o item, `out_of_scope` fica `false` e segue o comportamento atual — serviço do ramo sem preço publicado continua `UNCATALOGUED_QUOTE` com `QUOTE_REQUEST`. Fora do ramo nunca é motivo fechado de Handoff e nunca abre Pendência.
+Conservadorismo: na dúvida, ou quando o Playbook/catálogo lista o item, `out_of_scope` fica `false` e segue o comportamento atual — serviço do ramo sem preço publicado continua `UNCATALOGUED_QUOTE` com `QUOTE_REQUEST`. Fora do ramo nunca é motivo fechado de Handoff e nunca abre Pendência. Um serviço vizinho do ramo que a empresa não publicou ("hotel pra cachorro" num pet shop) não é fora do ramo, mesmo quando o modelo o marca assim: vale a seção 15.0.
 

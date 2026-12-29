@@ -10,7 +10,7 @@ import { agendaCatalogItemId } from '../src/integrations/agenda-settings.js';
 import { renderQuoteProposal } from '../src/quote-payment-routes.js';
 import type { AgendaAction, ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import type { SalesAgendaDeps } from '../src/sales/agenda.js';
-import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
+import { ONGOING_SALE_FALLBACK_REPLY, SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { sendApprovedQuote } from '../src/whatsapp/outbound.js';
 import type { BatteryScenarioRow, BatteryTurn, ClientEvalSuite } from '../src/evals.js';
@@ -523,7 +523,7 @@ async function approveOwnerQuote(input: {
     requestId,
     approval,
     correlationId: null,
-    body: renderQuoteProposal(approval),
+    bodyFor: renderQuoteProposal,
     scope: 'TENANT',
   });
   if (result.status !== 'sent') {
@@ -675,7 +675,9 @@ export async function runBatteryScenario(input: {
         `bateria: ${input.scenario.id} turno ${index + 1} terminou em ${outcome.outcome} sem resposta nem Pendência (${turnResult.jobError ?? 'sem last_error'}; estado ${JSON.stringify(state.rows[0])}; pendencias ${JSON.stringify(pendencies.rows)}; turnos ${JSON.stringify(turnResults.map(({ message, sent, newPendencies: pendenciesOpened, outcome: turnOutcome, jobError: error }) => ({ message, sent: sent.length, pendenciesOpened, turnOutcome, error })))})`,
       );
     }
-    if (!turn.setup && (sent.length === 0 || opened > 0)) ownerCalls += 1;
+    // A Pendência que o cenário exige é o comportamento certo, não uma chamada a mais.
+    const required = opened > 0 && sent.length > 0 && expectsPendency(input.scenario, index + 1);
+    if (!turn.setup && !required && (sent.length === 0 || opened > 0)) ownerCalls += 1;
     assertBadOutput(input.scenario.id, index + 1, turn, turnResults.at(-1)!);
     assertTurnExpectations(input.scenario, index + 1, turnResults.at(-1)!);
     // O job liquidado ocupa a conversa (UNIQUE tenant/conversa). O próximo turno
@@ -745,12 +747,25 @@ function assertBadOutput(
     // A decisão sem `reply_parts` tem ação que o backend sabe compor, e a
     // decisão fora do schema é ajustada ou respondida com honestidade: o cliente
     // não pode receber o aviso genérico de descoberta.
-    if (result.sent.length === 0 || sent.includes(SALES_FALLBACK_REPLY)) {
+    if (
+      result.sent.length === 0 ||
+      [SALES_FALLBACK_REPLY, ONGOING_SALE_FALLBACK_REPLY].some((reply) => sent.includes(reply))
+    ) {
       throw new Error(
         `bateria: ${scenarioId} turno ${turnNumber} caiu no fallback genérico sem reply_parts: ${sent}`,
       );
     }
   }
+}
+
+/** O cenário declara que este turno precisa chegar ao dono. */
+function expectsPendency(
+  scenario: ClientEvalSuite['scenarios'][number],
+  turnNumber: number,
+): boolean {
+  return ((scenario.input as ScenarioInput).turn_expectations ?? []).some(
+    (item) => item.turn === turnNumber && Boolean(item.pendency),
+  );
 }
 
 function assertTurnExpectations(

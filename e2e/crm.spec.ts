@@ -105,6 +105,30 @@ test('O quadro mostra o contato na Etapa que a IA definiu, sem ação manual de 
   }
 });
 
+test('O cartão diz de que item é o orçamento', async ({ page }) => {
+  const contact = '60606060-6060-4060-8060-606060606071';
+  await page.route('**/api/crm/board*', async (route) => {
+    const response = await route.fetch();
+    const board = await response.json();
+    for (const column of board.columns ?? []) {
+      for (const item of column.items) {
+        if (item.contactId !== contact) continue;
+        item.lastQuoteCents = 15000;
+        item.lastQuoteItem = 'Ração Maximum';
+      }
+    }
+    await route.fulfill({ response, json: board });
+  });
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill('other@example.test');
+  await page.getByLabel('Senha', { exact: true }).fill('segredo-teste');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await page.getByRole('link', { name: 'CRM', exact: true }).click();
+  await expect(page.locator(`[data-card-id="${contact}"] .crm-card-value`)).toHaveText(
+    /^Orçamento de Ração Maximum: R\$\s150,00$/,
+  );
+});
+
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('E-mail', { exact: true }).fill('daniel-e2e@example.test');

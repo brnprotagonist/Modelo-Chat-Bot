@@ -359,12 +359,16 @@ test('edita e salva a agenda com o Google conectado', async ({ page }) => {
   const service = agenda
     .getByTestId('agenda-service')
     .filter({ hasText: 'Reforma de sofá e2e agenda' });
-  await service
-    .getByRole('checkbox', {
-      name: 'Precisa de horário para Reforma de sofá e2e agenda',
-      exact: true,
-    })
-    .check();
+  const needsSlot = service.getByRole('checkbox', {
+    name: 'Precisa de horário para Reforma de sofá e2e agenda',
+    exact: true,
+  });
+  // Sem serviço marcado a IA não oferece horário: o painel avisa o dono.
+  const noServiceWarning = agenda.getByText('Nenhum serviço tem horário marcado.');
+  await needsSlot.uncheck();
+  await expect(noServiceWarning).toBeVisible();
+  await needsSlot.check();
+  await expect(noServiceWarning).toBeHidden();
   await service.getByLabel('Duração (min)').fill('45');
   await service.getByLabel('Clientes por horário').fill('3');
 

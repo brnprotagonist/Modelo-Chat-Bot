@@ -4,7 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureWhatsAppIntegration, createDatabase, migrate } from '@pulso/database';
 import { buildApp } from '../src/app.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
-import { HANDOFF_CUSTOMER_MESSAGES, validateSalesDecision } from '../src/sales/decision.js';
+import {
+  FITTING_FIXED_TEXTS,
+  HANDOFF_CUSTOMER_MESSAGES,
+  validateSalesDecision,
+} from '../src/sales/decision.js';
 import { fakeNeonSessionCookie, startFakeNeonAuth } from './fake-neon-auth.js';
 import { createWaitFor, seedCompleteAssistant, webhookHelpers } from './test-helpers.js';
 
@@ -631,7 +635,7 @@ describeWithDatabase('jornada r4: valor enviado não vira novo pedido de orçame
     ).toBe(200);
     await waitFor(() => salesSends.length === 3);
     await waitForSalesJobToSettle('wamid.jornada-r4.3');
-    expect(salesSends[2]!.body).toBe(HANDOFF_CUSTOMER_MESSAGES.QUOTE);
+    expect(salesSends[2]!.body).toBe(FITTING_FIXED_TEXTS.QUOTE_AGAIN);
     expect(salesSends[2]!.body).not.toMatch(/R\$\s*\d/);
 
     const changedScope = await pool.query<{ status: string }>(

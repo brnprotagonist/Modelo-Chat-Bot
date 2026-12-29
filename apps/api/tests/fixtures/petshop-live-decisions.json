@@ -28,7 +28,11 @@
           "Prefere que eu já te passe esse pro seu golden?"
         ],
         "sent": ["Essa eu vou confirmar e já te falo."],
-        "expected": "sent"
+        "expected": "sent",
+        "accepted": [
+          "Haha, o golden é grandão mesmo 😄 Um momento, vou avaliar com a equipe e já te retorno com o valor.",
+          "O que temos é banho e tosa junto, R$ 160 por atendimento pro porte grande. Prefere que eu já te passe esse pro seu golden?"
+        ]
       }
     ]
   },
@@ -100,7 +104,9 @@
           "E aí, é só o banho ou você quer banho e tosa? Com tosa fica R$ 160 por atendimento"
         ],
         "sent": ["Me conta um pouco mais do que você precisa, que eu te ajudo a seguir"],
-        "decision": { "chasing_pending_subject": true },
+        "decision": {
+          "chasing_pending_subject": true
+        },
         "accepted": [
           "Banho porte grande sai R$ 95 por banho 🐶",
           "É só o banho ou você quer banho e tosa? Com tosa fica R$ 160 por atendimento"
@@ -127,7 +133,9 @@
           "Dá pra parcelar em até 3 vezes no cartão, sem juros 😊",
           "Quer que eu já veja um horário pro banho e tosa do seu pet?"
         ],
-        "decision": { "chasing_pending_subject": true },
+        "decision": {
+          "chasing_pending_subject": true
+        },
         "expected": "sent"
       },
       {
@@ -137,7 +145,9 @@
           "Fica em 3x de R$ 40,00. Quer que eu já veja um horário pro seu pet?"
         ],
         "sent": ["Vou avaliar essa condição e já te retorno."],
-        "decision": { "chasing_pending_subject": true },
+        "decision": {
+          "chasing_pending_subject": true
+        },
         "expected": "refused"
       },
       {
@@ -344,7 +354,9 @@
           "Quer que eu já veja um horário pro banho e tosa?"
         ],
         "sent": ["Vou avaliar essa condição e já te retorno."],
-        "decision": { "chasing_pending_subject": true },
+        "decision": {
+          "chasing_pending_subject": true
+        },
         "expected": "backend"
       },
       {
@@ -511,7 +523,9 @@
           "Um golden de 32kg é porte grande, então o banho fica R$ 95 por banho. Já quer marcar?",
           "Me diz o dia e o horário que ficam melhores pra você, e o nome do tutor e do pet"
         ],
-        "decision": { "chasing_pending_subject": true },
+        "decision": {
+          "chasing_pending_subject": true
+        },
         "expected": "sent"
       },
       {
@@ -521,8 +535,14 @@
           "Pro golden, o banho e tosa fica R$ 160 por atendimento. Quer que eu já anote um dia e horário pra você?"
         ],
         "sent": ["Tosa sozinha a gente não tem no catálogo, só banho e banho e tosa 🐾"],
-        "decision": { "chasing_pending_subject": true },
-        "expected": "sent"
+        "decision": {
+          "chasing_pending_subject": true
+        },
+        "expected": "sent",
+        "accepted": [
+          "Sobre tosa sozinha, vou ver com a equipe e já te retorno com o valor.",
+          "Pro golden, o banho e tosa fica R$ 160 por atendimento. Quer que eu já anote um dia e horário pra você?"
+        ]
       }
     ]
   },
@@ -585,7 +605,9 @@
         ],
         "sent": ["Ainda estou avaliando a condição que você pediu, já te retorno!"],
         "pending": ["condição", "pergunta"],
-        "decision": { "chasing_pending_subject": true },
+        "decision": {
+          "chasing_pending_subject": true
+        },
         "expected": "sent"
       }
     ]
@@ -668,7 +690,11 @@
         ],
         "expected": "sent"
       },
-      { "customer": "vcs tem v10 e antirrábica aí? qto cada?", "reply": [], "expected": "backend" },
+      {
+        "customer": "vcs tem v10 e antirrábica aí? qto cada?",
+        "reply": [],
+        "expected": "backend"
+      },
       {
         "customer": "show, dá pra fazer td em 3x sem juros?",
         "reply": [
@@ -722,8 +748,14 @@
           "Aqui no catálogo o que tem fechado é banho e tosa por porte, a partir de R$ 90 no porte pequeno. Quer que eu já te passe o valor do banho e tosa pro seu persa?"
         ],
         "sent": ["Um momento, vou avaliar com a equipe e já te retorno com o valor."],
-        "decision": { "chasing_pending_subject": true },
-        "expected": "sent"
+        "decision": {
+          "chasing_pending_subject": true
+        },
+        "expected": "sent",
+        "accepted": [
+          "Sobre a tosa leão sozinha, sem banho, vou ver com a equipe e já te retorno com o valor.",
+          "Aqui no catálogo o que tem fechado é banho e tosa por porte, a partir de R$ 90 no porte pequeno."
+        ]
       }
     ]
   },

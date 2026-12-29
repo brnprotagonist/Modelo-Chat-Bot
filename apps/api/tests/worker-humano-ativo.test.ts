@@ -14,6 +14,7 @@ import type { ReserveSlotInput } from '../src/integrations/calendar-reservations
 import type { MediaExternalAdapters } from '../src/media.js';
 import type { SalesAgendaDeps } from '../src/sales/agenda.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
+import { FITTING_FIXED_TEXTS } from '../src/sales/decision.js';
 import { TIME_PREFERENCE_REPLY } from '../src/sales/unconfirmed-time.js';
 import { HUMAN_CONTROL_SKIP_REASON, processSalesJob } from '../src/sales/worker.js';
 
@@ -1047,7 +1048,7 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
     expect(sends).toEqual(['Ainda estou cuidando do seu orçamento, já te retorno!']);
   });
 
-  it('não promete reembolso com reclamação em espera e responde a espera fixa (#459)', async () => {
+  it('não promete reembolso com reclamação em espera e leva o pedido ao responsável (#459)', async () => {
     const from = '5513997700023';
     await ingest(from, 'wamid.worker-espera.12', 'Quero meu dinheiro de volta.');
     const conversationId = await conversationIdForWhatsappUser(from);
@@ -1076,7 +1077,7 @@ describeWithDatabase('worker comercial com uma pessoa no controle', () => {
       },
     });
     expect(outcome.outcome).toBe('delivered');
-    expect(sends).toEqual(['Ainda estou cuidando do seu pedido, já te retorno!']);
+    expect(sends).toEqual([FITTING_FIXED_TEXTS.COMPLAINT_AGAIN]);
   });
 
   it('processa a mídia e abre a verificação do comprovante com Pendência aberta, sem calar a IA', async () => {

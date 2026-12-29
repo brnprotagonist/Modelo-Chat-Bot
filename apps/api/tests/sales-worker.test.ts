@@ -2588,7 +2588,8 @@ describeWithDatabase('contact stage worker', () => {
   it('RR-028 move a Etapa entre as permitidas e nunca para Comprou', async () => {
     const from = '5513996060631';
     const sends: string[] = [];
-    const stages = ['Aguardando orçamento', 'Orçamento enviado'] as const;
+    // Sem orçamento do dono, `Orçamento enviado` seria falso (29/12/2026).
+    const stages = ['Aguardando orçamento', 'Orçamento enviado', 'Aguardando pagamento'] as const;
     let decideCalls = 0;
     const app = await buildApp({
       databaseUrl: databaseUrl!,
@@ -2634,7 +2635,21 @@ describeWithDatabase('contact stage worker', () => {
     ).toBe(200);
     await waitFor(() => sends.length === 2);
     await expect(contactStageFor(from)).resolves.toMatchObject({
-      stage: 'Orçamento enviado',
+      stage: 'Em atendimento',
+      control_state: 'AI_ACTIVE',
+    });
+
+    expect(
+      (
+        await postWebhook(
+          app,
+          payload(from, [{ id: 'wamid.stage.in.3', body: 'Fechado, vamos seguir' }]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    await waitFor(() => sends.length === 3);
+    await expect(contactStageFor(from)).resolves.toMatchObject({
+      stage: 'Aguardando pagamento',
       control_state: 'AI_ACTIVE',
     });
 

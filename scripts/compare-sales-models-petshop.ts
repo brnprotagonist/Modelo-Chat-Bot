@@ -24,6 +24,7 @@
  * `petshop-scenarios.ts`). Fora da VM, compile a Eve antes:
  * `pnpm --filter @pulso/eve-agent build`.
  */
+import { customerWantsSlot } from '../apps/api/src/sales/slot-offer.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -393,13 +394,13 @@ export async function runConversation(
       reason = [errorText(error), call.detail].filter(Boolean).join(': ');
       rejection = error;
       // Os mesmos ramos do worker; outra falha termina sem resposta (retry).
-      if (error instanceof AgendaTimeRejectedError) {
+      if (error instanceof AgendaTimeRejectedError && customerWantsSlot(context)) {
         decision = agendaTimeFallbackDecision(context);
       } else if (
         error instanceof RejectedDecisionError ||
         (error instanceof AiProviderUnavailableError && error.kind === 'RATE_LIMIT')
       ) {
-        decision = rejectedDecisionFallback(context);
+        decision = rejectedDecisionFallback(context, error);
       }
       outcome = decision ? 'fallback' : 'no_reply';
     }

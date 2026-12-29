@@ -1,5 +1,12 @@
 import { announcesPayment, mentionsRefund } from '@pulso/database';
 import { agendaServiceName, agendaTimeFallbackDecision, offeredLabels } from './agenda.js';
+import {
+  acceptedBooking,
+  bookingAcceptanceReplyParts,
+  lastReplyBodies,
+  lastReplyIsAboutBooking,
+} from './booking-acceptance.js';
+import { sentencesOf, turnIsAboutScheduling } from './unconfirmed-time.js';
 import { approvedQuoteReply } from './approved-quote-reply.js';
 import { closedHandoffReasonText } from './handoff.js';
 import {
@@ -14,6 +21,7 @@ import {
   customerOnlyGreets,
   customerRecentlyRequestedPix,
   HANDOFF_CUSTOMER_MESSAGES,
+  RejectedDecisionError,
   validateSalesDecision,
 } from './decision.js';
 import { businessFactForRequest } from './business-facts.js';
@@ -37,11 +45,13 @@ import {
   personReasonFor,
   RESCHEDULE_REPLY,
 } from './customer-reason.js';
+import { currentCustomerTurnText } from './price-authorization.js';
+import {} from './scheduling-question.js';
+import { speaksOfExistingBooking } from './scheduling-question.js';
+import { customerWantsSlot, scheduleRequestPattern } from './slot-offer.js';
 import { emergencyDecision, emergencyFollowUp, emergencyGoesOn } from './emergency.js';
 import { asksAnotherSubject, isDirectQuestion } from './pending-chase.js';
 import { receiptReservationOwnerState, RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
-
-const scheduleRequestPattern = /\b(?:horarios?|agenda\w*|marca\w*|reserva\w*|vagas?|disponi\w*)\b/;
 
 /** Saudação isolada, sem pedido junto, como "Oi, tudo bem?". */
 const greetingWords = new Set([
@@ -102,6 +112,23 @@ function discountPolicyReply(context: ContextPack): string | null {
   if (discount.maxPercentPix === null) return null;
   return `No Pix, damos até ${discount.maxPercentPix}% de desconto.`;
 }
+
+const installmentQuestionPattern = /\bparcel\w*|\b\d{1,2}\s*x\b|\b(?:em|de)\s+\w+\s+vezes\b/;
+
+/** Resposta de parcelamento com a política do Meu Assistente, sem calcular a parcela. */
+function installmentPolicyReply(context: ContextPack, question: string): string | null {
+  const policy = context.commercial_policy?.installments;
+  if (!policy) return null;
+  if (!policy.offered) return 'Não parcelamos.';
+  if (policy.maxInstallments === null) return null;
+  const asked = Number(/\b(\d{1,2})\s*(?:x|vezes)\b/.exec(question)?.[1] ?? 0);
+  if (asked > policy.maxInstallments) return null;
+  const interest = policy.withInterest === false ? ' sem juros' : '';
+  return `Dá sim! A gente parcela em até ${policy.maxInstallments}x${interest}.`;
+}
+
+const thanksPattern = /\b(?:obrigad[oa]|obg|brigad[oa]|valeu|vlw|agradec\w*)\b/;
+export const THANKS_REPLY = 'Por nada! Qualquer coisa, é só me chamar.';
 
 /**
  * Pergunta de aderência: "Vocês fazem o treinamento?", "A empresa atende isso?".
@@ -205,6 +232,10 @@ const commercialConditionPattern =
 export const SALES_FALLBACK_REPLY =
   'Me conta um pouco mais do que você precisa, que eu te ajudo a seguir';
 
+/** A mesma resposta para quem já respondeu a uma pergunta ou recebeu um preço. */
+const BOOKED_CUSTOMER_REPLY = 'Certo! Quer confirmar, remarcar ou cancelar esse horário?';
+export const ONGOING_SALE_FALLBACK_REPLY = 'Certo! Quer seguir ou ficou alguma dúvida?';
+
 /**
  * Motivo acionável que a Pendência de Handoff mostra ao dono. Só texto de
  * produto em português: códigos e mensagens internas nunca chegam ao painel.
@@ -300,8 +331,13 @@ function closedReasonForCustomer(
   }
 
   // Um horário sem agenda no Context Pack não pode ser confirmado: vira a
-  // pergunta leve, e a IA continua a venda depois.
-  if (!context.agenda && scheduleRequestPattern.test(lastInbound)) {
+  // pergunta leve, e a IA continua a venda depois. "Amanhã às 10h" depois de a
+  // empresa perguntar o dia é o mesmo pedido, sem a palavra "horário".
+  if (
+    !context.agenda &&
+    (scheduleRequestPattern.test(lastInbound) ||
+      (lastReplyIsAboutBooking(context) && turnIsAboutScheduling(context)))
+  ) {
     return {
       reasonCode: 'UNANSWERED_QUESTION',
       message: HANDOFF_CUSTOMER_MESSAGES.QUESTION,
@@ -386,9 +422,21 @@ export function receiptVerificationDecision(context: ContextPack): SalesTurnDeci
  * prazo ou condição é inventado aqui.
  */
 function salesReplyDecision(context: ContextPack): SalesTurnDecision {
+  const booked = speaksOfExistingBooking(context);
+  const lastReply = lastReplyBodies(context).join('\n');
+  const ongoing =
+    /\?|r\$/i.test(lastReply) &&
+    !lastReply.includes(ONGOING_SALE_FALLBACK_REPLY) &&
+    !priceRequestPattern.test(normalize(currentCustomerTurnText(context)));
   return validateSalesDecision(
     {
-      reply_parts: [SALES_FALLBACK_REPLY],
+      reply_parts: [
+        booked
+          ? BOOKED_CUSTOMER_REPLY
+          : ongoing
+            ? ONGOING_SALE_FALLBACK_REPLY
+            : SALES_FALLBACK_REPLY,
+      ],
       intent: 'DISCOVERY',
       commercial_stage: 'Em atendimento',
       contact_stage: priceFallbackStage(context.contact.stage),
@@ -411,6 +459,52 @@ function salesReplyDecision(context: ContextPack): SalesTurnDecision {
   );
 }
 
+/** "Pode ser?" e "Fechamos por esse valor?" só fazem sentido com a frase recusada. */
+const DEPENDENT_QUESTION_PATTERN =
+  /\b(?:ess[ae]s?(?! (?:horario|dia|data|servico))|iss?o|ness[ae]s?|valor(?:es)?|precos?|pode ser|fech\w*|combinado)\b/;
+const MIN_QUESTION_WORDS = 4;
+
+/**
+ * A trava recusa a resposta inteira por causa de uma frase. As outras frases ainda
+ * respondem ao cliente: elas saem, cada uma aprovada pelas mesmas travas, desde que
+ * terminem numa pergunta que se entende sozinha. A fala genérica ignoraria o que o
+ * cliente acabou de dizer (produção de 29/12/2026).
+ */
+function approvedRemainder(context: ContextPack, rejection: unknown): SalesTurnDecision | null {
+  const rejected = rejection instanceof RejectedDecisionError ? rejection.decision : undefined;
+  if (rejected?.proposed_action !== 'REPLY_ONLY' || rejected.agendaAction) return null;
+  if (priceRequestPattern.test(normalize(currentCustomerTurnText(context)))) return null;
+  const approve = (reply: string) => {
+    const decision = validatedFallbackReply(context, {
+      reply,
+      intent: rejected.intent,
+      commercial_stage: 'Em atendimento',
+      contact_stage: priceFallbackStage(context.contact.stage),
+      signals: ['a trava retirou só a frase sem fonte'],
+      classification_reason: 'Resposta da IA sem a frase recusada pela trava.',
+      source: `playbook:${context.playbook.version}`,
+      next_best_action: 'Aguardar a resposta do cliente à pergunta.',
+    });
+    return decision?.proposed_action === 'REPLY_ONLY' &&
+      decision.reply_parts.join(' ').includes(reply)
+      ? decision
+      : null;
+  };
+  const kept = rejected.reply_parts
+    .flatMap(sentencesOf)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => approve(sentence) !== null);
+  const question = kept.at(-1) ?? '';
+  if (
+    !question.endsWith('?') ||
+    question.split(/\s+/).length < MIN_QUESTION_WORDS ||
+    DEPENDENT_QUESTION_PATTERN.test(normalize(question))
+  ) {
+    return null;
+  }
+  return approve(kept.join(' ')) ?? approve(question);
+}
+
 /**
  * Resposta determinística quando a decisão da IA foi rejeitada: dados Pix
  * aprovados, o preço publicado pedido, a mensagem fixa de um motivo fechado ou
@@ -418,7 +512,10 @@ function salesReplyDecision(context: ContextPack): SalesTurnDecision {
  * nunca manda o aviso genérico de Handoff (issues #457 e #458). O simulador usa
  * a mesma função para mostrar ao dono o que o WhatsApp vai responder.
  */
-export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecision {
+export function rejectedDecisionFallback(
+  context: ContextPack,
+  rejection?: unknown,
+): SalesTurnDecision {
   const emergency = emergencyDecision(context);
   if (emergency) return emergency;
   const source = `playbook:${context.playbook.version}`;
@@ -452,6 +549,20 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
     );
   }
 
+  // O cliente aceitou agendar ("sim"): ele recebe os horários livres do serviço
+  // oferecido ou, sem agenda para ele, a pergunta do dia. A fala genérica de
+  // descoberta ignoraria o aceite (produção de 29/12/2026).
+  if (acceptedBooking(context)) {
+    const parts = bookingAcceptanceReplyParts(context);
+    return {
+      ...agendaTimeFallbackDecision(context),
+      reply_parts: parts,
+      signals: ['cliente aceitou agendar'],
+      classification_reason: 'Fallback determinístico do aceite de agendamento.',
+      next_best_action: 'Aguardar o dia e o horário do cliente.',
+    };
+  }
+
   // Um pedido de horário com agenda no Context Pack recebe os horários que o
   // backend calculou, no mesmo texto determinístico do guard de horário.
   const lastInboundMessage = [...context.recent_messages]
@@ -476,10 +587,28 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
       if (discountDecision) return discountDecision;
     }
   }
+  if (installmentQuestionPattern.test(lastInbound)) {
+    const reply = installmentPolicyReply(context, lastInbound);
+    const installmentDecision =
+      reply === null
+        ? null
+        : validatedFallbackReply(context, {
+            reply,
+            intent: 'NEGOCIACAO',
+            commercial_stage: 'NEGOCIACAO',
+            contact_stage: priceFallbackStage(context.contact.stage),
+            signals: ['cliente perguntou sobre parcelamento'],
+            classification_reason: 'Fallback determinístico com a política comercial publicada.',
+            source,
+            next_best_action: 'Aguardar a resposta do cliente sobre o parcelamento.',
+          });
+    if (installmentDecision) return installmentDecision;
+  }
   if (
     context.agenda &&
     offeredLabels(context.agenda).length > 0 &&
-    scheduleRequestPattern.test(lastInbound)
+    scheduleRequestPattern.test(lastInbound) &&
+    customerWantsSlot(context)
   ) {
     return {
       ...agendaTimeFallbackDecision(context),
@@ -722,7 +851,21 @@ export function rejectedDecisionFallback(context: ContextPack): SalesTurnDecisio
   ) {
     return closedReasonDecision(context, 'UNANSWERED_QUESTION', HANDOFF_CUSTOMER_MESSAGES.QUESTION);
   }
-  return emergencyGoesOn(context) ? emergencyFollowUp(context) : salesReplyDecision(context);
+  if (emergencyGoesOn(context)) return emergencyFollowUp(context);
+  if (thanksPattern.test(lastInbound) && answeredBeforeThisTurn(context)) {
+    const thanks = validatedFallbackReply(context, {
+      reply: THANKS_REPLY,
+      intent: 'THANKS',
+      commercial_stage: 'Em atendimento',
+      contact_stage: priceFallbackStage(context.contact.stage),
+      signals: ['cliente agradeceu'],
+      classification_reason: 'Fallback determinístico para um agradecimento.',
+      source,
+      next_best_action: 'Aguardar o cliente voltar a falar.',
+    });
+    if (thanks) return thanks;
+  }
+  return approvedRemainder(context, rejection) ?? salesReplyDecision(context);
 }
 
 /**

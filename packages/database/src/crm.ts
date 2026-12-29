@@ -31,6 +31,8 @@ type CrmBoardRow = {
   lastActivityAt: Date | null;
   pending: boolean;
   lastQuoteCents: string | null;
+  /** Do que é o último orçamento enviado; `null` quando o pedido não nomeia o item. */
+  lastQuoteItem: string | null;
 };
 export type CrmBoardCard = Omit<CrmBoardRow, 'lastQuoteCents'> & { lastQuoteCents: number | null };
 
@@ -465,12 +467,14 @@ export function createCrmStore(transactions: TenantTransaction) {
               o.summary->>'ownerSummary' AS "ownerSummary",o.next_best_action AS "nextBestAction",
               GREATEST(a.updated_at,v.updated_at,m.last_at) AS "lastActivityAt",
               EXISTS(SELECT 1 FROM actionable_pendencies ap WHERE ap.tenant_id=a.tenant_id AND ap.conversation_id=v.id AND ap.status='OPEN') AS pending,
-              (SELECT qv.amount_cents FROM quote_versions qv JOIN quote_requests qr ON qr.tenant_id=qv.tenant_id AND qr.id=qv.quote_request_id
-                WHERE qr.tenant_id=a.tenant_id AND qr.contact_id=a.id AND qv.send_state='SENT' ORDER BY qv.approved_at DESC LIMIT 1)::text AS "lastQuoteCents"
+              q.amount_cents::text AS "lastQuoteCents",q.item AS "lastQuoteItem"
             FROM contacts a
             LEFT JOIN crm_contact_profiles p ON p.tenant_id=a.tenant_id AND p.contact_id=a.id
             LEFT JOIN LATERAL (SELECT id,control_state,updated_at FROM conversations WHERE tenant_id=a.tenant_id AND contact_id=a.id ORDER BY updated_at DESC LIMIT 1) v ON true
             LEFT JOIN LATERAL (SELECT max(received_at) AS last_at FROM messages WHERE tenant_id=a.tenant_id AND conversation_id=v.id) m ON true
+            LEFT JOIN LATERAL (SELECT qv.amount_cents,NULLIF(btrim(split_part(qr.scope_snapshot->>'summary','·',1)),'') AS item
+                FROM quote_versions qv JOIN quote_requests qr ON qr.tenant_id=qv.tenant_id AND qr.id=qv.quote_request_id
+                WHERE qr.tenant_id=a.tenant_id AND qr.contact_id=a.id AND qv.send_state='SENT' ORDER BY qv.approved_at DESC LIMIT 1) q ON true
             LEFT JOIN LATERAL (SELECT temperature,classification_reason,summary,next_best_action FROM opportunities WHERE tenant_id=a.tenant_id AND contact_id=a.id ORDER BY started_at DESC,id DESC LIMIT 1) o ON true
             WHERE a.tenant_id=$1 AND a.anonymized_at IS NULL
               AND ($2='' OR a.display_name ILIKE '%'||$2||'%' OR ($3<>'' AND a.whatsapp_user_id LIKE '%'||$3||'%'))
@@ -505,6 +509,7 @@ export function createCrmStore(transactions: TenantTransaction) {
             lastActivityAt: row.lastActivityAt,
             pending: row.pending,
             lastQuoteCents: row.lastQuoteCents === null ? null : Number(row.lastQuoteCents),
+            lastQuoteItem: row.lastQuoteItem,
           });
         }
         return { columns };
