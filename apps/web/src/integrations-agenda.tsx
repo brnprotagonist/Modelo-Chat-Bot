@@ -136,6 +136,12 @@ export function AgendaSettingsSection(props: { horariosActive: boolean; servicos
 
   return (
     <Section title="Agenda">
+      {draft.services.length > 0 && !draft.services.some((service) => service.enabled) ? (
+        <AgendaFeedback tone="error">
+          Nenhum serviço tem horário marcado. Sem isso, a IA não oferece horários aos seus clientes.
+          Marque os serviços em Serviços com horário e salve.
+        </AgendaFeedback>
+      ) : null}
       <form className="profile-form agenda-form" onSubmit={save} noValidate>
         <div
           role="tabpanel"

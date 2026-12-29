@@ -7,7 +7,7 @@ import {
   normalizeCompanyConfiguration,
   type CompanyConfiguration,
 } from './assistant.js';
-import type { ContactStage } from './contact-stage.js';
+import { reopenPurchasedContactForQuote, type ContactStage } from './contact-stage.js';
 import { claimWaitingMessage } from './handoff.js';
 import { closeActionablePendencies, ensureActionablePendency } from './notifications.js';
 import { announcesPayment } from './payment-evidence.js';
@@ -1549,6 +1549,28 @@ export function createSalesStore(pool: Pool) {
         );
         const opportunityId = inserted.rows[0]?.id;
         if (!opportunityId) throw new Error('Conversation was not found for opportunity creation');
+        // A venda anterior fechou com outro orçamento ainda em jogo: ele acompanha a
+        // oportunidade nova. Preso à venda fechada, o valor que o dono mandar não
+        // chegaria à IA, e ela não poderia repeti-lo ao cliente (29/12/2026).
+        await client.query(
+          `UPDATE quote_requests AS requests
+           SET opportunity_id = $3, updated_at = now()
+           FROM opportunities AS closed
+           WHERE requests.tenant_id = $1 AND requests.conversation_id = $2
+             AND closed.tenant_id = requests.tenant_id AND closed.id = requests.opportunity_id
+             AND closed.result = 'WON'
+             AND (requests.status IN ('PENDING', 'APPROVED') OR (
+               requests.status = 'SENT' AND EXISTS (
+                 SELECT 1 FROM quote_versions AS versions
+                 WHERE versions.tenant_id = requests.tenant_id
+                   AND versions.quote_request_id = requests.id
+                   AND versions.send_state = 'SENT'
+                   AND versions.presented_at > closed.won_at
+                   AND versions.expires_at > now()
+               )
+             ))`,
+          [job.tenantId, job.conversationId, opportunityId],
+        );
         return opportunityId;
       });
     },
@@ -1705,6 +1727,7 @@ export function createSalesStore(pool: Pool) {
                 reasonCode: reasonCode ?? null,
                 requestDetail: summary ?? null,
               });
+              await reopenPurchasedContactForQuote(client, job.tenantId, row.contact_id);
             }
             // O item devolvido é o do pedido que o dono já tem. Um turno de outro
             // item não pode usar este pedido para suprimir a Pendência nova.
@@ -1771,6 +1794,7 @@ export function createSalesStore(pool: Pool) {
             reasonCode: reasonCode ?? null,
             requestDetail: summary ?? null,
           });
+          await reopenPurchasedContactForQuote(client, job.tenantId, row.contact_id);
           return { id: requestId, item: quoteScopeItem(scope) };
         }),
       );

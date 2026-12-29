@@ -42,17 +42,42 @@ const paymentDecisionSchema = z
     }
   });
 
+const MAX_NAMED_ITEM_CHARS = 60;
+/** Palavras de uma fala do cliente: "quanto fica a escovação" não é o nome de um item. */
+const CUSTOMER_SPEECH_PATTERN =
+  /(?<!\p{L})(?:quanto|qual|quais|quero|queria|gostaria|preciso|tem|voc[êe]s?|oi|ol[áa]|me|pra mim)(?!\p{L})|[?!\n]/iu;
+
+/**
+ * O item do pedido, quando dá para dizê-lo numa frase. Sem ele, o cliente que falou
+ * de dois assuntos não sabe de qual é o valor (Brian, 29/12/2026).
+ */
+function namedQuoteItem(summary: string | null | undefined): string | null {
+  const item = summary
+    ?.split('·', 1)[0]
+    ?.trim()
+    .replace(/[.,;:]+$/, '');
+  if (!item || item.length > MAX_NAMED_ITEM_CHARS || CUSTOMER_SPEECH_PATTERN.test(item)) {
+    return null;
+  }
+  return item.replace(/^\p{Lu}(?=\p{Ll})/u, (letter) => letter.toLowerCase());
+}
+
 export function renderQuoteProposal(input: {
   valueType: 'ESTIMATE' | 'FINAL';
   amountCents: number;
   conditions: string | null;
+  requestSummary?: string | null;
 }): string {
   const value = new Intl.NumberFormat('pt-BR', {
     style: 'currency',
     currency: 'BRL',
   }).format(input.amountCents / 100);
   const label = input.valueType === 'ESTIMATE' ? 'valor estimado' : 'valor final';
-  const parts = [`Consegui confirmar pra você. O ${label} fica em ${value}.`];
+  const item = namedQuoteItem(input.requestSummary);
+  const opening = item
+    ? `Consegui o orçamento de ${item} pra você.`
+    : 'Consegui confirmar pra você.';
+  const parts = [`${opening} O ${label} fica em ${value}.`];
   if (input.conditions) parts.push(input.conditions);
   parts.push('Esse valor é válido por 7 dias se o escopo não mudar.');
   if (input.valueType === 'ESTIMATE') {
@@ -128,7 +153,7 @@ export function registerQuotePaymentRoutes(
           requestId,
           approval,
           correlationId: request.id,
-          body: renderQuoteProposal(approval),
+          bodyFor: renderQuoteProposal,
           scope: actor.scope,
         });
         if (result.status === 'forbidden')

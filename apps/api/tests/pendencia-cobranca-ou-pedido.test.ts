@@ -7,6 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
+  FITTING_FIXED_TEXTS,
   HANDOFF_CUSTOMER_MESSAGES,
   isWaitingMessageReply,
   RejectedDecisionError,
@@ -208,7 +209,7 @@ describe('cancelar com um pedido de horário em espera', () => {
       raw(['Pode deixar, não vou cancelar'], chasing),
     );
 
-    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.PERSON]);
+    expect(result.reply_parts).toEqual([FITTING_FIXED_TEXTS.PERSON_AGAIN]);
     expect(await ownerRequest(messages, result)).toBe('não cancela não');
   });
 
@@ -416,7 +417,7 @@ describe('pergunta ou item novo com um pedido em espera', () => {
       raw([], handoff('UNCATALOGUED_QUOTE')),
     ]) {
       expect(turn(context, decision)).toMatchObject({
-        reply_parts: [HANDOFF_CUSTOMER_MESSAGES.QUOTE],
+        reply_parts: [FITTING_FIXED_TEXTS.QUOTE_AGAIN],
         handoff: { requested: true, reason_code: 'UNCATALOGUED_QUOTE' },
       });
     }
@@ -545,7 +546,7 @@ describe('Handoff do assunto em espera com a resposta a outro assunto', () => {
       raw([reply], { ...handoff(reason), knowledge_status }),
     );
 
-    expect(result.reply_parts).toEqual([reply]);
+    expect(result.reply_parts).toEqual([reply, 'Vou ver com a equipe e já te retorno.']);
     expect(await ownerRequest(messages, result)).toBe('vcs têm hospedagem pra cachorro?');
   });
 
@@ -561,7 +562,9 @@ describe('Handoff do assunto em espera com a resposta a outro assunto', () => {
     );
 
     expect(result).toMatchObject({
-      reply_parts: [HANDOFF_CUSTOMER_MESSAGES.PERSON],
+      reply_parts: [
+        /ngm me responde/.test(message) ? FITTING_FIXED_TEXTS.LATE : FITTING_FIXED_TEXTS.COMPLAINT,
+      ],
       handoff: { requested: true, reason_code: 'COMPLAINT_OR_REFUND' },
     });
   });
@@ -580,7 +583,7 @@ describe('Handoff do assunto em espera com a resposta a outro assunto', () => {
       raw(['A hidratação não está no catálogo'], handoff('UNCATALOGUED_QUOTE')),
     );
 
-    expect(result.reply_parts).toEqual([HANDOFF_CUSTOMER_MESSAGES.QUOTE]);
+    expect(result.reply_parts).toEqual([FITTING_FIXED_TEXTS.QUOTE_AGAIN]);
   });
 });
 

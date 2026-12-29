@@ -178,7 +178,7 @@ export async function simulateAssistantTurn(
             reason: error.message,
           }),
         );
-        return { decision: rejectedDecisionFallback(context), styleWarnings: null };
+        return { decision: rejectedDecisionFallback(context, error), styleWarnings: null };
       }),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(() => {

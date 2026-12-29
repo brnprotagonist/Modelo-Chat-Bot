@@ -311,8 +311,11 @@ export function CrmContactPopup({
           </div>
           {card.lastQuoteCents !== null ? (
             <div>
-              <dt>Último valor</dt>
-              <dd className="crm-contact-cents">{money(card.lastQuoteCents)}</dd>
+              <dt>Último orçamento</dt>
+              <dd className="crm-contact-cents">
+                {money(card.lastQuoteCents)}
+                {card.lastQuoteItem ? ` · ${card.lastQuoteItem}` : null}
+              </dd>
             </div>
           ) : null}
           {card.pending ? (

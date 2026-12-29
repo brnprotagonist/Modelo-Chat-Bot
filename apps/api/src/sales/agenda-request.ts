@@ -248,16 +248,58 @@ export function agendaTurnRequest(
   now: Date,
   timeZone: string,
 ): AgendaDayRequest | null {
+  return readTurnRequest(messages, now, timeZone).request;
+}
+
+/**
+ * Horas que o cliente pediu, da mais nova para a mais antiga, desde a mensagem que
+ * nomeou o dia ("sexta 14h", depois "e às 16h?"). Sem isso a oferta traria só os
+ * primeiros horários do dia e a vaga pedida, mesmo livre, nunca poderia ser marcada.
+ */
+export function agendaAskedMinutes(
+  messages: ContextPack['recent_messages'],
+  now: Date,
+  timeZone: string,
+): number[] {
+  const { request, texts } = readTurnRequest(messages, now, timeZone);
+  return [...new Set((request ? texts : texts.slice(0, 1)).flatMap(askedMinutesIn))];
+}
+
+const CLOCK_PATTERN =
+  /(?<![\d/])(\d{1,2})(?:\s*(?:h(?:rs?|oras?)?|:)\s*([0-5]\d)?(?![a-z\d])|(?=\s+da\s+(?:manha|tarde|noite)\b))(?:\s+da\s+(manha|tarde|noite))?/g;
+const FIRST_LIKELY_HOUR = 7;
+
+/** "14h", "14:30", "3h da tarde", "3 da tarde"; "às 3h" sem período é a tarde. */
+export function askedMinutesIn(text: string): number[] {
+  return [...normalized(text).matchAll(CLOCK_PATTERN)].flatMap((match) => {
+    const hour = Number(match[1]);
+    const period = match[3];
+    const afternoon =
+      hour < 12 &&
+      (period === 'tarde' || period === 'noite' || (!period && hour < FIRST_LIKELY_HOUR));
+    const minutes = (afternoon ? hour + 12 : hour) * 60 + Number(match[2] ?? 0);
+    return hour <= 23 && minutes < MINUTES_PER_DAY ? [minutes] : [];
+  });
+}
+
+/** O pedido de dia que vale neste turno e as mensagens do cliente desde ele. */
+function readTurnRequest(
+  messages: ContextPack['recent_messages'],
+  now: Date,
+  timeZone: string,
+): { request: AgendaDayRequest | null; texts: string[] } {
+  const texts: string[] = [];
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (!message || message.direction !== 'INBOUND' || !message.body) continue;
+    texts.push(message.body);
     const sentAt = new Date(message.sent_at);
     const request = agendaDayRequest(
       message.body,
       Number.isNaN(sentAt.getTime()) ? now : sentAt,
       timeZone,
     );
-    if (request) return request;
+    if (request) return { request, texts };
   }
-  return null;
+  return { request: null, texts };
 }

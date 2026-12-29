@@ -15,7 +15,10 @@ const { company_configuration: companyConfiguration } = JSON.parse(
 
 const REQUEST = 'Quero agendar banho e tosa pro Thor na sexta às 14h';
 const QUESTION = 'Me confirma o porte dele e o seu nome, por favor?';
-const BACKEND_QUESTION = 'Pra pedir a confirmação do horário, me passa seu nome e porte do pet?';
+/** O Handoff junta as duas frases numa bolha: elas têm pontuação entre si. */
+const finished = (phrase: string, action: string) =>
+  action === 'HANDOFF' && /[\p{L}\d]$/u.test(phrase) ? `${phrase}.` : phrase;
+const BACKEND_QUESTION = 'Pra pedir a confirmação do horário, me passa seu nome e o porte do pet?';
 
 /** Decisão real do comparativo de 22/12/2026, conversa 1, turno 5. */
 const DECISION = {
@@ -181,7 +184,9 @@ describe.each(ACTION_NAMES)('%s sem vaga da agenda', (action) => {
     'Atendemos com horário marcado',
     'O banho do Thor segue em análise com a equipe pro horário de sexta às 14h',
   ])('mantém "%s"', async (phrase) => {
-    expect(await replyFor([phrase, QUESTION], { action })).toBe(`${phrase} ${QUESTION}`);
+    expect(await replyFor([phrase, QUESTION], { action })).toBe(
+      `${finished(phrase, action)} ${QUESTION}`,
+    );
   });
 });
 
@@ -291,7 +296,7 @@ describe.each(ACTION_NAMES)('%s com vaga real da agenda', (action) => {
     'mantém "%s"',
     async (phrase) => {
       expect(await replyFor([phrase, QUESTION], { action, context: { agenda: AGENDA } })).toBe(
-        `${phrase} ${QUESTION}`,
+        `${finished(phrase, action)} ${QUESTION}`,
       );
     },
   );

@@ -558,3 +558,56 @@ describe('preço do serviço na oferta', () => {
     );
   });
 });
+
+/**
+ * Atendimento de 29/12/2026: a oferta trazia só os primeiros horários do dia, então
+ * quem pedia "sexta às 14h" não conseguia marcar nem com a vaga livre.
+ */
+describe('hora que o cliente pediu', () => {
+  it.each([
+    ['quero marcar sexta 14h', 'sexta, 04/12 às 14:00'],
+    ['tem vaga sexta às 3 da tarde?', 'sexta, 04/12 às 15:00'],
+    ['sexta às 16:30 dá?', 'sexta, 04/12 às 16:30'],
+    ['pode ser sexta 9h da manhã', 'sexta, 04/12 às 09:00'],
+  ])('livre, entra na oferta: "%s"', async (requestText, label) => {
+    const offered = labels(await loadAgenda({ requestText }));
+    expect(offered[0]).toBe(label);
+    expect(offered).toHaveLength(3);
+  });
+
+  it('ocupada, a oferta traz as vagas mais perto dela', async () => {
+    const offered = labels(
+      await loadAgenda({
+        requestText: 'quero marcar sexta 14h',
+        busy: [{ start: at('2026-12-04', '14:00'), end: at('2026-12-04', '15:00') }],
+      }),
+    );
+    expect(offered).toEqual([
+      'sexta, 04/12 às 12:00',
+      'sexta, 04/12 às 13:00',
+      'sexta, 04/12 às 15:00',
+    ]);
+  });
+
+  it('continua valendo quando o cliente só confirma no turno seguinte', async () => {
+    const agenda = await loadAgenda({
+      messages: [
+        inbound('quero marcar sexta 14h'),
+        outbound('Tenho sexta às 14:00. Posso marcar?', now),
+        inbound('pode'),
+      ],
+    });
+    expect(labels(agenda)[0]).toBe('sexta, 04/12 às 14:00');
+  });
+
+  it('a hora de um dia antigo não segue para o dia novo', async () => {
+    const agenda = await loadAgenda({
+      messages: [inbound('quero marcar sexta 14h'), inbound('melhor quinta')],
+    });
+    expect(labels(agenda)).toEqual([
+      'quinta, 03/12 às 08:00',
+      'quinta, 03/12 às 09:00',
+      'quinta, 03/12 às 10:00',
+    ]);
+  });
+});

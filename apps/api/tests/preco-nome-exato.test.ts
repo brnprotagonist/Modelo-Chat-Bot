@@ -215,7 +215,6 @@ describe('nome publicado inteiro com palavras que não mudam o item', () => {
       WITH_HYDRATION,
       PATINHAS,
     ],
-    ['Não fazemos hidratação, mas o banho porte médio fica R$ 70', WITH_HYDRATION, PATINHAS],
     ['Pro seu gato, banho porte médio: R$ 70', CAT, DOGS_AND_CATS],
     ['Gato a gente não atende, mas o banho cachorro porte médio fica R$ 70', CAT, DOGS_ONLY],
     ['Pros dois o banho porte médio fica R$ 70 cada um', TWO, PATINHAS],

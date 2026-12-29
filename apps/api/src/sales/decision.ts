@@ -1,15 +1,9 @@
-import { withoutBusinessHours } from './business-facts.js';
 import { catalogReplyInsteadOfWaiting } from './catalog-price-request.js';
 import { resolveKnowledgeSource } from './knowledge-source.js';
 import { aliasedReplyTexts, replyTexts } from './reply-shape.js';
 import type { ContactStage, PendingSubject } from '@pulso/database';
 import { conversationStyleWarnings } from '../evals.js';
-import {
-  agendaActionReplyParts,
-  agendaTemplateReplyParts,
-  customerSlotChoice,
-  mentionsUnavailableTime,
-} from './agenda.js';
+import { agendaActionReplyParts, agendaTemplateReplyParts, customerSlotChoice } from './agenda.js';
 import type { ContextPack, SalesExternalAdapters, SalesTurnDecision } from './contracts.js';
 import {
   withoutUnaskedPerson,
@@ -37,12 +31,33 @@ import {
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { grantsHeldCondition } from './condition-grant.js';
 import { asksAnotherSubject, withChangeForOwner, withoutRepeatedHandoff } from './pending-chase.js';
+import { lastReplyBodies } from './booking-acceptance.js';
+import { withOfferedSlots } from './slot-offer.js';
+import { withIgnoredQuestionForwarded, withOwnerAnswerForDenial } from './unpublished-denial.js';
 import { statesPixData } from './pix-data.js';
 import { withoutDanglingConnectives } from './reply-connective.js';
 import { bookingRequestReply } from './booking-request-reply.js';
-import { asksForCancellation, missingSchedulingDataQuestion } from './scheduling-question.js';
+import {
+  FORWARDED_QUESTION_AGAIN,
+  FORWARDED_QUESTION_REPLY,
+  leavesUnanswered,
+  withPendencyForPromise,
+  withPublishedAnswerBeforeQuote,
+  withQuoteForOwner,
+} from './owner-quote.js';
+import { joinBrokenSentences, joinSentences, wholeSentenceBubbles } from './reply-bubbles.js';
+import {
+  ASKING_PATTERN,
+  asksForCancellation,
+  missingSchedulingDataQuestion,
+} from './scheduling-question.js';
 import { withoutRefusedComplements, withoutUnapprovedPriceParts } from './unapproved-price-part.js';
-import { turnIsAboutScheduling, withoutUnconfirmedTime } from './unconfirmed-time.js';
+import {
+  offersUnavailableTime,
+  sentencesOf,
+  turnIsAboutScheduling,
+  withoutUnconfirmedTime,
+} from './unconfirmed-time.js';
 import { withoutUnpublishedClaims, withUnpublishedQuestionForOwner } from './unpublished-claim.js';
 import { withoutUnpublishedTotal } from './unpublished-total.js';
 import {
@@ -1172,6 +1187,7 @@ function softenColdTechnicalLanguage(value: string): string {
     .replace(/\ba partir dessa necessidade\b/gi, 'com base nisso')
     .replace(/\bconduzir o pr[oó]ximo passo\b/gi, 'seguir daqui')
     .replace(/\bcontexto comercial\b/gi, 'o que você já contou')
+    .replace(/\bconfigura[cç][aã]o que (?:eu )?tenho\b/gi, 'informação que eu tenho')
     .replace(/\bhandoff\b/gi, 'atendimento humano')
     .replace(/\blead\b/gi, 'cliente')
     .replace(/\bpr[oó]xima a[cç][aã]o\b/gi, 'próximo passo')
@@ -1181,35 +1197,24 @@ function softenColdTechnicalLanguage(value: string): string {
     .replace(/^./, (char) => char.toUpperCase());
 }
 
-/**
- * Junta partes numa só. A frase do preço termina antes da seguinte: em "R$ 160 pro
- * porte grande Quer marcar?" a pergunta pareceria falar do valor.
- */
-function joinReplyParts(parts: readonly string[]): string {
-  return parts
-    .map((part, index) =>
-      index < parts.length - 1 && /[\p{L}\p{N})]$/u.test(part) && hasCommercialValue(part)
-        ? `${part}.`
-        : part,
-    )
-    .join(' ');
-}
-
 function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
-  const cleanedParts = decision.reply_parts.map((part) => part.trim()).filter(Boolean);
-  const replyText = joinReplyParts(cleanedParts);
-  if (!replyText || replyText.length > MAX_REPLY_TOTAL_CHARS) return decision;
+  const cleanedParts = joinBrokenSentences(
+    decision.reply_parts.map((part) => part.trim()).filter(Boolean),
+  );
+  const replyText = joinSentences(cleanedParts);
+  if (!replyText) return decision;
+  if (replyText.length > MAX_REPLY_TOTAL_CHARS) return { ...decision, reply_parts: cleanedParts };
 
   if (decision.proposed_action === 'HANDOFF') {
-    if (replyText.length <= MAX_REPLY_PART_CHARS) {
-      return { ...decision, reply_parts: [replyText] };
-    }
-    return decision;
+    return {
+      ...decision,
+      reply_parts: replyText.length <= MAX_REPLY_PART_CHARS ? [replyText] : cleanedParts,
+    };
   }
 
   if (cleanedParts.length === 3) {
     const first = cleanedParts[0]!.replace(/\.$/, '');
-    const second = joinReplyParts(cleanedParts.slice(1)).replace(/\.$/, '');
+    const second = joinSentences(cleanedParts.slice(1)).replace(/\.$/, '');
     if (first.length <= MAX_REPLY_PART_CHARS && second.length <= MAX_REPLY_PART_CHARS) {
       return { ...decision, reply_parts: [first, second] };
     }
@@ -1217,34 +1222,12 @@ function rebalanceReplyParts(decision: SalesTurnDecision): SalesTurnDecision {
 
   const needsRebalance =
     cleanedParts.length > 2 || cleanedParts.some((part) => part.length > MAX_REPLY_PART_CHARS);
-  if (!needsRebalance) return { ...decision, reply_parts: cleanedParts };
-
-  const minSplitAt = Math.max(1, replyText.length - MAX_REPLY_PART_CHARS);
-  const maxSplitAt = Math.min(MAX_REPLY_PART_CHARS, replyText.length - 1);
-  let splitAt = -1;
-  for (const boundary of ['. ', '? ', '! ']) {
-    const index = replyText.lastIndexOf(boundary, maxSplitAt - 1);
-    const candidate = index >= 0 ? index + 1 : -1;
-    if (candidate >= minSplitAt) splitAt = Math.max(splitAt, candidate);
-  }
-  if (splitAt < 0) {
-    const whitespace = replyText.lastIndexOf(' ', maxSplitAt);
-    if (whitespace >= minSplitAt) splitAt = whitespace;
-  }
-  if (splitAt < minSplitAt || splitAt > maxSplitAt) return decision;
-
-  const first = replyText.slice(0, splitAt).trim();
-  const second = replyText.slice(splitAt).trim();
-  if (
-    !first ||
-    !second ||
-    first.length > MAX_REPLY_PART_CHARS ||
-    second.length > MAX_REPLY_PART_CHARS
-  ) {
-    return decision;
-  }
-
-  return { ...decision, reply_parts: [first, second] };
+  return {
+    ...decision,
+    reply_parts: needsRebalance
+      ? wholeSentenceBubbles(cleanedParts, MAX_REPLY_PART_CHARS)
+      : cleanedParts,
+  };
 }
 
 /** Falas fixas de espera: o turno que repete o valor não as envia junto. */
@@ -1291,7 +1274,7 @@ function guardedReplyText(part: string, context: ContextPack): string | null {
   ) {
     return null;
   }
-  if (mentionsUnavailableTime(text, context)) return null;
+  if (offersUnavailableTime(text, context)) return null;
   return text;
 }
 
@@ -2036,6 +2019,8 @@ function normalizeDecisionForParse(input: unknown, context: ContextPack): unknow
   if (!fixedHandoffReply && !hasUsableReplyParts(decision.reply_parts)) {
     if (decision.out_of_scope === true) {
       decision.reply_parts = outOfScopeDeclineReplyParts(context);
+    } else if (decision.chasing_pending_subject === true && context.open_pendencies?.[0]) {
+      decision.reply_parts = [waitingMessageForSubject(context.open_pendencies[0].subject)];
     } else if (!fillAgendaReply(decision, context)) fillQuoteReply(decision);
   }
   if (Object.hasOwn(decision, 'agendaAction')) {
@@ -2169,7 +2154,7 @@ function passesReplyGuards(text: string, context: ContextPack): boolean {
   if (paidOrderPattern.test(normalized) || pendingSubjectDecisionPattern.test(normalized)) {
     return false;
   }
-  return !mentionsUnavailableTime(withoutBusinessHours(text, context), context);
+  return !offersUnavailableTime(text, context);
 }
 
 /**
@@ -2250,6 +2235,22 @@ function questionHandoffReplyParts(
   }
   const parts = withoutRepeatedGreeting(modelReplyParts, context)
     .map((part) => withoutFixedWaitingText(softenColdTechnicalLanguage(part)))
+    .map((part) =>
+      passesReplyGuards(part, context)
+        ? part
+        : sentencesOf(part)
+            .filter(
+              (sentence, index, sentences) =>
+                passesReplyGuards(sentence, context) &&
+                // "Ele te responde por aqui" fala de quem a frase barrada nomeou.
+                !(
+                  /^(?:ele|ela|isso|ess[ae])\b/i.test(sentence.trim()) &&
+                  index > 0 &&
+                  !passesReplyGuards(sentences[index - 1]!, context)
+                ),
+            )
+            .join(' '),
+    )
     .filter(
       (part) =>
         part && part !== CONTINUATION_WITHOUT_GREETING_REPLY && passesReplyGuards(part, context),
@@ -2307,15 +2308,35 @@ function leavesQuestionWaiting(decision: SalesTurnDecision, context: ContextPack
 export function validateSalesDecision(input: unknown, context: ContextPack): SalesTurnDecision {
   const emergency = emergencyDecision(context);
   if (emergency) return emergency;
-  const decision = withPetSafety(validateOrdinaryDecision(input, context), context);
+  const decision = withFittingFixedText(
+    withReturnPromise(
+      withPendencyForPromise(
+        withIgnoredQuestionForwarded(
+          withOfferedSlots(
+            withOwnerAnswerForDenial(
+              withPetSafety(validateOrdinaryDecision(input, context), context),
+              context,
+            ),
+            context,
+          ),
+          context,
+        ),
+        context,
+      ),
+      context,
+    ),
+    context,
+  );
   const written = isDecisionRecord(input)
     ? [...replyTexts(input.reply_parts), ...aliasedReplyTexts(input)]
     : [];
+  const saidLastTurn = lastReplyBodies(context).join('\n').includes(FORWARDED_QUESTION_REPLY);
   return {
     ...decision,
-    reply_parts: withoutDanglingConnectives(
-      decision.reply_parts,
-      written.map(softenColdTechnicalLanguage),
+    reply_parts: withoutRepeatedSentence(
+      withoutDanglingConnectives(decision.reply_parts, written.map(softenColdTechnicalLanguage)),
+    ).map((part) =>
+      saidLastTurn ? part.replace(FORWARDED_QUESTION_REPLY, FORWARDED_QUESTION_AGAIN) : part,
     ),
   };
 }
@@ -2349,6 +2370,135 @@ function asQuestionHandoff(input: unknown, decision: SalesTurnDecision): unknown
     proposed_action: 'HANDOFF',
     handoff: { ...input.handoff, requested: true },
   };
+}
+
+/** "não tenho aqui, viu?" não pede nada ao cliente. */
+const TAG_QUESTION_PATTERN = /,?\s*\b(?:viu|ta|ne|ok|ta bom)\s*\?/g;
+const RETURN_BY_TEAM_PATTERN =
+  /\b(?:equipe|pessoal|time|responsavel|don[oa]|alguem|pessoa|meninas)\b|\b(?:vou|vamos|deixa eu)\b.{0,60}\b(?:confirm|verific|pergunt|pass|encaminh|avis|chec|ver|pedir)\w*/;
+
+/**
+ * O dono recebe a pergunta, mas o cliente leu só "não sei" e nenhum próximo passo: a
+ * resposta diz que alguém vai retornar.
+ */
+function withReturnPromise(decision: SalesTurnDecision, context: ContextPack): SalesTurnDecision {
+  const text = decision.reply_parts.join(' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  if (
+    decision.proposed_action !== 'HANDOFF' ||
+    decision.handoff.reason_code !== 'UNANSWERED_QUESTION' ||
+    decision.agendaAction ||
+    (caresForAnimals(context) && emergencyGoesOn(context)) ||
+    ASKING_PATTERN.test(text.replace(TAG_QUESTION_PATTERN, '')) ||
+    waitingPromisePattern.test(text) ||
+    RETURN_BY_TEAM_PATTERN.test(text) ||
+    !leavesUnanswered(text)
+  ) {
+    return decision;
+  }
+  return { ...decision, reply_parts: [...decision.reply_parts, FORWARDED_QUESTION_REPLY] };
+}
+
+/** Variações da fala fixa: a mesma duas vezes seguidas parece um robô que não leu. */
+export const FITTING_FIXED_TEXTS = {
+  COMPLAINT:
+    'Sinto muito por isso. Já deixei seu caso com o responsável, ele te responde por aqui em breve.',
+  COMPLAINT_AGAIN:
+    'Sinto muito por isso. Passei essa parte pro responsável também, ele te responde por aqui.',
+  LATE: 'Sinto muito pela demora. O responsável já está com o seu pedido e te responde por aqui.',
+  PERSON_AGAIN: 'Certo, passei isso pro responsável também. Ele te responde por aqui.',
+  QUOTE_AGAIN: 'Vou ver esse valor com a equipe também e já te retorno.',
+} as const;
+const LATE_ANSWER_PATTERN =
+  /\b(?:ngm|ninguem|demor\w*|descaso|cade|ate agora|esperando|sem resposta|nao respond\w*)\b/;
+const CANCELLATION_REQUEST_PATTERN = /\b(?:cancel|desmarc)\w*/;
+
+const REFUND_REQUEST_PATTERN = /\b(?:dinheiro de volta|reembols\w*|devol\w*|estorn\w*)\b/;
+const UPSET_PATTERN = /\b(?:descaso|absurdo|palhacada|vergonha|falta de respeito)\b/;
+const PAYMENT_CHECK_PATTERN = /\b(?:pix|comprovante|pag\w*|paguei|confirmad[oa]|caiu)\b/;
+
+/**
+ * "Ainda estou cuidando do seu pedido" não responde a quem pede reembolso, reclama do
+ * descaso ou pergunta do Pix. Cada fala sai uma vez; depois volta a espera do assunto.
+ */
+function fittingWait(turn: string, context: ContextPack): string | null {
+  const subjects = (context.open_pendencies ?? []).map(({ subject }) => subject);
+  if (subjects.includes('comprovante') && PAYMENT_CHECK_PATTERN.test(turn)) {
+    return waitingMessageForSubject('comprovante');
+  }
+  if (!subjects.includes('atendimento')) return null;
+  const fitting = REFUND_REQUEST_PATTERN.test(turn)
+    ? FITTING_FIXED_TEXTS.COMPLAINT_AGAIN
+    : UPSET_PATTERN.test(turn)
+      ? FITTING_FIXED_TEXTS.LATE
+      : null;
+  const repeated = context.recent_messages.some(
+    ({ direction, body }) => direction === 'OUTBOUND' && fitting && body?.includes(fitting),
+  );
+  return repeated ? null : fitting;
+}
+
+/**
+ * "Claro!" não responde a quem reclama, e o cliente que ouviu a fala fixa não a ouve de
+ * novo igual. Só o texto muda; o motivo e a Pendência ficam.
+ */
+function withFittingFixedText(
+  decision: SalesTurnDecision,
+  context: ContextPack,
+): SalesTurnDecision {
+  if (decision.reply_parts.length !== 1) return decision;
+  const [text] = decision.reply_parts;
+  const said = lastReplyBodies(context).join('\n');
+  const reply = (replyText: string) => ({ ...decision, reply_parts: [replyText] });
+  if (text === HANDOFF_CUSTOMER_MESSAGES.QUOTE) {
+    return said.includes(text) ? reply(FITTING_FIXED_TEXTS.QUOTE_AGAIN) : decision;
+  }
+  const turn = currentCustomerTurnText(context)
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase();
+  if (isWaitingMessageReply(decision.reply_parts)) {
+    const fitting = fittingWait(turn, context);
+    return fitting ? reply(fitting) : decision;
+  }
+  if (text !== HANDOFF_CUSTOMER_MESSAGES.PERSON) return decision;
+  const again = said.includes(text) || said.includes(FITTING_FIXED_TEXTS.COMPLAINT);
+  const cancels = CANCELLATION_REQUEST_PATTERN.test(turn);
+  const complains = decision.handoff.reason_code === 'COMPLAINT_OR_REFUND' && !cancels;
+  if ((again || complains) && !cancels && LATE_ANSWER_PATTERN.test(turn)) {
+    return reply(FITTING_FIXED_TEXTS.LATE);
+  }
+  if (complains) {
+    return reply(FITTING_FIXED_TEXTS[again ? 'COMPLAINT_AGAIN' : 'COMPLAINT']);
+  }
+  return again ? reply(FITTING_FIXED_TEXTS.PERSON_AGAIN) : decision;
+}
+
+const PERSON_NOUN_PATTERN =
+  /\b(?:don[oa]|responsavel|equipe|alguem|pessoa|pessoal|veterinari[oa]|banhista|atendente|gerente)\b/;
+
+/** O backend e o modelo às vezes dizem a mesma frase: a segunda sai. */
+function withoutRepeatedSentence(replyParts: readonly string[]): string[] {
+  const seen = new Set<string>();
+  let named = false;
+  const kept = replyParts.map((part) => {
+    const sentences = sentencesOf(part);
+    const fresh = sentences.filter((sentence) => {
+      const key = sentence
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .toLowerCase()
+        .replace(/\b(?:ao|pro|para o|no)\b/g, 'o')
+        .replace(/[^\p{L}\d]+/gu, ' ')
+        .trim();
+      // "Ele te responde por aqui" sem a frase que dizia quem é "ele".
+      if (!named && /^el[ae] (?:ja )?(?:vai )?te\b/.test(key)) return false;
+      named ||= PERSON_NOUN_PATTERN.test(key);
+      if (key.split(' ').length < 4) return true;
+      return !seen.has(key) && seen.add(key);
+    });
+    return fresh.length === sentences.length ? part : joinSentences(fresh);
+  });
+  return kept.filter(Boolean);
 }
 
 function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTurnDecision {
@@ -2540,10 +2690,13 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   const handoffReplyParts = questionReplyParts(decision);
   // O cliente pediu outra coisa (a chave Pix) e o modelo a respondeu antes de
   // pedir os dados: só a pergunta deixaria o pedido dele sem resposta.
+  const asksAnotherThing = schedulingQuestion !== null && !turnIsAboutScheduling(context);
   const answersBeforeAsking =
-    schedulingQuestion !== null &&
-    !turnIsAboutScheduling(context) &&
-    handoffReplyParts?.join(' ').includes(schedulingQuestion);
+    asksAnotherThing &&
+    (handoffReplyParts?.join(' ').includes(schedulingQuestion) ||
+      (handoffReplyParts !== null &&
+        currentCustomerTurnText(context).includes('?') &&
+        !isWaitingMessageReply(handoffReplyParts)));
   if (schedulingQuestion && !answersBeforeAsking) {
     decision = { ...decision, reply_parts: [schedulingQuestion] };
     console.warn(JSON.stringify({ event: 'sales_decision_scheduling_question' }));
@@ -2769,10 +2922,7 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
 
   // Um horário na resposta precisa existir na oferta do backend; com ação de
   // agenda o texto é substituído pelo template, então o guard só vale sem ação.
-  if (
-    !decision.agendaAction &&
-    mentionsUnavailableTime(withoutBusinessHours(replyText, context), context)
-  ) {
+  if (!decision.agendaAction && offersUnavailableTime(replyText, context)) {
     if (openPendencyWaiting) return withWaitingReply(decision, openPendencyWaiting);
     throw new AgendaTimeRejectedError('AI reply mentioned a time outside the offered agenda slots');
   }
@@ -2813,6 +2963,34 @@ function validateOrdinaryDecision(input: unknown, context: ContextPack): SalesTu
   // Estilo nunca barra: a resposta reparada é enviada e os códigos ficam no log
   // (`sales_decision_style_warning`). Só as travas de conteúdo acima barram.
   styleWarningsFor(decision, lastCustomerMessage, commercial.values?.authorized === true);
+
+  const forOwner = withQuoteForOwner(decision, context, HANDOFF_CUSTOMER_MESSAGES.QUOTE);
+  decision =
+    forOwner === decision
+      ? withPublishedAnswerBeforeQuote(
+          decision,
+          proposed.reply_parts,
+          HANDOFF_CUSTOMER_MESSAGES.QUOTE,
+          (sentence) => {
+            const { values } = commercialReplyValues(sentence, context);
+            return (
+              values?.authorized === true &&
+              values.fromCatalog > 0 &&
+              passesReplyGuards(sentence, context)
+            );
+          },
+        )
+      : rebalanceReplyParts(forOwner);
+  // `Orçamento enviado` é do orçamento que o dono mandou. Um preço do catálogo não
+  // é orçamento, e o card ficaria com o valor de um assunto e o resumo de outro.
+  if (
+    decision.contact_stage === 'Orçamento enviado' &&
+    (commercial.values
+      ? commercial.values.fromCatalog > 0 && commercial.values.fromQuote === 0
+      : !context.approved_quote && !context.quote_state)
+  ) {
+    decision = { ...decision, contact_stage: 'Em atendimento' };
+  }
 
   return {
     ...decision,

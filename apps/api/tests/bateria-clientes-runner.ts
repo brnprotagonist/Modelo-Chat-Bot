@@ -10,7 +10,7 @@ import { agendaCatalogItemId } from '../src/integrations/agenda-settings.js';
 import { renderQuoteProposal } from '../src/quote-payment-routes.js';
 import type { AgendaAction, ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import type { SalesAgendaDeps } from '../src/sales/agenda.js';
-import { SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
+import { ONGOING_SALE_FALLBACK_REPLY, SALES_FALLBACK_REPLY } from '../src/sales/fallback.js';
 import { processSalesJob } from '../src/sales/worker.js';
 import { sendApprovedQuote } from '../src/whatsapp/outbound.js';
 import type { BatteryScenarioRow, BatteryTurn, ClientEvalSuite } from '../src/evals.js';
@@ -523,7 +523,7 @@ async function approveOwnerQuote(input: {
     requestId,
     approval,
     correlationId: null,
-    body: renderQuoteProposal(approval),
+    bodyFor: renderQuoteProposal,
     scope: 'TENANT',
   });
   if (result.status !== 'sent') {
@@ -745,7 +745,10 @@ function assertBadOutput(
     // A decisão sem `reply_parts` tem ação que o backend sabe compor, e a
     // decisão fora do schema é ajustada ou respondida com honestidade: o cliente
     // não pode receber o aviso genérico de descoberta.
-    if (result.sent.length === 0 || sent.includes(SALES_FALLBACK_REPLY)) {
+    if (
+      result.sent.length === 0 ||
+      [SALES_FALLBACK_REPLY, ONGOING_SALE_FALLBACK_REPLY].some((reply) => sent.includes(reply))
+    ) {
       throw new Error(
         `bateria: ${scenarioId} turno ${turnNumber} caiu no fallback genérico sem reply_parts: ${sent}`,
       );

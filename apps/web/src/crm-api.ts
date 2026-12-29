@@ -63,6 +63,7 @@ export type BoardCard = {
   lastActivityAt: string | null;
   pending: boolean;
   lastQuoteCents: number | null;
+  lastQuoteItem: string | null;
 };
 
 const statusOf = (e: unknown): number | undefined => {

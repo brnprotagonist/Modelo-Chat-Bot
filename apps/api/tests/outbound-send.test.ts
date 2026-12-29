@@ -91,6 +91,7 @@ describe('outbound send failure policy', () => {
         conversationId: 'conversation-1',
         phoneNumberId: 'phone-1',
         to: '5511999999999',
+        requestSummary: null,
         valueType: 'ESTIMATE' as const,
         amountCents: 180_000,
         conditions: null,
@@ -116,7 +117,7 @@ describe('outbound send failure policy', () => {
       requestId: 'quote-1',
       approval: { valueType: 'ESTIMATE' as const, amountCents: 180_000, conditions: null },
       correlationId: null,
-      body: 'O valor estimado fica em R$ 1.800,00.',
+      bodyFor: () => 'O valor estimado fica em R$ 1.800,00.',
       scope: 'TENANT' as const,
     };
 
@@ -154,6 +155,7 @@ describe('outbound send failure policy', () => {
               conversationId: 'conversation-1',
               phoneNumberId: 'phone-1',
               to: '5511999999999',
+              requestSummary: null,
               valueType: 'ESTIMATE' as const,
               amountCents: 180_000,
               conditions: '50% de entrada',

@@ -1548,6 +1548,7 @@ export function createDatabase(
           conversationId: row.conversation_id,
           phoneNumberId: row.phone_number_id,
           to: row.whatsapp_user_id,
+          requestSummary: typeof requestSummary === 'string' ? requestSummary : null,
           ...input,
         };
       });
@@ -1823,9 +1824,11 @@ export function createDatabase(
           conversation_id: string;
           phone_number_id: string | null;
           whatsapp_user_id: string;
+          request_summary: string | null;
         }>(
           `SELECT quote_requests.status, quote_requests.conversation_id, conversations.phone_number_id,
-                  contacts.whatsapp_user_id
+                  contacts.whatsapp_user_id,
+                  quote_requests.scope_snapshot->>'summary' AS request_summary
            FROM quote_requests
            JOIN conversations
              ON conversations.tenant_id = quote_requests.tenant_id
@@ -1894,6 +1897,7 @@ export function createDatabase(
           conversationId: requestRow.conversation_id,
           phoneNumberId: requestRow.phone_number_id,
           to: requestRow.whatsapp_user_id,
+          requestSummary: requestRow.request_summary,
           valueType: versionRow.value_type,
           amountCents: Number(versionRow.amount_cents),
           conditions: versionRow.conditions,

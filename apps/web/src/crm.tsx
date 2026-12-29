@@ -508,7 +508,10 @@ export function CrmPage({ onOpenConversation }: { onOpenConversation: (id: strin
           {card.nextBestAction || card.ownerSummary || 'Acompanhar atendimento.'}
         </p>
         {card.lastQuoteCents !== null && (
-          <p className="crm-card-value">{money(card.lastQuoteCents)}</p>
+          <p className="crm-card-value">
+            {card.lastQuoteItem ? `Orçamento de ${card.lastQuoteItem}: ` : 'Orçamento: '}
+            {money(card.lastQuoteCents)}
+          </p>
         )}
         {receipt ? (
           <CrmReceiptActions

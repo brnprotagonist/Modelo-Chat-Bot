@@ -15,7 +15,9 @@ import {
 import { nonOverlappingSlots, type FreeSlot } from '../integrations/calendar-slots.js';
 import { agendaCatalogItemId } from '../integrations/agenda-settings.js';
 import {
+  agendaAskedMinutes,
   agendaTurnRequest,
+  askedMinutesIn,
   compareLocalDates,
   localSlotKey,
   sameLocalDate,
@@ -30,7 +32,9 @@ import type {
   SalesTurnDecision,
 } from './contracts.js';
 import { AI_CONTACT_STAGES } from './contracts.js';
-import { relatedItems } from './catalog-specificity.js';
+import { catalogFor, catalogItemsNamedIn } from './catalog-price-request.js';
+import { mostSpecificItem, relatedItems } from './catalog-specificity.js';
+import { plain } from './scheduling-question.js';
 
 type Database = ReturnType<typeof createDatabase>;
 
@@ -71,6 +75,7 @@ export type SalesAgendaOmissionCode =
   | 'google_invalid_response';
 
 const SLOTS_PER_SERVICE = 3;
+const MAX_ASKED_TIMES = 2;
 const MAX_AGENDA_SERVICES = 5;
 const HORIZON_DAYS = 14;
 /**
@@ -175,16 +180,36 @@ function offerSlots(input: {
   capacity: number;
   justExpiredStart: string | null;
   request: AgendaDayRequest | null;
+  /** Horas que o cliente pediu: a vaga livre nelas vem primeiro. */
+  askedMinutes: readonly number[];
   timeZone: string;
 }): SalesAgendaSlot[] {
   const pool =
     input.request === null
       ? input.slots
       : slotsForRequest(input.slots, input.request, input.timeZone);
-  const candidates =
+  const asked = input.askedMinutes
+    .slice(0, MAX_ASKED_TIMES)
+    .flatMap(
+      (minutes) =>
+        pool.find((slot) => localSlotKey(slot.start, input.timeZone).minutes === minutes) ?? [],
+    );
+  const clashes = (slot: FreeSlot, other: FreeSlot) =>
     input.capacity === 1
-      ? nonOverlappingSlots(pool, SLOTS_PER_SERVICE)
-      : pool.slice(0, SLOTS_PER_SERVICE);
+      ? slot.start < other.end && other.start < slot.end
+      : slot.start.getTime() === other.start.getTime();
+  const firstAsked = asked.filter(
+    (slot, index) => !asked.slice(0, index).some((other) => clashes(slot, other)),
+  );
+  const rest = pool.filter((slot) => !firstAsked.some((other) => clashes(slot, other)));
+  const wanted = input.askedMinutes[0];
+  const candidates =
+    wanted !== undefined && firstAsked.length === 0
+      ? nearestSlots(pool, wanted, input.timeZone, clashes)
+      : [
+          ...firstAsked,
+          ...(input.capacity === 1 ? nonOverlappingSlots(rest, SLOTS_PER_SERVICE) : rest),
+        ].slice(0, SLOTS_PER_SERVICE);
   const expiredStart = input.justExpiredStart;
   const ordered = expiredStart
     ? [
@@ -196,6 +221,25 @@ function offerSlots(input: {
     start: slot.start.toISOString(),
     label: agendaSlotLabel(slot.start),
   }));
+}
+
+/** Sem vaga na hora pedida, as mais perto dela no primeiro dia com vaga. */
+function nearestSlots(
+  pool: readonly FreeSlot[],
+  wanted: number,
+  timeZone: string,
+  clashes: (slot: FreeSlot, other: FreeSlot) => boolean,
+): FreeSlot[] {
+  const keyed = pool.map((slot) => ({ slot, key: localSlotKey(slot.start, timeZone) }));
+  const firstDay = keyed[0]?.key.date;
+  const picked: FreeSlot[] = [];
+  for (const { slot } of keyed
+    .filter(({ key }) => firstDay && sameLocalDate(key.date, firstDay))
+    .sort((a, b) => Math.abs(a.key.minutes - wanted) - Math.abs(b.key.minutes - wanted))) {
+    if (picked.length >= SLOTS_PER_SERVICE) break;
+    if (!picked.some((other) => clashes(slot, other))) picked.push(slot);
+  }
+  return picked.sort((a, b) => a.start.getTime() - b.start.getTime());
 }
 
 /** Horários do dia e período pedidos; sem vaga neles, os do próximo dia aberto. */
@@ -291,6 +335,7 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
 
   const now = deps.now ? deps.now() : new Date();
   const request = agendaTurnRequest(input.recentMessages ?? [], now, settings.timeZone);
+  const askedMinutes = agendaAskedMinutes(input.recentMessages ?? [], now, settings.timeZone);
   const openReservation = await deps.database.getOpenReservationForConversation(
     input.tenantId,
     input.conversationId,
@@ -341,6 +386,7 @@ export async function loadSalesAgenda(input: LoadSalesAgendaInput): Promise<Load
         capacity: item.service.capacity,
         justExpiredStart,
         request,
+        askedMinutes,
         timeZone: settings.timeZone,
       }),
     }))
@@ -467,16 +513,72 @@ export function agendaTemplateReplyParts(input: {
   return leadIn ? [leadIn, ...input.template] : [...input.template];
 }
 
+/** Serviço da agenda citado por último na conversa; `null` em qualquer dúvida. */
+export function agendaServiceInConversation(context: ContextPack): string | null {
+  const agenda = context.agenda;
+  if (!agenda) return null;
+  const catalog = catalogFor(context);
+  for (const { body } of [...context.recent_messages].reverse()) {
+    const text = plain(body ?? '');
+    const named = catalogItemsNamedIn(catalog, text);
+    if (named.length === 0) continue;
+    const item = mostSpecificItem(text, named);
+    return agenda.services.find(({ name }) => name === item?.name)?.catalogItemId ?? null;
+  }
+  return null;
+}
+
+const MAX_FALLBACK_SLOTS = 4;
+
+/**
+ * Horários que respondem a este turno: os do serviço da conversa. Sem um serviço
+ * claro, os primeiros da agenda, cada horário uma vez só.
+ */
+export function slotLabelsForTurn(context: ContextPack): string[] {
+  const agenda = context.agenda;
+  if (!agenda) return [];
+  const catalogItemId = agendaServiceInConversation(context);
+  const services = catalogItemId
+    ? agenda.services.filter((service) => service.catalogItemId === catalogItemId)
+    : agenda.services;
+  const slots = services
+    .flatMap(({ offeredSlots }) => offeredSlots)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  return [...new Set(slots.map(({ label }) => label))].slice(0, MAX_FALLBACK_SLOTS);
+}
+
+/**
+ * A lista de horários como o cliente a lê. A oferta já traz a hora pedida quando ela
+ * está livre; se não está, a resposta diz isso antes das outras opções.
+ */
+export function slotOfferReplyParts(context: ContextPack): string[] {
+  const labels = slotLabelsForTurn(context);
+  if (labels.length === 0) return [AGENDA_NO_FREE_SLOTS];
+  const turn = currentCustomerMessages(context)
+    .map((message) => `${message.body ?? ''} ${message.media?.transcript ?? ''}`)
+    .join('\n');
+  const offered = new Set(labels.flatMap(askedMinutesIn));
+  const asked = askedMinutesIn(turn);
+  const weekdays = [...plain(turn).matchAll(weekdayPattern)].map((match) => match[1]!);
+  const otherDay =
+    weekdays.length > 0 &&
+    !labels.some((label) => weekdays.some((day) => plain(label).startsWith(day)));
+  const list = `${labels.join('; ')}.`;
+  const opening = otherDay
+    ? 'Nesse dia não tenho horário livre. Os mais próximos são: '
+    : asked.length > 0 && !asked.some((minutes) => offered.has(minutes))
+      ? 'Esse horário não está livre. Os mais próximos são: '
+      : 'Tenho estes horários livres: ';
+  return [`${opening}${list}`, 'Qual fica melhor para você?'];
+}
+
 /** Fallback determinístico quando a IA citou um horário que não recebeu. */
 export function agendaTimeFallbackDecision(context: ContextPack): SalesTurnDecision {
-  const labels = context.agenda ? offeredLabels(context.agenda) : [];
   const keptStage = AI_CONTACT_STAGES.find(
     (stage) => stage === context.contact.stage && stage !== 'Novo' && stage !== 'Sem interesse',
   );
   return {
-    reply_parts: labels.length
-      ? [`Tenho estes horários livres: ${labels.join('; ')}.`, 'Qual fica melhor para você?']
-      : [AGENDA_NO_FREE_SLOTS],
+    reply_parts: slotOfferReplyParts(context),
     intent: 'AGENDA',
     commercial_stage: 'AGENDAMENTO',
     contact_stage: keptStage ?? 'Em atendimento',

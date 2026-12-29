@@ -331,6 +331,9 @@ export type QuoteOutboundResult =
   | { status: 'sent'; version: number; messageId: string }
   | { status: 'uncertain' };
 
+/** Monta a mensagem do orçamento com o valor aprovado e o resumo do pedido. */
+type QuoteBody = (quote: QuoteApprovalInput & { requestSummary?: string | null }) => string;
+
 type PreparedQuoteSend = { version: number; phoneNumberId: string; to: string };
 
 async function deliverPreparedQuote(input: {
@@ -398,7 +401,7 @@ export async function sendApprovedQuote(input: {
   requestId: string;
   approval: QuoteApprovalInput;
   correlationId: string | null;
-  body: string;
+  bodyFor: QuoteBody;
   scope: ActorScope;
 }): Promise<QuoteOutboundResult> {
   const prepared = await input.database.prepareQuoteApproval(
@@ -410,7 +413,7 @@ export async function sendApprovedQuote(input: {
     input.scope,
   );
   if (prepared.status !== 'ok') return { status: prepared.status };
-  return deliverPreparedQuote({ ...input, prepared });
+  return deliverPreparedQuote({ ...input, body: input.bodyFor(prepared), prepared });
 }
 
 /**
@@ -427,7 +430,7 @@ export async function resendApprovedQuote(input: {
   tenantId: string;
   requestId: string;
   correlationId: string | null;
-  bodyFor: (approval: QuoteApprovalInput) => string;
+  bodyFor: QuoteBody;
   scope: ActorScope;
 }): Promise<QuoteOutboundResult> {
   const prepared = await input.database.prepareQuoteSendResend(

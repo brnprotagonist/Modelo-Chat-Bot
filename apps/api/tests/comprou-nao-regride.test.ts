@@ -13,8 +13,8 @@ import { processSalesJob } from '../src/sales/worker.js';
 /**
  * Achado #14 da jornada real de 01/12/2026: depois de `Comprou`, o pedido de
  * remarcação rebaixou a Etapa para "Em atendimento" enquanto "Hoje" contava a
- * venda. `Comprou` só nasce da confirmação de pagamento e só sai por ação
- * humana autorizada; nenhum caminho automático da IA desfaz a venda.
+ * venda. `Comprou` só nasce da confirmação de pagamento. Ele sai por ação humana
+ * autorizada ou por um orçamento novo; nenhuma fala da IA desfaz a venda.
  */
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -66,6 +66,19 @@ function handoffDecision(): SalesTurnDecision {
     handoff: { requested: true, reason: 'Cliente pediu remarcação depois da venda.' },
     memory_updates: [],
     opportunity_updates: [],
+  };
+}
+
+function quoteDecision(): SalesTurnDecision {
+  return {
+    ...replyDecision(),
+    reply_parts: ['Vou confirmar o valor com a equipe e já te retorno.'],
+    intent: 'ORCAMENTO',
+    contact_stage: 'Aguardando orçamento',
+    classification_reason: 'Cliente que já comprou pediu o preço de outro serviço.',
+    next_best_action: 'Dono define o valor.',
+    proposed_action: 'REQUEST_QUOTE',
+    opportunity_updates: [{ key: 'servico', value: 'Escovação' }],
   };
 }
 
@@ -222,5 +235,162 @@ describeWithDatabase('Comprou não regride por caminho automático', () => {
     await expect(
       database.moveContactStage(owner, tenantId, contactId, 'Em atendimento'),
     ).resolves.toBe('Em atendimento');
+  });
+
+  it('tira de Comprou quem pede um orçamento novo e mantém a venda anterior', async () => {
+    const contactId = randomUUID();
+    const conversationId = randomUUID();
+    const wonId = randomUUID();
+    const message = `wamid.comprou.${conversationId}.orcamento`;
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage, relationship)
+       VALUES ($1, $2, '5511990001415', 'Cliente que voltou', 'Comprou', 'CUSTOMER')`,
+      [contactId, tenantId],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id)
+       VALUES ($1, $2, $3, $4)`,
+      [conversationId, tenantId, contactId, phoneNumberId],
+    );
+    await pool.query(
+      `INSERT INTO opportunities (
+         id, tenant_id, conversation_id, contact_id, commercial_stage, temperature, signals,
+         signal_history, classification_reason, next_best_action, proposed_action, summary,
+         started_at, result, won_at, won_by_auth_subject
+       ) VALUES ($1, $2, $3, $4, 'WON', 'QUENTE', '[]', '[]', 'Venda anterior.', 'Nenhuma.',
+         'REPLY_ONLY', '{}', now() - interval '5 days', 'WON', now() - interval '5 days', $5)`,
+      [wonId, tenantId, conversationId, contactId, owner],
+    );
+    await pool.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, message_type, text_body, sent_at, direction
+       ) VALUES ($1, $2, $3, 'text', 'Quanto fica a escovação?', now(), 'INBOUND')`,
+      [tenantId, conversationId, message],
+    );
+    await pool.query(
+      `INSERT INTO conversation_jobs (
+         id, tenant_id, conversation_id, phone_number_id, latest_external_message_id, generation
+       ) VALUES ($1, $2, $3, $4, $5, 1)`,
+      [randomUUID(), tenantId, conversationId, phoneNumberId, message],
+    );
+
+    const job = await database.claimSalesJob();
+    if (!job) throw new Error('expected a claimable sales job');
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () => quoteDecision(),
+        sendWhatsAppText: async () => ({ messageId: `wamid.w2b.orcamento.${conversationId}` }),
+      },
+    });
+    expect(outcome.outcome).toBe('delivered');
+
+    const quotes = await pool.query<{ status: string; opportunity_id: string }>(
+      `SELECT status, opportunity_id FROM quote_requests WHERE tenant_id = $1 AND contact_id = $2`,
+      [tenantId, contactId],
+    );
+    expect(quotes.rows).toHaveLength(1);
+    expect(quotes.rows[0]!.status).toBe('PENDING');
+    expect(quotes.rows[0]!.opportunity_id).not.toBe(wonId);
+    expect(await stage(contactId)).toBe('Aguardando orçamento');
+
+    const kept = await pool.query<{ result: string; relationship: string }>(
+      `SELECT opportunities.result, contacts.relationship
+       FROM opportunities JOIN contacts ON contacts.id = opportunities.contact_id
+       WHERE opportunities.id = $1`,
+      [wonId],
+    );
+    expect(kept.rows[0]).toEqual({ result: 'WON', relationship: 'CUSTOMER' });
+  });
+
+  it('leva para a oportunidade nova o orçamento que ficou da venda anterior', async () => {
+    const contactId = randomUUID();
+    const conversationId = randomUUID();
+    const wonId = randomUUID();
+    const message = `wamid.comprou.${conversationId}.sobra`;
+    await pool.query(
+      `INSERT INTO contacts (id, tenant_id, whatsapp_user_id, display_name, stage, relationship)
+       VALUES ($1, $2, '5511990001416', 'Cliente com orçamento em aberto', 'Comprou', 'CUSTOMER')`,
+      [contactId, tenantId],
+    );
+    await pool.query(
+      `INSERT INTO conversations (id, tenant_id, contact_id, phone_number_id)
+       VALUES ($1, $2, $3, $4)`,
+      [conversationId, tenantId, contactId, phoneNumberId],
+    );
+    await pool.query(
+      `INSERT INTO opportunities (
+         id, tenant_id, conversation_id, contact_id, commercial_stage, temperature, signals,
+         signal_history, classification_reason, next_best_action, proposed_action, summary,
+         started_at, result, won_at, won_by_auth_subject
+       ) VALUES ($1, $2, $3, $4, 'WON', 'QUENTE', '[]', '[]', 'Venda anterior.', 'Nenhuma.',
+         'REPLY_ONLY', '{}', now() - interval '5 days', 'WON', now() - interval '5 days', $5)`,
+      [wonId, tenantId, conversationId, contactId, owner],
+    );
+    // [status, enviado antes da venda?]: só o último foi o orçamento que virou a venda.
+    const quotes = { pending: randomUUID(), sent: randomUUID(), sold: randomUUID() };
+    for (const [id, status, presented] of [
+      [quotes.pending, 'PENDING', null],
+      [quotes.sent, 'SENT', '1 day'],
+      [quotes.sold, 'SENT', '6 days'],
+    ] as const) {
+      await pool.query(
+        `INSERT INTO messages (
+           tenant_id, conversation_id, external_message_id, message_type, text_body, sent_at, direction
+         ) VALUES ($1, $2, $3, 'text', 'Quanto fica a ração?', now() - interval '6 days', 'INBOUND')`,
+        [tenantId, conversationId, `sobra-${id}`],
+      );
+      await pool.query(
+        `INSERT INTO quote_requests (
+           id, tenant_id, contact_id, conversation_id, opportunity_id,
+           source_external_message_id, scope_snapshot, scope_fingerprint, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, '{"summary":"Ração Maximum"}', $6, $7)`,
+        [id, tenantId, contactId, conversationId, wonId, `sobra-${id}`, status],
+      );
+      if (!presented) continue;
+      await pool.query(
+        `INSERT INTO quote_versions (
+           tenant_id, quote_request_id, version, value_type, amount_cents,
+           approved_by_auth_subject, send_state, external_message_id, presented_at, expires_at
+         ) VALUES ($1, $2, 1, 'FINAL', 15000, $3, 'SENT', $4,
+           now() - $5::interval, now() - $5::interval + interval '7 days')`,
+        [tenantId, id, owner, `wamid.${id}`, presented],
+      );
+    }
+    await pool.query(
+      `INSERT INTO messages (
+         tenant_id, conversation_id, external_message_id, message_type, text_body, sent_at, direction
+       ) VALUES ($1, $2, $3, 'text', 'Oi, voltei', now(), 'INBOUND')`,
+      [tenantId, conversationId, message],
+    );
+    await pool.query(
+      `INSERT INTO conversation_jobs (
+         id, tenant_id, conversation_id, phone_number_id, latest_external_message_id, generation
+       ) VALUES ($1, $2, $3, $4, $5, 1)`,
+      [randomUUID(), tenantId, conversationId, phoneNumberId, message],
+    );
+    const job = await database.claimSalesJob();
+    if (!job) throw new Error('expected a claimable sales job');
+    const outcome = await processSalesJob({
+      database,
+      job,
+      catalogTenantSlug: '*',
+      adapters: {
+        decide: async () => replyDecision(),
+        sendWhatsAppText: async () => ({ messageId: `wamid.w2b.sobra.${conversationId}` }),
+      },
+    });
+    expect(outcome.outcome).toBe('delivered');
+    const rows = await pool.query<{ id: string; opportunity_id: string }>(
+      `SELECT id, opportunity_id FROM quote_requests WHERE tenant_id = $1 AND contact_id = $2`,
+      [tenantId, contactId],
+    );
+    const opportunityOf = (id: string) => rows.rows.find((row) => row.id === id)?.opportunity_id;
+    expect(opportunityOf(quotes.sold)).toBe(wonId);
+    expect(opportunityOf(quotes.pending)).not.toBe(wonId);
+    expect(opportunityOf(quotes.sent)).toBe(opportunityOf(quotes.pending));
+    expect(await stage(contactId)).toBe('Comprou');
   });
 });

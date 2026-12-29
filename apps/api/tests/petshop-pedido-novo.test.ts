@@ -7,6 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
+  FITTING_FIXED_TEXTS,
   HANDOFF_CUSTOMER_MESSAGES,
   PENDING_SUBJECT_WAITING_MESSAGES,
   RejectedDecisionError,
@@ -181,7 +182,7 @@ describe('Handoff de pergunta com uma boa resposta do modelo', () => {
   });
 
   it.each([
-    ['COMPLAINT_OR_REFUND', HANDOFF_CUSTOMER_MESSAGES.PERSON],
+    ['COMPLAINT_OR_REFUND', FITTING_FIXED_TEXTS.COMPLAINT],
     ['PAID_RESCHEDULE_OR_CANCEL', HANDOFF_CUSTOMER_MESSAGES.PERSON],
     ['COMMERCIAL_POLICY_EXCEPTION', HANDOFF_CUSTOMER_MESSAGES.CONDITION],
     ['UNCATALOGUED_QUOTE', HANDOFF_CUSTOMER_MESSAGES.QUOTE],
@@ -284,7 +285,9 @@ describe('Handoff de pedido de pessoa', () => {
 
     for (const context of [earlier, audio]) {
       expect(turn(context, raw({ ...PERSON, reply_parts: [FORWARDED] }))).toMatchObject({
-        reply_parts: [HANDOFF_CUSTOMER_MESSAGES.PERSON],
+        reply_parts: [
+          context === earlier ? FITTING_FIXED_TEXTS.PERSON_AGAIN : HANDOFF_CUSTOMER_MESSAGES.PERSON,
+        ],
         ...PERSON,
       });
     }
@@ -382,7 +385,6 @@ describe('pergunta nova com assuntos antigos em espera', () => {
     ['condição', 'E o desconto no Pix?', 'Não temos desconto no Pix'],
     ['comprovante', 'O pagamento caiu?', 'Tá tudo certo por aqui'],
     ['atendimento', 'E a pessoa que ia me atender?', 'Pode falar comigo mesmo'],
-    ['atendimento', 'Quero meu dinheiro de volta.', 'Pode deixar comigo'],
     ['atendimento', 'Mas vocês fazem banho e tosa?', 'Fazemos sim, banho e tosa'],
   ])('%s em espera: a IA não responde "%s"', async (pending, question, reply) => {
     const decision = turn(

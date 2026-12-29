@@ -75,7 +75,7 @@ export const tourSteps: Record<TourScreen, TourStep[]> = {
     {
       anchor: 'crm-columns',
       title: 'Card do contato',
-      text: 'Cada card mostra interesse, último valor e pendência. Abra a conversa pelo card.',
+      text: 'Cada card mostra interesse, último orçamento e pendência. Abra a conversa pelo card.',
     },
   ],
   assistente: [

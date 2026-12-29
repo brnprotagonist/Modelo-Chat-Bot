@@ -1,4 +1,5 @@
 import { type CommercialValueCheck, statedCents } from './price-authorization.js';
+import { withoutDanglingEnd } from './reply-bubbles.js';
 import { splitsSentence } from './unapproved-price-part.js';
 
 const TOTAL_PATTERN =
@@ -46,7 +47,9 @@ export function withoutUnpublishedTotal(
       ];
       for (const kept of shorter) {
         if (kept === sentence) continue;
-        const text = sentences.map((other, at) => (at === index ? kept.trim() : other));
+        const text = sentences.map((other, at) =>
+          at === index ? withoutDanglingEnd(kept) : other,
+        );
         const candidate = replyParts
           .map((other, at) => (at === partIndex ? text.filter(Boolean).join(' ') : other))
           .filter(Boolean);
