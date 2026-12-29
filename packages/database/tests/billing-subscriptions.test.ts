@@ -446,7 +446,9 @@ describeWithDatabase('billing subscriptions', () => {
     );
     expect(kept.rows[0]?.status).toBe('active');
     expect(kept.rows[0]?.current_period_end.toISOString()).toBe('2027-03-10T00:00:00.000Z');
-    expect(await store.runBillingLifecycle(at('2027-02-16T12:00:00.000Z'))).toHaveLength(0);
+    // Outras empresas de teste no mesmo banco também podem vencer nesta data.
+    const moved = await store.runBillingLifecycle(at('2027-02-16T12:00:00.000Z'));
+    expect(moved.filter(({ tenantId }) => tenantId === tenantA)).toEqual([]);
     await expect(store.subscriptionAllowsAi(tenantA, at('2027-02-16T12:00:00.000Z'))).resolves.toBe(
       true,
     );
