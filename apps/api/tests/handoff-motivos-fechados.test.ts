@@ -13,6 +13,7 @@ import { pushPayloadFor } from '../src/notifications/worker.js';
 import type { ContextPack, SalesTurnDecision } from '../src/sales/contracts.js';
 import {
   acceptSalesDecision,
+  FITTING_FIXED_TEXTS,
   HANDOFF_CUSTOMER_MESSAGES,
   quoteRequestSummary,
   RejectedDecisionError,
@@ -155,7 +156,7 @@ describe('Handoff só por motivos fechados (#458)', () => {
     ],
     [
       'COMPLAINT_OR_REFUND',
-      HANDOFF_CUSTOMER_MESSAGES.PERSON,
+      FITTING_FIXED_TEXTS.COMPLAINT,
       'HUMAN_REQUEST',
       'Cliente fez reclamação, pediu reembolso ou ameaçou cancelar',
     ],
