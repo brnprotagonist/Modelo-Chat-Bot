@@ -466,7 +466,8 @@ describe('sales decision guardrails', () => {
       });
     const handoff = (context: ContextPack) => rejectedDecisionFallback(context).reply_parts;
 
-    const publishedPrice = /^Treinamento custa R\$\s150,00 por curso completo\. Quer seguir\?$/;
+    const publishedPrice =
+      /^Treinamento custa R\$\s150,00 por curso completo\. Posso fechar pra você\?$/;
 
     it('repeats the published price when the customer asked for a price', () => {
       const fallback = rejectedDecisionFallback(

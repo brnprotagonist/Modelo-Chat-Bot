@@ -161,7 +161,7 @@ describe('mensagem do valor enviado pelo dono', () => {
     expect(
       renderQuoteProposal({ ...quote, requestSummary: 'Ração Maximum 15 kg · quantidade 1' }),
     ).toMatch(
-      /^Consegui o orçamento de ração Maximum 15 kg pra você\. O valor final fica em R\$\s150,00\./,
+      /^Já tenho o valor: ração Maximum 15 kg fica em R\$\s150,00\. Posso fechar pra você\?$/,
     );
   });
 
@@ -169,7 +169,7 @@ describe('mensagem do valor enviado pelo dono', () => {
     'mantém a fala sem item quando o resumo não é um nome: %s',
     (requestSummary) => {
       expect(renderQuoteProposal({ ...quote, requestSummary })).toMatch(
-        /^Consegui confirmar pra você\. O valor final fica em R\$\s150,00\./,
+        /^Já tenho o valor pra você: fica em R\$\s150,00\. Posso fechar pra você\?$/,
       );
     },
   );

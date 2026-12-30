@@ -101,7 +101,7 @@ describe('orçamento enviado responde o mesmo escopo sem novo pedido (jornada r4
 
     expect(decision.proposed_action).toBe('REPLY_ONLY');
     expect(decision.reply_parts.join(' ')).toMatch(
-      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\?$/,
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Posso fechar pra você\?$/,
     );
     expect(decision.handoff).toEqual({ requested: false, reason: null, reason_code: null });
     expect(decision.quote_request ?? null).toBeNull();
@@ -221,7 +221,7 @@ describe('o orçamento enviado só cobre o mesmo item, sem escopo a mais (revis�
 
     expect(decision.proposed_action).toBe('REPLY_ONLY');
     expect(decision.reply_parts.join(' ')).toMatch(
-      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\?$/,
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Posso fechar pra você\?$/,
     );
     expect(decision.quote_request ?? null).toBeNull();
   });
@@ -269,7 +269,7 @@ describe('o turno que repete o valor não cala a outra pergunta (revisão de 11/
 
     expect(decision.proposed_action).toBe('REPLY_ONLY');
     expect(decision.reply_parts.join(' ')).toMatch(
-      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\? Sim, o treinamento é presencial\.$/,
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Posso fechar pra você\? Sim, o treinamento é presencial\.$/,
     );
     expect(decision.handoff).toEqual({ requested: false, reason: null, reason_code: null });
   });
@@ -284,7 +284,7 @@ describe('o turno que repete o valor não cala a outra pergunta (revisão de 11/
     );
 
     expect(decision.reply_parts.join(' ')).toMatch(
-      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\? Sim, o treinamento é presencial\.$/,
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Posso fechar pra você\? Sim, o treinamento é presencial\.$/,
     );
   });
 
@@ -329,7 +329,7 @@ describe('o turno que repete o valor não cala a outra pergunta (revisão de 11/
     expect(decision.quote_request ?? null).toBeNull();
     expect(decision.reply_parts).toHaveLength(1);
     expect(decision.reply_parts[0]).toMatch(
-      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\?$/,
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Posso fechar pra você\?$/,
     );
   });
 
@@ -358,7 +358,7 @@ describe('o turno que repete o valor não cala a outra pergunta (revisão de 11/
 
     expect(decision.proposed_action).toBe('REPLY_ONLY');
     expect(decision.reply_parts.join(' ')).toMatch(
-      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\? É presencial, na nossa sala em Santos\.$/,
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Posso fechar pra você\? É presencial, na nossa sala em Santos\.$/,
     );
   });
 });
@@ -572,8 +572,8 @@ describeWithDatabase('jornada r4: valor enviado não vira novo pedido de orçame
     expect(approved.statusCode).toBe(201);
     await waitFor(() => quoteSends.length === 1);
     expect(quoteSends[0]!.body).toMatch(/R\$\s1\.800,00/);
-    expect(quoteSends[0]!.body).toMatch(/O valor final fica em R\$\s1\.800,00\./);
-    expect(quoteSends[0]!.body).toContain('7 dias');
+    expect(quoteSends[0]!.body).toMatch(/fica em R\$\s1\.800,00\. Posso fechar pra você\?/);
+    expect(quoteSends[0]!.body).not.toContain('7 dias');
 
     expect(
       (
@@ -601,7 +601,7 @@ describeWithDatabase('jornada r4: valor enviado não vira novo pedido de orçame
       }),
     );
     expect(salesSends[1]!.body).toMatch(
-      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\?$/,
+      /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Posso fechar pra você\?$/,
     );
 
     const requests = await pool.query<{ id: string; status: string }>(

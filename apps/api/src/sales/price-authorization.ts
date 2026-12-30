@@ -15,8 +15,9 @@ import {
 } from './catalog-specificity.js';
 import { priceIsForItem, statesPublishedPrice } from './catalog-price-match.js';
 import { itemTermsCover } from './catalog-terms.js';
-import { catalogFor } from './catalog-vocabulary.js';
+import { catalogFor, FILLER, isVerb } from './catalog-vocabulary.js';
 import { lastPricedReply, repeatsPrice } from './stated-price.js';
+import { CLOSE_SALE_QUESTION, priceNextStep } from './sale-next-step.js';
 
 /**
  * Valor comercial no texto da resposta: preço, percentual, parcela, desconto
@@ -47,7 +48,7 @@ export function withoutApprovedQuoteConditions(text: string, context: ContextPac
   // extra ("5% de desconto no Pix e no cartão") fica no texto para a política
   // comercial ver o acréscimo, em vez de pegar carona na condição aprovada. A
   // condição aprovada pode aparecer no meio da resposta, seguida de outra frase
-  // ("Quer seguir?") ou de uma nova bolha.
+  // ("Posso fechar pra você?") ou de uma nova bolha.
   const pattern = new RegExp(
     `(?<![\\p{L}\\p{N}.,])${escaped}(?![\\p{L}\\p{N}])(?!\\s*(?:e|ou|mas|tamb[eé]m)\\b)`,
     'giu',
@@ -559,7 +560,7 @@ export function sentQuoteRepeatReply(
     quote.amountCents / 100,
   );
   const conditions = quote.conditions?.trim();
-  return [`O orçamento que te enviamos ficou em ${value}.`, conditions, 'Quer seguir?']
+  return [`O orçamento que te enviamos ficou em ${value}.`, conditions, CLOSE_SALE_QUESTION]
     .filter(Boolean)
     .join(' ');
 }
@@ -914,6 +915,125 @@ function quoteNamesSubject(head: string, tail: string, quote: ApprovedQuote): bo
   );
 }
 
+/** Embalagem do produto orçado: "o saco de ração" é a própria "Ração Maximum". */
+const PACKAGE_WORD =
+  /^(?:sac(?:o|os|ao|oes)|pacot(?:e|es|ao)|embalage(?:m|ns)|caixas?|fardos?|latas?|potes?|frascos?|kg|kilos?|quilos?)$/;
+const PACKAGE_COUNT = new RegExp(
+  String.raw`\b(\d{1,4}|${NUMBER_WORD})\s+(?:sacos?|pacotes?|embalagens|embalagem|caixas?|fardos?|latas?|potes?|frascos?)\b`,
+  'u',
+);
+const CLAUSE_SEPARATOR = /[,+]|\s(?:e|mas|mais|junto|juntos|al[eé]m)(?=\s)/u;
+
+/** A oração do preço: do último separador até o valor, e dele até o próximo. */
+function priceClause(text: string, mentions: readonly PriceMention[], index: number): string {
+  const mention = mentions[index]!;
+  const before =
+    text
+      .slice(mentions[index - 1]?.end ?? 0, mention.start)
+      .split(/[.!?;\n]/u)
+      .at(-1) ?? '';
+  const after =
+    text.slice(mention.end, mentions[index + 1]?.start ?? text.length).split(/[.!?;\n]/u)[0] ?? '';
+  // "A ração, separada, fica R$ 80,00": um trecho só com o verbo não é o assunto.
+  const pieces = before.split(CLAUSE_SEPARATOR);
+  const subjectAt = pieces
+    .map((piece) => commercialWords(piece).some((word) => !FILLER.has(word) && !isVerb(word)))
+    .lastIndexOf(true);
+  const head = pieces.slice(Math.max(subjectAt, 0)).join(' ');
+  return `${head} ${after.split(CLAUSE_SEPARATOR)[0] ?? ''}`.trim();
+}
+
+/** Nomes ditos na conversa para quem é o pedido: "Thor" em "o banho do Thor". */
+function namesInConversation(context: ContextPack, itemWords: readonly string[]): Set<string> {
+  const pattern = /(\p{L}+)\s+(?:d[oa]|pr[oa]|para\s+[oa])\s+(\p{Lu}\p{Ll}+)/gu;
+  return new Set(
+    context.recent_messages.flatMap(({ body }) =>
+      [...(body ?? '').matchAll(pattern)]
+        // "A ração da Golden" nomeia outra marca, não o pet.
+        .filter(([, owned]) => !itemWords.includes(plain(owned!)))
+        .map(([, , name]) => plain(name!)),
+    ),
+  );
+}
+
+/**
+ * A oração do preço fala do item que o dono orçou e de mais nada: "o saco de ração
+ * Maximum fica R$ 80,00". Um item publicado sem preço ("Ração") é o próprio pedido que
+ * o dono respondeu, então citar o nome dele não recusa o valor; recusar calava toda
+ * tentativa de fechar a venda (produção de 29/12/2026). Outra marca, outro item do
+ * catálogo, sinal, taxa ou outra quantidade continuam fora.
+ */
+function clauseNamesOnlyQuotedItem(
+  text: string,
+  mentions: readonly PriceMention[],
+  index: number,
+  quote: ApprovedQuote,
+  context: ContextPack,
+): boolean {
+  const itemWords = quoteItemWords(quote);
+  const clause = priceClause(text, mentions, index);
+  const words = commercialWords(clause);
+  const isItem = (word: string) => itemWords.includes(word);
+  const first = words.findIndex(isItem);
+  if (first < 0 || notItemPrice.test(plain(clause))) return false;
+  if (catalogItemsNamedIn(clause, context).some(({ priceCents }) => priceCents !== null)) {
+    return false;
+  }
+  const otherItems = new Set(
+    catalogFor(context)
+      .flatMap(({ name }) => itemNameWords(name))
+      .filter((word) => !isItem(word)),
+  );
+  if (words.some((word) => otherItems.has(word))) return false;
+  const counted = PACKAGE_COUNT.exec(plain(clause))?.[1];
+  if (counted) {
+    const cents = /^\d/.test(counted) ? Number(counted) * 100 : centsFromWords(counted);
+    if (cents !== (scopeQuantity(quote) ?? 1) * 100) return false;
+  }
+  const names = namesInConversation(context, itemWords);
+  const explains = (word: string) =>
+    isItem(word) ||
+    PACKAGE_WORD.test(word) ||
+    genericSubjectWords.has(word) ||
+    subjectStopwords.has(word) ||
+    quoteFrameWords.has(word) ||
+    FILLER.has(word) ||
+    isVerb(word) ||
+    names.has(word) ||
+    /^\d+(?:kg)?$|(?:ad|id)[oa]s?$/.test(word);
+  // "O petisco de ração": a palavra ligada por "de" antes do item é o produto.
+  const owner = /^d[aeo]s?$/.test(words[first - 1] ?? '') ? words[first - 2] : undefined;
+  return words.slice(first).every(explains) && (owner === undefined || explains(owner));
+}
+
+/**
+ * Com orçamento em jogo, um preço publicado só vale quando a oração cita um item do
+ * catálogo que não tem nada a ver com o item orçado ("o banho do Thor" depois do
+ * orçamento da ração). Fora disso continua a regra estrita.
+ */
+function quoteLeavesCatalogPrice(
+  text: string,
+  mentions: readonly PriceMention[],
+  index: number,
+  context: ContextPack,
+): boolean {
+  const quote = context.approved_quote;
+  if (!quote) return true;
+  const itemWords = quoteItemWords(quote);
+  if (itemWords.length === 0) return false;
+  // A frase desde o preço anterior: "O banho do Thor, porte grande, fica R$ 95,00".
+  const head = priceHeads(text, mentions)[index]!;
+  const words = commercialWords(`${head} ${priceClause(text, mentions, index)}`);
+  const catalogWords = new Set(
+    catalogFor(context)
+      .filter(({ priceCents }) => priceCents !== null)
+      .flatMap(({ name }) => itemNameWords(name)),
+  );
+  return (
+    words.some((word) => catalogWords.has(word)) && !words.some((word) => itemWords.includes(word))
+  );
+}
+
 /**
  * O valor só pode vir do orçamento quando o escopo é o mesmo: item igual ao
  * orçado e nenhuma quantidade diferente. Item de catálogo citado usa o preço
@@ -929,14 +1049,17 @@ function quoteAuthorizes(
   const mention = mentions[index]!;
   const totalCents = mention.cents === null ? null : mention.cents * (mention.count ?? 1);
   if (!quote || totalCents !== quote.amountCents) return false;
-  if (catalogItemsNamedIn(sentenceScope(text, mention), context).length > 0) return false;
+  const onlyQuotedItem = clauseNamesOnlyQuotedItem(text, mentions, index, quote, context);
+  if (!onlyQuotedItem && catalogItemsNamedIn(sentenceScope(text, mention), context).length > 0) {
+    return false;
+  }
   const head =
     text
       .slice(0, mention.start)
       .split(/[.!?;\n]/u)
       .at(-1) ?? '';
   const tail = valueScopeTail(text, mention.end, mentions[index + 1]?.start ?? text.length);
-  if (!quoteNamesSubject(head, tail, quote)) return false;
+  if (!onlyQuotedItem && !quoteNamesSubject(head, tail, quote)) return false;
   const scope = `${head} ${tail}`;
   if (perUnitClause.test(plain(scope))) return false;
   // A quantidade pode estar na bolha anterior ("Para 100 funcionários," /
@@ -1114,14 +1237,15 @@ function priceQuery(
   };
 }
 
-/** Preço publicado dito com outras palavras; com orçamento em jogo vale a regra estrita. */
+/** Preço publicado dito com outras palavras. */
 function publishedPriceAuthorizes(
   text: string,
   mentions: readonly PriceMention[],
   index: number,
   context: ContextPack,
 ): boolean {
-  if (mentions[index]!.count !== undefined || context.approved_quote) return false;
+  if (mentions[index]!.count !== undefined) return false;
+  if (!quoteLeavesCatalogPrice(text, mentions, index, context)) return false;
   return statesPublishedPrice(priceQuery(text, mentions, index, context));
 }
 
@@ -1194,18 +1318,23 @@ function acceptedPriceAuthorizes(
   const mention = mentions[index]!;
   if (mention.cents === null || mention.count !== undefined) return false;
   if (!isPlainAcceptance(currentCustomerTurnText(context))) return false;
-  const stated = lastPricedReply(
-    context.recent_messages.slice(0, lastOutboundEnd(context)),
-    (body) => priceMentions(body).length > 0,
-  );
-  if (!stated) return false;
-  const statedMentions = priceMentions(stated.body);
-  if (statedMentions.some(({ cents, count }) => cents !== mention.cents || count !== undefined)) {
-    return false;
-  }
+  // Depois do orçamento da ração, "beleza" também aceita o banho dito antes: vale a
+  // última resposta que disse só este valor.
+  const said = context.recent_messages.slice(0, lastOutboundEnd(context));
+  const statedAt = said
+    .map(({ direction, body }) => {
+      const prices = direction === 'OUTBOUND' ? priceMentions(body ?? '') : [];
+      return (
+        prices.length > 0 &&
+        prices.every(({ cents, count }) => cents === mention.cents && count === undefined)
+      );
+    })
+    .lastIndexOf(true);
+  if (statedAt < 0) return false;
+  const stated = { body: said[statedAt]!.body ?? '', earlier: said.slice(0, statedAt) };
   const source = checkCommercialValues(
     stated.body,
-    { ...context, recent_messages: stated.earlier },
+    { ...context, approved_quote: null, recent_messages: stated.earlier },
     false,
   );
   if (!source.authorized || source.fromCatalog !== source.values) return false;
@@ -1215,7 +1344,10 @@ function acceptedPriceAuthorizes(
       .slice(mentions[index - 1]?.end ?? 0, mention.start)
       .split(/[.!?;\n]/u)
       .at(-1) ?? '';
-  const tail = valueScopeTail(text, mention.end, mentions[index + 1]?.start ?? text.length);
+  const next = mentions[index + 1];
+  const scope = valueScopeTail(text, mention.end, next?.start ?? text.length);
+  // "R$ 95,00 e a ração R$ 80,00": depois do "e" começa o item do próximo preço.
+  const tail = next ? (scope.split(CLAUSE_SEPARATOR)[0] ?? '') : scope;
   if (notItemPrice.test(plain(`${head} ${tail}`))) return false;
   const known = new Set(commercialWords(stated.body));
   const itemWords = new Set(catalogFor(context).flatMap((item) => itemNameWords(item.name)));
@@ -1259,7 +1391,7 @@ export function catalogPriceAnswerForInbound(context: ContextPack): string | nul
   const price = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
     item.priceCents / 100,
   );
-  return `${item.name} custa ${price}${chargedBySuffix(item.chargedBy)}. Quer seguir?`;
+  return `${item.name} custa ${price}${chargedBySuffix(item.chargedBy)}. ${priceNextStep(item.name, context)}`;
 }
 
 export type CommercialValueCheck = {

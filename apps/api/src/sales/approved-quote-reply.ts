@@ -4,6 +4,7 @@ import {
   quantityFromText,
   usableApprovedQuote,
 } from './price-authorization.js';
+import { CLOSE_SALE_QUESTION } from './sale-next-step.js';
 
 const connectives = new Set([
   'a',
@@ -267,7 +268,7 @@ export function approvedQuoteReply(
     quote.amountCents / 100,
   );
   const conditions = quote.conditions?.trim();
-  return [`O orçamento que te enviamos ficou em ${value}.`, conditions, 'Quer seguir?']
+  return [`O orçamento que te enviamos ficou em ${value}.`, conditions, CLOSE_SALE_QUESTION]
     .filter(Boolean)
     .join(' ');
 }

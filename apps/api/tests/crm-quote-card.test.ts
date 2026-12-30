@@ -308,7 +308,7 @@ withDatabase('CRM card Aguardando orçamento', () => {
         body: expect.stringMatching(/R\$\s2\.000,00/),
       }),
     );
-    expect(sends[0]!.body).toContain('valor final');
+    expect(sends[0]!.body).toContain('Posso fechar pra você?');
     expect(sends[0]!.body).toContain('50% de entrada e 50% na entrega.');
 
     const repeated = await sendQuote('auth-quote-member', quoteToSend, {

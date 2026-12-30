@@ -267,10 +267,13 @@ describe('fatos da empresa escritos no Meu Assistente', () => {
 
 describe('fallback quando o modelo não devolve fala nenhuma', () => {
   it.each([
-    [[PRICE_QUESTION], 'Banho e tosa porte grande custa R$ 160,00 por atendimento. Quer seguir?'],
+    [
+      [PRICE_QUESTION],
+      'Banho e tosa porte grande custa R$ 160,00 por atendimento. Posso fechar pra você?',
+    ],
     [
       ['Vocês abrem no sábado?', 'Vocês fazem leva e traz? Quanto custa?'],
-      'Leva e traz custa R$ 20,00 por ida e volta. Quer seguir?',
+      'Leva e traz custa R$ 20,00 por ida e volta. Posso fechar pra você?',
     ],
     [
       ['Qual o horário de funcionamento de vocês?'],

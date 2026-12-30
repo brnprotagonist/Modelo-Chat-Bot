@@ -10,6 +10,7 @@ import {
 } from './catalog-specificity.js';
 import type { ContextPack } from './contracts.js';
 import { currentCustomerTurnText } from './price-authorization.js';
+import { priceNextStep } from './sale-next-step.js';
 
 type CatalogItem = NonNullable<ContextPack['approved_catalog']>[number];
 
@@ -174,7 +175,7 @@ function allowsPublishedPrice(
 export function publishedPriceReply(context: ContextPack): string | null {
   const item = requestedPricedItem(context);
   if (!item || item.priceCents === null) return null;
-  return `${item.name} custa ${formatPrice(item.priceCents)}${chargedBySuffix(item.chargedBy)}. Quer seguir?`;
+  return `${item.name} custa ${formatPrice(item.priceCents)}${chargedBySuffix(item.chargedBy)}. ${priceNextStep(item.name, context)}`;
 }
 
 /**

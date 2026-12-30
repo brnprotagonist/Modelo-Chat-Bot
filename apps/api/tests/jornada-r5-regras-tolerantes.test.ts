@@ -107,7 +107,8 @@ function quoteRequestDecision(item: string, quantity: string | null = '1'): Sale
   };
 }
 
-const repeatedQuote = /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Quer seguir\?$/;
+const repeatedQuote =
+  /^O orçamento que te enviamos ficou em R\$\s1\.800,00\. Posso fechar pra você\?$/;
 
 describe('orçamento enviado sem quantidade: o modelo não inventa a quantidade (evidência 1)', () => {
   it('repete o valor do PGR quando o cliente só confirma a pergunta e o modelo escreveu "1"', () => {

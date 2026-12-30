@@ -84,7 +84,9 @@ describe('assistant simulation price fallback', () => {
 
   it('shows the same published-price fallback the WhatsApp would send', async () => {
     await expect(simulate('quanto custa o treinamento?')).resolves.toEqual([
-      expect.stringMatching(/^Treinamento custa R\$\s150,00 por curso completo\. Quer seguir\?$/),
+      expect.stringMatching(
+        /^Treinamento custa R\$\s150,00 por curso completo\. Posso fechar pra você\?$/,
+      ),
     ]);
   });
 

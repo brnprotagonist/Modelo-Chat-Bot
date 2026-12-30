@@ -216,7 +216,7 @@ describe('execução', () => {
     expect(turns[1].rawOutput.reply_parts).toEqual({ texto: 'chave [redacted]' });
     expect(turns[1].decision).toMatchObject({
       proposed_action: 'REPLY_ONLY',
-      reply_parts: ['Banho porte pequeno custa R$\u00a050,00 por banho. Quer seguir?'],
+      reply_parts: ['Banho porte pequeno custa R$\u00a050,00 por banho. Posso fechar pra você?'],
     });
   });
 });

@@ -31,7 +31,7 @@ import {
 import { RESERVATION_RECEIPT_REPLY } from './post-reservation.js';
 import { grantsHeldCondition } from './condition-grant.js';
 import { asksAnotherSubject, withChangeForOwner, withoutRepeatedHandoff } from './pending-chase.js';
-import { lastReplyBodies } from './booking-acceptance.js';
+import { lastReplyBodies, withAcceptedBooking } from './booking-acceptance.js';
 import { withOfferedSlots } from './slot-offer.js';
 import { withIgnoredQuestionForwarded, withOwnerAnswerForDenial } from './unpublished-denial.js';
 import { statesPixData } from './pix-data.js';
@@ -2312,9 +2312,12 @@ export function validateSalesDecision(input: unknown, context: ContextPack): Sal
     withReturnPromise(
       withPendencyForPromise(
         withIgnoredQuestionForwarded(
-          withOfferedSlots(
-            withOwnerAnswerForDenial(
-              withPetSafety(validateOrdinaryDecision(input, context), context),
+          withAcceptedBooking(
+            withOfferedSlots(
+              withOwnerAnswerForDenial(
+                withPetSafety(validateOrdinaryDecision(input, context), context),
+                context,
+              ),
               context,
             ),
             context,
