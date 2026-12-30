@@ -3,6 +3,7 @@ import { agendaServiceName, agendaTimeFallbackDecision, offeredLabels } from './
 import {
   acceptedBooking,
   bookingAcceptanceReplyParts,
+  closingReplyParts,
   lastReplyBodies,
   lastReplyIsAboutBooking,
 } from './booking-acceptance.js';
@@ -46,7 +47,6 @@ import {
   RESCHEDULE_REPLY,
 } from './customer-reason.js';
 import { currentCustomerTurnText } from './price-authorization.js';
-import {} from './scheduling-question.js';
 import { speaksOfExistingBooking } from './scheduling-question.js';
 import { customerWantsSlot, scheduleRequestPattern } from './slot-offer.js';
 import { emergencyDecision, emergencyFollowUp, emergencyGoesOn } from './emergency.js';
@@ -234,7 +234,8 @@ export const SALES_FALLBACK_REPLY =
 
 /** A mesma resposta para quem já respondeu a uma pergunta ou recebeu um preço. */
 const BOOKED_CUSTOMER_REPLY = 'Certo! Quer confirmar, remarcar ou cancelar esse horário?';
-export const ONGOING_SALE_FALLBACK_REPLY = 'Certo! Quer seguir ou ficou alguma dúvida?';
+export const ONGOING_SALE_FALLBACK_REPLY =
+  'Certo! Quer que eu já feche pra você ou ficou alguma dúvida?';
 
 /**
  * Motivo acionável que a Pendência de Handoff mostra ao dono. Só texto de
@@ -865,7 +866,18 @@ export function rejectedDecisionFallback(
     });
     if (thanks) return thanks;
   }
-  return approvedRemainder(context, rejection) ?? salesReplyDecision(context);
+  const remainder = approvedRemainder(context, rejection);
+  if (remainder) return remainder;
+  const closing = closingReplyParts(context);
+  const reply = salesReplyDecision(context);
+  if (!closing) return reply;
+  return {
+    ...reply,
+    reply_parts: closing,
+    signals: ['cliente aceitou'],
+    classification_reason: 'Fallback determinístico que leva o aceite ao fechamento.',
+    next_best_action: 'Aguardar a resposta do cliente para fechar.',
+  };
 }
 
 /**

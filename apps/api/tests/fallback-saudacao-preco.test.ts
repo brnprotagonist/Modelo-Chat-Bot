@@ -170,7 +170,7 @@ describe('fallback determinístico do preço publicado', () => {
     expect(decision.intent).toBe('PRICE');
     expect(decision.handoff.requested).toBe(false);
     expect(decision.reply_parts[0]).toMatch(
-      /^Treinamento custa R\$\s*150,00 por curso completo\. Quer seguir\?$/,
+      /^Treinamento custa R\$\s*150,00 por curso completo\. Posso fechar pra você\?$/,
     );
   });
 

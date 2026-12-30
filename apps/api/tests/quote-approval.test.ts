@@ -432,7 +432,7 @@ describeWithDatabase('quote approval tracer', () => {
       }),
     );
     expect(quoteSends[0]!.body).toContain('50% de entrada e 50% na entrega.');
-    expect(quoteSends[0]!.body).toContain('7 dias');
+    expect(quoteSends[0]!.body).not.toContain('7 dias');
 
     const detail = await daniel.inject(app, {
       method: 'GET',

@@ -44,7 +44,7 @@ const BATH_CHASE: Message[] = [
   ['empresa', 'Essa eu vou confirmar e já te falo.'],
   ['cliente', 'E aí, quanto é o banho pra um cachorro pequeno?'],
 ];
-const BATH_REPLY = 'Banho porte pequeno custa R$ 50,00 por banho. Quer seguir?';
+const BATH_REPLY = 'Banho porte pequeno custa R$ 50,00 por banho. Posso fechar pra você?';
 const bathWithoutGrooming = {
   ...companyConfiguration.catalogEntries[0]!,
   name: 'Banho',
@@ -185,7 +185,7 @@ describe('decisões vistas na comparação', () => {
     const result = await turn(await petshop(TURN_2), decision);
 
     expect(result.reply_parts).toEqual([
-      'Banho porte pequeno custa R$\u00a050,00 por banho. Quer seguir?',
+      'Banho porte pequeno custa R$\u00a050,00 por banho. Posso fechar pra você?',
     ]);
     expect(result.handoff.requested).toBe(false);
   });
@@ -200,7 +200,7 @@ describe('decisões vistas na comparação', () => {
     const result = await turn(await petshop(TURN_3, { pending: 'pergunta' }), decision);
 
     expect(result.reply_parts).toEqual([
-      'Banho e tosa porte grande custa R$\u00a0160,00 por atendimento. Quer seguir?',
+      'Banho e tosa porte grande custa R$\u00a0160,00 por atendimento. Posso fechar pra você?',
     ]);
     expect(result.handoff.requested).toBe(false);
   });

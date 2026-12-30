@@ -65,7 +65,19 @@ test('only explicit AI sends run inference, and saved changes start a new revisi
   await expect(log).not.toContainText('Cliente fictício');
   await expect(log).not.toContainText('Oi! Gostaria de saber mais');
   expect(calls).toHaveLength(0);
+  const sendIcon = simulator
+    .getByRole('button', { name: 'Enviar teste', exact: true })
+    .locator('svg');
+  await expect(sendIcon).toHaveAttribute('data-icon', 'mic');
+  await input.fill('   ');
+  await expect(sendIcon).toHaveAttribute('data-icon', 'mic');
   await input.fill('Gostaria de entender como funciona a empresa.');
+  await expect(sendIcon).toHaveAttribute('data-icon', 'send');
+  await expect(input).toHaveCSS('box-shadow', 'none');
+  await simulator.locator('.asst-wa').screenshot({
+    path: 'test-results/assistant-simulator-typed.png',
+    animations: 'disabled',
+  });
   expect(calls).toHaveLength(0);
   let response = page.waitForResponse(endpoint + '/simulations');
   await simulator.getByRole('button', { name: 'Enviar teste', exact: true }).click();

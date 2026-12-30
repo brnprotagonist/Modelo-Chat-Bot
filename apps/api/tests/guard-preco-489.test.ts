@@ -351,7 +351,7 @@ describe('r8: espera de outro assunto não engole o preço do catálogo', () => 
     const result = validateSalesDecision(decision, pendingContext);
     expect(result.reply_parts).toHaveLength(1);
     expect(result.reply_parts[0]).toMatch(
-      /^Treinamento custa R\$\s*150,00 por curso completo\. Quer seguir\?$/u,
+      /^Treinamento custa R\$\s*150,00 por curso completo\. Posso fechar pra você\?$/u,
     );
     expect(result.proposed_action).toBe('REPLY_ONLY');
   });

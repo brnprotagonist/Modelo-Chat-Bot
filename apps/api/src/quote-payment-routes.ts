@@ -8,6 +8,7 @@ import {
   type PaymentConfirmedNotice,
 } from './payment-confirmed-notice.js';
 import type { WhatsAppTextSender } from './sales/contracts.js';
+import { CLOSE_SALE_QUESTION } from './sales/sale-next-step.js';
 import { resendApprovedQuote, sendApprovedQuote } from './whatsapp/outbound.js';
 import { createTenantRoute, TenantRouteError, type TenantActor } from './tenant-route.js';
 
@@ -72,17 +73,20 @@ export function renderQuoteProposal(input: {
     style: 'currency',
     currency: 'BRL',
   }).format(input.amountCents / 100);
-  const label = input.valueType === 'ESTIMATE' ? 'valor estimado' : 'valor final';
   const item = namedQuoteItem(input.requestSummary);
-  const opening = item
-    ? `Consegui o orçamento de ${item} pra você.`
-    : 'Consegui confirmar pra você.';
-  const parts = [`${opening} O ${label} fica em ${value}.`];
+  const verb = input.valueType === 'ESTIMATE' ? 'fica estimado em' : 'fica em';
+  const parts = [
+    item
+      ? `Já tenho o valor: ${item} ${verb} ${value}.`
+      : `Já tenho o valor pra você: ${verb} ${value}.`,
+  ];
   if (input.conditions) parts.push(input.conditions);
-  parts.push('Esse valor é válido por 7 dias se o escopo não mudar.');
   if (input.valueType === 'ESTIMATE') {
     parts.push('A estimativa ainda depende da visita e das medidas finais.');
   }
+  // A validade de 7 dias é regra interna: o backend a aplica e o cliente não a lê. A
+  // mensagem do valor termina no convite para comprar (Brian, 29/12/2026).
+  parts.push(input.valueType === 'ESTIMATE' ? 'Quer seguir com a visita?' : CLOSE_SALE_QUESTION);
   return parts.join(' ');
 }
 

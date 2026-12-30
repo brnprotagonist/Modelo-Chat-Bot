@@ -303,7 +303,7 @@ test('abre o pop-up com todos os clientes, do mais antigo, e envia o valor do or
     await expect(popup).not.toContainText('Bryan Orçamento');
     await expect.poll(async () => (await sentMessages()).length).toBeGreaterThan(0);
     const sent = (await sentMessages()).find((message) =>
-      message.body.includes('valor final fica em'),
+      message.body.includes('Posso fechar pra você?'),
     );
     expect(sent?.body.replace(/\u00a0/g, ' ')).toContain('R$ 1.500,00');
     expect(sent?.body).toContain('Inclui retirada');
