@@ -4,7 +4,14 @@ import type { IconName } from './ui/icons.js';
 
 export function AssistantIcon({ name }: { name: 'send' | 'mic' | 'attach' | 'bot' | 'close' }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <svg
+      data-icon={name}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
       {name === 'send' ? <path d="m5 4 15 8-15 8 3-8-3-8Zm3 8h12" /> : null}
       {name === 'mic' ? (
         <>

@@ -390,7 +390,8 @@ export function AssistantSimulator(props: {
             disabled={!canSend}
             aria-label={pending ? 'Consultando IA…' : 'Enviar teste'}
           >
-            <AssistantIcon name="mic" />
+            {/* Como no WhatsApp: microfone com o campo vazio, enviar quando há texto. */}
+            <AssistantIcon name={pending || text.trim() ? 'send' : 'mic'} />
           </button>
         </form>
       </div>
