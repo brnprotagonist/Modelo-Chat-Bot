@@ -68,3 +68,14 @@ Repositório `brnprotagonist/Modelo-Chat-Bot`, commits em Conventional Commits. 
 ## Ritmo de uso
 
 Todo trabalho de agente segue o ritmo das duas janelas de uso da assinatura Claude: a de 5 horas e a semanal. Rode o probe `uv run --no-project python C:/Users/Bryan/.claude/skills/orchestrator/scripts/usage.py` antes de começar e depois de cada etapa, sem pedir confirmação ao Brian. Obedeça ao veredito: `GO` segue; `SLOW` roda um filho por vez; `PAUSE`, `HALT` ou `STOP` não começa trabalho novo e retoma no `resume_at`. Ao pausar, informe o estado em uma linha. Sair do ritmo pede autorização explícita do Brian, válida só para a tarefa em que ele a deu.
+
+
+## Marketing e vendas (Muse)
+
+O contexto compartilhado de marketing e vendas fica no repositório
+`brnprotagonist/pulso-marketing`, em `vendas/CONTEXTO-COMPARTILHADO.md`,
+mantido pela Muse (agente pessoal de marketing e vendas do Brian).
+Antes de mudar oferta, preço, posicionamento ou qualquer comportamento
+que afete a venda, leia esse arquivo. Decisão de produto que afete a
+venda deve ser registrada lá, com data, para a Muse não vender algo
+que o produto não faz.
